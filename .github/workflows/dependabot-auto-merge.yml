@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       ecosystem: ${{ steps.metadata.outputs.package-ecosystem }}
+      dependency_names: ${{ steps.metadata.outputs.dependency-names }}
       update_type: ${{ steps.metadata.outputs.update-type }}
     steps:
       - name: Fetch Dependabot metadata
@@ -42,6 +43,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.repo.fork == false &&
       needs.inspect.outputs.ecosystem == 'npm_and_yarn' &&
+      needs.inspect.outputs.dependency_names != '' &&
+      !contains(needs.inspect.outputs.dependency_names, '@codemirror/') &&
+      !contains(format(', {0}, ', needs.inspect.outputs.dependency_names), ', obsidian, ') &&
       (needs.inspect.outputs.update_type == 'version-update:semver-minor' ||
       needs.inspect.outputs.update_type == 'version-update:semver-patch')
     runs-on: ubuntu-slim
