@@ -1,41 +1,11 @@
 import { Visitor, parseSync } from "oxc-parser";
 import { createRequire, isBuiltin } from "node:module";
+import { dynamicDependency, embeddedEntries, moduleLiteral, named } from "./embedded-entries.mjs";
 import { ResolverFactory } from "oxc-resolver";
 import { codeFile } from "./ci-selection-git.mjs";
-
 import path from "node:path";
 
-const embeddedEntries = new Map([
-  ["src/persistence/worker/runtime/worker-source.ts", "./document-worker-entry"],
-  ["src/rendering/ui/editor-chrome-source.ts", "./editor-chrome-entry"],
-  ["src/obsidian/plugin-runtime-source.ts", "./plugin-runtime-entry"],
-  ["src/obsidian/text/portable-math-source.ts", "./portable-math-entry"],
-  ["src/obsidian/settings/import/import-example-source.ts", "./import-example-images"],
-]);
-const dynamicEntries = new Map([
-  ["src/obsidian/plugin-loader.ts", "./plugin-runtime-entry"],
-  ["src/obsidian/text/portable-math-loader.ts", "./portable-math-entry"],
-  ["src/obsidian/settings/import/import-example-loader.ts", "./import-example-images"],
-  [
-    "src/obsidian/embeds/active-scene/editor-chrome-loader.ts",
-    "../../../rendering/ui/editor-chrome-entry",
-  ],
-]);
 const wasmModule = "brotli-dec-wasm/web/bg.wasm";
-
-function named(node, name) {
-  return node?.type === "Identifier" && node.name === name;
-}
-
-function moduleLiteral(node) {
-  if (node?.type === "Literal" && typeof node.value === "string") {
-    return node.value;
-  }
-  if (node?.type === "TemplateLiteral" && !node.expressions.length) {
-    return node.quasis[0].value.cooked;
-  }
-  throw new Error("Nonliteral module dependency");
-}
 
 function callDependency({ callee, arguments: args }) {
   const [argument] = args;
@@ -59,19 +29,6 @@ function callDependency({ callee, arguments: args }) {
     !argument.options
   ) {
     return moduleLiteral(argument.source);
-  }
-  return moduleLiteral(argument);
-}
-
-function dynamicDependency(filename, argument) {
-  if (
-    dynamicEntries.has(filename) &&
-    argument.type === "CallExpression" &&
-    named(argument.callee, "sanitizeOwnedModuleUrl") &&
-    argument.arguments.length === 1 &&
-    named(argument.arguments[0], "url")
-  ) {
-    return dynamicEntries.get(filename);
   }
   return moduleLiteral(argument);
 }
@@ -227,7 +184,7 @@ function resolveDependency(resolver, root, files, filename, specifier) {
   return null;
 }
 
-export function createGraph(root, files, checkImport) {
+export function createGraph(root, files) {
   const resolver = new ResolverFactory({
     conditionNames: ["types", "import", "default"],
     mainFields: ["types", "module", "main"],
@@ -240,7 +197,6 @@ export function createGraph(root, files, checkImport) {
     }
     const targets = new Set();
     for (const specifier of dependencies(filename, content)) {
-      checkImport?.(filename, specifier);
       const target = resolveDependency(resolver, root, files, filename, specifier);
       if (target) {
         targets.add(target);
