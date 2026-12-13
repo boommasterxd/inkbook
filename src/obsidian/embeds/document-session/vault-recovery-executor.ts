@@ -16,7 +16,9 @@ export async function runVaultRecoveryOperation<Value>(options: {
 }): Promise<Value | undefined> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const current = options.access.current();
-    if (options.stopped() || current === undefined) return undefined;
+    if (options.stopped() || current === undefined) {
+      return undefined;
+    }
     const executor: DocumentRuntimePort = {
       acknowledgeExport: (identity, accepted) =>
         current.executor.acknowledgeExport?.(identity, accepted),
@@ -30,6 +32,7 @@ export async function runVaultRecoveryOperation<Value>(options: {
       terminate: () => current.executor.terminate(),
     };
     try {
+      // oxlint-disable-next-line no-await-in-loop -- A recovery attempt owns its executor until it succeeds or fails.
       const result = await options.run(executor, current.workerEpoch);
       const latest = options.access.current();
       return !options.stopped() &&
@@ -38,8 +41,13 @@ export async function runVaultRecoveryOperation<Value>(options: {
         ? result
         : undefined;
     } catch (error) {
-      if (!(error instanceof RecoveryExecutorFailure)) throw error;
-      if (options.stopped() || attempt === 2 || !(await options.access.recover())) return undefined;
+      if (!(error instanceof RecoveryExecutorFailure)) {
+        throw error;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Replace the failed executor before retrying.
+      if (options.stopped() || attempt === 2 || !(await options.access.recover())) {
+        return undefined;
+      }
     }
   }
   return undefined;

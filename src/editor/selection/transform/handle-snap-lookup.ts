@@ -1,7 +1,7 @@
+import type { SelectionHandleAction, SelectionSnapPorts } from "../handle-types";
 import type { PointV1 } from "../../../domain/schema/public";
 import { ScheduledSnapCandidate } from "../../snapping/scheduled-snap-candidate";
 import type { SnapCandidate } from "../../snapping/snap-candidate";
-import type { SelectionHandleAction, SelectionSnapPorts } from "../handle-types";
 import { selectionSnapFeatureEnabled } from "./snap-features";
 
 /** Owns endpoint filtering, query cancellation and exact commit settlement. */
@@ -12,7 +12,9 @@ export class HandleSnapLookup {
 
   public constructor(action: SelectionHandleAction, snap: SelectionSnapPorts | undefined) {
     this.#snap = snap;
-    if (action.kind !== "linear-endpoint" || snap === undefined) return;
+    if (action.kind !== "linear-endpoint" || snap === undefined) {
+      return;
+    }
     this.#lookup = new ScheduledSnapCandidate(
       snap.spatial,
       {
@@ -48,7 +50,9 @@ export class HandleSnapLookup {
   }
 
   public async settle() {
-    if (!this.#active) return null;
+    if (!this.#active) {
+      return null;
+    }
     return (await this.#lookup?.settle()) ?? null;
   }
 

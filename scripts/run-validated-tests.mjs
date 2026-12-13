@@ -1,24 +1,28 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-
-import { parseBatchReport } from "./performance-batch.mjs";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { collectTestFiles } from "./performance-test-runner.mjs";
+
 import { executeCommands } from "./check-execution.mjs";
+import { parseBatchReport } from "./performance-batch.mjs";
+import { tmpdir } from "node:os";
 
 async function runTests() {
   const args = process.argv.slice(2);
   const separator = args.indexOf("--");
-  if (separator < 1) throw new Error("Expected test paths followed by -- and Vitest arguments.");
-  const root = process.cwd();
-  const testFiles = [];
-  for (const path of args.slice(0, separator)) {
-    const absolute = resolve(root, path);
-    testFiles.push(
-      ...((await stat(absolute)).isDirectory() ? await collectTestFiles(absolute) : [absolute]),
-    );
+  if (separator < 1) {
+    throw new Error("Expected test paths followed by -- and Vitest arguments.");
   }
-  if (!testFiles.length) throw new Error("Unexpected empty Unit/Integration discovery.");
+  const root = process.cwd();
+  const groups = await Promise.all(
+    args.slice(0, separator).map(async (path) => {
+      const absolute = resolve(root, path);
+      return (await stat(absolute)).isDirectory() ? collectTestFiles(absolute) : [absolute];
+    }),
+  );
+  const testFiles = groups.flat();
+  if (!testFiles.length) {
+    throw new Error("Unexpected empty Unit/Integration discovery.");
+  }
   const directory = await mkdtemp(join(tmpdir(), "inkbook-test-results-"));
   try {
     const report = join(directory, "tests.json");
@@ -40,15 +44,18 @@ async function runTests() {
       // Finish child-group cleanup before the outer check guard escalates after five seconds.
       { timeoutMs: 20 * 60 * 1000, shutdownGraceMs: 2_000 },
     );
-    if (status !== 0) return status;
+    if (status !== 0) {
+      return status;
+    }
     const parsed = parseBatchReport({
       root,
       testFiles,
       refreshRate: 120,
       stdout: await readFile(report, "utf8"),
     });
-    for (const violation of parsed.violations)
+    for (const violation of parsed.violations) {
       process.stderr.write(`${violation.file}: ${violation.message}\n`);
+    }
     return parsed.violations.length ? 1 : 0;
   } finally {
     await rm(directory, { recursive: true, force: true });

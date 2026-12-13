@@ -1,10 +1,10 @@
-import { applyImageCrop } from "../../domain/images/image-crop";
 import type { ImageCropV3, ImageElementV3, ImageResourceV3 } from "../../domain/schema/public";
+import type { MutableSceneInstrumentation, SceneCamera } from "./types";
 import { MountedImagePresentation } from "./content/mounted-image";
 import { SVG_NAMESPACE } from "./constants";
-import type { SceneDom } from "./scene-dom";
 import type { SceneContentRenderer } from "./content-renderer";
-import type { MutableSceneInstrumentation, SceneCamera } from "./types";
+import type { SceneDom } from "./scene-dom";
+import { applyImageCrop } from "../../domain/images/image-crop";
 
 export interface SceneImageCropLease {
   update(crop: ImageCropV3): void;
@@ -31,7 +31,9 @@ export class SceneImageCropController {
     resource: Pick<ImageResourceV3, "width" | "height">,
     onCamera: (camera: SceneCamera) => void,
   ): SceneImageCropLease => {
-    if (this.#released) throw new Error("The scene has been disposed.");
+    if (this.#released) {
+      throw new Error("The scene has been disposed.");
+    }
     this.dispose();
     const [dom, instrumentation, camera, content] = this.context();
     const full = applyImageCrop(image, {
@@ -66,9 +68,13 @@ export class SceneImageCropController {
     const active = {
       flush: () => {
         const original = content.mountedImageRoot(image.id);
-        if (original?.parentNode === dom.imageGroup && original !== anchor) original.after(root);
+        if (original?.parentNode === dom.imageGroup && original !== anchor) {
+          original.after(root);
+        }
         anchor = original;
-        if (draft === undefined || disposed) return;
+        if (draft === undefined || disposed) {
+          return;
+        }
         const crop = draft;
         draft = undefined;
         const x = full.x + (crop.x * full.width) / resource.width;
@@ -83,15 +89,22 @@ export class SceneImageCropController {
       },
       camera: onCamera,
       dispose: () => {
-        if (disposed) return;
+        if (disposed) {
+          return;
+        }
         disposed = true;
         draft = undefined;
         root.remove();
         suppression.remove();
         presentation.release();
-        if (before === null) dom.svg.removeAttribute("data-inkbook-image-crop");
-        else dom.svg.setAttribute("data-inkbook-image-crop", before);
-        if (this.#active === active) this.#active = undefined;
+        if (before === null) {
+          dom.svg.removeAttribute("data-inkbook-image-crop");
+        } else {
+          dom.svg.setAttribute("data-inkbook-image-crop", before);
+        }
+        if (this.#active === active) {
+          this.#active = undefined;
+        }
       },
     };
     this.#active = active;
@@ -104,7 +117,9 @@ export class SceneImageCropController {
     }
     return {
       update: (crop) => {
-        if (disposed) return;
+        if (disposed) {
+          return;
+        }
         draft = { ...crop };
         this.schedule();
       },

@@ -1,4 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
+import { compareStrings } from "./compare-strings.mjs";
 
 import { verifyEmbeddedPackageModules } from "./embedded-package-modules.mjs";
 
@@ -6,6 +7,12 @@ const parseJson = async (path) => JSON.parse(await readFile(path, "utf8"));
 const manifest = await parseJson("manifest.json");
 const packageManifest = await parseJson("package.json");
 const versions = await parseJson("versions.json");
+if (
+  packageManifest.dependencies?.moment !== undefined ||
+  packageManifest.optionalDependencies?.moment !== undefined
+) {
+  throw new Error("Moment must remain a development dependency.");
+}
 const semanticVersion = /^\d+\.\d+\.\d+$/u;
 
 if (!semanticVersion.test(manifest.version)) {
@@ -41,7 +48,7 @@ if (manifest.isDesktopOnly !== false) {
 }
 
 const expectedFiles = ["main.js", "manifest.json", "styles.css"];
-const actualFiles = (await readdir("dist")).sort();
+const actualFiles = (await readdir("dist")).toSorted(compareStrings);
 
 if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
   throw new Error(`dist must contain only ${expectedFiles.join(", ")}.`);
@@ -74,27 +81,12 @@ const [license, thirdPartyNotices] = await Promise.all([
   readFile("THIRD-PARTY-NOTICES.txt", "utf8"),
 ]);
 const normalizedNotices = normalizeLicense(thirdPartyNotices);
-for (const dependency of ["react", "react-dom", "scheduler"]) {
-  const dependencyLicense = normalizeLicense(
-    await readFile(`node_modules/${dependency}/LICENSE`, "utf8"),
-  );
-  if (!normalizedNotices.includes(dependencyLicense)) {
-    throw new Error(
-      `THIRD-PARTY-NOTICES.txt must contain the complete ${dependency} license notice.`,
-    );
-  }
-}
-for (const dependency of ["motion", "framer-motion", "motion-dom", "motion-utils"]) {
-  const dependencyLicense = normalizeLicense(
-    await readFile(`node_modules/${dependency}/LICENSE.md`, "utf8"),
-  );
-  if (!normalizedNotices.includes(dependencyLicense)) {
-    throw new Error(
-      `THIRD-PARTY-NOTICES.txt must contain the complete ${dependency} license notice.`,
-    );
-  }
-}
-for (const [dependency, file] of [
+const notices = [
+  ...["react", "react-dom", "scheduler"].map((name) => [name, `node_modules/${name}/LICENSE`]),
+  ...["motion", "framer-motion", "motion-dom", "motion-utils"].map((name) => [
+    name,
+    `node_modules/${name}/LICENSE.md`,
+  ]),
   ["brotli-dec-wasm", "node_modules/brotli-dec-wasm/LICENSE-MIT.txt"],
   ["brotli-dec-wasm Rust runtime", "src/persistence/fonts/assets/brotli-runtime-licenses.txt"],
   ["MathJax and NewCM", "node_modules/@mathjax/src/LICENSE"],
@@ -102,13 +94,16 @@ for (const [dependency, file] of [
   ["Source Serif 4", "src/persistence/fonts/assets/source-serif-OFL.txt"],
   ["Caveat", "src/persistence/fonts/assets/caveat-OFL.txt"],
   ["JetBrains Mono", "src/persistence/fonts/assets/jetbrains-mono-OFL.txt"],
-]) {
-  if (!normalizedNotices.includes(normalizeLicense(await readFile(file, "utf8")))) {
-    throw new Error(
-      `THIRD-PARTY-NOTICES.txt must contain the complete ${dependency} license notice.`,
-    );
-  }
-}
+];
+await Promise.all(
+  notices.map(async ([dependency, file]) => {
+    if (!normalizedNotices.includes(normalizeLicense(await readFile(file, "utf8")))) {
+      throw new Error(
+        `THIRD-PARTY-NOTICES.txt must contain the complete ${dependency} license notice.`,
+      );
+    }
+  }),
+);
 if (!outputMain.startsWith(`/*!\n${license.trim()}\n\n${thirdPartyNotices.trim()}\n*/\n`)) {
   throw new Error("dist/main.js must retain the complete license and third-party notices banner.");
 }

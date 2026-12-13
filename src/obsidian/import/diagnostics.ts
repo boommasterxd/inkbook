@@ -29,8 +29,12 @@ export function validImportDiagnostics(value: unknown, count: number): boolean {
     (Array.isArray(value) &&
       value.length <= count &&
       value.every((item: unknown) => {
-        if (item === null) return true;
-        if (typeof item !== "object" || !("code" in item)) return false;
+        if (item === null) {
+          return true;
+        }
+        if (typeof item !== "object" || !("code" in item)) {
+          return false;
+        }
         return (
           typeof item.code === "string" &&
           IMPORT_DIAGNOSTIC_CODES.some((code) => code === item.code) &&
@@ -45,9 +49,13 @@ export function recordImportIssue(
   diagnostic: ImportDiagnostic,
   deduplicate = true,
 ): void {
-  if (deduplicate && journal.issues.includes(message)) return;
+  if (deduplicate && journal.issues.includes(message)) {
+    return;
+  }
   journal.issueDetails ??= [];
-  while (journal.issueDetails.length < journal.issues.length) journal.issueDetails.push(null);
+  while (journal.issueDetails.length < journal.issues.length) {
+    journal.issueDetails.push(null);
+  }
   journal.issueDetails.push(diagnostic);
   journal.issues.push(message);
 }
@@ -58,12 +66,17 @@ export function filterImportIssues(
   let count = 0;
   for (let index = 0; index < journal.issues.length; index += 1) {
     const issue = journal.issues[index]!;
-    if (!keep(issue)) continue;
+    if (!keep(issue)) {
+      continue;
+    }
     journal.issues[count] = issue;
-    if (journal.issueDetails !== undefined)
+    if (journal.issueDetails !== undefined) {
       journal.issueDetails[count] = journal.issueDetails[index] ?? null;
+    }
     count += 1;
   }
   journal.issues.length = count;
-  if (journal.issueDetails !== undefined) journal.issueDetails.length = count;
+  if (journal.issueDetails !== undefined) {
+    journal.issueDetails.length = count;
+  }
 }

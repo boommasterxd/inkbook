@@ -1,14 +1,14 @@
+import type { InkElementV1, StrokeElementV1 } from "../../schema/public";
 import {
   captureRuntimeElementHeader,
   captureRuntimeTextElementSteps,
   copyStrokeSamplesToImmutableJsonSteps,
   preparedInsertionHeader,
 } from "../../elements/runtime-element-copy";
-import { calculateElementBoundsSteps } from "../../geometry/bounds";
 import type { Bounds } from "../../geometry/primitives";
-import { validateInkElementV1Steps } from "../../schema/element-validation";
-import type { InkElementV1, StrokeElementV1 } from "../../schema/public";
+import { calculateElementBoundsSteps } from "../../geometry/bounds";
 import { takeImmutableElementOwnershipSteps } from "../records/immutability";
+import { validateInkElementV1Steps } from "../../schema/element-validation";
 
 const boundsByElement = new WeakMap<object, Readonly<Bounds>>();
 
@@ -18,11 +18,18 @@ export function preparedInsertionBounds(element: object): Readonly<Bounds> | und
 
 /** Synchronous canvas creation accepts JSON strokes. Worker decoding owns typed buffer input. */
 export function prepareStrokeInsertion(stroke: StrokeElementV1): StrokeElementV1 {
-  if (boundsByElement.has(stroke)) return stroke;
+  if (boundsByElement.has(stroke)) {
+    return stroke;
+  }
   const steps = prepareInsertionElementSteps(stroke, "json-stroke");
   let step = steps.next();
-  while (!step.done) step = steps.next();
-  return step.value as StrokeElementV1;
+  while (!step.done) {
+    step = steps.next();
+  }
+  if (step.value.kind !== "stroke") {
+    throw new TypeError("Stroke preparation must produce a stroke.");
+  }
+  return step.value;
 }
 
 /** Validation and bounds belong to the same privately staged, immutable JSON element. */
@@ -30,28 +37,35 @@ export function* prepareInsertionElementSteps(
   element: InkElementV1,
   input: "runtime" | "json-stroke" = "runtime",
 ): Generator<boolean | void, InkElementV1> {
-  if (boundsByElement.has(element)) return element;
+  if (boundsByElement.has(element)) {
+    return element;
+  }
   const header =
     preparedInsertionHeader(element) ??
     (element.kind === "text"
       ? yield* captureRuntimeTextElementSteps(element)
       : captureRuntimeElementHeader(element));
-  const points = Object.getOwnPropertyDescriptor(element, "points");
-  if (input === "json-stroke" && (header.kind !== "stroke" || !Array.isArray(points?.value))) {
+  const descriptor = Object.getOwnPropertyDescriptor(element, "points");
+  const samples: unknown = descriptor?.value;
+  if (input === "json-stroke" && (header.kind !== "stroke" || !Array.isArray(samples))) {
     throw new RangeError("Stroke creation requires JSON samples.");
   }
   if (
     header.kind === "stroke" &&
-    (points === undefined || !("value" in points) || !points.enumerable)
-  )
+    (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable)
+  ) {
     throw new TypeError("Stroke samples must be an own data property.");
-  const staged = (header.kind === "stroke"
-    ? { ...header, points: yield* copyStrokeSamplesToImmutableJsonSteps(points!.value as number[]) }
-    : header) as unknown as InkElementV1;
+  }
+  const staged =
+    header.kind === "stroke"
+      ? { ...header, points: yield* copyStrokeSamplesToImmutableJsonSteps(samples) }
+      : header;
   const validation = yield* validateInkElementV1Steps(staged, {}, 2048, 256);
-  if (!validation.ok) throw new RangeError(`Invalid insertion element: ${validation.error.code}`);
-  const bounds = Object.freeze(yield* calculateElementBoundsSteps(staged));
-  const immutable = (yield* takeImmutableElementOwnershipSteps(staged)) as InkElementV1;
+  if (!validation.ok) {
+    throw new RangeError(`Invalid insertion element: ${validation.error.code}`);
+  }
+  const bounds = Object.freeze(yield* calculateElementBoundsSteps(validation.value));
+  const immutable = yield* takeImmutableElementOwnershipSteps(validation.value);
   boundsByElement.set(immutable, bounds);
   return immutable;
 }

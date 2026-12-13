@@ -1,5 +1,12 @@
+import { type ForwardedRef, type ReactNode, forwardRef, useImperativeHandle } from "react";
+import { STANDARD_EASING } from "../../rendering/motion/transitions";
 import { motion } from "motion/react";
-import { forwardRef, useImperativeHandle, type ForwardedRef, type ReactNode } from "react";
+
+export function settingsLayoutTransition(duration: number) {
+  return { duration, ease: STANDARD_EASING };
+}
+
+export const NO_SETTINGS_TRANSITION = settingsLayoutTransition(0);
 
 export interface SettingsMotionBoundary {
   readonly element: HTMLElement;
@@ -37,7 +44,9 @@ export function settingsMotionBoundaries(
   collect(previous);
   let nextKey = Math.max(-1, ...[...originals.values()].map((boundary) => boundary.key)) + 1;
   const elements = [...container.querySelectorAll<HTMLElement>(selector)];
-  if (container.matches(selector)) elements.unshift(container);
+  if (container.matches(selector)) {
+    elements.unshift(container);
+  }
   for (const element of elements) {
     const original = originals.get(element);
     const boundary: SettingsMotionBoundary = {

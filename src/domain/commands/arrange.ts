@@ -32,9 +32,13 @@ function* moveAdjacentSteps<T>(
       selection[neighbor] = true;
     }
     index += direction;
-    if (++steps % stepsPerChunk === 0) yield;
+    if (++steps % stepsPerChunk === 0) {
+      yield;
+    }
   }
-  if (steps % stepsPerChunk !== 0) yield;
+  if (steps % stepsPerChunk !== 0) {
+    yield;
+  }
   return elements;
 }
 
@@ -49,9 +53,13 @@ function* partitionSteps<T>(
   for (let index = 0; index < band.elements.length; index += 1) {
     const target = band.selection[index] === true ? selectedIndex++ : unselectedIndex++;
     arranged[target] = band.elements[index]!;
-    if ((index + 1) % stepsPerChunk === 0) yield;
+    if ((index + 1) % stepsPerChunk === 0) {
+      yield;
+    }
   }
-  if (band.elements.length % stepsPerChunk !== 0) yield;
+  if (band.elements.length % stepsPerChunk !== 0) {
+    yield;
+  }
   return arranged;
 }
 
@@ -71,17 +79,27 @@ export function* arrangeRenderBandSteps<T>(
     const isSelected = selected(element);
     band.elements.push(element);
     band.selection.push(isSelected);
-    if (isSelected) band.selectedCount += 1;
-    if ((index + 1) % stepsPerChunk === 0) yield;
+    if (isSelected) {
+      band.selectedCount += 1;
+    }
+    if ((index + 1) % stepsPerChunk === 0) {
+      yield;
+    }
   }
-  if (elements.length % stepsPerChunk !== 0) yield;
+  if (elements.length % stepsPerChunk !== 0) {
+    yield;
+  }
   const adjacent = action === "bring-forward" || action === "send-backward";
   const arranged = adjacent
     ? yield* moveAdjacentSteps(band, action === "bring-forward", stepsPerChunk)
     : yield* partitionSteps(band, action === "bring-to-front", stepsPerChunk);
   for (let index = 0; index < elements.length; index += 1) {
-    if (elements[index] !== arranged[index]) return { elements: arranged, changed: true };
-    if ((index + 1) % stepsPerChunk === 0) yield;
+    if (elements[index] !== arranged[index]) {
+      return { elements: arranged, changed: true };
+    }
+    if ((index + 1) % stepsPerChunk === 0) {
+      yield;
+    }
   }
   return { elements, changed: false };
 }

@@ -26,6 +26,8 @@ interface SelectionReplacementSliceScheduler {
 const EXACT_PREVIEW_ELEMENT_LIMIT = 256;
 const EXACT_PREVIEW_WORK_LIMIT = 16_384;
 const EXACT_STROKE_PREVIEW_POINT_LIMIT = 256;
+const SYNCHRONOUS_SELECTION_LIMIT = 1_000;
+const SYNCHRONOUS_SELECTION_WORK_LIMIT = 16_384;
 
 /** Linear replacements consume one geometry-work unit each, without stroke samples. */
 export function exceedsExactLinearPreviewWork(elementCount: number): boolean {
@@ -37,8 +39,12 @@ export function exceedsExactPreviewWork(
   planner: SelectionReplacementPlanner,
   options: ReplacementWorkOptions = {},
 ): boolean {
-  if (hasLongStroke(elements)) return true;
-  if (elements.some((element) => element.kind === "text")) return true;
+  if (hasLongStroke(elements)) {
+    return true;
+  }
+  if (elements.some((element) => element.kind === "text")) {
+    return true;
+  }
   return exceedsReplacementWork(
     elements,
     planner,
@@ -61,6 +67,20 @@ export interface ReplacementWorkOptions {
   readonly hasLinearConnectionTarget?: boolean;
 }
 
+export function exceedsSynchronousReplacementWork(
+  elements: readonly InkElementV1[],
+  planner: SelectionReplacementPlanner,
+  options: ReplacementWorkOptions,
+): boolean {
+  return exceedsReplacementWork(
+    elements,
+    planner,
+    SYNCHRONOUS_SELECTION_LIMIT,
+    SYNCHRONOUS_SELECTION_WORK_LIMIT,
+    options,
+  );
+}
+
 export function exceedsReplacementWork(
   elements: readonly InkElementV1[],
   planner: SelectionReplacementPlanner,
@@ -68,20 +88,29 @@ export function exceedsReplacementWork(
   workLimit: number,
   options: ReplacementWorkOptions = {},
 ): boolean {
-  if (elements.length > elementLimit) return true;
-  if (options.countStrokeSamples !== false && elements.some((element) => element.kind === "text"))
+  if (elements.length > elementLimit) {
     return true;
+  }
+  if (options.countStrokeSamples !== false && elements.some((element) => element.kind === "text")) {
+    return true;
+  }
   // A linear target may reach the complete connection graph even without dependents.
-  if (options.hasLinearConnectionTarget || hasLinearConnectionDependencies(elements)) return true;
+  if (options.hasLinearConnectionTarget || hasLinearConnectionDependencies(elements)) {
+    return true;
+  }
   let work = 0;
   for (const element of elements) {
     work +=
       element.kind === "stroke" && options.countStrokeSamples !== false
         ? element.points.length / 3
         : 1;
-    if (work > workLimit) return true;
+    if (work > workLimit) {
+      return true;
+    }
   }
-  if (options.includeReverseDependencies === false) return false;
+  if (options.includeReverseDependencies === false) {
+    return false;
+  }
   const dependencyLimit = Math.min(elementLimit - elements.length, workLimit - work);
   const targetIds = elements.map(({ id }) => id);
   return planner.countReverseDependencies(targetIds, dependencyLimit) > dependencyLimit;

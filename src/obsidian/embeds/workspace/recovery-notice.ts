@@ -1,19 +1,19 @@
-import { bindElementLanguage } from "../../../rendering/localization/element-language";
-import { Localization } from "../../../domain/localization";
-import type { App } from "obsidian";
-
-import type { MotionPreference } from "../../../rendering/motion/transitions";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-
-import { InkbookModal } from "../../dialogs/inkbook-modal";
-
-import { feedbackContent, type InkbookFeedbackCode } from "../../feedback/feedback-catalog";
+import { type InkbookFeedbackCode, feedbackContent } from "../../feedback/feedback-catalog";
 import {
-  createFeedbackIconButton,
   bindFeedbackLocalization,
+  createFeedbackIconButton,
   createFeedbackSurface,
   setFeedbackPending,
 } from "../../feedback/feedback-surface";
+import type { App } from "obsidian";
+
+import { InkbookModal } from "../../dialogs/inkbook-modal";
+import { Localization } from "../../../domain/localization";
+
+import type { MotionPreference } from "../../../rendering/motion/transitions";
+
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { bindElementLanguage } from "../../../rendering/localization/element-language";
 import { mountWindowFeedback } from "../../feedback/window-feedback-host";
 
 export interface HeadlessRecoveryActions {
@@ -170,30 +170,43 @@ class HeadlessRecoveryModal extends InkbookModal {
   }
 
   #retry(): void {
-    if (this.closed || this.closing || this.#pending) return;
+    if (this.closed || this.closing || this.#pending) {
+      return;
+    }
     this.#setPending(true);
     try {
-      if (this.#actions.retry()) this.close();
-      else this.#setPending(false);
+      if (this.#actions.retry()) {
+        this.close();
+      } else {
+        this.#setPending(false);
+      }
     } catch {
       this.#setPending(false);
     }
   }
 
   async #runAction(action: () => Promise<boolean>): Promise<void> {
-    if (this.closed || this.closing || this.#pending) return;
+    if (this.closed || this.closing || this.#pending) {
+      return;
+    }
     this.#setPending(true);
     try {
       if (await action()) {
-        if (!this.closed) this.close();
-      } else this.#setPending(false);
+        if (!this.closed) {
+          this.close();
+        }
+      } else {
+        this.#setPending(false);
+      }
     } catch {
       this.#setPending(false);
     }
   }
 
   #setPending(pending: boolean): void {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
     this.#pending = pending;
     setFeedbackPending(this.contentEl, pending);
   }
@@ -225,7 +238,9 @@ function createAttachedPanel(
   let closed = false;
   return {
     close: () => {
-      if (closed) return;
+      if (closed) {
+        return;
+      }
       closed = true;
       unmount();
       element.remove();

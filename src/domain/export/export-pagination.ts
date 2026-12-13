@@ -1,9 +1,9 @@
-import { FILE_SCHEMA_LIMITS } from "../schema/public";
 import {
+  type CutEvent,
   EXPORT_CUT_PREPARATION_CHUNK_SIZE,
   ExportCutIndex,
-  type CutEvent,
 } from "./export-cut-index";
+import { FILE_SCHEMA_LIMITS } from "../schema/public";
 
 export interface ExportInterval {
   readonly minY: number;
@@ -41,10 +41,14 @@ export function chooseExportCut(prepared: PreparedExportCuts, options: ExportCut
     throw new RangeError("Export cut limits must be finite and make positive progress.");
   }
   const minimumY = start + minimum;
-  if (minimumY >= limit) return limit;
+  if (minimumY >= limit) {
+    return limit;
+  }
   const lower = Math.max(minimumY, limit - lookback);
   const regular = prepared.choose(lower, limit, start, clearance);
-  if (regular.crossings === 0 || lower === minimumY) return regular.y;
+  if (regular.crossings === 0 || lower === minimumY) {
+    return regular.y;
+  }
   const earlier = prepared.choose(minimumY, lower, start, clearance);
   return earlier.crossings === 0 ? earlier.y : regular.y;
 }
@@ -64,7 +68,9 @@ export function* prepareExportCutsSteps(
       if (!Number.isFinite(minY) || !Number.isFinite(maxY) || minY > maxY) {
         throw new RangeError("Export intervals require finite ordered bounds.");
       }
-      if (minY < maxY) endpoints.push({ y: minY, delta: 1 }, { y: maxY, delta: -1 });
+      if (minY < maxY) {
+        endpoints.push({ y: minY, delta: 1 }, { y: maxY, delta: -1 });
+      }
     }
     yield;
   }
@@ -92,7 +98,9 @@ function* sortEndpoints(endpoints: Endpoint[]): Generator<void, Endpoint[]> {
         }
       }
     }
-    if (operations > 0) yield;
+    if (operations > 0) {
+      yield;
+    }
     input = output;
   }
   return input;
@@ -103,14 +111,19 @@ function* collectEvents(endpoints: readonly Endpoint[]): Generator<void, CutEven
   let active = 0;
   let cursor = 0;
   while (cursor < endpoints.length) {
-    const y = endpoints[cursor]!.y;
+    const { y } = endpoints[cursor]!;
     let starts = 0;
     let ends = 0;
     while (cursor < endpoints.length && endpoints[cursor]!.y === y) {
-      if (endpoints[cursor]!.delta === 1) starts += 1;
-      else ends += 1;
+      if (endpoints[cursor]!.delta === 1) {
+        starts += 1;
+      } else {
+        ends += 1;
+      }
       cursor += 1;
-      if (cursor % EXPORT_CUT_PREPARATION_CHUNK_SIZE === 0) yield;
+      if (cursor % EXPORT_CUT_PREPARATION_CHUNK_SIZE === 0) {
+        yield;
+      }
     }
     const after = active - ends + starts;
     // A zero-width meeting of endpoints is not a clear horizontal strip of paper.
@@ -118,6 +131,8 @@ function* collectEvents(endpoints: readonly Endpoint[]): Generator<void, CutEven
     active = after;
     events.push({ y, at, after: active });
   }
-  if (cursor % EXPORT_CUT_PREPARATION_CHUNK_SIZE !== 0) yield;
+  if (cursor % EXPORT_CUT_PREPARATION_CHUNK_SIZE !== 0) {
+    yield;
+  }
   return events;
 }

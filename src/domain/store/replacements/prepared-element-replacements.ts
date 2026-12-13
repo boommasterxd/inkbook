@@ -1,18 +1,18 @@
-import type { InkElementV1 } from "../../schema/public";
-
-import type {
-  ElementReplacementPlan,
-  ElementReplacementSource,
-  PreparedReplacementState,
-} from "./replacement-types";
-import { planElementReplacement } from "./time-sliced-element-replacement";
-import { protectElementDelta } from "../records/element-lock";
 import type {
   ElementReplacementCommitResult,
   PreparedElementReplacement,
   PreparedElementReplacementResult,
   StoreSliceScheduler,
 } from "../types";
+import type {
+  ElementReplacementPlan,
+  ElementReplacementSource,
+  PreparedReplacementState,
+} from "./replacement-types";
+import type { InkElementV1 } from "../../schema/public";
+import { createPreparedElementReplacement } from "../types";
+import { planElementReplacement } from "./time-sliced-element-replacement";
+import { protectElementDelta } from "../records/element-lock";
 
 interface VersionedReplacementSource extends ElementReplacementSource {
   readonly mutationVersion: number;
@@ -41,9 +41,11 @@ export class PreparedElementReplacements {
     replacements: readonly InkElementV1[],
     scheduler: StoreSliceScheduler,
   ): Promise<PreparedElementReplacementResult> {
-    if (replacements.length === 0) return { status: "noop", token: null };
+    if (replacements.length === 0) {
+      return { status: "noop", token: null };
+    }
     const source = this.#source();
-    const mutationVersion = source.mutationVersion;
+    const { mutationVersion } = source;
     const isCancelled = () =>
       this.#readVersion() !== mutationVersion || (scheduler.isCancelled?.() ?? false);
     const plan = await planElementReplacement(source, replacements, {
@@ -55,10 +57,13 @@ export class PreparedElementReplacements {
     if (plan === "cancelled" || this.#readVersion() !== mutationVersion) {
       return { status: "cancelled", token: null };
     }
-    if (plan === null) return { status: "noop", token: null };
-    if (!(await protectElementDelta(plan.delta, { ...scheduler, isCancelled })))
+    if (plan === null) {
+      return { status: "noop", token: null };
+    }
+    if (!(await protectElementDelta(plan.delta, { ...scheduler, isCancelled }))) {
       return { status: "cancelled", token: null };
-    const token = Object.freeze({}) as PreparedElementReplacement;
+    }
+    const token = createPreparedElementReplacement();
     this.#prepared.set(token, { isCancelled, mutationVersion, plan });
     this.#onPrepared(plan);
     return { status: "prepared", token, historyPayloadBytes: plan.history.payloadBytes };

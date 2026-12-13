@@ -1,37 +1,40 @@
 import { MAX_TEXT_SOURCE_LENGTH, type TextStyleV2 } from "../schema/public";
-import { textBlockSourcesSteps, type TextBlockSource } from "./markdown-blocks";
-import { parseTextInlineSteps, type TextInlineResult } from "./markdown-inline";
-import { textBlockBaseStyle } from "./text-layout-style";
-import { textStyleSegmentsSteps, type TextStyleSegment } from "./text-style-segments";
+import { type TextBlockSource, textBlockSourcesSteps } from "./markdown-blocks";
+import { type TextInlineResult, parseTextInlineSteps } from "./markdown-inline";
 import type {
   TextInlineToken,
+  TextMarkSpan,
   TextMarkdownBlock,
   TextMarkdownDocument,
   TextMarkdownRun,
-  TextMarkSpan,
   TextParseOptions,
 } from "./text-types";
+import { type TextStyleSegment, textStyleSegmentsSteps } from "./text-style-segments";
+import { textBlockBaseStyle } from "./text-layout-style";
 
 /** The consumer drives admission through WorkScheduler; this generator schedules no work. */
 export function* parseTextMarkdownSteps(
   source: string,
   options: TextParseOptions,
 ): Generator<void, TextMarkdownDocument> {
-  if (source.length > MAX_TEXT_SOURCE_LENGTH)
+  if (source.length > MAX_TEXT_SOURCE_LENGTH) {
     throw new RangeError("Text source capacity exceeded.");
+  }
   const blocks = yield* textBlockSourcesSteps(source);
   const segments = yield* textStyleSegmentsSteps(options.ranges ?? [], source.length);
   const result: TextMarkdownBlock[] = [];
   const spans: TextMarkSpan[] = [];
-  const paragraphs = [...(options.paragraphs ?? [])].sort((a, b) => a.start - b.start);
+  const paragraphs = [...(options.paragraphs ?? [])];
+  paragraphs.sort((a, b) => a.start - b.start);
   let paragraphIndex = -1;
   let segmentIndex = 0;
   for (const block of blocks) {
     while (
       paragraphIndex + 1 < paragraphs.length &&
       paragraphs[paragraphIndex + 1]!.start <= block.start
-    )
+    ) {
       paragraphIndex += 1;
+    }
     const alignment = paragraphs[paragraphIndex]?.alignment ?? "left";
     let alignmentEnd = paragraphIndex + 1;
     while (alignmentEnd < paragraphs.length && paragraphs[alignmentEnd]!.start <= block.end) {
@@ -40,17 +43,23 @@ export function* parseTextMarkdownSteps(
     }
     const sourceAlignments = paragraphs.slice(paragraphIndex + 1, alignmentEnd);
     const parsed = yield* blockInlineSteps(source, block);
-    const blockSpans = [...parsed.spans].sort((a, b) => a.start - b.start || b.end - a.end);
-    for (const span of blockSpans) spans.push(span);
+    const blockSpans = [...parsed.spans];
+    blockSpans.sort((a, b) => a.start - b.start || b.end - a.end);
+    for (const span of blockSpans) {
+      spans.push(span);
+    }
     const runs: TextMarkdownRun[] = [];
     const base = textBlockBaseStyle(options.style, block.kind === "heading");
     const headerEnd = block.table?.rows[0]?.end ?? -1;
     for (const token of parsed.tokens) {
-      while (segmentIndex + 1 < segments.length && segments[segmentIndex]!.end <= token.start)
+      while (segmentIndex + 1 < segments.length && segments[segmentIndex]!.end <= token.start) {
         segmentIndex += 1;
+      }
       const inherited = token.start < headerEnd ? { ...base, bold: true } : base;
       const styled = yield* styledRuns(token, segments, segmentIndex, inherited);
-      for (const run of styled) runs.push(run);
+      for (const run of styled) {
+        runs.push(run);
+      }
       yield;
     }
     result.push({
@@ -69,7 +78,7 @@ function* blockInlineSteps(
   source: string,
   block: TextBlockSource,
 ): Generator<void, TextInlineResult> {
-  if (block.kind === "math")
+  if (block.kind === "math") {
     return {
       spans: [],
       tokens: [
@@ -85,8 +94,10 @@ function* blockInlineSteps(
         },
       ],
     };
-  if (!block.table)
+  }
+  if (!block.table) {
     return yield* parseTextInlineSteps(source, block.contentStart, block.contentEnd);
+  }
   const tokens: TextInlineToken[] = [];
   const spans: TextMarkSpan[] = [];
   for (const row of block.table.rows) {
@@ -118,9 +129,10 @@ function* styledRuns(
     strikethrough: base.strikethrough || token.marks.includes("strikethrough"),
   };
   const result: TextMarkdownRun[] = [];
-  let contentStart = token.contentStart;
-  while (segmentIndex + 1 < segments.length && segments[segmentIndex]!.end <= contentStart)
+  let { contentStart } = token;
+  while (segmentIndex + 1 < segments.length && segments[segmentIndex]!.end <= contentStart) {
     segmentIndex += 1;
+  }
   do {
     const segment = segments[segmentIndex];
     const contentEnd =

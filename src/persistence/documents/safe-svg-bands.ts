@@ -1,6 +1,6 @@
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
+import { type SvgTotals, accountPath, isBandGroup, validPressureGroup } from "./safe-svg-totals";
 import { parseOpeningTag, skipWhitespace } from "./svg-tag";
-import { accountPath, isBandGroup, validPressureGroup, type SvgTotals } from "./safe-svg-totals";
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
 import { validatePathAttributesSteps } from "./safe-svg-paths";
 import { validateTextElementSteps } from "./safe-svg-text";
 
@@ -22,21 +22,27 @@ export function* parsePathGroupSteps(
 > {
   const { id, totals, pathsPerStep } = context;
   const group = parseOpeningTag(input, start);
-  if (!isBandGroup(group, id)) return null;
+  if (!isBandGroup(group, id)) {
+    return null;
+  }
   const contentStart = group!.next;
   let cursor = skipWhitespace(input, contentStart);
   let pathsSinceStep = 0;
   let pressurePaths: number | null = null;
   while (pressurePaths !== null || !input.startsWith("</g>", cursor)) {
     if (input.startsWith("</g>", cursor)) {
-      if (pressurePaths === 0) return null;
+      if (pressurePaths === 0) {
+        return null;
+      }
       pressurePaths = null;
       cursor = skipWhitespace(input, cursor + 4);
       continue;
     }
     const path = parseOpeningTag(input, cursor);
     if (path?.name === "g") {
-      if (!validPressureGroup(path, id, pressurePaths, totals)) return null;
+      if (!validPressureGroup(path, id, pressurePaths, totals)) {
+        return null;
+      }
       pressurePaths = 0;
       cursor = skipWhitespace(input, path.next);
       continue;
@@ -48,17 +54,25 @@ export function* parsePathGroupSteps(
       { ...context, pressurePaths },
       deadlineExceeded,
     );
-    if (paint === null) return null;
+    if (paint === null) {
+      return null;
+    }
     cursor = skipWhitespace(input, paint.next);
-    if (paint.text) continue;
-    if (pressurePaths !== null && ++pressurePaths > 1) return null;
+    if (paint.text) {
+      continue;
+    }
+    if (pressurePaths !== null && ++pressurePaths > 1) {
+      return null;
+    }
     pathsSinceStep += 1;
     if (pathsSinceStep === pathsPerStep) {
       pathsSinceStep = 0;
       yield;
     }
   }
-  if (pathsSinceStep > 0) yield;
+  if (pathsSinceStep > 0) {
+    yield;
+  }
   return { next: cursor + 4, range: { end: cursor, start: contentStart } };
 }
 
@@ -82,7 +96,9 @@ function* parseSinglePathSteps(
   deadlineExceeded?: () => boolean,
   version = 1,
 ): Generator<void, number | null> {
-  if (path === null || path.name !== "path" || !path.selfClosing) return null;
+  if (path === null || path.name !== "path" || !path.selfClosing) {
+    return null;
+  }
   const commands = yield* validatePathAttributesSteps(
     path.attributes,
     deadlineExceeded,
@@ -100,8 +116,9 @@ function* parseBandTextSteps(
   context: { id: string; pressurePaths: number | null; totals: SvgTotals },
 ): Generator<void, number | null> {
   const { id, pressurePaths, totals } = context;
-  if (id !== "inkbook-content" || pressurePaths !== null || totals.textElements === undefined)
+  if (id !== "inkbook-content" || pressurePaths !== null || totals.textElements === undefined) {
     return null;
+  }
   const next = yield* validateTextElementSteps(input, cursor, {
     open: () => undefined,
     close: () => undefined,

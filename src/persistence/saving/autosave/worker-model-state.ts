@@ -1,7 +1,7 @@
-import type { InkElementV1, InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
-import { CoalescedExportTarget, type CoalescedExportPlan } from "../../worker/coalesced-export";
 import type { AutosaveDelta, AutosaveDocumentSource } from "./types";
-import { createExportRequest, type ExportDispatchIdentity } from "./export-request";
+import { type CoalescedExportPlan, CoalescedExportTarget } from "../../worker/coalesced-export";
+import { type ExportDispatchIdentity, createExportRequest } from "./export-request";
+import type { InkElementV1, InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
 
 export class AutosaveWorkerModelState {
   #modelRevision: number;
@@ -32,7 +32,9 @@ export class AutosaveWorkerModelState {
     document: AutosaveDocumentSource,
   ): CoalescedExportPlan<InkElementV1, PageV1, InkSnapshotV1> | null {
     const pending = this.#pending;
-    if (pending === null) return null;
+    if (pending === null) {
+      return null;
+    }
     this.#pending = null;
     return pending.materialize({
       orderByBand: (band) => document.orderByBand(band)[band],
@@ -64,7 +66,9 @@ export class AutosaveWorkerModelState {
 
   public acknowledgeSynchronization(modelRevision: number): void {
     this.#modelRevision = modelRevision;
-    if (this.#pending !== null) return;
+    if (this.#pending !== null) {
+      return;
+    }
     this.#pending = new CoalescedExportTarget(modelRevision, ({ id }) => id);
     this.#pending.record({ modelRevision });
   }

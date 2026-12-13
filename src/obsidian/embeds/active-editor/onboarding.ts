@@ -1,8 +1,8 @@
-import type { InkbookEditorChromeProps } from "../../../rendering/ui/editor-chrome-types";
 import type { ActiveEditorControllerOptions } from "./controller-types";
+import type { BrowserScrollElement } from "../../scrolling/index";
+import type { InkbookEditorChromeProps } from "../../../rendering/ui/editor-chrome-types";
 import { OnboardingTour } from "./onboarding-tour";
 import type { ToolbarState } from "../../../rendering/ui/toolbar-types";
-import type { BrowserScrollElement } from "../../scrolling/index";
 
 type OnboardingOptions = Pick<
   ActiveEditorControllerOptions,
@@ -55,8 +55,12 @@ export class ActiveEditorOnboarding {
       ...(options.keymap === undefined ? {} : { keymap: options.keymap }),
     });
     this.#unsubscribeContent = options.model.store.subscribe(() => {
-      if (!this.#enabled || options.model.store.size === 0) return;
-      if (this.#visible) this.#dismiss();
+      if (!this.#enabled || options.model.store.size === 0) {
+        return;
+      }
+      if (this.#visible) {
+        this.#dismiss();
+      }
       this.#tour.close(false);
     });
   }
@@ -84,8 +88,9 @@ export class ActiveEditorOnboarding {
       this.#options.model.store.size > 0 ||
       this.#offered ||
       !this.#options.onboardingPreference?.claimInvitation()
-    )
+    ) {
       return;
+    }
     this.#offered = true;
     this.#visible = true;
     this.#tour.showInvitation(true);
@@ -93,7 +98,9 @@ export class ActiveEditorOnboarding {
   }
 
   public readonly open = (): void => {
-    if (!this.available) return;
+    if (!this.available) {
+      return;
+    }
     this.#tour.open(
       this.#root.querySelector<HTMLElement>('[data-inkbook-action="overflow"]') ?? undefined,
     );
@@ -124,7 +131,9 @@ export class ActiveEditorOnboarding {
   }
 
   #rememberInvitation(): void {
-    if (this.#dismissed) return;
+    if (this.#dismissed) {
+      return;
+    }
     try {
       this.#options.onboardingPreference?.dismiss();
       this.#dismissed = true;

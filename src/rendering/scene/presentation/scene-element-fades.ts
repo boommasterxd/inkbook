@@ -1,21 +1,22 @@
 import {
-  setMountedElementFade,
-  setMountedElementMotion,
-  type MountedSceneElement,
-} from "../content/mounted-element";
-import type { Bounds } from "../../../domain/geometry/primitives";
-import { intersects } from "../visibility/visibility-bounds";
-import type { PendingElementFade as PendingFade } from "./scene-motion-types";
-import { SceneImageFades } from "./scene-image-fades";
-import {
+  type ElementFadeDirection,
   elementFadePresentation,
   elementFadeTarget,
   elementFadeTargetCount,
   hideElementFadeRoots,
   setElementFadeNode,
   showElementFadeRoots,
-  type ElementFadeDirection,
 } from "./element-fade-style";
+import {
+  type MountedSceneElement,
+  setMountedElementFade,
+  setMountedElementMotion,
+} from "../content/mounted-element";
+import type { Bounds } from "../../../domain/geometry/primitives";
+import { FadeMembership } from "./fade-membership";
+import type { PendingElementFade as PendingFade } from "./scene-motion-types";
+import { SceneImageFades } from "./scene-image-fades";
+import { intersects } from "../visibility/visibility-bounds";
 
 const FADE_NODES_PER_FRAME = 128;
 
@@ -41,18 +42,7 @@ export class SceneElementFades {
   #settlingExits: MapIterator<[string, PendingFade]> | undefined;
   readonly #entrances = new Map<string, PendingFade>();
   readonly #entranceFinishes = new Map<string, EntranceFinish>();
-  readonly #memberships = new Map<
-    string,
-    { direction: ElementFadeDirection; generation: number }
-  >();
-  readonly #generations = new Map<number, number>();
-  readonly #styledGenerations = new Map<
-    string,
-    { targets: Array<number | undefined>; count: number }
-  >();
-  #styledGenerationCount = 0;
-  #generation = 0;
-  #interruptedThrough = -1;
+  readonly #membership: FadeMembership;
   #prune:
     { ids: MapIterator<[string, PendingFade]>; contains: (id: string) => boolean } | undefined;
   #remaining = FADE_NODES_PER_FRAME;
@@ -62,14 +52,18 @@ export class SceneElementFades {
   public constructor(
     private readonly mounted: ReadonlyMap<string, MountedSceneElement>,
     private readonly onReadinessChanged?: (id: string, finish: number) => void,
-    private readonly membershipGate?: (generation: number, interrupted: boolean) => void,
-  ) {}
+    membershipGate?: (generation: number, interrupted: boolean) => void,
+  ) {
+    this.#membership = new FadeMembership(membershipGate);
+  }
 
   public setViewport(bounds: Bounds | undefined): void {
     this.#viewport = bounds;
   }
   public setReducedMotion(reduced: boolean): void {
-    if (this.#reducedMotion === reduced) return;
+    if (this.#reducedMotion === reduced) {
+      return;
+    }
     this.#reducedMotion = reduced;
     if (reduced) {
       this.#reducedThrough = this.#exitVersion;
@@ -83,20 +77,22 @@ export class SceneElementFades {
         this.#finishes.delete(id);
         this.#entrances.delete(id);
         this.#entranceFinishes.delete(id);
-        this.releaseMembership(id);
+        this.#membership.releaseMembership(id);
         this.onReadinessChanged?.(id, 0);
         const entry = this.mounted.get(id);
         if (entry !== undefined) {
           showElementFadeRoots(entry);
-          if (entry.fadeActive) setMountedElementFade(entry, null);
+          if (entry.fadeActive) {
+            setMountedElementFade(entry, null);
+          }
         }
-        this.releaseStyledGenerations(id);
+        this.#membership.releaseStyledGenerations(id);
       } else {
-        if (this.#memberships.get(id)?.direction === "enter") {
+        if (this.#membership.direction(id) === "enter") {
           this.deletePending(id);
           this.#entrances.delete(id);
           this.#entranceFinishes.delete(id);
-          this.releaseMembership(id);
+          this.#membership.releaseMembership(id);
         }
         if (!this.#pending.has(id) && !this.#finishes.has(id) && this.mounted.has(id)) {
           this.#pending.set(id, {
@@ -126,10 +122,9 @@ export class SceneElementFades {
     return (
       this.#images.memoryUsage() +
       (this.#pending.size + this.#entrances.size + this.#entranceFinishes.size) * 64 +
-      (this.#memberships.size + this.#finishes.size + this.#generations.size) * 48 +
+      this.#membership.memoryUsage() +
+      this.#finishes.size * 48 +
       this.#finishes.size * 64 + // Retained PendingFade records, including shared partial exits.
-      this.#styledGenerations.size * 40 +
-      this.#styledGenerationCount * 32 +
       this.#visibleMemberships.size * 32 +
       (this.#settlingExits === undefined ? 0 : 64) +
       (this.#prune === undefined ? 0 : 64)
@@ -145,29 +140,32 @@ export class SceneElementFades {
     this.#finishes.delete(id);
     this.#entrances.delete(id);
     this.#entranceFinishes.delete(id);
-    this.releaseMembership(id);
+    this.#membership.releaseMembership(id);
     this.#prune = undefined;
     const entry = this.mounted.get(id);
     const effectiveBounds = entry?.motionActive === true ? undefined : bounds;
-    if (entry !== undefined) setMountedElementMotion(entry, null);
-    if (entry === undefined && (direction === "exit" || durationMs === 0)) return;
+    if (entry !== undefined) {
+      setMountedElementMotion(entry, null);
+    }
+    if (entry === undefined && (direction === "exit" || durationMs === 0)) {
+      return;
+    }
     const visible = this.membershipVisible(effectiveBounds, entry);
     if (
       !visible &&
       direction === "enter" &&
       entry?.fadeActive !== true &&
-      !this.#styledGenerations.has(id)
+      !this.#membership.styled(id)
     ) {
       this.onReadinessChanged?.(id, 0);
       return;
     }
-    this.#memberships.set(id, { direction, generation: this.#generation });
-    this.#generations.set(this.#generation, (this.#generations.get(this.#generation) ?? 0) + 1);
+    const generation = this.#membership.retain(id, direction);
     const fade = {
       ...(effectiveBounds === undefined ? {} : { bounds: effectiveBounds }),
       durationMs: direction === "exit" || visible ? durationMs : 0,
       direction,
-      generation: this.#generation,
+      generation,
       index: 0,
     };
     if (entry === undefined) {
@@ -179,27 +177,28 @@ export class SceneElementFades {
   }
   public bindMounted(entry: MountedSceneElement): void {
     const fade = this.#entrances.get(entry.id);
-    if (fade === undefined) return;
-    this.#entrances.delete(entry.id);
-    if (!this.membershipVisible(fade.bounds, entry)) {
-      this.releaseMembership(entry.id);
+    if (fade === undefined) {
       return;
     }
-    if (!this.interrupted(entry.id))
+    this.#entrances.delete(entry.id);
+    if (!this.membershipVisible(fade.bounds, entry)) {
+      this.#membership.releaseMembership(entry.id);
+      return;
+    }
+    if (!this.#membership.interrupted(entry.id)) {
       hideElementFadeRoots(entry, fade.generation!, (index) =>
-        this.writeStyledGeneration(entry.id, index, fade.generation),
+        this.#membership.writeStyledGeneration(entry.id, index, fade.generation),
       );
+    }
     this.queueMembership(entry.id, fade, true);
   }
   public interruptMembership(): void {
-    if (!this.#generations.has(this.#generation)) return;
-    this.membershipGate?.(this.#generation, true);
-    this.#images.interrupt(this.#generation);
-    this.#interruptedThrough = this.#generation;
-    this.#generation += 1;
+    this.#membership.interrupt(this.#images);
   }
   public settleVisibility(contains: (id: string) => boolean): void {
-    if (this.#entrances.size > 0) this.#prune = { ids: this.#entrances.entries(), contains };
+    if (this.#entrances.size > 0) {
+      this.#prune = { ids: this.#entrances.entries(), contains };
+    }
   }
   public flush(deadline: number, now: () => number): boolean {
     this.settleExits(deadline, now);
@@ -212,16 +211,20 @@ export class SceneElementFades {
     return this.pending;
   }
   public isExitReady(id: string, now: number): boolean {
-    if (this.interrupted(id)) {
-      if (this.#memberships.get(id)?.direction === "exit") {
+    if (this.#membership.interrupted(id)) {
+      if (this.#membership.direction(id) === "exit") {
         this.deletePending(id);
         this.#finishes.delete(id);
       }
       return true;
     }
-    if (this.#pending.get(id)?.direction === "exit") return false;
+    if (this.#pending.get(id)?.direction === "exit") {
+      return false;
+    }
     const finish = this.#finishes.get(id)?.finish;
-    if (finish !== undefined && now < finish) return false;
+    if (finish !== undefined && now < finish) {
+      return false;
+    }
     this.#finishes.delete(id);
     return true;
   }
@@ -229,19 +232,24 @@ export class SceneElementFades {
     this.deletePending(id);
     this.#finishes.delete(id);
     this.#entranceFinishes.delete(id);
-    this.releaseMembership(id);
-    this.releaseStyledGenerations(id);
+    this.#membership.releaseMembership(id);
+    this.#membership.releaseStyledGenerations(id);
   }
   public readyAt(id: string): number {
-    if (this.interrupted(id)) return 0;
+    if (this.#membership.interrupted(id)) {
+      return 0;
+    }
     return this.#pending.get(id)?.direction === "exit"
       ? Infinity
       : (this.#finishes.get(id)?.finish ?? 0);
   }
   public release(): void {
     this.#images.release();
-    for (const entry of this.mounted.values())
-      if (entry.fadeActive) setMountedElementFade(entry, null);
+    for (const entry of this.mounted.values()) {
+      if (entry.fadeActive) {
+        setMountedElementFade(entry, null);
+      }
+    }
     this.#pending.clear();
     this.#visibleMemberships.clear();
     this.#finishes.clear();
@@ -249,19 +257,19 @@ export class SceneElementFades {
     this.#entrances.clear();
     this.#entranceFinishes.clear();
     this.#prune = undefined;
-    for (const generation of this.#generations.keys()) this.membershipGate?.(generation, false);
-    this.#generations.clear();
-    this.#memberships.clear();
-    this.#styledGenerations.clear();
-    this.#styledGenerationCount = 0;
+    this.#membership.release();
   }
   private write(deadline: number, now: () => number): void {
     const visited = this.writeQueue(this.#visibleMemberships, deadline, now);
-    if (!visited || now() < deadline) this.writeQueue(this.#pending, deadline, now);
+    if (!visited || now() < deadline) {
+      this.writeQueue(this.#pending, deadline, now);
+    }
   }
   private settleExits(deadline: number, now: () => number): void {
     const exits = this.#settlingExits;
-    if (exits === undefined) return;
+    if (exits === undefined) {
+      return;
+    }
     let visited = false;
     while (this.#remaining > 0 && (!visited || now() < deadline)) {
       const next = exits.next();
@@ -272,13 +280,19 @@ export class SceneElementFades {
       visited = true;
       const [id, fade] = next.value;
       const { exitVersion } = fade;
-      if (exitVersion === undefined || exitVersion > this.#reducedThrough) continue;
+      if (exitVersion === undefined || exitVersion > this.#reducedThrough) {
+        continue;
+      }
       const entry = this.mounted.get(id);
-      if (entry === undefined) continue;
+      if (entry === undefined) {
+        continue;
+      }
       fade.index = 0;
       fade.admittedDurationMs = 0;
       this.#pending.set(id, fade);
-      if (!this.writeFade(entry, fade, deadline, now)) return;
+      if (!this.writeFade(entry, fade, deadline, now)) {
+        return;
+      }
       this.deletePending(id);
       this.onReadinessChanged?.(id, this.#finishes.get(id)?.finish ?? 0);
     }
@@ -293,16 +307,17 @@ export class SceneElementFades {
       if (
         this.#remaining <= 0 ||
         ((visited || this.#remaining < FADE_NODES_PER_FRAME) && now() >= deadline)
-      )
+      ) {
         break;
+      }
       visited = true;
       const entry = this.mounted.get(id);
       if (entry === undefined) {
         this.deletePending(id);
         this.#finishes.delete(id);
         this.onReadinessChanged?.(id, 0);
-        this.releaseMembership(id);
-        this.releaseStyledGenerations(id);
+        this.#membership.releaseMembership(id);
+        this.#membership.releaseStyledGenerations(id);
         this.#remaining -= 1;
         continue;
       }
@@ -314,7 +329,9 @@ export class SceneElementFades {
         this.#visibleMemberships.delete(id);
         continue;
       }
-      if (!this.writeFade(entry, fade, deadline, now)) break;
+      if (!this.writeFade(entry, fade, deadline, now)) {
+        break;
+      }
       this.deletePending(id);
       this.onReadinessChanged?.(id, this.#finishes.get(id)?.finish ?? 0);
     }
@@ -326,7 +343,9 @@ export class SceneElementFades {
   }
   private queueMembership(id: string, fade: PendingFade, visible: boolean): void {
     this.#pending.set(id, fade);
-    if (visible) this.#visibleMemberships.set(id, fade);
+    if (visible) {
+      this.#visibleMemberships.set(id, fade);
+    }
   }
   private writeFade(
     entry: MountedSceneElement,
@@ -338,7 +357,7 @@ export class SceneElementFades {
       const presentation = elementFadePresentation(entry);
       if (entry.fadeActive && entry.fadePresentation !== presentation) {
         setMountedElementFade(entry, null);
-        this.releaseStyledGenerations(entry.id);
+        this.#membership.releaseStyledGenerations(entry.id);
       }
       entry.fadePresentation = presentation;
     }
@@ -350,23 +369,29 @@ export class SceneElementFades {
       const node = elementFadeTarget(entry, fade.index, presentation);
       if (node !== undefined) {
         this.#images.apply(node, duration, presentation, fade, now);
-        if (node.style.getPropertyValue("visibility")) node.style.removeProperty("visibility");
+        if (node.style.getPropertyValue("visibility")) {
+          node.style.removeProperty("visibility");
+        }
       }
-      if (entry.group?.style.getPropertyValue("visibility"))
+      if (entry.group?.style.getPropertyValue("visibility")) {
         entry.group.style.removeProperty("visibility");
-      if (node !== undefined)
-        this.writeStyledGeneration(
+      }
+      if (node !== undefined) {
+        this.#membership.writeStyledGeneration(
           entry.id,
           fade.index,
           duration > 0 ? fade.generation : undefined,
         );
+      }
       fade.index += 1;
       this.#remaining -= 1;
       const finish = now() + duration;
       if (fade.direction === "exit") {
         fade.finish = finish;
         this.#finishes.set(entry.id, fade);
-      } else this.#entranceFinishes.set(entry.id, { finish, index: 0 });
+      } else {
+        this.#entranceFinishes.set(entry.id, { finish, index: 0 });
+      }
     } while (fade.index < count && this.#remaining > 0 && now() < deadline);
     return fade.index >= count;
   }
@@ -378,23 +403,26 @@ export class SceneElementFades {
     const interrupted =
       this.#reducedMotion ||
       (fade.exitVersion !== undefined && fade.exitVersion <= this.#reducedThrough) ||
-      this.interrupted(entry.id);
+      this.#membership.interrupted(entry.id);
     return interrupted ? 0 : fade.admittedDurationMs;
   }
   private cleanupEntrances(deadline: number, now: () => number): void {
     for (const [id, finish] of this.#entranceFinishes) {
       if (
-        (!this.interrupted(id) && now() < finish.finish) ||
+        (!this.#membership.interrupted(id) && now() < finish.finish) ||
         this.#remaining <= 0 ||
         (this.#remaining < FADE_NODES_PER_FRAME && now() >= deadline)
-      )
+      ) {
         break;
-      if (this.#pending.has(id)) continue;
+      }
+      if (this.#pending.has(id)) {
+        continue;
+      }
       const entry = this.mounted.get(id);
       if (entry === undefined) {
         this.#entranceFinishes.delete(id);
-        this.releaseMembership(id);
-        this.releaseStyledGenerations(id);
+        this.#membership.releaseMembership(id);
+        this.#membership.releaseStyledGenerations(id);
         this.#remaining -= 1;
         continue;
       }
@@ -404,22 +432,26 @@ export class SceneElementFades {
         const node = elementFadeTarget(entry, finish.index, presentation);
         if (node !== undefined) {
           setElementFadeNode(node, null, presentation);
-          this.writeStyledGeneration(id, finish.index, undefined);
+          this.#membership.writeStyledGeneration(id, finish.index, undefined);
         }
         finish.index += 1;
         this.#remaining -= 1;
       } while (finish.index < count && this.#remaining > 0 && now() < deadline);
-      if (finish.index < count) break;
+      if (finish.index < count) {
+        break;
+      }
       entry.fadeActive = false;
       entry.fadePresentation = null;
       this.#entranceFinishes.delete(id);
-      this.releaseMembership(id);
-      this.releaseStyledGenerations(id);
+      this.#membership.releaseMembership(id);
+      this.#membership.releaseStyledGenerations(id);
     }
   }
   private pruneEntrances(deadline: number, now: () => number): void {
     const prune = this.#prune;
-    if (prune === undefined) return;
+    if (prune === undefined) {
+      return;
+    }
     let visited = false;
     while ((!visited && this.#remaining === FADE_NODES_PER_FRAME) || now() < deadline) {
       const next = prune.ids.next();
@@ -429,14 +461,10 @@ export class SceneElementFades {
       }
       if (!prune.contains(next.value[0])) {
         this.#entrances.delete(next.value[0]);
-        this.releaseMembership(next.value[0]);
+        this.#membership.releaseMembership(next.value[0]);
       }
       visited = true;
     }
-  }
-  private interrupted(id: string): boolean {
-    const membership = this.#memberships.get(id);
-    return membership !== undefined && membership.generation <= this.#interruptedThrough;
   }
   private membershipVisible(
     bounds: Bounds | undefined,
@@ -450,48 +478,5 @@ export class SceneElementFades {
       (entry !== undefined && entry.displayedPathParts !== entry.pathParts) ||
       intersects(bounds, this.#viewport)
     );
-  }
-  private releaseMembership(id: string): void {
-    const membership = this.#memberships.get(id);
-    if (membership === undefined) return;
-    this.#memberships.delete(id);
-    this.releaseGeneration(membership.generation);
-  }
-  private writeStyledGeneration(id: string, index: number, generation: number | undefined): void {
-    let styles = this.#styledGenerations.get(id);
-    const previous = styles?.targets[index];
-    if (previous === generation) return;
-    if (previous !== undefined) {
-      styles!.count -= 1;
-      this.#styledGenerationCount -= 1;
-      this.releaseGeneration(previous);
-    }
-    if (generation !== undefined) {
-      if (styles === undefined) {
-        styles = { targets: [], count: 0 };
-        this.#styledGenerations.set(id, styles);
-      }
-      styles.count += 1;
-      this.#styledGenerationCount += 1;
-      this.#generations.set(generation, (this.#generations.get(generation) ?? 0) + 1);
-    }
-    if (styles !== undefined) styles.targets[index] = generation;
-    if (styles?.count === 0) this.#styledGenerations.delete(id);
-  }
-  private releaseStyledGenerations(id: string): void {
-    const styles = this.#styledGenerations.get(id);
-    if (styles === undefined) return;
-    this.#styledGenerations.delete(id);
-    this.#styledGenerationCount -= styles.count;
-    for (const generation of styles.targets)
-      if (generation !== undefined) this.releaseGeneration(generation);
-  }
-  private releaseGeneration(generation: number): void {
-    const remaining = (this.#generations.get(generation) ?? 1) - 1;
-    if (remaining > 0) this.#generations.set(generation, remaining);
-    else {
-      this.#generations.delete(generation);
-      this.membershipGate?.(generation, false);
-    }
   }
 }

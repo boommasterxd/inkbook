@@ -28,19 +28,25 @@ export function createMenuColorAnimator(
   };
   const restore = (item: HTMLElement): void => restorePaint(item, originals.get(item));
   const remember = (item: HTMLElement): void => {
-    if (originals.has(item)) return;
+    if (originals.has(item)) {
+      return;
+    }
     originals.set(item, readInlinePaint(item));
   };
   const change: ChangeMenuColor = (item, color) => {
-    if (item === undefined) return;
+    if (item === undefined) {
+      return;
+    }
     const current = read(item);
     remember(item);
     active.get(item)?.();
     restore(item);
     syncPaintState(item);
-    if (color !== undefined || isActive(item))
+    if (color !== undefined || isActive(item)) {
       item.dataset.inkbookMenuGesture = color === "var(--interactive-hover)" ? "press" : "hover";
-    else delete item.dataset.inkbookMenuGesture;
+    } else {
+      delete item.dataset.inkbookMenuGesture;
+    }
     const target = read(item);
     writePaint(item, current);
     active.set(
@@ -66,13 +72,19 @@ export function createMenuColorAnimator(
     delete item.dataset.inkbookChoiceState;
     delete item.dataset.inkbookRecordingState;
   };
-  const observer = observeSelection(root, ownerWindow, change);
+  const observer = observeSelection(root, change);
   return {
     change,
     refresh: (items: ReadonlySet<HTMLElement>): void => {
-      for (const item of originals.keys()) if (!items.has(item)) forget(item);
+      for (const item of originals.keys()) {
+        if (!items.has(item)) {
+          forget(item);
+        }
+      }
       for (const item of items) {
-        if (!item.matches(PAINT_SELECTOR) || originals.has(item)) continue;
+        if (!item.matches(PAINT_SELECTOR) || originals.has(item)) {
+          continue;
+        }
         remember(item);
         syncPaintState(item);
       }
@@ -86,22 +98,27 @@ export function createMenuColorAnimator(
     },
     dispose: () => {
       observer.disconnect();
-      for (const item of originals.keys()) forget(item);
+      for (const item of originals.keys()) {
+        forget(item);
+      }
     },
   };
 }
 
 /** Keep the previously painted state until the immediate semantic update can be animated. */
 function syncPaintState(item: HTMLElement): void {
-  if (item.matches(CHOICE_SELECTOR))
+  if (item.matches(CHOICE_SELECTOR)) {
     item.dataset.inkbookChoiceState =
       item.getAttribute("aria-pressed") === "true" ? "selected" : "unselected";
-  else if (item.matches(".inkbook-shortcut-recorder"))
+  } else if (item.matches(".inkbook-shortcut-recorder")) {
     item.dataset.inkbookRecordingState = item.dataset.recording === "true" ? "true" : "false";
+  }
 }
 
 function writePaint(item: HTMLElement, paint: Paint): void {
-  for (const property of PAINT_PROPERTIES) item.style.setProperty(property, paint[property]);
+  for (const property of PAINT_PROPERTIES) {
+    item.style.setProperty(property, paint[property]);
+  }
 }
 
 function readInlinePaint(item: HTMLElement): InlinePaint {
@@ -119,23 +136,27 @@ function readInlinePaint(item: HTMLElement): InlinePaint {
 function restorePaint(item: HTMLElement, original: InlinePaint | undefined): void {
   for (const property of PAINT_PROPERTIES) {
     const stored = original?.[property];
-    if (stored?.value) item.style.setProperty(property, stored.value, stored.priority);
-    else item.style.removeProperty(property);
+    if (stored?.value) {
+      item.style.setProperty(property, stored.value, stored.priority);
+    } else {
+      item.style.removeProperty(property);
+    }
   }
 }
 
-function observeSelection(
-  root: HTMLElement,
-  ownerWindow: Window,
-  change: ChangeMenuColor,
-): MutationObserver {
-  const observerConstructor = (
-    ownerWindow as Window & { MutationObserver: typeof MutationObserver }
-  ).MutationObserver;
+function observeSelection(root: HTMLElement, change: ChangeMenuColor): MutationObserver {
+  const { defaultView } = root.ownerDocument;
+  const observerConstructor = defaultView?.MutationObserver ?? MutationObserver;
+  const HtmlElement = defaultView?.HTMLElement ?? HTMLElement;
   const observer = new observerConstructor((records) => {
-    for (const item of new Set(records.map((record) => record.target as HTMLElement))) {
-      if (item.matches(PAINT_SELECTOR) && item.closest("[data-inkbook-feedback-owner]") === root)
+    for (const item of new Set(records.map((record) => record.target))) {
+      if (
+        item instanceof HtmlElement &&
+        item.matches(PAINT_SELECTOR) &&
+        item.closest("[data-inkbook-feedback-owner]") === root
+      ) {
         change(item);
+      }
     }
   });
   observer.observe(root, {

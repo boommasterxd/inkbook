@@ -42,7 +42,9 @@ export async function encodeExportSuccessChunked(
 ): Promise<ExportWireTransfer> {
   options.signal.throwIfAborted();
   const pending = options.checkpoint();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   options.signal.throwIfAborted();
   return encodeExportSuccess(result);
 }

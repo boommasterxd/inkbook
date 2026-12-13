@@ -1,14 +1,14 @@
-import { imageDefinitionsMarkup } from "../serialization/output/image-markup";
-import type { InkSnapshotV1 } from "../../domain/schema/public";
 import {
   canonicalMetadataText,
   metadataSha256,
 } from "../serialization/metadata/canonical-metadata";
-import { COMPACT_METADATA_ENCODING } from "../serialization/metadata/stroke-sample-codec";
-import { serializeSvgNumber } from "./svg-number";
 import { CANONICAL_THEME_STYLESHEET } from "./svg-theme";
+import { COMPACT_METADATA_ENCODING } from "../serialization/metadata/stroke-sample-codec";
+import type { InkSnapshotV1 } from "../../domain/schema/public";
 import { escapeXmlText } from "./xml-text";
 import { fontStylesheetMarkup } from "../serialization/output/text-fonts";
+import { imageDefinitionsMarkup } from "../serialization/output/image-markup";
+import { serializeSvgNumber } from "./svg-number";
 
 export interface StaticSvgBands {
   readonly images?: readonly string[];

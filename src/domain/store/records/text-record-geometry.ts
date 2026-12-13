@@ -1,24 +1,27 @@
 import {
-  prepareTextPaintGeometrySteps,
   type TextPaintGeometry,
+  prepareTextPaintGeometrySteps,
 } from "../../geometry/text-paint-geometry";
-import type { TextElementV2 } from "../../schema/public";
 import type { ElementRecord } from "../types";
+import type { TextElementV2 } from "../../schema/public";
 
 /** Field-local paint survives translation and rotation; persisted layout remains authoritative. */
 export function* textRecordGeometrySteps(
   element: ElementRecord["element"],
   previous?: ElementRecord,
 ): Generator<void, { readonly textPaintGeometry?: TextPaintGeometry }> {
-  if (element.kind !== "text") return {};
+  if (element.kind !== "text") {
+    return {};
+  }
   if (
     previous?.element.kind === "text" &&
     previous.textPaintGeometry !== undefined &&
     sameLocalPaint(element, previous.element)
-  )
+  ) {
     return { textPaintGeometry: previous.textPaintGeometry };
+  }
   return {
-    textPaintGeometry: yield* prepareTextPaintGeometrySteps(element as TextElementV2),
+    textPaintGeometry: yield* prepareTextPaintGeometrySteps(element),
   };
 }
 

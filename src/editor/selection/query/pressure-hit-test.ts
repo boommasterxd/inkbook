@@ -1,16 +1,16 @@
-import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
-import { pressureContourOutwardError } from "../../../domain/geometry/pressure/pressure-contour-approximation";
-import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
+import { type Bounds, boundsFromPoints } from "../../../domain/geometry/public";
+import type { PointV1, StrokeElementV1 } from "../../../domain/schema/public";
+import { type StrokeCenter, transformedStrokeCenters } from "../../../domain/geometry/stroke-path";
 import { pointInPolygon, pointSegmentDistance } from "../../../domain/geometry/primitives";
-import { pressurePaintAdditionSteps } from "./pressure-paint-additions";
+import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
 import { isStoredStroke } from "../../../domain/elements/stroke-replacement-proof";
 import { pressureCapsuleContainsPoint } from "../../../domain/geometry/pressure/pressure-capsule-selection";
-import { boundsFromPoints, type Bounds } from "../../../domain/geometry/public";
+import { pressureContourOutwardError } from "../../../domain/geometry/pressure/pressure-contour-approximation";
+import { pressurePaintAdditionSteps } from "./pressure-paint-additions";
 import { pressureRadius } from "../../../domain/geometry/pressure/pressure-radius";
-import { transformedStrokeCenters, type StrokeCenter } from "../../../domain/geometry/stroke-path";
-import { simplifyStrokeCenters } from "../../../domain/geometry/stroke-simplification";
 import { selectionStrokeCenters } from "./stroke-selection-centers";
-import type { PointV1, StrokeElementV1 } from "../../../domain/schema/public";
+import { simplifyStrokeCenters } from "../../../domain/geometry/stroke-simplification";
+import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
 
 interface PressureHitBlock {
   readonly bounds: Bounds;
@@ -43,7 +43,9 @@ export function pressureStrokeContainsPoint(
   tolerance: number,
   prepared?: PreparedPressureGeometryPort,
 ): boolean {
-  if (!hasStrokeHitGeometry(stroke)) return false;
+  if (!hasStrokeHitGeometry(stroke)) {
+    return false;
+  }
   const source = stroke;
   if (stroke.offset !== undefined) {
     point = { x: point.x - stroke.offset.x, y: point.y - stroke.offset.y };
@@ -54,7 +56,9 @@ export function pressureStrokeContainsPoint(
   const outerTolerance = tolerance + pressureContourOutwardError(stroke.style.width);
   let nearPaint = false;
   for (const block of index.blocks) {
-    if (!boundsMayContain(block.bounds, point, tolerance)) continue;
+    if (!boundsMayContain(block.bounds, point, tolerance)) {
+      continue;
+    }
     for (
       let indexInBlock = block.firstBoundary;
       indexInBlock < Math.max(block.firstBoundary + 1, block.lastBoundary);
@@ -66,11 +70,15 @@ export function pressureStrokeContainsPoint(
         start: { center: start, radius: pressureRadius(start.pressure, stroke.style.width) },
         end: { center: end, radius: pressureRadius(end.pressure, stroke.style.width) },
       };
-      if (pressureCapsuleContainsPoint(capsule, point, tolerance)) return true;
+      if (pressureCapsuleContainsPoint(capsule, point, tolerance)) {
+        return true;
+      }
       nearPaint ||= pressureCapsuleContainsPoint(capsule, point, outerTolerance);
     }
   }
-  if (!nearPaint) return false;
+  if (!nearPaint) {
+    return false;
+  }
   const bounds = {
     minX: point.x - tolerance,
     minY: point.y - tolerance,
@@ -82,14 +90,19 @@ export function pressureStrokeContainsPoint(
     nearPoint: { point, radius: outerTolerance },
     ...(prepared === undefined ? {} : { prepared }),
   })) {
-    if (polygon === undefined || typeof polygon === "number") continue;
-    if (pointInPolygon(point, polygon)) return true;
+    if (polygon === undefined || typeof polygon === "number") {
+      continue;
+    }
+    if (pointInPolygon(point, polygon)) {
+      return true;
+    }
     for (let edge = 0; edge < polygon.length; edge += 1) {
       if (
         pointSegmentDistance(point, polygon[edge]!, polygon[(edge + 1) % polygon.length]!) <=
         tolerance
-      )
+      ) {
         return true;
+      }
     }
   }
   return false;
@@ -110,8 +123,9 @@ function pressureHitIndex(
       cached.rotation === stroke.rotation &&
       cached.pivotX === stroke.pivot.x &&
       cached.pivotY === stroke.pivot.y
-    )
+    ) {
       return cached;
+    }
   }
   const centers = isStoredStroke(source)
     ? selectionStrokeCenters(stroke, prepared)
@@ -126,7 +140,9 @@ function pressureHitIndex(
     centers,
     blocks,
   };
-  if (cacheable) pressureHitIndexes.set(samples, index);
+  if (cacheable) {
+    pressureHitIndexes.set(samples, index);
+  }
   return index;
 }
 
@@ -144,7 +160,9 @@ function pressureBlocks(centers: readonly StrokeCenter[], width: number): Pressu
       );
     }
     blocks.push({ firstBoundary: first, lastBoundary: last, bounds: boundsFromPoints(points) });
-    if (last === centers.length - 1) break;
+    if (last === centers.length - 1) {
+      break;
+    }
     first = last;
   }
   return blocks;

@@ -1,6 +1,6 @@
+import type { Localization, Translator } from "../../domain/localization";
 import { IMAGE_IMPORT_RESOLUTIONS } from "../../domain/images/image-import-resolution";
 import type { ImageRasterSize } from "../../domain/images/image-raster-size";
-import type { Localization, Translator } from "../../domain/localization";
 import type { ImageResourceV3 } from "../../domain/schema/public";
 import type { PdfImageSource } from "./pdf-image-source";
 
@@ -26,8 +26,9 @@ export class ImageImportResolutionControl {
     const label = this.element.createEl("label", { cls: "inkbook-image-field" });
     this.#label = label.createSpan({ text: localization.t("images.imageQuality") });
     this.select = label.createEl("select");
-    for (const profile of IMAGE_IMPORT_RESOLUTIONS)
+    for (const profile of IMAGE_IMPORT_RESOLUTIONS) {
       this.select.createEl("option", { value: profile.id });
+    }
     this.select.value = "high";
     const hint = this.element.createEl("p", { text: localization.t("images.resolutionHint") });
     hint.id = `inkbook-image-resolution-${crypto.randomUUID()}`;
@@ -38,7 +39,7 @@ export class ImageImportResolutionControl {
     const { t } = this.localization;
     this.element.hidden = false;
     this.#label.textContent = t(pdf ? "images.quality" : "images.imageQuality");
-    for (const [index, profile] of IMAGE_IMPORT_RESOLUTIONS.entries())
+    for (const [index, profile] of IMAGE_IMPORT_RESOLUTIONS.entries()) {
       this.select.options.item(index)!.text = t(
         pdf ? "images.pdfResolutionOption" : "images.imageResolutionOption",
         {
@@ -47,6 +48,7 @@ export class ImageImportResolutionControl {
           megapixels: profile.maximumPixels / 1_000_000,
         },
       );
+    }
   }
 }
 
@@ -60,15 +62,16 @@ export function imageResolutionDescription(
 ): { readonly details: string; readonly dpi: string; readonly warning: string } {
   const { resolution, resizedFrom } = options;
   let warning = "";
-  if (resizedFrom !== undefined)
+  if (resizedFrom !== undefined) {
     warning = t("images.resized", {
       sourceWidth: resizedFrom.width,
       sourceHeight: resizedFrom.height,
       width: resource.width,
       height: resource.height,
     });
-  else if (resolution?.limited === true)
+  } else if (resolution?.limited === true) {
     warning = t("images.pdfResolutionLimited", { dpi: Math.round(resolution.dpi) });
+  }
   const details = t("images.details", {
     width: resource.width,
     height: resource.height,

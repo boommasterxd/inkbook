@@ -1,7 +1,7 @@
 import {
-  applyFontPreview,
-  type NativeFontPreviewOptions,
   type NativeFontPreview,
+  type NativeFontPreviewOptions,
+  applyFontPreview,
 } from "../../fonts/native-font-preview";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
@@ -44,7 +44,9 @@ export class FontSettingsPreview<Face> {
   }
 
   public show(face: Face): Promise<void> {
-    if (this.#disposed) return Promise.resolve();
+    if (this.#disposed) {
+      return Promise.resolve();
+    }
     this.clear();
     this.#pending = face;
     this.#running ??= this.#drain();
@@ -59,9 +61,12 @@ export class FontSettingsPreview<Face> {
         const cancellation = new AbortController();
         this.#cancellation = cancellation;
         try {
+          // oxlint-disable-next-line no-await-in-loop -- The latest preview must wait for the cancelled native load to release its resources.
           await this.#load(face, cancellation.signal);
         } catch (error) {
-          if (!cancellation.signal.aborted) throw error;
+          if (!cancellation.signal.aborted) {
+            throw error;
+          }
         }
       }
     } finally {
@@ -81,7 +86,9 @@ export class FontSettingsPreview<Face> {
       scheduler,
       signal,
     });
-    if (native === undefined) throw new Error("Font preview is unavailable.");
+    if (native === undefined) {
+      throw new Error("Font preview is unavailable.");
+    }
     if (this.#disposed || this.#generation !== generation) {
       native.dispose();
       return;

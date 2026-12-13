@@ -13,8 +13,9 @@ export function* usedImageResourcesSteps(
         resource === undefined ||
         element.crop.x + element.crop.width > resource.width ||
         element.crop.y + element.crop.height > resource.height
-      )
+      ) {
         throw new RangeError("Required image resource or crop is invalid.");
+      }
       used.add(resource.id);
     }
     yield;

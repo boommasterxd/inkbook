@@ -1,8 +1,8 @@
 import type { MountedSceneElement } from "../content/mounted-element";
-import { updatePreviewTransform } from "../content/mounted-element";
 import type { MutableSceneInstrumentation } from "../types";
 import type { ProgressivePreviewTransform } from "./progressive-preview-request";
 import { multiplyAffineMatrices } from "../../../domain/geometry/affine-matrix";
+import { updatePreviewTransform } from "../content/mounted-element";
 
 type Matrix = NonNullable<ProgressivePreviewTransform["matrix"]>;
 export const IDENTITY_MATRIX: Matrix = [1, 0, 0, 1, 0, 0];
@@ -28,7 +28,9 @@ export class SelectionRunResiduals {
   #members = new Map<MountedSceneElement, Residual>();
   #bytes = 0;
   public retainBase(entry: MountedSceneElement): void {
-    if (this.#members.has(entry)) return;
+    if (this.#members.has(entry)) {
+      return;
+    }
     this.registerMember(entry, entry.previewTransformVersion, entry.previewStrokeWidthScale);
   }
 
@@ -63,7 +65,9 @@ export class SelectionRunResiduals {
   ): void {
     let member = this.#members.get(entry);
     if (member === undefined) {
-      if (transform === null) return;
+      if (transform === null) {
+        return;
+      }
       member = this.registerMember(entry, version, width);
     }
     const previous = payload(member);
@@ -77,7 +81,9 @@ export class SelectionRunResiduals {
   /** Runs in the already existing immutable delta visit, never in a release walk. */
   public capture(entry: MountedSceneElement, geometryVersion: number | undefined): void {
     const member = this.#members.get(entry);
-    if (member === undefined || geometryVersion === undefined || member.active === null) return;
+    if (member === undefined || geometryVersion === undefined || member.active === null) {
+      return;
+    }
     const previous = payload(member);
     const composed =
       member.activeMatrix === undefined || member.committedMatrix === undefined
@@ -97,7 +103,9 @@ export class SelectionRunResiduals {
   /** A canonical publication changes the local geometry, not its world feedback. */
   public canonical(entry: MountedSceneElement, geometryVersion: number): void {
     const member = this.#members.get(entry);
-    if (member === undefined) return;
+    if (member === undefined) {
+      return;
+    }
     const previous = payload(member);
     member.base = null;
     member.baseMatrix = IDENTITY_MATRIX;
@@ -118,7 +126,9 @@ export class SelectionRunResiduals {
     this.retainBase(entry);
     const member = this.#members.get(entry)!;
     const inverse = inverseMatrix(nextParent);
-    if (inverse === undefined) throw new Error("Run parents must remain invertible.");
+    if (inverse === undefined) {
+      throw new Error("Run parents must remain invertible.");
+    }
     const previous = payload(member);
     const transfer = composeMatrices(inverse, previousParent);
     member.baseMatrix =
@@ -137,13 +147,17 @@ export class SelectionRunResiduals {
     instrumentation: MutableSceneInstrumentation,
   ): boolean {
     const member = this.#members.get(entry);
-    if (member === undefined) return false;
+    if (member === undefined) {
+      return false;
+    }
     const desired = join(member.active, member.committed);
     let local = member.base;
     let localMatrix = member.baseMatrix;
     if (desired !== null) {
       const inverse = inverseMatrix(parent);
-      if (inverse === undefined) return false;
+      if (inverse === undefined) {
+        return false;
+      }
       local = join(matrixString(inverse), desired, matrixString(parent), member.base);
       if (
         member.activeMatrix !== undefined &&
@@ -157,9 +171,14 @@ export class SelectionRunResiduals {
             composeMatrices(member.committedMatrix, composeMatrices(parent, member.baseMatrix)),
           ),
         );
-        if (localMatrix.every(Number.isFinite)) local = matrixString(localMatrix);
-        else localMatrix = undefined;
-      } else localMatrix = undefined;
+        if (localMatrix.every(Number.isFinite)) {
+          local = matrixString(localMatrix);
+        } else {
+          localMatrix = undefined;
+        }
+      } else {
+        localMatrix = undefined;
+      }
     }
     updatePreviewTransform(
       entry,
@@ -169,14 +188,17 @@ export class SelectionRunResiduals {
       instrumentation,
       localMatrix,
     );
-    if (desired === null && member.base === null) this.release(entry);
+    if (desired === null && member.base === null) {
+      this.release(entry);
+    }
     return true;
   }
 
   public release(entry: MountedSceneElement): void {
     const member = this.#members.get(entry);
-    if (member !== undefined)
+    if (member !== undefined) {
       this.#bytes -= RESIDUAL_MEMBER_BYTES + entry.id.length * 2 + payload(member);
+    }
     this.#members.delete(entry);
   }
   public discard(): void {
@@ -203,7 +225,9 @@ export function composeMatrices(left: Matrix, right: Matrix = IDENTITY_MATRIX): 
 export function inverseMatrix(matrix: Matrix): Matrix | undefined {
   const [a, b, c, d, e, f] = matrix,
     determinant = a * d - b * c;
-  if (determinant === 0 || !Number.isFinite(1 / determinant)) return undefined;
+  if (determinant === 0 || !Number.isFinite(1 / determinant)) {
+    return undefined;
+  }
   const result: Matrix = [
     d / determinant,
     -b / determinant,

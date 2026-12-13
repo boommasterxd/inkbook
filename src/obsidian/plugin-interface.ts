@@ -1,18 +1,18 @@
-import type { Plugin } from "obsidian";
-import type { ObsidianWorkspaceRuntime } from "./embeds/workspace/workspace-runtime";
-import { InkbookFeedbackManager, type InkbookFeedbackCode } from "./feedback";
 import {
-  createPenTapInsertionExtension,
-  createInsertionContextMenuExtension,
-  createEmbedPasteExtension,
-  type PenTapInsertionController,
-  type InsertionContextMenuController,
-  type createObsidianEmbedPasteController,
   type EmbedPasteOutcome,
+  type InsertionContextMenuController,
+  type PenTapInsertionController,
+  createEmbedPasteExtension,
+  createInsertionContextMenuExtension,
+  type createObsidianEmbedPasteController,
+  createPenTapInsertionExtension,
 } from "./commands";
+import { type InkbookFeedbackCode, InkbookFeedbackManager } from "./feedback";
 import { InkbookSettingsModalController, type InkbookSettingsStore } from "./settings";
-import { addPluginSettingsTab } from "./settings/plugin-settings";
 import { ColorSchemeBroadcaster } from "./theme/color-scheme";
+import type { ObsidianWorkspaceRuntime } from "./embeds/workspace/workspace-runtime";
+import type { Plugin } from "obsidian";
+import { addPluginSettingsTab } from "./settings/plugin-settings";
 
 /** Composes the plugin-owned interface with one settings and localization lifetime. */
 export function createPluginInterface(
@@ -52,13 +52,19 @@ export function registerInsertionExtensions(
     createInsertionContextMenuExtension(controllers.insertionMenu),
     createEmbedPasteExtension(controllers.embedPaste, (outcome) => {
       const code = feedbackForEmbedPaste(outcome);
-      if (code !== undefined) notify(code);
+      if (code !== undefined) {
+        notify(code);
+      }
     }),
   ]);
 }
 
 function feedbackForEmbedPaste(outcome: EmbedPasteOutcome): InkbookFeedbackCode | undefined {
-  if (outcome.kind === "failed") return "embed-paste-failed";
-  if (outcome.kind !== "stale") return undefined;
+  if (outcome.kind === "failed") {
+    return "embed-paste-failed";
+  }
+  if (outcome.kind !== "stale") {
+    return undefined;
+  }
   return outcome.cleanup === "failed" ? "embed-paste-cleanup-failed" : "embed-paste-note-changed";
 }

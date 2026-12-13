@@ -19,7 +19,9 @@ export function segmentBoundsOverlap(
 }
 
 export function segmentDistanceSquared(first: NumericSegment, second: NumericSegment): number {
-  if (segmentsIntersect(first, second)) return 0;
+  if (segmentsIntersect(first, second)) {
+    return 0;
+  }
   return Math.min(
     pointSegmentDistanceSquared(first.startX, first.startY, second),
     pointSegmentDistanceSquared(first.endX, first.endY, second),
@@ -49,10 +51,18 @@ function segmentsIntersect(left: NumericSegment, right: NumericSegment): boolean
   const second = cross(left.startX, left.startY, left.endX, left.endY, right.endX, right.endY);
   const third = cross(right.startX, right.startY, right.endX, right.endY, left.startX, left.startY);
   const fourth = cross(right.startX, right.startY, right.endX, right.endY, left.endX, left.endY);
-  if (first === 0 && onSegment(left, right.startX, right.startY)) return true;
-  if (second === 0 && onSegment(left, right.endX, right.endY)) return true;
-  if (third === 0 && onSegment(right, left.startX, left.startY)) return true;
-  if (fourth === 0 && onSegment(right, left.endX, left.endY)) return true;
+  if (first === 0 && onSegment(left, right.startX, right.startY)) {
+    return true;
+  }
+  if (second === 0 && onSegment(left, right.endX, right.endY)) {
+    return true;
+  }
+  if (third === 0 && onSegment(right, left.startX, left.startY)) {
+    return true;
+  }
+  if (fourth === 0 && onSegment(right, left.endX, left.endY)) {
+    return true;
+  }
   return first > 0 !== second > 0 && third > 0 !== fourth > 0;
 }
 

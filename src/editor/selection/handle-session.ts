@@ -1,6 +1,16 @@
 import type { InkElementV1, PointV1 } from "../../domain/schema/public";
-import type { SnapCandidate } from "../snapping/snap-candidate";
-import { HandleSnapLookup } from "./transform/handle-snap-lookup";
+import {
+  type ReplacementWorkOptions,
+  type SelectionReplacementPlanner,
+  exceedsExactPreviewWork,
+  exceedsSynchronousReplacementWork,
+} from "./selection-work-budget";
+import {
+  type ScaleFactors,
+  type TransformSliceScheduler,
+  moveSelection,
+  rotateSelection,
+} from "./transform/transforms";
 import type {
   SelectionCommitPreparation,
   SelectionHandleAction,
@@ -12,31 +22,24 @@ import type {
   SelectionSnapPorts,
   TimeSlicedSelectionCommitPreparation,
 } from "./handle-types";
+import { type TextReflowSession, createTextReflowSession } from "./transform/text-reflow-session";
+import {
+  emptyHandlePreview,
+  materializeHandleTimeSliced,
+} from "./transform/scheduled-handle-materialization";
+import {
+  materializeTargetedHandle,
+  selectedHandleTarget,
+} from "./transform/targeted-handle-action";
 import {
   selectionHandleSnapGuide,
   selectionRotationDelta,
 } from "./transform/handle-snap-resolution";
-import { assertFiniteHandlePoint } from "./transform/handle-session-validation";
+import { HandleSnapLookup } from "./transform/handle-snap-lookup";
 import { SelectionScaleGesture } from "./transform/selection-scale";
-import { createTextReflowSession, type TextReflowSession } from "./transform/text-reflow-session";
+import type { SnapCandidate } from "../snapping/snap-candidate";
 import { TextScaleCommitReflow } from "./transform/text-scale-commit-reflow";
-import {
-  materializeHandleTimeSliced,
-  emptyHandlePreview,
-} from "./transform/scheduled-handle-materialization";
-import {
-  moveSelection,
-  rotateSelection,
-  type ScaleFactors,
-  type TransformSliceScheduler,
-} from "./transform/transforms";
-import { materializeTargetedHandle } from "./transform/targeted-handle-action";
-import {
-  exceedsExactPreviewWork,
-  exceedsReplacementWork,
-  type SelectionReplacementPlanner,
-  type ReplacementWorkOptions,
-} from "./selection-work-budget";
+import { assertFiniteHandlePoint } from "./transform/handle-session-validation";
 
 export type { SelectionReplacementPlanner } from "./selection-work-budget";
 export type {
@@ -50,8 +53,6 @@ export type {
   TimeSlicedSelectionCommitPreparation,
 } from "./handle-types";
 
-const SYNCHRONOUS_SELECTION_LIMIT = 1_000;
-const SYNCHRONOUS_SELECTION_WORK_LIMIT = 16_384;
 const USER_REPLACEMENT = Object.freeze({ protectLocked: true });
 const DEFAULT_REPLACEMENT_WORK = Object.freeze({ includeReverseDependencies: true });
 const MOVE_REPLACEMENT_WORK = Object.freeze({
@@ -78,11 +79,13 @@ export class SelectionHandleSession {
   #generation = 0;
   #preview: SelectionHandlePreview;
   #snapCandidate: SnapCandidate | null = null;
-  #uniformScale = false;
+  #uniformScale: boolean;
   #valid = true;
 
   public constructor(options: SelectionHandleSessionOptions) {
-    if (options.elements.length === 0) throw new RangeError("A handle session needs a selection.");
+    if (options.elements.length === 0) {
+      throw new RangeError("A handle session needs a selection.");
+    }
     assertFiniteHandlePoint(options.startPointer);
     this.#affineScalePreview =
       options.action.kind === "scale" &&
@@ -118,8 +121,10 @@ export class SelectionHandleSession {
     this.#snapFeatures = options.snap?.features;
     this.#startPointer = options.startPointer;
     this.#currentPointer = options.startPointer;
-    if (options.uniformScale !== undefined) this.#uniformScale = options.uniformScale;
-    this.#assertActionTarget();
+    this.#uniformScale = options.uniformScale ?? false;
+    if ("elementId" in options.action) {
+      selectedHandleTarget(options.elements, options.action.elementId);
+    }
     this.#preview = emptyHandlePreview();
   }
 
@@ -133,13 +138,17 @@ export class SelectionHandleSession {
 
   public createScalePreviewMaterializer(): ((element: InkElementV1) => InkElementV1) | undefined {
     const scale = this.#scale;
-    const transform = this.#preview.transform;
-    if (scale === undefined || transform?.kind !== "scale") return undefined;
-    if (this.#preview.textScaleBasis !== undefined) return this.#textScaleReflow.materializer();
+    const { transform } = this.#preview;
+    if (scale === undefined || transform?.kind !== "scale") {
+      return undefined;
+    }
+    if (this.#preview.textScaleBasis !== undefined) {
+      return this.#textScaleReflow.materializer();
+    }
     const pointer = this.#currentPointer;
     const uniform = this.#uniformScale;
     const factors = scale.factorsAt(pointer, uniform);
-    const delta = transform.delta;
+    const { delta } = transform;
     return (element) =>
       moveSelection([scale.materializeOne(element, pointer, uniform, factors)], delta)[0]!;
   }
@@ -162,10 +171,16 @@ export class SelectionHandleSession {
     assertFiniteHandlePoint(pointer);
     this.#textScaleReflow.cancelCommit();
     this.#currentPointer = pointer;
-    if (options.uniformScale !== undefined) this.#uniformScale = options.uniformScale;
-    if (options.snapFeatures !== undefined) this.#snapFeatures = options.snapFeatures;
+    if (options.uniformScale !== undefined) {
+      this.#uniformScale = options.uniformScale;
+    }
+    if (options.snapFeatures !== undefined) {
+      this.#snapFeatures = options.snapFeatures;
+    }
     this.#generation += 1;
-    if (!this.#hasChanged()) (this.#textReflow ?? this.#textScaleReflow).restore();
+    if (!this.#hasChanged()) {
+      (this.#textReflow ?? this.#textScaleReflow).restore();
+    }
     this.#updateSnapCandidate();
     this.#preview = this.#createPreview();
     return this.#preview;
@@ -175,16 +190,22 @@ export class SelectionHandleSession {
     this.#assertActive();
     this.#updateSnapCandidate();
     this.#preview = this.#createPreview();
-    if (!this.#hasChanged() || !this.#valid) return { status: "noop" };
+    if (!this.#hasChanged() || !this.#valid) {
+      return { status: "noop" };
+    }
     if (this.#requiresTimeSlicedCommit()) {
       return { status: "time-sliced-required" };
     }
     try {
       const plan = this.#planner.planReplacements(this.#materializeDirect(), USER_REPLACEMENT);
-      if (plan === null) return { status: "noop" };
+      if (plan === null) {
+        return { status: "noop" };
+      }
       return { previous: this.#elements, replacements: plan.replacements, status: "ready" };
     } catch (error: unknown) {
-      if (this.#affineScalePreview && error instanceof RangeError) return { status: "noop" };
+      if (this.#affineScalePreview && error instanceof RangeError) {
+        return { status: "noop" };
+      }
       throw error;
     }
   }
@@ -193,11 +214,14 @@ export class SelectionHandleSession {
     scheduler: TransformSliceScheduler,
   ): Promise<TimeSlicedSelectionCommitPreparation> {
     this.#assertActive();
-    if (!this.#hasChanged() || !this.#valid) return { status: "noop" };
+    if (!this.#hasChanged() || !this.#valid) {
+      return { status: "noop" };
+    }
     const generation = this.#generation;
     const snap = await this.#snapLookup.settle();
-    if (snap === "cancelled" || this.#preparationCancelled(scheduler, generation))
+    if (snap === "cancelled" || this.#preparationCancelled(scheduler, generation)) {
       return { status: "cancelled" };
+    }
     this.#snapCandidate = snap;
     this.#preview = this.#createPreview();
     const pointer = this.#currentPointer;
@@ -208,17 +232,23 @@ export class SelectionHandleSession {
         : { previous: this.#elements, replacements: [text], status: "ready" };
     }
     const materialized = await this.#materializeTimeSliced(scheduler, generation, pointer);
-    if (materialized === null) return { status: "cancelled" };
+    if (materialized === null) {
+      return { status: "cancelled" };
+    }
     // The model prepares and validates one version-bound transaction before adoption.
     // Replanning here would repeat sample validation and connection propagation.
     return { previous: this.#elements, replacements: materialized, status: "ready" };
   }
 
   #createPreview(): SelectionHandlePreview {
-    if (!this.#hasChanged()) return emptyHandlePreview();
+    if (!this.#hasChanged()) {
+      return emptyHandlePreview();
+    }
     if (this.#textReflow !== undefined) {
       const text = this.#requiredScale().materialize(this.#currentPointer, false)[0]!;
-      if (text.kind !== "text") throw new Error("Text resize must preserve the field kind.");
+      if (text.kind !== "text") {
+        throw new Error("Text resize must preserve the field kind.");
+      }
       this.#textReflow.request(text);
       this.#valid = true;
       return { ...this.#textReflow.preview(), snapGuide: this.#snapGuide() };
@@ -230,58 +260,58 @@ export class SelectionHandleSession {
     ) {
       this.#valid = true;
       const native = this.#textScaleReflow.preview(this.#currentPointer, this.#uniformScale);
-      if (native !== null) return { ...native, snapGuide: this.#snapGuide() };
+      if (native !== null) {
+        return { ...native, snapGuide: this.#snapGuide() };
+      }
       const transform = this.#previewTransform(true);
-      return {
-        exactElements: "elementId" in this.#action ? this.#replaceActionTarget() : [],
-        exactPreviewTruncated: true,
-        previewFrame: this.#scale?.previewFrame ?? null,
-        snapCandidate: this.#snapCandidate,
-        snapGuide: this.#snapGuide(),
-        transform,
-      };
+      const replacements =
+        "elementId" in this.#action ? [this.#replaceActionTargetAt(this.#currentPointer)] : [];
+      return this.#handlePreview(replacements, true, transform);
     }
     try {
       const planned = this.#planner.planReplacements(this.#materializeDirect(), USER_REPLACEMENT);
       const transform = this.#previewTransform(false);
       this.#valid = planned !== null;
-      return {
-        exactElements: planned?.elements ?? [],
-        exactPreviewTruncated: false,
-        previewFrame: this.#scale?.previewFrame ?? null,
-        snapCandidate: this.#snapCandidate,
-        snapGuide: this.#snapGuide(),
-        transform,
-      };
+      return this.#handlePreview(planned?.elements ?? [], false, transform);
     } catch (error: unknown) {
-      if (!(error instanceof RangeError)) throw error;
+      if (!(error instanceof RangeError)) {
+        throw error;
+      }
       this.#valid = false;
-      return {
-        exactElements: [],
-        exactPreviewTruncated: false,
-        previewFrame: null,
-        snapCandidate: null,
-        snapGuide: null,
-        transform: null,
-      };
+      return emptyHandlePreview();
     }
   }
 
+  #handlePreview(
+    exactElements: readonly InkElementV1[],
+    exactPreviewTruncated: boolean,
+    transform: SelectionPreviewTransform | null,
+  ): SelectionHandlePreview {
+    return {
+      exactElements,
+      exactPreviewTruncated,
+      previewFrame: this.#scale?.previewFrame ?? null,
+      snapCandidate: this.#snapCandidate,
+      snapGuide: this.#snapGuide(),
+      transform,
+    };
+  }
+
   #materializeDirect(): InkElementV1[] {
-    switch (this.#action.kind) {
-      case "move":
-        return moveSelection(this.#elements, this.#translation());
-      case "scale":
-        return this.#requiredScale().materialize(this.#currentPointer, this.#uniformScale);
-      case "rotate":
-        return rotateSelection(
-          this.#elements,
-          this.#action.center,
-          this.#rotationDeltaAt(this.#currentPointer),
-        );
-      default:
-        return this.#replaceActionTarget();
+    if (this.#action.kind === "move") {
+      return moveSelection(this.#elements, this.#translationAt(this.#currentPointer));
     }
+    if (this.#action.kind === "scale") {
+      return this.#requiredScale().materialize(this.#currentPointer, this.#uniformScale);
+    }
+    if (this.#action.kind === "rotate") {
+      return rotateSelection(
+        this.#elements,
+        this.#action.center,
+        this.#rotationDeltaAt(this.#currentPointer),
+      );
+    }
+    return [this.#replaceActionTargetAt(this.#currentPointer)];
   }
 
   async #materializeTimeSliced(
@@ -293,7 +323,9 @@ export class SelectionHandleSession {
       this.#action.kind === "scale" && this.#elements.length > 1
         ? this.#requiredScale().factorsAt(pointer, this.#uniformScale)
         : undefined;
-    if (this.#preparationCancelled(scheduler, generation)) return null;
+    if (this.#preparationCancelled(scheduler, generation)) {
+      return null;
+    }
     return materializeHandleTimeSliced({
       elements: this.#elements,
       scale: this.#scale,
@@ -329,31 +361,27 @@ export class SelectionHandleSession {
         scaleFactors,
       );
     }
-    return this.#replaceActionTargetAt(pointer)[0]!;
+    return this.#replaceActionTargetAt(pointer);
   }
 
-  #replaceActionTarget(): InkElementV1[] {
-    return this.#replaceActionTargetAt(this.#currentPointer);
-  }
-
-  #replaceActionTargetAt(pointer: PointV1): InkElementV1[] {
+  #replaceActionTargetAt(pointer: PointV1): InkElementV1 {
     const action = this.#action;
-    if (!("elementId" in action)) throw new Error("Expected a targeted handle action.");
-    const element = this.#targetElement(action.elementId);
-    const candidate = action.kind === "linear-endpoint" ? this.#snapCandidate : null;
-    return [
-      materializeTargetedHandle({
-        action,
-        candidate,
-        element,
-        pointer,
-        snap: this.#currentSnap(),
-      }),
-    ];
+    if (!("elementId" in action)) {
+      throw new Error("Expected a targeted handle action.");
+    }
+    return materializeTargetedHandle({
+      action,
+      candidate: action.kind === "linear-endpoint" ? this.#snapCandidate : null,
+      element: selectedHandleTarget(this.#elements, action.elementId),
+      pointer,
+      snap: this.#currentSnap(),
+    });
   }
 
   #requiredScale(): SelectionScaleGesture {
-    if (this.#scale === undefined) throw new Error("Expected a scale action.");
+    if (this.#scale === undefined) {
+      throw new Error("Expected a scale action.");
+    }
     return this.#scale;
   }
 
@@ -363,7 +391,9 @@ export class SelectionHandleSession {
       this.#snapCandidate,
       this.#currentSnap(),
       (candidate) => {
-        if (this.#cancelled) return;
+        if (this.#cancelled) {
+          return;
+        }
         this.#snapCandidate = candidate;
         this.#preview = this.#createPreview();
         this.#onPreviewReady?.(this.#preview);
@@ -372,31 +402,15 @@ export class SelectionHandleSession {
   }
 
   #previewTransform(approximateScaleFrame = false): SelectionPreviewTransform | null {
-    if (this.#action.kind === "move") return { delta: this.#translation(), kind: "translate" };
+    if (this.#action.kind === "move") {
+      return { delta: this.#translationAt(this.#currentPointer), kind: "translate" };
+    }
     if (this.#action.kind === "scale") {
-      const scale = this.#requiredScale();
-      const factors = scale.previewFactors(
+      return this.#requiredScale().previewTransformAt(
         this.#currentPointer,
         this.#uniformScale,
         approximateScaleFrame,
       );
-      if (this.#elements.length === 1) {
-        const element = this.#elements[0]!;
-        return {
-          anchor: this.#action.anchor,
-          delta: scale.previewDelta,
-          factors,
-          kind: "scale",
-          rotation: element.rotation,
-        };
-      }
-      return {
-        anchor: this.#action.anchor,
-        delta: scale.previewDelta,
-        factors,
-        kind: "scale",
-        rotation: this.#action.rotation,
-      };
     }
     if (this.#action.kind === "rotate") {
       return {
@@ -408,15 +422,8 @@ export class SelectionHandleSession {
     return null;
   }
 
-  #translation(): PointV1 {
-    return this.#translationAt(this.#currentPointer);
-  }
-
   #translationAt(pointer: PointV1): PointV1 {
-    return {
-      x: pointer.x - this.#startPointer.x,
-      y: pointer.y - this.#startPointer.y,
-    };
+    return { x: pointer.x - this.#startPointer.x, y: pointer.y - this.#startPointer.y };
   }
 
   #rotationDeltaAt(pointer: PointV1): number {
@@ -442,37 +449,25 @@ export class SelectionHandleSession {
 
   #currentSnap(): SelectionSnapPorts | undefined {
     const snap = this.#snap;
-    if (snap === undefined) return undefined;
+    if (snap === undefined) {
+      return undefined;
+    }
     const { features: _features, ...base } = snap;
     return this.#snapFeatures === undefined ? base : { ...base, features: this.#snapFeatures };
   }
 
-  #targetElement(id: string): InkElementV1 {
-    const element = this.#elements.find((candidate) => candidate.id === id);
-    if (element === undefined) throw new RangeError("The handle target is not selected.");
-    return element;
-  }
-
-  #assertActionTarget(): void {
-    if ("elementId" in this.#action) this.#targetElement(this.#action.elementId);
-  }
-
   #hasChanged(): boolean {
-    return (
-      this.#currentPointer.x !== this.#startPointer.x ||
-      this.#currentPointer.y !== this.#startPointer.y
-    );
+    const { x, y } = this.#currentPointer;
+    return x !== this.#startPointer.x || y !== this.#startPointer.y;
   }
 
   #requiresTimeSlicedCommit(): boolean {
     return (
       this.#requiresConnectionPreparation() ||
       this.#snapLookup.pending ||
-      exceedsReplacementWork(
+      exceedsSynchronousReplacementWork(
         this.#elements,
         this.#planner,
-        SYNCHRONOUS_SELECTION_LIMIT,
-        SYNCHRONOUS_SELECTION_WORK_LIMIT,
         this.#replacementWorkOptions(),
       )
     );
@@ -482,7 +477,9 @@ export class SelectionHandleSession {
     if (this.#snapCandidate?.anchor.kind === "linear-endpoint") {
       return { hasLinearConnectionTarget: true };
     }
-    if (this.#action.kind === "move") return MOVE_REPLACEMENT_WORK;
+    if (this.#action.kind === "move") {
+      return MOVE_REPLACEMENT_WORK;
+    }
     return this.#action.kind === "table-header" || this.#action.kind === "table-column"
       ? TABLE_SEPARATOR_REPLACEMENT_WORK
       : DEFAULT_REPLACEMENT_WORK;
@@ -495,6 +492,8 @@ export class SelectionHandleSession {
   }
 
   #assertActive(): void {
-    if (this.#cancelled) throw new Error("A cancelled handle session cannot be used.");
+    if (this.#cancelled) {
+      throw new Error("A cancelled handle session cannot be used.");
+    }
   }
 }

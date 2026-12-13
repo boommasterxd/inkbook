@@ -16,7 +16,9 @@ export function moveSelectionWithSnap(
   snap: SelectionMoveSnap | null,
 ): InkElementV1[] {
   const moved = moveSelection(elements, delta);
-  if (snap === null) return moved;
+  if (snap === null) {
+    return moved;
+  }
   return moved.map((element) => applyConnection(element, snap));
 }
 
@@ -38,6 +40,8 @@ export function moveSnapPrecedes(left: SelectionMoveSnap, right: SelectionMoveSn
     return left.candidate.distancePixels < right.candidate.distancePixels;
   }
   const elementOrder = left.elementId.localeCompare(right.elementId);
-  if (elementOrder !== 0) return elementOrder < 0;
+  if (elementOrder !== 0) {
+    return elementOrder < 0;
+  }
   return left.endpoint === "start" && right.endpoint === "end";
 }

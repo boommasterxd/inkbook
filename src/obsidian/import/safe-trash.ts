@@ -1,13 +1,15 @@
 import type { App } from "obsidian";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
-import type { ObsidianVaultFileAdapter } from "../vault/file-adapter";
-import type { ObsidianManagedFileAdapter } from "../vault/managed-files";
 import type { InkImportPorts } from "./types";
+import type { ObsidianManagedFileAdapter } from "../vault/managed-files";
+import type { ObsidianVaultFileAdapter } from "../vault/file-adapter";
 
 function hasOpenFile(app: App, path: string): boolean {
   let open = false;
   app.workspace.iterateAllLeaves((leaf) => {
-    if (leaf.view.getState()["file"] === path) open = true;
+    if (leaf.view.getState()["file"] === path) {
+      open = true;
+    }
   });
   return open;
 }
@@ -19,11 +21,15 @@ export function createImportTrash(
   managed: ObsidianManagedFileAdapter,
 ): InkImportPorts["trash"] {
   return async (path, expected) => {
-    if (hasOpenFile(app, path)) throw new Error("Close the original file before cleanup.");
+    if (hasOpenFile(app, path)) {
+      throw new Error("Close the original file before cleanup.");
+    }
     const file = files.resolveFile(path);
     let changed = false;
     const changedFile = (candidate: { readonly path: string }) => {
-      if (candidate === file || candidate.path === path) changed = true;
+      if (candidate === file || candidate.path === path) {
+        changed = true;
+      }
     };
     const events = [
       app.vault.on("modify", changedFile),
@@ -37,12 +43,15 @@ export function createImportTrash(
         changed ||
         hasOpenFile(app, path) ||
         files.resolveFile(path) !== file
-      )
+      ) {
         return false;
+      }
       await managed.trash(path);
       return !app.vault.getFileByPath(path);
     } finally {
-      for (const event of events) app.vault.offref(event);
+      for (const event of events) {
+        app.vault.offref(event);
+      }
     }
   };
 }

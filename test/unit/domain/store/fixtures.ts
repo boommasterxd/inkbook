@@ -1,4 +1,4 @@
-import type { LineElementV1, BoxShapeElementV1 } from "../../../../src/domain/schema/public";
+import type { BoxShapeElementV1, LineElementV1 } from "../../../../src/domain/schema/public";
 
 export const IDS = {
   highlight: "00000000-0000-4000-8000-000000000001",

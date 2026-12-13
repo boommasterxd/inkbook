@@ -1,11 +1,11 @@
-import { sameStrokeLocalPivot } from "../../../domain/geometry/stroke-position";
-import { positionedTransform } from "../content/stroke-position";
-import { buildLinearPathParts, type SvgPathPart } from "../../../domain/geometry/element-path";
-import { SelectionCenterCache } from "./selection-center-cache";
 import type { InkElementV1, StrokeElementV1 } from "../../../domain/schema/public";
-import { SVG_NAMESPACE } from "../constants";
+import { type SvgPathPart, buildLinearPathParts } from "../../../domain/geometry/element-path";
 import type { MountedSceneElement } from "../content/mounted-element";
 import type { MutableSceneInstrumentation } from "../types";
+import { SVG_NAMESPACE } from "../constants";
+import { SelectionCenterCache } from "./selection-center-cache";
+import { positionedTransform } from "../content/stroke-position";
+import { sameStrokeLocalPivot } from "../../../domain/geometry/stroke-position";
 
 /** One screen-sized indicator follows displayed center geometry, independently of ink paint. */
 export class SelectionCenterTrace {
@@ -35,8 +35,9 @@ export class SelectionCenterTrace {
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "vector-effect": "non-scaling-stroke",
-    }))
+    })) {
       this.write(this.node, name, value);
+    }
     instrumentation.selectionTraceNodesCreated += 1;
   }
 
@@ -61,14 +62,18 @@ export class SelectionCenterTrace {
         const cached =
           cachedCenterPath === null ? undefined : (cachedCenterPath ?? this.#cache.read(element));
         path = cached ?? this.#cache.build(element);
-        if (cached === undefined) this.#instrumentation.selectionTraceGeometryBuilds += 1;
+        if (cached === undefined) {
+          this.#instrumentation.selectionTraceGeometryBuilds += 1;
+        }
       } else if (element.kind === "text" || element.kind === "image") {
         const { x, y, width, height } = element;
         path = `M ${x} ${y} H ${x + width} V ${y + height} H ${x} Z`;
       } else {
         const geometry =
           element.kind === "arrow" ? buildLinearPathParts(element, "centerline") : parts;
-        if (element.kind === "arrow") this.#instrumentation.selectionTraceGeometryBuilds += 1;
+        if (element.kind === "arrow") {
+          this.#instrumentation.selectionTraceGeometryBuilds += 1;
+        }
         path = geometry.map(({ d }) => d).join("");
       }
       this.write(this.node, "d", path);
@@ -93,18 +98,27 @@ export class SelectionCenterTrace {
 
   public needsGeometry(element: InkElementV1, parts: readonly SvgPathPart[]): boolean {
     const previous = this.#basis;
-    if (previous === element && this.#parts === parts) return false;
-    if (previous === undefined || previous.kind !== element.kind) return true;
-    if (element.kind === "text" || element.kind === "image") return previous !== element;
-    if (element.kind === "stroke" && element.style.pressureEnabled)
-      return !sameStrokeCenters(previous as StrokeElementV1, element);
+    if (previous === element && this.#parts === parts) {
+      return false;
+    }
+    if (previous === undefined || previous.kind !== element.kind) {
+      return true;
+    }
+    if (element.kind === "text" || element.kind === "image") {
+      return previous !== element;
+    }
+    if (element.kind === "stroke" && element.style.pressureEnabled) {
+      return previous.kind !== "stroke" || !sameStrokeCenters(previous, element);
+    }
     return this.#parts !== parts;
   }
 
   private write(node: SVGElement, name: string, value: string | null): void {
     const attributes = this.#attributes.get(node)!;
     const previous = attributes.get(name) ?? null;
-    if (previous === value) return;
+    if (previous === value) {
+      return;
+    }
     if (value === null) {
       node.removeAttribute(name);
       attributes.delete(name);

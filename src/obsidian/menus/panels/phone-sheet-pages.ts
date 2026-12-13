@@ -1,12 +1,12 @@
-import { createEnglishLocalization, type Localization } from "../../../domain/localization";
-import type { AdaptivePanelLayout } from "./adaptive-panel-layout";
-import { menuDomWindow, setMenuSurfaceLabel } from "../menu-dom";
-import { playMenuMotion } from "../feedback/menu-motion";
 import type {
   AdaptivePanelContentLifecycle,
   PhoneSheetNavigation,
   PhoneSheetPage,
 } from "./panel-page";
+import { type Localization, createEnglishLocalization } from "../../../domain/localization";
+import { menuDomWindow, setMenuSurfaceLabel } from "../menu-dom";
+import type { AdaptivePanelLayout } from "./adaptive-panel-layout";
+import { playMenuMotion } from "../feedback/menu-motion";
 
 interface PhoneSheetPagesOptions {
   readonly localization?: Localization | undefined;
@@ -59,7 +59,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
     return this.#options.surface.ownerDocument;
   }
   public push(page: PhoneSheetPage): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     const { presence, swipeState } = this.#options.surface.dataset;
     if (presence === "entering" || swipeState !== undefined) {
       this.#pending?.dispose?.();
@@ -82,8 +84,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
     this.#options.layout.mutate(() => {
       if (this.#page === undefined) {
         const active = this.ownerDocument.activeElement;
+        const HtmlElement = this.ownerDocument.defaultView?.HTMLElement ?? HTMLElement;
         this.#rootFocus =
-          active !== null && scroll.contains(active) ? (active as HTMLElement) : undefined;
+          active instanceof HtmlElement && scroll.contains(active) ? active : undefined;
         this.#rootScroll = scroll.scrollTop;
         this.#root.append(...scroll.childNodes);
       }
@@ -95,7 +98,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
       this.#show(page.kind, page.readLabel?.() ?? page.label);
     }, this.#options.durationMs());
     const body = scroll.querySelector<HTMLElement>(".inkbook-phone-sheet-page");
-    if (body === null) return;
+    if (body === null) {
+      return;
+    }
     this.#options.observeContent(body);
     this.#options.refreshFeedback();
     this.#options.position();
@@ -107,7 +112,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
   public finishEntry(): void {
     const pending = this.#pending;
     this.#pending = undefined;
-    if (pending !== undefined) this.push(pending);
+    if (pending !== undefined) {
+      this.push(pending);
+    }
   }
 
   public finishMotion(): void {
@@ -120,7 +127,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
       this.#pending = undefined;
       return true;
     }
-    if (this.#closed || this.#page === undefined) return false;
+    if (this.#closed || this.#page === undefined) {
+      return false;
+    }
     const { scroll } = this.#options;
     this.#resetPageMotion();
     this.#unsubscribeLabel?.();
@@ -132,17 +141,7 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
       this.#page = undefined;
       scroll.replaceChildren(this.#root);
       const t = this.#options.localization?.t;
-      const label =
-        t === undefined || this.#rootKind === "dialog"
-          ? this.#rootLabel
-          : t(
-              this.#rootKind === "style"
-                ? "editor.action.style"
-                : this.#rootKind === "background"
-                  ? "editor.action.background"
-                  : "editor.ui.menu",
-            );
-      this.#show(this.#rootKind, label);
+      this.#show(this.#rootKind, this.#localizedRootLabel(t));
     }, this.#options.durationMs());
     this.#options.observeContent(this.#options.rootContent);
     this.#options.refreshFeedback();
@@ -158,8 +157,24 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
     this.#options.close(mode);
   }
 
+  #localizedRootLabel(t: Localization["t"] | undefined): string {
+    if (t === undefined || this.#rootKind === "dialog") {
+      return this.#rootLabel;
+    }
+    switch (this.#rootKind) {
+      case "style":
+        return t("editor.action.style");
+      case "background":
+        return t("editor.action.background");
+      default:
+        return t("editor.ui.menu");
+    }
+  }
+
   public dispose(): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     this.#closed = true;
     this.#resetPageMotion();
     this.#pending?.dispose?.();
@@ -178,7 +193,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
   }
 
   #disposeContent(): void {
-    for (const cleanup of this.#contentCleanups) cleanup();
+    for (const cleanup of this.#contentCleanups) {
+      cleanup();
+    }
     this.#contentCleanups = [];
   }
 
@@ -212,7 +229,7 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
     );
     const label = button.createSpan();
     const update = () => {
-      const t = (this.#options.localization ?? createEnglishLocalization()).t;
+      const { t } = this.#options.localization ?? createEnglishLocalization();
       label.textContent = t("editor.ui.back");
       button.setAttribute("aria-label", t("editor.ui.back-options"));
     };
@@ -225,16 +242,24 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
     const { surface, layer } = this.#options;
     surface.dataset.kind = kind;
     layer.dataset.kind = kind;
-    if (surface.hasAttribute("aria-labelledby")) setMenuSurfaceLabel(surface, label);
-    else surface.setAttribute("aria-label", label);
+    if (surface.hasAttribute("aria-labelledby")) {
+      setMenuSurfaceLabel(surface, label);
+    } else {
+      surface.setAttribute("aria-label", label);
+    }
   }
 
   #animatePage(direction: "forward" | "back"): void {
     const duration = this.#options.pageDurationMs();
-    if (duration === 0) return;
+    if (duration === 0) {
+      return;
+    }
     const { scroll, surface } = this.#options;
-    const children = [...scroll.children] as HTMLElement[];
-    if (children.length === 0) return;
+    const HtmlElement = this.ownerDocument.defaultView?.HTMLElement ?? HTMLElement;
+    const children = [...scroll.children].filter((child) => child instanceof HtmlElement);
+    if (children.length === 0) {
+      return;
+    }
     surface.dataset.pageTransition = direction;
     this.#animatedChildren = children;
     const offset = direction === "back" ? "-12px" : "12px";
@@ -247,7 +272,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
           duration,
           () => {
             completed += 1;
-            if (completed === children.length) this.#resetPageMotion();
+            if (completed === children.length) {
+              this.#resetPageMotion();
+            }
           },
           "easeOut",
         ),

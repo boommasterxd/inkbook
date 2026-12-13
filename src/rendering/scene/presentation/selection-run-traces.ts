@@ -1,7 +1,7 @@
-import { SVG_NAMESPACE } from "../constants";
 import type { MountedSceneElement } from "../content/mounted-element";
-import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
 import type { MutableSceneInstrumentation } from "../types";
+import { SVG_NAMESPACE } from "../constants";
+import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
 import { writeRunTransform } from "./selection-run-groups";
 
 /** Physical parents only. Cached trace transforms stay with SelectionCenterTrace. */
@@ -23,13 +23,17 @@ export class SelectionRunTraces {
     publication: ScenePublicationBudget,
   ): boolean {
     if (this.#suffix === undefined) {
-      if (now() >= deadline || publication.remainingRoots < 1) return false;
+      if (now() >= deadline || publication.remainingRoots < 1) {
+        return false;
+      }
       this.#suffix = this.group();
       this.options.container.append(this.#suffix);
       publication.remainingRoots -= 1;
     }
     if (this.#prefix === undefined) {
-      if (now() >= deadline || publication.remainingRoots < 1) return false;
+      if (now() >= deadline || publication.remainingRoots < 1) {
+        return false;
+      }
       this.#prefix = this.group();
       this.options.container.insertBefore(this.#prefix, this.#suffix);
       publication.remainingRoots -= 1;
@@ -44,7 +48,9 @@ export class SelectionRunTraces {
   public member(entry: MountedSceneElement, canonical = false): void {
     const node = this.options.node(entry.id),
       parent = canonical ? this.#prefix : this.#suffix;
-    if (node === undefined || parent === undefined || node.parentNode === parent) return;
+    if (node === undefined || parent === undefined || node.parentNode === parent) {
+      return;
+    }
     parent.append(node);
     this.options.instrumentation.domReorders += 1;
   }
@@ -70,16 +76,20 @@ export class SelectionRunTraces {
     if (
       node === undefined ||
       (node.parentNode !== this.#suffix && node.parentNode !== this.#prefix)
-    )
+    ) {
       return;
+    }
     this.options.container.append(node);
     this.options.instrumentation.domReorders += 1;
   }
   public finishCommit(): void {
-    if (this.#suffix !== undefined && this.#suffix.hasChildNodes())
+    if (this.#suffix !== undefined && this.#suffix.hasChildNodes()) {
       throw new Error("Selection trace normalization is incomplete.");
+    }
     const empty = this.#suffix!;
-    if (this.#transform !== null) this.writeTransform(empty, null);
+    if (this.#transform !== null) {
+      this.writeTransform(empty, null);
+    }
     this.options.container.insertBefore(empty, this.#prefix!);
     this.options.instrumentation.domReorders += 1;
     this.#suffix = this.#prefix;
@@ -88,8 +98,9 @@ export class SelectionRunTraces {
     this.#prefixTransform = null;
   }
   public cleanup(): void {
-    if (this.#suffix?.hasChildNodes() === true || this.#prefix?.hasChildNodes() === true)
+    if (this.#suffix?.hasChildNodes() === true || this.#prefix?.hasChildNodes() === true) {
       throw new Error("Selection traces must be released cooperatively before their parent.");
+    }
     this.#suffix?.remove();
     this.#prefix?.remove();
     this.#suffix = undefined;

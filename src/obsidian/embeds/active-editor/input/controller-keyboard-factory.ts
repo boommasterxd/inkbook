@@ -1,14 +1,14 @@
-import type { InputPoint } from "../../../../editor/input/index";
-import type { KeyboardShortcutSettingsV1 } from "../../../../domain/settings/index";
-import type { InkbookFeedbackCode } from "../../../feedback";
-
-import type { ActiveEditorActions } from "../controller-actions";
 import {
   ActiveEditorKeyboardController,
   type ActiveEditorKeyboardOptions,
 } from "./controller-keyboard";
+import type { ActiveEditorActions } from "../controller-actions";
 import type { ActiveEditorHistory } from "../history";
+
 import type { ActiveEditorNavigation } from "../navigation/navigation";
+import type { InkbookFeedbackCode } from "../../../feedback";
+import type { InputPoint } from "../../../../editor/input/index";
+import type { KeyboardShortcutSettingsV1 } from "../../../../domain/settings/index";
 
 type KeyboardCore = readonly [
   actions: ActiveEditorActions,

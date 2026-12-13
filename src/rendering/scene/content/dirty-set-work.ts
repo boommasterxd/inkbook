@@ -7,30 +7,40 @@ export function writeDirtySet(
 ): boolean {
   let processed = 0;
   for (const id of dirty) {
-    if (processed > 0 && now() >= deadline) return true;
-    if (write(id) === false) return true;
+    if (processed > 0 && now() >= deadline) {
+      return true;
+    }
+    if (write(id) === false) {
+      return true;
+    }
     dirty.delete(id);
     processed += 1;
   }
   return false;
 }
 import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
-import type { SceneStorePort } from "../types";
 import type { DetachedSceneElementCache } from "./detached-element-cache";
+import type { SceneStorePort } from "../types";
 
-export function markSceneOrderDirty(
-  id: string,
+export function markSceneOrdersDirty(
+  ids: readonly string[],
   store: SceneStorePort,
   dirty: Record<RenderBand, Set<string>>,
   retained?: DetachedSceneElementCache,
 ): void {
-  retained?.invalidateRanks();
-  retained?.invalidate(id);
-  retained?.unregisterMounted(id);
-  const record = store.get(id);
-  if (record === undefined) {
-    for (const band of RENDER_BANDS) dirty[band].add(id);
-  } else dirty[record.band].add(id);
+  for (const id of ids) {
+    retained?.invalidateRanks();
+    retained?.invalidate(id);
+    retained?.unregisterMounted(id);
+    const record = store.get(id);
+    if (record === undefined) {
+      for (const band of RENDER_BANDS) {
+        dirty[band].add(id);
+      }
+    } else {
+      dirty[record.band].add(id);
+    }
+  }
 }
 
 /** Releases all band-owned reconciliation state together on scene teardown. */

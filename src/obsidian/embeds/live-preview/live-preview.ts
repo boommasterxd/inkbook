@@ -1,19 +1,19 @@
-import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import {
-  Prec,
-  StateField,
   type EditorState,
   type Extension,
+  Prec,
+  StateField,
   type Transaction,
 } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
+import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 
 import type { EmbedIntegrationPorts } from "../presentation/presentation-port";
-import { LivePreviewBlocks } from "./live-preview-blocks";
-import { documentRecognitionChanged } from "./live-preview-recognition-effects";
-import { LivePreviewEntrances } from "./live-preview-entrances";
 import { LIVE_PREVIEW_ZOOM_SCROLL_EXTENSION } from "./live-preview-zoom-scroll";
+import { LivePreviewBlocks } from "./live-preview-blocks";
+import { LivePreviewEntrances } from "./live-preview-entrances";
+import { documentRecognitionChanged } from "./live-preview-recognition-effects";
 
 export interface LivePreviewContext {
   readonly enabled: boolean;
@@ -36,12 +36,18 @@ export function isExecutableEmbedSyntax(view: EditorView, from: number, to: numb
 }
 
 function isExecutableEmbedState(state: EditorState, from: number, to: number): boolean {
-  if (from < 0 || to <= from || !syntaxTreeAvailable(state, to)) return false;
+  if (from < 0 || to <= from || !syntaxTreeAvailable(state, to)) {
+    return false;
+  }
   let suppressed = false;
   syntaxTree(state).iterate({
     enter: (node) => {
-      if (node.to <= from || node.from >= to) return;
-      if (SUPPRESSED_EMBED_ANCESTORS.has(node.name)) suppressed = true;
+      if (node.to <= from || node.from >= to) {
+        return;
+      }
+      if (SUPPRESSED_EMBED_ANCESTORS.has(node.name)) {
+        suppressed = true;
+      }
     },
     from,
     to,
@@ -81,7 +87,7 @@ function recognizeVisibleEmbeds(
   const pending = new Set<string>();
   const nativeRanges = nativeReplacementRanges(view);
   blocks.visitVisible([...view.visibleRanges, ...nativeRanges], (embed) => {
-    const documentId = embed.resolved.documentId;
+    const { documentId } = embed.resolved;
     if (
       !pending.has(documentId) &&
       ports.documents.cached(documentId) === undefined &&
@@ -132,7 +138,9 @@ export function createLivePreviewExtension(ports: EmbedIntegrationPorts): Extens
         previousContext.sourcePath === currentContext.sourcePath
       ) {
         const blocks = value.blocks.mapPlainTextEdit(transaction);
-        if (blocks !== undefined) return { context: currentContext, blocks };
+        if (blocks !== undefined) {
+          return { context: currentContext, blocks };
+        }
       }
       if (
         transaction.docChanged ||
@@ -149,7 +157,9 @@ export function createLivePreviewExtension(ports: EmbedIntegrationPorts): Extens
           ),
         };
       }
-      if (transaction.effects.length === 0) return value;
+      if (transaction.effects.length === 0) {
+        return value;
+      }
       const blocks = refreshRecognizedBlocks(value.blocks, transaction, ports, entrances);
       return blocks === value.blocks ? value : { context: currentContext, blocks };
     },
@@ -221,21 +231,30 @@ function subscribeRecognitions(
   const pending = new Set<string>();
   const release = ports.documents.subscribe((documentId) => {
     const ownerWindow = view.dom.ownerDocument.defaultView;
-    if (ownerWindow === null || !view.state.field(field).blocks.has(documentId)) return;
+    if (ownerWindow === null || !view.state.field(field).blocks.has(documentId)) {
+      return;
+    }
     pending.add(documentId);
-    if (scheduled) return;
+    if (scheduled) {
+      return;
+    }
     scheduled = true;
     ownerWindow.queueMicrotask(() => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       const currentBlocks = view.state.field(field).blocks;
       const changed = [...pending].filter((id) => currentBlocks.has(id));
       pending.clear();
       scheduled = false;
-      if (changed.length === 0) return;
+      if (changed.length === 0) {
+        return;
+      }
       view.dispatch({ effects: documentRecognitionChanged.of(changed) });
       for (const id of changed) {
-        if (view.state.field(field).blocks.has(id) && ports.documents.cached(id) === undefined)
+        if (view.state.field(field).blocks.has(id) && ports.documents.cached(id) === undefined) {
           void ports.documents.recognize(id, view.dom.ownerDocument.defaultView);
+        }
       }
     });
   });

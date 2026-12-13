@@ -16,10 +16,7 @@ export class TextEditingDocumentAssets implements SceneDocumentAssets {
       readonly releaseTheme: () => void;
     },
   ) {
-    this.#style = options.document.createElementNS(
-      "http://www.w3.org/1999/xhtml",
-      "style",
-    ) as HTMLStyleElement;
+    this.#style = options.document.createElement("style");
     this.#style.id = "inkbook-fonts";
     options.document.head.append(this.#style);
     this.ready = this.prepare();
@@ -27,7 +24,7 @@ export class TextEditingDocumentAssets implements SceneDocumentAssets {
   }
 
   public async prepare(): Promise<void> {
-    const signal = this.#abort.signal;
+    const { signal } = this.#abort;
     signal.throwIfAborted();
     const stylesheet = this.options.stylesheet();
     if (stylesheet !== this.#stylesheet) {
@@ -38,22 +35,29 @@ export class TextEditingDocumentAssets implements SceneDocumentAssets {
     const source = this.options.source.fonts;
     const target = this.options.document.fonts;
     if (!source || !target) {
-      if (stylesheet) throw new Error("Native editing font loading is unavailable.");
+      if (stylesheet) {
+        throw new Error("Native editing font loading is unavailable.");
+      }
       return;
     }
     const pending: Promise<void>[] = [];
     for (const face of source) {
       const family = face.family.replace(/^["']|["']$/gu, "");
-      if (face.status !== "loaded" || !/^inkbook-face-[a-f0-9]{64}$/u.test(family)) continue;
+      if (face.status !== "loaded" || !/^inkbook-face-[a-f0-9]{64}$/u.test(family)) {
+        continue;
+      }
       const signature = `${face.style} ${Number.parseFloat(face.weight)} 24px "${family}"`;
       let loaded = this.#loaded.get(signature);
       if (!loaded) {
-        if (this.#loaded.size >= 64)
+        if (this.#loaded.size >= 64) {
           throw new RangeError("Native editing exceeds the document font limit.");
+        }
         loaded = target
           .load(signature)
           .then((faces) => {
-            if (faces.length === 0) throw new Error("A native editor font face is unavailable.");
+            if (faces.length === 0) {
+              throw new Error("A native editor font face is unavailable.");
+            }
           })
           .catch((error: unknown) => {
             this.#loaded.delete(signature);
@@ -63,8 +67,10 @@ export class TextEditingDocumentAssets implements SceneDocumentAssets {
       }
       pending.push(loaded);
     }
-    if (pending.length === 0) return;
-    let cancel = () => undefined as void;
+    if (pending.length === 0) {
+      return;
+    }
+    let cancel: (() => void) | undefined;
     const cancelled = new Promise<never>((_resolve, reject) => {
       cancel = () =>
         reject(
@@ -78,12 +84,16 @@ export class TextEditingDocumentAssets implements SceneDocumentAssets {
       await Promise.race([Promise.all(pending), cancelled]);
       signal.throwIfAborted();
     } finally {
-      signal.removeEventListener("abort", cancel);
+      if (cancel !== undefined) {
+        signal.removeEventListener("abort", cancel);
+      }
     }
   }
 
   public dispose(): void {
-    if (this.#abort.signal.aborted) return;
+    if (this.#abort.signal.aborted) {
+      return;
+    }
     this.#abort.abort();
     this.#loaded.clear();
     this.#style.remove();

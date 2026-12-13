@@ -1,13 +1,13 @@
-import { buildElementPathParts, type SvgPathPart } from "../../../domain/geometry/element-path";
-import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
+import { type MountedSceneElement, updateMountedElementPreview } from "./mounted-element";
+import type { MutableSceneInstrumentation, SceneElementRecord } from "../types";
+import { type SvgPathPart, buildElementPathParts } from "../../../domain/geometry/element-path";
 import type { InkElementV1 } from "../../../domain/schema/public";
-import type { SceneElementRecord, MutableSceneInstrumentation } from "../types";
 import type { SceneDom } from "../scene-dom";
+import type { ScenePathCache } from "./path-cache";
 import type { SceneSelectionRuns } from "../presentation/selection-runs";
 import type { SceneSelectionTraces } from "../presentation/selection-traces";
-import { updateMountedElementPreview, type MountedSceneElement } from "./mounted-element";
-import type { ScenePathCache } from "./path-cache";
 import { sameStrokeShape } from "./stroke-position";
+import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
 
 export interface PreviewPublicationContext {
   readonly dom: SceneDom;
@@ -31,7 +31,9 @@ export function publish(
     parent: context.dom.group(entry.band),
   });
   context.selectionRuns.update(entry);
-  if (entry.text !== undefined) context.onTextPublished?.(entry.id);
+  if (entry.text !== undefined) {
+    context.onTextPublished?.(entry.id);
+  }
   return context.selectionTraces.update(entry, element, parts);
 }
 
@@ -40,8 +42,12 @@ export function restoreParts(
   record: SceneElementRecord,
   paths: ScenePathCache,
 ): readonly SvgPathPart[] | undefined {
-  if (entry.geometryVersion === record.geometryVersion) return entry.pathParts;
-  if (record.element.kind === "stroke" && record.element.style.pressureEnabled) return undefined;
+  if (entry.geometryVersion === record.geometryVersion) {
+    return entry.pathParts;
+  }
+  if (record.element.kind === "stroke" && record.element.style.pressureEnabled) {
+    return undefined;
+  }
   return paths.build(record.element);
 }
 
@@ -49,7 +55,9 @@ export function elementParts(
   entry: MountedSceneElement,
   element: InkElementV1,
 ): readonly SvgPathPart[] {
-  if (element.kind === "image") return [];
+  if (element.kind === "image") {
+    return [];
+  }
   return sameStrokeShape(entry.displayedElement, element)
     ? entry.displayedPathParts
     : buildElementPathParts(element.kind === "stroke" ? strokeLocalGeometry(element) : element);

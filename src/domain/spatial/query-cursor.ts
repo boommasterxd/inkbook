@@ -1,13 +1,13 @@
-import { boundsIntersect, type SpatialBounds } from "./bounds";
 import type {
   CellColumnSource,
   CellRange,
   IndexedEntry,
-  SpatialColumnSource,
   SpatialBucketSource,
+  SpatialColumnSource,
   SpatialMapSource,
 } from "./index-state";
-import { readSpatialSlot, type SpatialSlotSource } from "./slot-storage";
+import { type SpatialBounds, boundsIntersect } from "./bounds";
+import { type SpatialSlotSource, readSpatialSlot } from "./slot-storage";
 import { shouldVisitAxisRange } from "./cell-traversal-policy";
 
 interface QuerySource<Id> {
@@ -41,8 +41,9 @@ export class SpatialQueryCursor<Id> {
   }
 
   public advance(maxWorkUnits: number): SpatialQueryStep<Id> {
-    if (!Number.isSafeInteger(maxWorkUnits) || maxWorkUnits < 1)
+    if (!Number.isSafeInteger(maxWorkUnits) || maxWorkUnits < 1) {
       throw new RangeError("Spatial query work budget must be a positive safe integer.");
+    }
     if (this.source !== undefined && this.source.generation() !== this.generation) {
       this.stale = true;
       this.cancel();
@@ -52,8 +53,11 @@ export class SpatialQueryCursor<Id> {
     while (this.iterator !== undefined && workUnits < maxWorkUnits) {
       const next = this.iterator.next();
       workUnits += 1;
-      if (next.done) this.cancel();
-      else if (next.value !== undefined) this.visitCandidate(next.value, ids);
+      if (next.done) {
+        this.cancel();
+      } else if (next.value !== undefined) {
+        this.visitCandidate(next.value, ids);
+      }
     }
     return { ids, workUnits, done: this.iterator === undefined, stale: this.stale };
   }
@@ -71,10 +75,14 @@ export class SpatialQueryCursor<Id> {
   }
 
   private visitCandidate(slot: number, ids: Id[]): void {
-    if (this.seen!.has(slot)) return;
+    if (this.seen!.has(slot)) {
+      return;
+    }
     this.seen!.add(slot);
     const entry = readSpatialSlot(this.source!.slots, slot);
-    if (entry !== undefined && boundsIntersect(entry, this.bounds)) ids.push(entry.id);
+    if (entry !== undefined && boundsIntersect(entry, this.bounds)) {
+      ids.push(entry.id);
+    }
   }
 }
 
@@ -98,13 +106,15 @@ function* visitGrid(
   while (columns.next()) {
     yield undefined;
     const column = columns.value;
-    if (column === undefined || columns.key < range.minCellX || columns.key > range.maxCellX)
+    if (column === undefined || columns.key < range.minCellX || columns.key > range.maxCellX) {
       continue;
+    }
     rows.reset(column, range.minCellY, range.maxCellY);
     while (rows.next()) {
       yield undefined;
-      if (rows.value !== undefined && rows.key >= range.minCellY && rows.key <= range.maxCellY)
+      if (rows.value !== undefined && rows.key >= range.minCellY && rows.key <= range.maxCellY) {
         yield* rows.value;
+      }
       yield undefined;
     }
     yield undefined;
@@ -130,10 +140,14 @@ class QueryAxis<Value> {
   public next(): boolean {
     if (this.#entries !== undefined) {
       const next = this.#entries.next();
-      if (next.done) return false;
+      if (next.done) {
+        return false;
+      }
       [this.key, this.value] = next.value;
     } else {
-      if (this.#coordinate > this.#maximum) return false;
+      if (this.#coordinate > this.#maximum) {
+        return false;
+      }
       this.key = this.#coordinate++;
       this.value = this.#map!.get(this.key);
     }

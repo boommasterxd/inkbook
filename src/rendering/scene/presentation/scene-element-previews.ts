@@ -1,13 +1,13 @@
-import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import type { SceneContentRenderer } from "../content-renderer";
-import { SceneElementPreviewController } from "./element-preview-controller";
-import { ProgressiveElementPreview } from "./progressive-element-preview";
-import { ViewportPreviewSelection } from "./preview-transform-selection";
+import { ConnectedPreviewCohort, type ProgressivePreviewPurpose } from "./connected-preview-cohort";
 import type { SceneCamera, SceneStorePort, SceneViewport } from "../types";
 import type { Bounds } from "../../../domain/geometry/public";
+import type { InkElementV1 } from "../../../domain/schema/public";
 import { PreviewElementMap } from "./preview-element-map";
-import { ConnectedPreviewCohort, type ProgressivePreviewPurpose } from "./connected-preview-cohort";
+import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import { ProgressiveElementPreview } from "./progressive-element-preview";
+import type { SceneContentRenderer } from "../content-renderer";
+import { SceneElementPreviewController } from "./element-preview-controller";
+import { ViewportPreviewSelection } from "./preview-transform-selection";
 
 const NO_IDS: readonly string[] = [];
 interface PreviewSelection {
@@ -60,7 +60,9 @@ export class SceneElementPreviews {
     camera: SceneCamera,
   ): readonly string[] {
     const prepared = this.content.selectionFeedbackIds?.(this.#request?.feedback);
-    if (prepared !== undefined) return prepared;
+    if (prepared !== undefined) {
+      return prepared;
+    }
     const previous = this.#selection;
     if (previous?.ids === ids && previous.viewport === viewport && previous.camera === camera) {
       return previous.selected;
@@ -82,7 +84,9 @@ export class SceneElementPreviews {
     camera: SceneCamera,
     purpose?: ProgressivePreviewPurpose,
   ): void {
-    if (purpose === undefined && this.#purpose !== undefined) this.clearConnected();
+    if (purpose === undefined && this.#purpose !== undefined) {
+      this.clearConnected();
+    }
     this.#purpose = purpose;
     this.#request = request;
     this.refreshProgressiveContext(viewport, camera);
@@ -100,7 +104,9 @@ export class SceneElementPreviews {
       this.#connectedSelection = undefined;
     }
     const request = this.#request;
-    if (request === undefined) return;
+    if (request === undefined) {
+      return;
+    }
     const ids =
       this.#purpose === "connected"
         ? NO_IDS
@@ -136,7 +142,9 @@ export class SceneElementPreviews {
     viewport: SceneViewport | undefined,
     camera: SceneCamera,
   ): readonly string[] {
-    if (this.#purpose === undefined) return [];
+    if (this.#purpose === undefined) {
+      return [];
+    }
     const source = typeof this.#purpose === "object" ? this.#purpose.ids : ids;
     const previous = this.#connectedSelection;
     if (previous?.ids === source) {
@@ -177,15 +185,19 @@ export class SceneElementPreviews {
     const first = this.#nextLane;
     let stepped = false;
     for (let offset = 0; offset < 3; offset += 1) {
-      if ((stepped || !admittedFirstStep) && now() >= deadline) break;
+      if ((stepped || !admittedFirstStep) && now() >= deadline) {
+        break;
+      }
       const lane = (first + offset) % 3;
-      if (lane === 0 && this.progressive.pending)
+      if (lane === 0 && this.progressive.pending) {
         this.progressive.write(deadline, now, admittedFirstStep && !stepped);
-      else if (lane === 1 && this.#connected.pending)
+      } else if (lane === 1 && this.#connected.pending) {
         this.#connected.write(deadline, now, admittedFirstStep && !stepped);
-      else if (lane === 2 && this.#connectedPreparation !== undefined)
+      } else if (lane === 2 && this.#connectedPreparation !== undefined) {
         this.writeConnectedPreparation(deadline, now, admittedFirstStep && !stepped);
-      else continue;
+      } else {
+        continue;
+      }
       this.#nextLane = (lane + 1) % 3;
       stepped = true;
     }
@@ -199,10 +211,14 @@ export class SceneElementPreviews {
   ): void {
     let stepped = false;
     while (this.#connectedPreparation !== undefined) {
-      if ((stepped || !admittedFirstStep) && now() >= deadline) return;
+      if ((stepped || !admittedFirstStep) && now() >= deadline) {
+        return;
+      }
       const result = this.#connectedPreparation.next();
       stepped = true;
-      if (!result.done) continue;
+      if (!result.done) {
+        continue;
+      }
       this.#connectedPreparation = undefined;
       const selection = this.#connectedSelection!;
       this.#connectedSelection = { ...selection, selected: result.value };
@@ -211,17 +227,23 @@ export class SceneElementPreviews {
   }
 
   private snapshotIds(ids: readonly string[]): readonly string[] {
-    if (ids === this.#snapshotSource) return this.#snapshots;
+    if (ids === this.#snapshotSource) {
+      return this.#snapshots;
+    }
     const snapshots: string[] = [];
     let paths = 0;
     for (const id of ids) {
       const element = this.#store.get(id)?.element;
-      if (element === undefined) continue;
+      if (element === undefined) {
+        continue;
+      }
       const cost =
         element.kind === "arrow"
           ? 1 + Number(isFilledNode(element.startNode)) + Number(isFilledNode(element.endNode))
           : 1;
-      if (paths + cost > 256) break;
+      if (paths + cost > 256) {
+        break;
+      }
       snapshots.push(id);
       paths += cost;
     }
@@ -241,7 +263,9 @@ export class SceneElementPreviews {
   };
 
   public clearProgressive(): boolean {
-    if (this.#request === undefined && this.#selection === undefined) return false;
+    if (this.#request === undefined && this.#selection === undefined) {
+      return false;
+    }
     const changed = this.#request !== undefined;
     this.#request = undefined;
     this.#selection = undefined;
@@ -267,9 +291,12 @@ export class SceneElementPreviews {
   }
 
   public get values(): ReadonlyMap<string, InkElementV1> {
-    if (this.progressive.values.size === 0 && this.#connected.values.size === 0)
+    if (this.progressive.values.size === 0 && this.#connected.values.size === 0) {
       return this.immediate.values;
-    if (this.immediate.values.size === 0) return this.#progressiveValues;
+    }
+    if (this.immediate.values.size === 0) {
+      return this.#progressiveValues;
+    }
     return this.#values;
   }
 
@@ -280,10 +307,16 @@ export class SceneElementPreviews {
   public previewTransforms(
     previews: ReadonlyMap<string, PreviewTransform>,
   ): ReadonlyMap<string, PreviewTransform> {
-    if (this.progressive.transforms.size === 0) return previews;
-    if (previews.size === 0) return this.progressive.transforms;
+    if (this.progressive.transforms.size === 0) {
+      return previews;
+    }
+    if (previews.size === 0) {
+      return this.progressive.transforms;
+    }
     const transforms = new Map(previews);
-    for (const [id, preview] of this.progressive.transforms) transforms.set(id, preview);
+    for (const [id, preview] of this.progressive.transforms) {
+      transforms.set(id, preview);
+    }
     return transforms;
   }
 
@@ -324,8 +357,11 @@ export class SceneElementPreviews {
   }
 
   private clearConnected(release = false): void {
-    if (release) this.#connected.release();
-    else this.#connected.clear();
+    if (release) {
+      this.#connected.release();
+    } else {
+      this.#connected.clear();
+    }
     this.#purpose = undefined;
     this.#connectedSelection = undefined;
     this.#connectedPreparation?.return([]);

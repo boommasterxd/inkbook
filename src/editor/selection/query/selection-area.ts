@@ -1,26 +1,26 @@
-import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
-import type { TextPaintGeometry } from "../../../domain/geometry/text-paint-geometry";
-import { pressureContourOutwardError } from "../../../domain/geometry/pressure/pressure-contour-approximation";
-import { pressureRadius } from "../../../domain/geometry/pressure/pressure-radius";
-import type { StrokeCenter } from "../../../domain/geometry/stroke-path";
+import { type ElementPaintQuery, visibleElementPrimitiveSteps } from "./element-selection-geometry";
+import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
 import {
   assertFinitePoint,
   boundsFromPoints,
   boundsIntersect,
 } from "../../../domain/geometry/public";
-import type { Bounds } from "../../../domain/geometry/public";
-import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
-
-import { visibleElementPrimitiveSteps, type ElementPaintQuery } from "./element-selection-geometry";
-import {
-  primitiveEnclosedByAreaSteps,
-  primitiveTouchesAreaSteps,
-} from "./selection-area-primitives";
 import {
   indexedLassoEdges,
   indexedPointInPolygon,
   registerImmutableLassoPoints,
 } from "./lasso-edge-index";
+import {
+  primitiveEnclosedByAreaSteps,
+  primitiveTouchesAreaSteps,
+} from "./selection-area-primitives";
+import type { Bounds } from "../../../domain/geometry/public";
+import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
+import type { StrokeCenter } from "../../../domain/geometry/stroke-path";
+
+import type { TextPaintGeometry } from "../../../domain/geometry/text-paint-geometry";
+import { pressureContourOutwardError } from "../../../domain/geometry/pressure/pressure-contour-approximation";
+import { pressureRadius } from "../../../domain/geometry/pressure/pressure-radius";
 
 export type SelectionAreaInclusion = "fully-enclosed" | "touched";
 
@@ -61,7 +61,9 @@ export function createLassoSelectionArea(input: readonly PointV1[]): SelectionAr
     assertSelectionAreaPoint(point);
     return frozenPoint(point.x, point.y);
   });
-  if (samePoint(points[0], points[points.length - 1])) points.pop();
+  if (samePoint(points[0], points[points.length - 1])) {
+    points.pop();
+  }
   if (points.length < 3 || !hasNonCollinearPoints(points)) {
     throw new RangeError("A lasso selection requires at least three non-collinear points.");
   }
@@ -83,24 +85,16 @@ export function* elementMatchesSelectionAreaSteps(
   prepared?: PreparedPressureGeometryPort,
   textPaintGeometry?: TextPaintGeometry,
 ): Generator<number | void, boolean> {
-  if (!boundsIntersect(area.bounds, candidateBounds) || !hasPositiveArea(area)) return false;
+  if (!boundsIntersect(area.bounds, candidateBounds) || !hasPositiveArea(area)) {
+    return false;
+  }
   if (element.kind === "stroke") {
-    if (element.style.opacity <= 0) return false;
-    const { minX, minY, maxX, maxY } = candidateBounds;
-    const box = {
-      kind: "polygon" as const,
-      points: [
-        { x: minX, y: minY },
-        { x: maxX, y: minY },
-        { x: maxX, y: maxY },
-        { x: minX, y: maxY },
-      ],
-    };
-    if (area.kind === "rectangle") {
-      if (yield* primitiveEnclosedByAreaSteps(area, box)) return true;
-    } else if (yield* weightedCheapPredicate(boundsAvoidLassoBoundary(area, candidateBounds))) {
-      const corner = box.points[0]!;
-      return yield* weightedCheapPredicate(indexedPointInPolygon(corner, area.points, area.bounds));
+    if (element.style.opacity <= 0) {
+      return false;
+    }
+    const containsBounds = yield* strokeBoundsMatchArea(area, candidateBounds);
+    if (containsBounds !== undefined) {
+      return containsBounds;
     }
   }
   let visible = false;
@@ -117,12 +111,35 @@ export function* elementMatchesSelectionAreaSteps(
       inclusion === "touched"
         ? yield* primitiveTouchesAreaSteps(area, primitive)
         : yield* primitiveEnclosedByAreaSteps(area, primitive);
-    if (inclusion === "touched" && matches) return true;
-    if (inclusion === "fully-enclosed" && !matches) return false;
+    if (inclusion === "touched" && matches) {
+      return true;
+    }
+    if (inclusion === "fully-enclosed" && !matches) {
+      return false;
+    }
     // One primitive is not a full index/geometry batch; nested work yields separately.
     yield area.kind === "rectangle" ? 1 : 1 + Math.ceil(area.points.length / 32);
   }
   return visible && inclusion === "fully-enclosed";
+}
+
+function* strokeBoundsMatchArea(
+  area: SelectionArea,
+  bounds: Bounds,
+): Generator<number | void, boolean | undefined> {
+  const { minX, minY, maxX, maxY } = bounds;
+  const corner = { x: minX, y: minY };
+  if (area.kind === "lasso") {
+    if (yield* weightedCheapPredicate(boundsAvoidLassoBoundary(area, bounds))) {
+      return yield* weightedCheapPredicate(indexedPointInPolygon(corner, area.points, area.bounds));
+    }
+    return undefined;
+  }
+  const enclosed = yield* primitiveEnclosedByAreaSteps(area, {
+    kind: "polygon",
+    points: [corner, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }],
+  });
+  return enclosed ? true : undefined;
 }
 
 function selectionPaintQuery(
@@ -177,9 +194,13 @@ function* pressureAdditionsMayTouchArea(
     } finally {
       touches.return(false);
     }
-    if (checked % 32 === 0) yield 32;
+    if (checked % 32 === 0) {
+      yield 32;
+    }
   }
-  if (checked % 32 !== 0) yield checked % 32;
+  if (checked % 32 !== 0) {
+    yield checked % 32;
+  }
   return false;
 }
 
@@ -194,9 +215,13 @@ function* boundsAvoidLassoBoundary(
       yield (index % 32) + 1;
       return false;
     }
-    if (index % 32 === 31) yield 32;
+    if (index % 32 === 31) {
+      yield 32;
+    }
   }
-  if (edges.length % 32 !== 0) yield edges.length % 32;
+  if (edges.length % 32 !== 0) {
+    yield edges.length % 32;
+  }
   return true;
 }
 
@@ -211,14 +236,18 @@ function edgeCrossesBounds(start: PointV1, end: PointV1, bounds: Bounds): boolea
     [start.y, dy, bounds.minY - tolerance, bounds.maxY + tolerance],
   ] as const) {
     if (delta === 0) {
-      if (origin < low || origin > high) return false;
+      if (origin < low || origin > high) {
+        return false;
+      }
       continue;
     }
     const first = (low - origin) / delta;
     const last = (high - origin) / delta;
     entry = Math.max(entry, Math.min(first, last));
     exit = Math.min(exit, Math.max(first, last));
-    if (entry > exit) return false;
+    if (entry > exit) {
+      return false;
+    }
   }
   return true;
 }
@@ -228,7 +257,9 @@ function* weightedCheapPredicate(steps: Generator<number, boolean>): Generator<n
   try {
     while (true) {
       const step = steps.next();
-      if (step.done) return step.value;
+      if (step.done) {
+        return step.value;
+      }
       yield Math.max(1, Math.ceil(step.value / 32));
     }
   } finally {
@@ -248,16 +279,22 @@ function assertSelectionAreaPoint(point: PointV1): void {
 }
 
 function hasNonCollinearPoints(points: readonly PointV1[]): boolean {
-  const start = points[0];
-  if (start === undefined) return false;
+  const [start] = points;
+  if (start === undefined) {
+    return false;
+  }
   const secondIndex = points.findIndex((point) => !samePoint(start, point));
   const second = points[secondIndex];
-  if (second === undefined) return false;
+  if (second === undefined) {
+    return false;
+  }
   for (let index = secondIndex + 1; index < points.length; index += 1) {
     const point = points[index]!;
     const cross =
       (second.x - start.x) * (point.y - start.y) - (second.y - start.y) * (point.x - start.x);
-    if (Math.abs(cross) > 1e-9) return true;
+    if (Math.abs(cross) > 1e-9) {
+      return true;
+    }
   }
   return false;
 }

@@ -1,4 +1,4 @@
-import { filterImportIssues, recordImportIssue, type ImportDiagnostic } from "./diagnostics";
+import { type ImportDiagnostic, filterImportIssues, recordImportIssue } from "./diagnostics";
 import type { InkImportJournal } from "./types";
 
 const CLEANUP_ISSUE_PREFIXES = [
@@ -24,16 +24,22 @@ export function refreshCleanupIssues(
         sources.get(path) === "cleaned" ||
         checked.has(path) ||
         retained.has(issue)
-      )
+      ) {
         return false;
+      }
       retained.add(issue);
     }
     return true;
   });
   for (const [path, issue] of checked) {
-    if (issue === undefined) continue;
+    if (issue === undefined) {
+      continue;
+    }
     const diagnostic = details.get(path);
-    if (diagnostic === undefined) journal.issues.push(issue);
-    else recordImportIssue(journal, issue, diagnostic);
+    if (diagnostic === undefined) {
+      journal.issues.push(issue);
+    } else {
+      recordImportIssue(journal, issue, diagnostic);
+    }
   }
 }

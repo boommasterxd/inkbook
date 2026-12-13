@@ -1,9 +1,9 @@
+import { type ChromeColors, createChromePalette, sameChromeColors } from "./chrome-palette";
+import { STANDARD_EASING, TRANSITION_DURATIONS, isReducedMotion } from "../motion/transitions";
 import { createContext, useLayoutEffect, useState } from "react";
+
 import type { RefObject } from "react";
 import type { Transition } from "motion/react";
-
-import { isReducedMotion, STANDARD_EASING, TRANSITION_DURATIONS } from "../motion/transitions";
-import { createChromePalette, sameChromeColors, type ChromeColors } from "./chrome-palette";
 
 export interface ToolbarMotionState {
   readonly colors?: ChromeColors | undefined;
@@ -16,12 +16,21 @@ export interface ToolbarMotionState {
 const initialMotion: ToolbarMotionState = { locking: false, preparing: false, reduced: false };
 export const toolbarMotionContext = createContext(initialMotion);
 
+const normalLayoutTransition: Transition = {
+  type: "tween",
+  duration: TRANSITION_DURATIONS.toolActiveState / 1000,
+  ease: STANDARD_EASING,
+};
+const reducedLayoutTransition: Transition = { ...normalLayoutTransition, duration: 0 };
+const normalLayoutOnlyTransition: Transition = { layout: normalLayoutTransition };
+const reducedLayoutOnlyTransition: Transition = { layout: reducedLayoutTransition };
+
 export function toolbarLayoutTransition(reduced: boolean): Transition {
-  return {
-    type: "tween",
-    duration: reduced ? 0 : TRANSITION_DURATIONS.toolActiveState / 1000,
-    ease: STANDARD_EASING,
-  };
+  return reduced ? reducedLayoutTransition : normalLayoutTransition;
+}
+
+export function toolbarLayoutOnlyTransition(reduced: boolean): Transition {
+  return reduced ? reducedLayoutOnlyTransition : normalLayoutOnlyTransition;
 }
 
 /** Subscribe only to presentation lifecycle/preferences, never pointer or camera updates. */
@@ -30,7 +39,9 @@ export function useToolbarMotion(elementRef: RefObject<HTMLElement | null>): Too
   useLayoutEffect(() => {
     const root = elementRef.current?.closest<HTMLElement>(".inkbook-root");
     const ownerWindow = elementRef.current?.ownerDocument.defaultView;
-    if (ownerWindow === null || ownerWindow === undefined) return;
+    if (ownerWindow === null || ownerWindow === undefined) {
+      return undefined;
+    }
     const query = ownerWindow.matchMedia?.("(prefers-reduced-motion: reduce)");
     const palette = createChromePalette(elementRef.current!);
     const update = (): void => {
@@ -41,7 +52,8 @@ export function useToolbarMotion(elementRef: RefObject<HTMLElement | null>): Too
         preparing: root?.classList.contains("inkbook-active-preparing") === true,
         reduced: isReducedMotion(
           preference === "full" || preference === "reduced" ? preference : "system",
-          query?.matches === true,
+
+          query?.matches,
         ),
       };
       setState((previous) =>
@@ -65,8 +77,9 @@ export function useToolbarMotion(elementRef: RefObject<HTMLElement | null>): Too
         ],
       });
     }
-    for (const target of [ownerWindow.document.documentElement, ownerWindow.document.body])
+    for (const target of [ownerWindow.document.documentElement, ownerWindow.document.body]) {
       observer.observe(target, { attributes: true, attributeFilter: ["class", "style"] });
+    }
     query?.addEventListener("change", update);
     update();
     return () => {

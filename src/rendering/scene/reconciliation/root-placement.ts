@@ -1,6 +1,6 @@
 import type { MountedSceneElement } from "../content/mounted-element";
-import { firstPath } from "../content/mounted-element";
 import type { SceneDom } from "../scene-dom";
+import { firstPath } from "../content/mounted-element";
 
 export interface SceneRootTarget {
   readonly parent: SVGGElement;
@@ -26,8 +26,9 @@ export function resolveSceneRootParent(
   context: PlacementContext,
 ): SVGGElement {
   const parent = context.placement?.parentFor(entry) ?? context.dom.group(entry.band);
-  if (!context.dom.group(entry.band).contains(parent))
+  if (!context.dom.group(entry.band).contains(parent)) {
     throw new Error("Scene root placement must remain inside its render band.");
+  }
   return parent;
 }
 
@@ -43,7 +44,8 @@ export function resolveSceneRootTarget(
   if (
     target.parent !== resolveSceneRootParent(entry, context) ||
     (target.before !== null && target.before.parentNode !== target.parent)
-  )
+  ) {
     throw new Error("Scene root placement requires a direct anchor in its resolved parent.");
+  }
   return target;
 }

@@ -1,13 +1,13 @@
-import { EditorView } from "@codemirror/view";
-import type { TextStyleV2 } from "../../../domain/schema/public";
-import { fontCssFamily, fontResourceCssFamily } from "../../../domain/text/font-family";
 import {
   TEXT_CODE_FONT_FAMILY,
   TEXT_HEADING_SCALES,
   TEXT_LINE_HEIGHT,
-  TEXT_TAB_SIZE,
   TEXT_LIST_MARKER_GAP_EM,
+  TEXT_TAB_SIZE,
 } from "../../../domain/text/text-layout-style";
+import { fontCssFamily, fontResourceCssFamily } from "../../../domain/text/font-family";
+import { EditorView } from "@codemirror/view";
+import type { TextStyleV2 } from "../../../domain/schema/public";
 import { textTableThemeRules } from "./text-table-theme";
 
 export function textStyleCss(style: TextStyleV2, fontResourceId?: string): string {

@@ -4,14 +4,14 @@ import type {
   ClipboardWritePayload,
   DecodedClipboard,
 } from "../../../clipboard/types";
-import { adoptUtf8Output } from "../../../scheduling/utf8-adoption";
 import { type PackedClipboardPayload, unpackClipboardPayload } from "./clipboard-wire-payload";
-import type { RuntimeWireSliceOptions } from "./element-wire-codec";
 import { isNativeArrayBuffer, isNativeUint8Array } from "../../../serialization/transfer-array";
+import type { RuntimeWireSliceOptions } from "./element-wire-codec";
+import { adoptUtf8Output } from "../../../scheduling/utf8-adoption";
 
 export interface PackedClipboardText {
   readonly byteLength: number;
-  readonly canonicalText: Uint8Array;
+  readonly canonicalText: Uint8Array<ArrayBuffer>;
 }
 
 export interface PackedDecodedClipboard extends PackedClipboardText {
@@ -55,7 +55,9 @@ export async function unpackClipboardWriteResultChunked(
   result: ClipboardResult<PackedClipboardText>,
   options: RuntimeWireSliceOptions,
 ): Promise<ClipboardResult<ClipboardWritePayload>> {
-  if (!result.ok) return result;
+  if (!result.ok) {
+    return result;
+  }
   return { ok: true, value: await unpackClipboardTextChunked(result.value, options) };
 }
 
@@ -69,7 +71,9 @@ export async function unpackDecodedClipboardResultChunked(
   result: ClipboardResult<PackedDecodedClipboard>,
   options: RuntimeWireSliceOptions,
 ): Promise<ClipboardResult<DecodedClipboard>> {
-  if (!result.ok) return result;
+  if (!result.ok) {
+    return result;
+  }
   return {
     ok: true,
     value: decodedClipboard(result.value, await unpackClipboardTextChunked(result.value, options)),

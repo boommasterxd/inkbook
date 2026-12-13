@@ -1,43 +1,48 @@
 import {
-  getCanonicalStrokeReplacementProof,
   type CanonicalStrokeReplacementProof,
+  getCanonicalStrokeReplacementProof,
 } from "../../elements/stroke-replacement-proof";
-import type { InkElementV1 } from "../../schema/public";
-import { textElementPayloadBytes } from "../../schema/text-payload-size";
-import { UniformSpatialIndex } from "../../spatial/index";
-
-import {
-  commitReverseConnectionPatches,
-  createReverseConnectionPatchesTimeSliced,
-  type ReverseConnectionPatch,
-} from "./replacement-reverse-patch";
-import { planCanonicalStrokeReplacement } from "./canonical-stroke-replacement";
 import { DocumentCapacity, type DocumentCapacityPatch } from "../records/document-capacity";
-import {
-  createOwnedReplacementRecordSteps,
-  createOwnedTranslatedReplacementRecord,
-} from "../records/record-factory";
-import { requireElementRecord } from "../records/record-access";
-import { MutationPreparationScheduler } from "../mutations/mutation-preparation-scheduler";
-import { restoreOwnedRecordSteps } from "../mutations/owned-mutation-history";
-import type { ReplacementHistory } from "./replacement-history";
-import { cancelled, ReplacementCheckpoint, yieldWhenRequested } from "./replacement-scheduler";
-import {
-  prepareReplacementCandidatesTimeSliced,
-  type ReplacementCandidate,
-  type ReplacementPlannerPorts,
-} from "./replacement-planner";
-import type {
-  ElementReplacementPlan,
-  ElementReplacementSource,
-  PreparedReplacementRecords,
-} from "./replacement-types";
 import type {
   ElementRecord,
   EndpointReference,
   ImmutableInkElement,
   StoreSliceScheduler,
 } from "../types";
+import type {
+  ElementReplacementPlan,
+  ElementReplacementSource,
+  PreparedReplacementRecords,
+} from "./replacement-types";
+
+import {
+  type ReplacementCandidate,
+  type ReplacementPlannerPorts,
+  prepareReplacementCandidatesTimeSliced,
+} from "./replacement-planner";
+import {
+  ReplacementCheckpoint,
+  cancelled,
+  countedIndexScheduler,
+  yieldWhenRequested,
+} from "./replacement-scheduler";
+import {
+  type ReverseConnectionPatch,
+  commitReverseConnectionPatches,
+  createReverseConnectionPatchesTimeSliced,
+} from "./replacement-reverse-patch";
+import {
+  createOwnedReplacementRecordSteps,
+  createOwnedTranslatedReplacementRecord,
+} from "../records/record-factory";
+import type { InkElementV1 } from "../../schema/public";
+import { MutationPreparationScheduler } from "../mutations/mutation-preparation-scheduler";
+import type { ReplacementHistory } from "./replacement-history";
+import { UniformSpatialIndex } from "../../spatial/index";
+import { planCanonicalStrokeReplacement } from "./canonical-stroke-replacement";
+import { requireElementRecord } from "../records/record-access";
+import { restoreOwnedRecordSteps } from "../mutations/owned-mutation-history";
+import { textElementPayloadBytes } from "../../schema/text-payload-size";
 
 interface PreparedCandidateRecords extends PreparedReplacementRecords {
   readonly connectionCandidates: ReplacementCandidate[];
@@ -51,9 +56,13 @@ export async function planElementReplacement(
   replacements: readonly InkElementV1[],
   scheduler: StoreSliceScheduler,
 ): Promise<ElementReplacementPlan | "cancelled" | null> {
-  if (cancelled(scheduler)) return "cancelled";
+  if (cancelled(scheduler)) {
+    return "cancelled";
+  }
   const canonical = await planCanonicalStrokeReplacement(source, replacements, scheduler);
-  if (canonical === "cancelled" || canonical === null || !("status" in canonical)) return canonical;
+  if (canonical === "cancelled" || canonical === null || !("status" in canonical)) {
+    return canonical;
+  }
   const fallbackYields = canonical.yields;
   let reverseVisits = 0;
   const ports: ReplacementPlannerPorts = {
@@ -70,10 +79,14 @@ export async function planElementReplacement(
     ports,
     scheduler,
   );
-  if (preparedCandidates === "cancelled") return preparedCandidates;
-  const candidates = preparedCandidates.candidates;
+  if (preparedCandidates === "cancelled") {
+    return preparedCandidates;
+  }
+  const { candidates } = preparedCandidates;
   let yields = fallbackYields + preparedCandidates.yields;
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) {
+    return null;
+  }
 
   const preparedRecords = await prepareCandidateRecords(
     candidates,
@@ -83,65 +96,73 @@ export async function planElementReplacement(
     scheduler,
     source.history,
   );
-  if (preparedRecords === "cancelled") return preparedRecords;
-  const {
-    capacityPreviousRecords,
-    capacityRecords,
-    changes,
-    connectionCandidates,
-    connectionRecords,
-    geometryVersion: nextGeometryVersion,
-    history,
-    paintVersion: nextPaintVersion,
-    records,
-    spatialReplacements,
-  } = preparedRecords;
+  if (preparedRecords === "cancelled") {
+    return preparedRecords;
+  }
   yields += preparedRecords.yields;
 
-  let indexYields = 0;
-  const indexPatch = await source.spatialIndex.prepareReplacementsTimeSliced(spatialReplacements, {
-    isCancelled: () => scheduler.isCancelled?.() ?? false,
-    shouldYield: scheduler.shouldYield,
-    yieldControl: async () => {
-      indexYields += 1;
-      await scheduler.yieldControl();
-    },
-  });
-  if (indexPatch === "cancelled") return indexPatch;
-  yields += indexYields;
-  const dependentPatches = await prepareDependentPatches(
-    source,
-    { capacityPreviousRecords, capacityRecords, connectionCandidates, connectionRecords },
-    scheduler,
+  const indexScheduler = countedIndexScheduler(scheduler);
+  const indexPatch = await source.spatialIndex.prepareReplacementsTimeSliced(
+    preparedRecords.spatialReplacements,
+    indexScheduler,
   );
-  if (dependentPatches === "cancelled") return dependentPatches;
+  if (indexPatch === "cancelled") {
+    return indexPatch;
+  }
+  yields += indexScheduler.yields;
+  const dependentPatches = await prepareDependentPatches(source, preparedRecords, scheduler);
+  if (dependentPatches === "cancelled") {
+    return dependentPatches;
+  }
   yields += dependentPatches.yields;
   const admissionCheckpoint = yieldWhenRequested(scheduler);
   const admission =
     admissionCheckpoint === 0 || admissionCheckpoint === "cancelled"
       ? admissionCheckpoint
       : await admissionCheckpoint;
-  if (admission === "cancelled") return admission;
-  yields += admission;
+  if (admission === "cancelled") {
+    return admission;
+  }
+  return materializeReplacementPlan(preparedRecords, indexPatch, dependentPatches, {
+    reverseVisits,
+    replacementCount: candidates.length,
+    yields: yields + admission,
+  });
+}
+
+function materializeReplacementPlan(
+  prepared: PreparedCandidateRecords,
+  indexPatch: ElementReplacementPlan["indexPatch"],
+  dependentPatches: ReplacementDependentPatches,
+  counts: Readonly<{ reverseVisits: number; replacementCount: number; yields: number }>,
+): ElementReplacementPlan {
+  const { changes, geometryVersion, history, paintVersion, records, spatialReplacements } =
+    prepared;
   Object.freeze(changes);
   return {
     capacityPatch: dependentPatches.capacityPatch,
     delta: Object.freeze({
       changes,
       dirtyBands: Object.freeze({ image: false, content: false, highlight: false }),
-      geometryVersion: nextGeometryVersion,
-      paintVersion: nextPaintVersion,
+      geometryVersion,
+      paintVersion,
     }),
-    geometryVersion: nextGeometryVersion,
+    geometryVersion,
     history,
     indexPatch,
-    indexVisitCount: spatialReplacements.length + reverseVisits,
-    paintVersion: nextPaintVersion,
+    indexVisitCount: spatialReplacements.length + counts.reverseVisits,
+    paintVersion,
     records: Object.freeze(records),
-    replacementCount: candidates.length,
+    replacementCount: counts.replacementCount,
     reversePatches: dependentPatches.reversePatches,
-    yields,
+    yields: counts.yields,
   };
+}
+
+interface ReplacementDependentPatches {
+  readonly capacityPatch: DocumentCapacityPatch;
+  readonly reversePatches: readonly ReverseConnectionPatch[];
+  readonly yields: number;
 }
 
 async function prepareDependentPatches(
@@ -151,14 +172,7 @@ async function prepareDependentPatches(
     "capacityPreviousRecords" | "capacityRecords" | "connectionCandidates" | "connectionRecords"
   >,
   scheduler: StoreSliceScheduler,
-): Promise<
-  | {
-      readonly capacityPatch: DocumentCapacityPatch;
-      readonly reversePatches: readonly ReverseConnectionPatch[];
-      readonly yields: number;
-    }
-  | "cancelled"
-> {
+): Promise<ReplacementDependentPatches | "cancelled"> {
   const reverse =
     prepared.connectionCandidates.length === 0
       ? { patches: Object.freeze([]), yields: 0 }
@@ -168,7 +182,9 @@ async function prepareDependentPatches(
           prepared.connectionRecords,
           scheduler,
         );
-  if (reverse === "cancelled") return reverse;
+  if (reverse === "cancelled") {
+    return reverse;
+  }
   const capacity =
     prepared.capacityRecords.length === 0
       ? { patch: source.capacity.prepareUnchanged(), yields: 0 }
@@ -177,7 +193,9 @@ async function prepareDependentPatches(
           prepared.capacityRecords,
           scheduler,
         );
-  if (capacity === "cancelled") return capacity;
+  if (capacity === "cancelled") {
+    return capacity;
+  }
   return {
     capacityPatch: capacity.patch,
     reversePatches: reverse.patches,
@@ -214,7 +232,9 @@ async function prepareCandidateRecords(
   const work = new ReplacementCheckpoint(trackedScheduler);
   const recordWork = new MutationPreparationScheduler(trackedScheduler);
   for (const candidate of candidates) {
-    if (cancelled(scheduler)) return "cancelled";
+    if (cancelled(scheduler)) {
+      return "cancelled";
+    }
     if (candidate.domains.includes("geometry") && geometryVersion === currentGeometryVersion) {
       geometryVersion = nextVersion(currentGeometryVersion, "geometryVersion");
     }
@@ -222,8 +242,11 @@ async function prepareCandidateRecords(
       paintVersion = nextVersion(currentPaintVersion, "paintVersion");
     }
     const preparation = createCandidateRecord(candidate, geometryVersion, paintVersion, recordWork);
+    // oxlint-disable-next-line no-await-in-loop -- Complete this record before appending its history entry and processing the next candidate.
     const record = preparation instanceof Promise ? await preparation : preparation;
-    if (record === "cancelled") return record;
+    if (record === "cancelled") {
+      return record;
+    }
     records.push(record);
     historyBuilder.append(candidate.current, record);
     if (candidate.domains.includes("geometry")) {
@@ -247,7 +270,10 @@ async function prepareCandidateRecords(
       }),
     );
     const checkpoint = work.checkpoint();
-    if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+    if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) {
+      return "cancelled";
+    }
   }
   return {
     capacityPreviousRecords,
@@ -265,7 +291,9 @@ async function prepareCandidateRecords(
 }
 
 function changesCapacity(candidate: ReplacementCandidate, record: ElementRecord): boolean {
-  if (candidate.domains.includes("connection")) return true;
+  if (candidate.domains.includes("connection")) {
+    return true;
+  }
   if (candidate.current.element.kind === "text" && record.element.kind === "text") {
     return (
       textElementPayloadBytes(candidate.current.element) !== textElementPayloadBytes(record.element)
@@ -287,7 +315,9 @@ export function commitReplacementPlan(
 ): void {
   capacity.commit(plan.capacityPatch);
   spatialIndex.commitPreparedReplacements(plan.indexPatch);
-  for (const record of plan.records) records.set(record.element.id, record);
+  for (const record of plan.records) {
+    records.set(record.element.id, record);
+  }
   commitReverseConnectionPatches(reverseConnections, plan.reversePatches);
 }
 
@@ -316,11 +346,13 @@ function* createCandidateRecordSteps(
     candidate.current,
     candidate.retainedRecord,
     {
-      geometryVersion: nextGeometryVersion,
-      paintVersion: nextPaintVersion,
+      geometryVersion,
+      paintVersion,
     },
   );
-  if (restored !== undefined) return restored;
+  if (restored !== undefined) {
+    return restored;
+  }
   const translation = canonicalStrokeTranslation(candidate.current.element, candidate.element);
   if (translation !== null) {
     return createOwnedTranslatedReplacementRecord(
@@ -344,7 +376,9 @@ function canonicalStrokeTranslation(
   current: ImmutableInkElement,
   replacement: InkElementV1,
 ): CanonicalStrokeReplacementProof["translation"] | null {
-  if (current.kind !== "stroke" || replacement.kind !== "stroke") return null;
+  if (current.kind !== "stroke" || replacement.kind !== "stroke") {
+    return null;
+  }
   const proof = getCanonicalStrokeReplacementProof(replacement);
   return proof?.source === current ? proof.translation : null;
 }

@@ -1,9 +1,10 @@
-import type { Localization } from "../../../domain/localization";
-import { canonicalizeGeometryNumber } from "../../../domain/schema/canonical";
-import { createImportExampleComparison, type ImagePair } from "./import-example-comparison";
 import type { ExampleImage, ImportExampleId } from "./import-example-images";
-import { acquireImportExamples } from "./import-example-loader";
+import { type ImagePair, createImportExampleComparison } from "./import-example-comparison";
 import type { ImportViewContext } from "./import-findings";
+import type { Localization } from "../../../domain/localization";
+import { acquireImportExamples } from "./import-example-loader";
+import { bindImportExampleButton } from "./import-example-button";
+import { canonicalizeGeometryNumber } from "../../../domain/schema/canonical";
 
 const EXAMPLES: readonly ImportExampleId[] = [
   "diagram",
@@ -28,13 +29,13 @@ export function createImportExamplePreloader(
   let prepared = false;
   context.own(() => pending?.release());
   return () => {
-    if (pending !== undefined || prepared) return;
-    const lease = acquireImportExamples(container.ownerDocument.defaultView);
-    pending = lease;
-    const finish = (): void => {
-      lease.release();
+    if (pending !== undefined || prepared) {
+      return;
+    }
+    const { lease, finish } = loadExamples(container, () => {
       pending = undefined;
-    };
+    });
+    pending = lease;
     void lease.module.then(() => {
       prepared = true;
       finish();
@@ -50,7 +51,6 @@ export function renderImportExamples(
 ): ImportExampleGallery {
   const { localization, state } = context;
   const { section, choices, stage, note } = createGalleryStage(container, localization);
-
   let comparison: ReturnType<typeof createImportExampleComparison> | undefined;
   let selected: ImportExampleId | undefined;
   let published: ImportExampleId | undefined;
@@ -62,11 +62,100 @@ export function renderImportExamples(
     pending?.release();
   });
 
+  const selectButton = createGalleryChoices(choices, context, prepare, show);
+
+  function publish(example: ImportExampleId): void {
+    const assets = examplePair(example, localization, captures);
+    if (assets === undefined) {
+      if (published !== undefined) {
+        comparison!.publish(undefined);
+      }
+      published = undefined;
+      note.textContent = localization.t("import.examplesLoading");
+      prepare(example);
+      return;
+    }
+    const animate = initial === undefined || example !== initial || published !== undefined;
+    published = example;
+    comparison!.publish(assets);
+    note.textContent = localization.t(`import.example.${example}.note`);
+    if (animate) {
+      comparison!.animate();
+    }
+  }
+
+  function prepare(example: ImportExampleId): void {
+    if (!isCapture(example) || captures !== undefined || pending !== undefined || disposed) {
+      return;
+    }
+    const { lease, finish } = loadExamples(container, () => {
+      pending = undefined;
+    });
+    pending = lease;
+    void lease.module.then(
+      ({ IMPORT_EXAMPLE_IMAGES: images }) => {
+        finish();
+        if (disposed) {
+          return;
+        }
+        captures = images;
+        if (selected !== undefined && isCapture(selected)) {
+          publish(selected);
+        }
+      },
+      () => {
+        finish();
+        if (!disposed && selected !== undefined && isCapture(selected)) {
+          note.textContent = localization.t("import.examplesUnavailable");
+        }
+      },
+    );
+  }
+
+  function show(example: ImportExampleId, focus = false): void {
+    if (disposed) {
+      return;
+    }
+    const button = selectButton(example);
+    if (selected !== example) {
+      selected = example;
+      if (state !== undefined) {
+        state.example = example;
+      }
+    }
+    if (comparison === undefined) {
+      context.mutate(() => {
+        stage.hidden = false;
+        comparison = createImportExampleComparison(stage, context);
+        stage.append(note);
+      });
+    }
+    if (published !== example) {
+      publish(example);
+    }
+    if (focus) {
+      revealExample(section, button);
+    }
+  }
+
+  const selectedExample = state?.example ?? initial;
+  if (selectedExample !== undefined) {
+    show(selectedExample);
+  }
+  return { id: section.id, prepare, show };
+}
+
+function createGalleryChoices(
+  choices: HTMLElement,
+  context: ImportViewContext,
+  prepare: (example: ImportExampleId) => void,
+  show: (example: ImportExampleId) => void,
+): (example: ImportExampleId) => HTMLButtonElement {
   const buttons = new Map<ImportExampleId, HTMLButtonElement>();
   for (const example of EXAMPLES) {
     const button = choices.createEl("button", {
       cls: "inkbook-menu-choice inkbook-import-example-toggle",
-      text: localization.t(`import.example.${example}.title`),
+      text: context.localization.t(`import.example.${example}.title`),
     });
     button.type = "button";
     button.setAttribute("aria-pressed", "false");
@@ -79,75 +168,24 @@ export function renderImportExamples(
       ),
     );
   }
-
-  function publish(example: ImportExampleId): void {
-    const assets = examplePair(example, localization, captures);
-    if (assets === undefined) {
-      if (published !== undefined) comparison!.publish(undefined);
-      published = undefined;
-      note.textContent = localization.t("import.examplesLoading");
-      prepare(example);
-      return;
-    }
-    const animate = initial === undefined || example !== initial || published !== undefined;
-    published = example;
-    comparison!.publish(assets);
-    note.textContent = localization.t(`import.example.${example}.note`);
-    if (animate) comparison!.animate();
-  }
-
-  function prepare(example: ImportExampleId): void {
-    if (!isCapture(example) || captures !== undefined || pending !== undefined || disposed) return;
-    const lease = acquireImportExamples(container.ownerDocument.defaultView);
-    pending = lease;
-    const finish = (): void => {
-      lease.release();
-      pending = undefined;
-    };
-    void lease.module.then(
-      ({ IMPORT_EXAMPLE_IMAGES: images }) => {
-        finish();
-        if (disposed) return;
-        captures = images;
-        if (selected !== undefined && isCapture(selected)) publish(selected);
-      },
-      () => {
-        finish();
-        if (!disposed && selected !== undefined && isCapture(selected))
-          note.textContent = localization.t("import.examplesUnavailable");
-      },
-    );
-  }
-
-  function show(example: ImportExampleId, focus = false): void {
-    if (disposed) return;
+  let active: HTMLButtonElement | undefined;
+  return (example) => {
     const button = buttons.get(example)!;
-    if (selected !== example) {
-      if (selected !== undefined) buttons.get(selected)?.setAttribute("aria-pressed", "false");
+    if (active !== button) {
+      active?.setAttribute("aria-pressed", "false");
       button.setAttribute("aria-pressed", "true");
-      selected = example;
-      if (state !== undefined) state.example = example;
+      active = button;
     }
-    if (comparison === undefined)
-      context.mutate(() => {
-        stage.hidden = false;
-        comparison = createImportExampleComparison(stage, context);
-        stage.append(note);
-      });
-    if (published !== example) publish(example);
-    if (focus) revealExample(section, button);
-  }
-
-  const selectedExample = state?.example ?? initial;
-  if (selectedExample !== undefined) show(selectedExample);
-  return { id: section.id, prepare, show };
+    return button;
+  };
 }
 
 function revealExample(section: HTMLElement, button: HTMLButtonElement): void {
   button.focus({ preventScroll: true });
   const body = section.closest<HTMLElement>(".inkbook-import-body");
-  if (body)
+  if (body) {
     body.scrollTop += section.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  }
 }
 
 function createGalleryStage(container: HTMLElement, localization: Localization) {
@@ -173,20 +211,6 @@ function createGalleryStage(container: HTMLElement, localization: Localization) 
   return { section, choices, stage, note };
 }
 
-export function bindImportExampleButton(
-  button: HTMLButtonElement,
-  prepare: () => void,
-  activate: () => void,
-): () => void {
-  const intentEvents = ["focus", "pointerenter", "pointerdown"];
-  for (const event of intentEvents) button.addEventListener(event, prepare);
-  button.addEventListener("click", activate);
-  return () => {
-    for (const event of intentEvents) button.removeEventListener(event, prepare);
-    button.removeEventListener("click", activate);
-  };
-}
-
 function isCapture(example: ImportExampleId): boolean {
   return example !== "corners" && example !== "precision";
 }
@@ -196,7 +220,9 @@ function examplePair(
   localization: Localization,
   captures?: Captures,
 ): ImagePair | undefined {
-  if (example === "precision") return coordinateExample(localization);
+  if (example === "precision") {
+    return coordinateExample(localization);
+  }
   if (example === "corners") {
     return {
       before: roundedRectangle(18, "import.example.corners.before"),
@@ -241,4 +267,15 @@ function coordinateDiagram(
 function exampleSvg(content: string, alt: ExampleImage["alt"]): ExampleImage {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 130"><rect width="280" height="130" fill="#F5F5F5"/>${content}</svg>`;
   return { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, width: 280, height: 130, alt };
+}
+
+function loadExamples(container: HTMLElement, clear: () => void) {
+  const lease = acquireImportExamples(container.ownerDocument.defaultView);
+  return {
+    lease,
+    finish: () => {
+      lease.release();
+      clear();
+    },
+  };
 }

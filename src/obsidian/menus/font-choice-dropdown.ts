@@ -1,14 +1,15 @@
-import type { StyleControl } from "./editor-menu-types";
-import { FontChoicePopup } from "./font-choice-popup";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { setTooltip, type Keymap } from "obsidian";
-import { installMenuEscapeScope } from "./menu-escape-scope";
-import { controlLabel } from "./localized-style-labels";
+import { type Keymap, setTooltip } from "obsidian";
 import {
+  type MenuLocalizationOptions,
   menuTranslator,
   updateMenuText,
-  type MenuLocalizationOptions,
 } from "./localized-menu-text";
+import { FontChoicePopup } from "./font-choice-popup";
+import type { StyleControl } from "./editor-menu-types";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { controlLabel } from "./localized-style-labels";
+import { installMenuEscapeScope } from "./menu-escape-scope";
+import { isMenuNode } from "./menu-dom";
 
 export interface FontOptionPreviewPort {
   acquire(element: HTMLElement, family: string): () => void;
@@ -94,20 +95,28 @@ class FontChoiceDropdown {
     this.#list.hidden = true;
     this.#popup = new FontChoicePopup(this.#trigger, this.#surface, options.workScheduler);
     this.#managementButton = this.#createManagementButton();
-    for (const event of ["pointerenter", "focus", "pointerdown"])
+    for (const event of ["pointerenter", "focus", "pointerdown"]) {
       this.#trigger.addEventListener(event, this.#prepareOptions);
+    }
     this.#trigger.addEventListener("click", () => this.#setOpen(!this.#open));
     body.addEventListener("focusout", (event) => {
-      if (!this.#contains(event.relatedTarget as Node | null)) this.#setOpen(false);
+      if (!this.#contains(event.relatedTarget)) {
+        this.#setOpen(false);
+      }
     });
     updateMenuText(options, () => this.#renderValue());
     this.setValue(control.value);
-    if (options.registerActivation === undefined) this.#activateLifecycle();
-    else options.registerActivation(() => this.#activateLifecycle());
+    if (options.registerActivation === undefined) {
+      this.#activateLifecycle();
+    } else {
+      options.registerActivation(() => this.#activateLifecycle());
+    }
   }
 
   readonly #prepareOptions = (): void => {
-    if (this.#disposed || this.#items !== undefined) return;
+    if (this.#disposed || this.#items !== undefined) {
+      return;
+    }
     this.#items = this.#control.options.map((option, index) => {
       const item = this.#list.createDiv({ cls: "inkbook-font-dropdown-option" });
       item.id = `${this.#list.id}-${index}`;
@@ -130,7 +139,9 @@ class FontChoiceDropdown {
   };
 
   #activateLifecycle(): void {
-    if (this.#activeLifecycle || this.#disposed) return;
+    if (this.#activeLifecycle || this.#disposed) {
+      return;
+    }
     this.#activeLifecycle = true;
     this.#body.ownerDocument.addEventListener("keydown", this.#onKeyDown, true);
     this.#body.ownerDocument.addEventListener("pointerdown", this.#onOutsidePointer, true);
@@ -139,7 +150,9 @@ class FontChoiceDropdown {
 
   #createManagementButton(): HTMLButtonElement | undefined {
     const action = this.#options.fontManagementAction;
-    if (action === undefined) return undefined;
+    if (action === undefined) {
+      return undefined;
+    }
     const footer = this.#surface.createDiv({ cls: "inkbook-font-dropdown-footer" });
     const button = footer.createEl("button", {
       cls: "inkbook-font-dropdown-manage",
@@ -163,17 +176,24 @@ class FontChoiceDropdown {
       action.onActivate(this.#trigger);
     });
     button.addEventListener("focusout", (event) => {
-      if (!this.#contains(event.relatedTarget as Node | null)) this.#setOpen(false);
+      if (!this.#contains(event.relatedTarget)) {
+        this.#setOpen(false);
+      }
     });
     return button;
   }
 
-  #contains(target: Node | null): boolean {
-    return this.#body.contains(target) || this.#surface.contains(target);
+  #contains(target: EventTarget | null): boolean {
+    return (
+      isMenuNode(this.#body.ownerDocument, target) &&
+      (this.#body.contains(target) || this.#surface.contains(target))
+    );
   }
 
   public setValue(value: string | null): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#value = value;
     const selected = this.#control.options.findIndex((option) => option.value === value);
     if (selected !== this.#selected) {
@@ -191,13 +211,16 @@ class FontChoiceDropdown {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#setOpen(false);
     this.#disposed = true;
     this.#selectedPreview?.();
     this.#selectedPreview = undefined;
-    for (const event of ["pointerenter", "focus", "pointerdown"])
+    for (const event of ["pointerenter", "focus", "pointerdown"]) {
       this.#trigger.removeEventListener(event, this.#prepareOptions);
+    }
     this.#body.ownerDocument.removeEventListener("keydown", this.#onKeyDown, true);
     this.#body.ownerDocument.removeEventListener("pointerdown", this.#onOutsidePointer, true);
   }
@@ -213,23 +236,32 @@ class FontChoiceDropdown {
       "aria-label",
       `${controlLabel(this.#options, this.#control)}: ${label}`,
     );
-    if (this.#items !== undefined)
+    if (this.#items !== undefined) {
       this.#list.setAttribute("aria-label", controlLabel(this.#options, this.#control));
+    }
     const heading = this.#body.parentElement?.querySelector(".inkbook-menu-control-label");
-    if (heading !== null && heading !== undefined)
+    if (heading !== null && heading !== undefined) {
       heading.textContent =
         this.#value === null
           ? menuTranslator(this.#options)("editor.style.mixed-label", {
               label: controlLabel(this.#options, this.#control),
             })
           : controlLabel(this.#options, this.#control);
-    if (this.#value === null) delete this.#trigger.dataset.value;
-    else this.#trigger.dataset.value = this.#value;
+    }
+    if (this.#value === null) {
+      delete this.#trigger.dataset.value;
+    } else {
+      this.#trigger.dataset.value = this.#value;
+    }
   }
 
   #setOpen(open: boolean): void {
-    if (this.#disposed || this.#open === open) return;
-    if (open) this.#prepareOptions();
+    if (this.#disposed || this.#open === open) {
+      return;
+    }
+    if (open) {
+      this.#prepareOptions();
+    }
     this.#open = open;
     this.#list.hidden = !open;
     this.#trigger.setAttribute("aria-expanded", String(open));
@@ -241,7 +273,9 @@ class FontChoiceDropdown {
       this.#trigger.removeAttribute("aria-activedescendant");
       this.#observer?.disconnect();
       this.#observer = undefined;
-      for (const release of this.#previews.values()) release();
+      for (const release of this.#previews.values()) {
+        release();
+      }
       this.#previews.clear();
       return;
     }
@@ -256,30 +290,46 @@ class FontChoiceDropdown {
     const previous = this.#items?.[this.#active];
     this.#active = index;
     const item = this.#items?.[index];
-    if (item === undefined) return;
-    if (previous !== item) previous?.removeAttribute("data-active");
-    if (item.dataset.active !== "true") item.dataset.active = "true";
+    if (item === undefined) {
+      return;
+    }
+    if (previous !== item) {
+      previous?.removeAttribute("data-active");
+    }
+    if (item.dataset.active !== "true") {
+      item.dataset.active = "true";
+    }
     this.#trigger.setAttribute("aria-activedescendant", item.id);
     item.scrollIntoView({ block: "nearest" });
   }
 
   #commit(index: number): void {
-    if (!this.#open) return;
+    if (!this.#open) {
+      return;
+    }
     const option = this.#control.options[index];
-    if (option === undefined) return;
+    if (option === undefined) {
+      return;
+    }
     const changed = this.#value !== option.value;
     this.setValue(option.value);
     this.#setOpen(false);
     this.#trigger.focus({ preventScroll: true });
-    if (changed) this.#options.onChange(this.#control.id, option.value);
+    if (changed) {
+      this.#options.onChange(this.#control.id, option.value);
+    }
   }
 
   readonly #onOutsidePointer = (event: PointerEvent): void => {
-    if (event.target !== null && !this.#contains(event.target as Node)) this.#setOpen(false);
+    if (event.target !== null && !this.#contains(event.target)) {
+      this.#setOpen(false);
+    }
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented) {
+      return;
+    }
     if (
       event.key === "Tab" &&
       this.#open &&
@@ -288,22 +338,28 @@ class FontChoiceDropdown {
         ?.getAttribute("aria-owns")
         ?.split(/\s+/)
         .includes(this.#surface.id)
-    )
+    ) {
       return;
+    }
     if (this.#handleManagementKey(event)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       return;
     }
-    if (event.target !== this.#trigger || event.isComposing || event.ctrlKey || event.metaKey)
+    if (event.target !== this.#trigger || event.isComposing || event.ctrlKey || event.metaKey) {
       return;
-    if (!this.#handleKey(event.key)) return;
+    }
+    if (!this.#handleKey(event.key)) {
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
   };
 
   #handleManagementKey(event: KeyboardEvent): boolean {
-    if (!this.#open || event.isComposing || event.ctrlKey || event.metaKey) return false;
+    if (!this.#open || event.isComposing || event.ctrlKey || event.metaKey) {
+      return false;
+    }
     if (event.target === this.#managementButton) {
       if (event.key === "Enter") {
         this.#managementButton.click();
@@ -318,7 +374,9 @@ class FontChoiceDropdown {
         this.#trigger.focus({ preventScroll: true });
         return true;
       }
-      if (event.key === "Tab") this.#setOpen(false);
+      if (event.key === "Tab") {
+        this.#setOpen(false);
+      }
     }
     if (
       event.target === this.#trigger &&
@@ -338,13 +396,18 @@ class FontChoiceDropdown {
       return false;
     }
     if (key === "Escape") {
-      if (!this.#open) return false;
+      if (!this.#open) {
+        return false;
+      }
       this.#setOpen(false);
       return true;
     }
     if (key === "Enter" || key === " ") {
-      if (this.#open) this.#commit(this.#active);
-      else this.#setOpen(true);
+      if (this.#open) {
+        this.#commit(this.#active);
+      } else {
+        this.#setOpen(true);
+      }
       return true;
     }
     return this.#navigate(key);
@@ -352,20 +415,27 @@ class FontChoiceDropdown {
 
   #navigate(key: string): boolean {
     const { options } = this.#control;
-    if (/^(ArrowDown|ArrowUp|Home|End)$/.test(key)) {
+    if (/^(?:ArrowDown|ArrowUp|Home|End)$/.test(key)) {
       const wasOpen = this.#open;
       this.#setOpen(true);
       const last = options.length - 1;
-      const next =
-        key === "Home"
-          ? 0
-          : key === "End"
-            ? last
-            : this.#active + (wasOpen ? (key === "ArrowDown" ? 1 : -1) : 0);
+      let next;
+      if (key === "Home") {
+        next = 0;
+      } else {
+        if (key === "End") {
+          next = last;
+        } else {
+          const direction = key === "ArrowDown" ? 1 : -1;
+          next = this.#active + (wasOpen ? direction : 0);
+        }
+      }
       this.#activate(Math.max(0, Math.min(last, next)));
       return true;
     }
-    if (key.length !== 1) return false;
+    if (key.length !== 1) {
+      return false;
+    }
     this.#setOpen(true);
     const prefix = key.toLocaleLowerCase();
     for (let offset = 1; offset <= options.length; offset += 1) {
@@ -380,17 +450,30 @@ class FontChoiceDropdown {
 
   #observePreviews(): void {
     const port = this.#options.fontPreviews;
-    const intersectionObserverConstructor =
-      this.#body.ownerDocument.defaultView?.IntersectionObserver;
-    if (port === undefined || intersectionObserverConstructor === undefined) return;
+    const ownerWindow = this.#body.ownerDocument.defaultView;
+    if (port === undefined || ownerWindow === null) {
+      return;
+    }
+    const { IntersectionObserver: intersectionObserverConstructor } = ownerWindow;
+    if (intersectionObserverConstructor === undefined) {
+      return;
+    }
     const observer: IntersectionObserver = new intersectionObserverConstructor(
       (entries) => {
-        if (!this.#open || this.#disposed || this.#observer !== observer) return;
+        if (!this.#open || this.#disposed || this.#observer !== observer) {
+          return;
+        }
         for (const entry of entries) {
-          const element = entry.target as HTMLElement;
-          if (entry.isIntersecting && !this.#previews.has(element))
-            this.#previews.set(element, port.acquire(element, element.dataset.value!));
-          else if (!entry.isIntersecting) {
+          const { target: element } = entry;
+          if (!(element instanceof ownerWindow.HTMLElement)) {
+            continue;
+          }
+          const family = element.dataset.value;
+          if (entry.isIntersecting && !this.#previews.has(element)) {
+            if (family !== undefined) {
+              this.#previews.set(element, port.acquire(element, family));
+            }
+          } else if (!entry.isIntersecting) {
             this.#previews.get(element)?.();
             this.#previews.delete(element);
           }
@@ -399,6 +482,8 @@ class FontChoiceDropdown {
       { root: this.#list },
     );
     this.#observer = observer;
-    for (const item of this.#items ?? []) observer.observe(item);
+    for (const item of this.#items ?? []) {
+      observer.observe(item);
+    }
   }
 }

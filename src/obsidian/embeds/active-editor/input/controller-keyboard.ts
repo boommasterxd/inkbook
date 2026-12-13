@@ -1,18 +1,18 @@
-import type { InputPoint } from "../../../../editor/input/index";
-import { resolveConfiguredShortcut } from "../../../../editor/input/index";
 import {
-  createBuiltInKeyboardShortcuts,
   type KeyboardShortcutSettingsV1,
+  createBuiltInKeyboardShortcuts,
 } from "../../../../domain/settings/index";
-import { shouldHandleClipboardShortcut } from "../../../../persistence/clipboard/public";
-
-import type { ActiveEditorActions } from "../controller-actions";
-import type { SynchronousClipboardData } from "../clipboard-reader";
 import { PaneDocumentHistoryAdapter, type UnifiedHistoryDirection } from "../document-history";
+import type { ActiveEditorActions } from "../controller-actions";
 import type { ActiveEditorHistory } from "../history";
+
 import type { ActiveEditorNavigation } from "../navigation/navigation";
 import type { InkbookFeedbackCode } from "../../../feedback";
+import type { InputPoint } from "../../../../editor/input/index";
+import type { SynchronousClipboardData } from "../clipboard-reader";
 import { WheelZoomModifiers } from "./wheel-zoom-modifiers";
+import { resolveConfiguredShortcut } from "../../../../editor/input/index";
+import { shouldHandleClipboardShortcut } from "../../../../persistence/clipboard/public";
 
 export interface ActiveEditorKeyboardOptions {
   readonly activeElement: () => Element | null;
@@ -49,7 +49,9 @@ export class ActiveEditorKeyboardController {
   public constructor(options: ActiveEditorKeyboardOptions) {
     this.#options = options;
     const ownerWindow = options.ownerDocument.defaultView;
-    if (ownerWindow) this.#wheelModifiers = new WheelZoomModifiers(ownerWindow);
+    if (ownerWindow) {
+      this.#wheelModifiers = new WheelZoomModifiers(ownerWindow);
+    }
     this.#shortcuts = structuredClone(
       options.keyboardShortcuts ?? createBuiltInKeyboardShortcuts(),
     );
@@ -77,9 +79,13 @@ export class ActiveEditorKeyboardController {
   }
 
   public handleKeyDown(event: KeyboardEvent): boolean {
-    const textFieldFocused = isTextField(event.target, this.#options.activeElement());
-    if (textFieldFocused) return false;
-    if (this.#options.canvasSelection?.handle(event)) return true;
+    const textFieldFocused = this.#isTextField(event.target);
+    if (textFieldFocused) {
+      return false;
+    }
+    if (this.#options.canvasSelection?.handle(event)) {
+      return true;
+    }
     if (event.key === "F10" && event.shiftKey) {
       this.#options.openKeyboardMenu(this.#options.navigation.visibleCenter());
       return true;
@@ -87,15 +93,21 @@ export class ActiveEditorKeyboardController {
     if (isHistoryShortcut(event)) {
       return this.#handleUnifiedHistory(event.shiftKey ? "redo" : "undo");
     }
-    if (event.key === "Escape") return this.#handleEscape();
+    if (event.key === "Escape") {
+      return this.#handleEscape();
+    }
     return (
       this.#handleConfiguredShortcut(event, true) || this.#handleFixedPasteShortcut(event, true)
     );
   }
 
   public handleDocumentKeyDown(event: KeyboardEvent): boolean {
-    if (isTextField(event.target, this.#options.activeElement())) return false;
-    if (!this.#pointerOver) return false;
+    if (this.#isTextField(event.target)) {
+      return false;
+    }
+    if (!this.#pointerOver) {
+      return false;
+    }
     if (isHistoryShortcut(event)) {
       return this.#handleUnifiedHistory(event.shiftKey ? "redo" : "undo");
     }
@@ -105,11 +117,17 @@ export class ActiveEditorKeyboardController {
   }
 
   public handlePendingClipboardKeyDown(event: KeyboardEvent): boolean {
-    if (isTextField(event.target, this.#options.activeElement())) return false;
-    if (event.key === "Escape") return this.#options.canvasSelection?.cancel() ?? false;
+    if (this.#isTextField(event.target)) {
+      return false;
+    }
+    if (event.key === "Escape") {
+      return this.#options.canvasSelection?.cancel() ?? false;
+    }
     const action = resolveConfiguredShortcut(event, this.#shortcuts);
     if (action === "copy" || action === "cut") {
-      if (!this.#clipboardActionAvailable(action, true)) return false;
+      if (!this.#clipboardActionAvailable(action, true)) {
+        return false;
+      }
       this.#options.actions.execute(action);
       return true;
     }
@@ -118,7 +136,9 @@ export class ActiveEditorKeyboardController {
 
   public handleHoverZoom(event: KeyboardEvent): boolean {
     const action = resolveConfiguredShortcut(event, this.#shortcuts);
-    if (action !== "zoom-in" && action !== "zoom-out") return false;
+    if (action !== "zoom-in" && action !== "zoom-out") {
+      return false;
+    }
     return this.#handleZoom(event, action === "zoom-in" ? 1 : -1, false);
   }
 
@@ -126,19 +146,28 @@ export class ActiveEditorKeyboardController {
     this.#shortcuts = structuredClone(shortcuts);
   }
 
+  #isTextField(target: EventTarget | null): boolean {
+    const owner = this.#options.ownerDocument.defaultView;
+    return (
+      isEditableElement(owner !== null && target instanceof owner.Element ? target : null) ||
+      isEditableElement(this.#options.activeElement())
+    );
+  }
+
   #handleZoom(event: KeyboardEvent, step: -1 | 1, surfaceOwned: boolean): boolean {
     if (
       event.view !== null &&
       event.view !== undefined &&
       event.view.document !== this.#options.ownerDocument
-    )
+    ) {
       return false;
-    if (
-      (!surfaceOwned && !this.#pointerOver) ||
-      isTextField(event.target, this.#options.activeElement())
-    )
+    }
+    if ((!surfaceOwned && !this.#pointerOver) || this.#isTextField(event.target)) {
       return false;
-    if (!this.#options.navigationEnabled()) return true;
+    }
+    if (!this.#options.navigationEnabled()) {
+      return true;
+    }
     return this.#options.navigation.updateKeyboardStep(
       step,
       this.#pointerOver ? this.#options.lastScreenPointer() : null,
@@ -146,8 +175,9 @@ export class ActiveEditorKeyboardController {
   }
 
   public handlePaste(data: SynchronousClipboardData | null, surfaceOwned = false): boolean {
-    if ((!surfaceOwned && !this.#pointerOver) || isTextField(null, this.#options.activeElement()))
+    if ((!surfaceOwned && !this.#pointerOver) || this.#isTextField(null)) {
       return false;
+    }
     return this.#options.actions.pasteFromClipboardData(data);
   }
 
@@ -168,15 +198,18 @@ export class ActiveEditorKeyboardController {
     ) {
       return false;
     }
-    if ((!surfaceOwned && !this.#pointerOver) || !this.#options.actions.canClaimPasteShortcut)
+    if ((!surfaceOwned && !this.#pointerOver) || !this.#options.actions.canClaimPasteShortcut) {
       return false;
+    }
     this.#options.actions.shortcutPaste();
     return true;
   }
 
   #handleConfiguredShortcut(event: KeyboardEvent, surfaceOwned: boolean): boolean {
     const action = resolveConfiguredShortcut(event, this.#shortcuts);
-    if (action === undefined) return false;
+    if (action === undefined) {
+      return false;
+    }
     if (action === "zoom-in" || action === "zoom-out") {
       return this.#handleZoom(event, action === "zoom-in" ? 1 : -1, surfaceOwned);
     }
@@ -195,8 +228,9 @@ export class ActiveEditorKeyboardController {
       canvasAction !== "copy" &&
       canvasAction !== "cut" &&
       !this.#options.actions.isAvailable(canvasAction)
-    )
+    ) {
       return canvasAction === "delete" && this.#options.selectionSize() > 0;
+    }
     this.#options.actions.execute(canvasAction);
     return true;
   }
@@ -211,10 +245,18 @@ export class ActiveEditorKeyboardController {
   }
 
   #handleEscape(): boolean {
-    if (this.#options.closeFlyout()) return true;
-    if (this.#options.canvasSelection?.cancel()) return true;
-    if (this.#options.cancelGesture()) return true;
-    if (this.#options.selectionSize() === 0) return false;
+    if (this.#options.closeFlyout()) {
+      return true;
+    }
+    if (this.#options.canvasSelection?.cancel()) {
+      return true;
+    }
+    if (this.#options.cancelGesture()) {
+      return true;
+    }
+    if (this.#options.selectionSize() === 0) {
+      return false;
+    }
     this.#options.clearSelection();
     return true;
   }
@@ -225,11 +267,15 @@ export class ActiveEditorKeyboardController {
       this.#options.onFeedback("history-lock-required");
       return true;
     }
-    if (outcome.status !== "canvas") return false;
+    if (outcome.status !== "canvas") {
+      return false;
+    }
     this.#options.onPendingChanged(true);
     void outcome.completion
       .then((result) => {
-        if (result.status === "failed") this.#options.onFeedback("history-change-failed");
+        if (result.status === "failed") {
+          this.#options.onFeedback("history-change-failed");
+        }
       })
       .finally(() => this.#options.onPendingChanged(false));
     return true;
@@ -240,16 +286,12 @@ function isHistoryShortcut(event: KeyboardEvent): boolean {
   return (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "z";
 }
 
-function isTextField(target: EventTarget | null, activeElement: Element | null): boolean {
-  return isEditableElement(target) || isEditableElement(activeElement);
-}
-
-function isEditableElement(value: EventTarget | null | undefined): boolean {
-  if (value === null || value === undefined || !("nodeType" in value)) return false;
-  let element: Element | null = value as Element;
+function isEditableElement(element: Element | null): boolean {
   while (element !== null) {
     const tagName = element.tagName?.toLowerCase();
-    if (tagName === "input" || tagName === "textarea" || tagName === "select") return true;
+    if (tagName === "input" || tagName === "textarea" || tagName === "select") {
+      return true;
+    }
     const contentEditable = element.getAttribute?.("contenteditable");
     if (contentEditable !== null && contentEditable !== undefined) {
       return contentEditable.toLowerCase() !== "false";

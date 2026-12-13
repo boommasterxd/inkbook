@@ -1,7 +1,7 @@
 import {
-  createEnglishLocalization,
   type Localization,
   type Translator,
+  createEnglishLocalization,
 } from "../../domain/localization";
 
 export interface MenuLocalizationOptions {

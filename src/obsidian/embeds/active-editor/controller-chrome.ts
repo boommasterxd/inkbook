@@ -1,25 +1,25 @@
-import type { Localization } from "../../../domain/localization";
-import type { EditorTool } from "../../../editor/input/index";
+import type { EditorMenuCallbacks, OverflowMenuState } from "../../menus/editor-menu-types";
 import type {
   InkbookEditorChromeProps,
   ShapeId,
   ToolbarLayoutStage,
   ToolbarState,
 } from "../../../rendering/ui/index";
-import type { EditorMenuCallbacks, OverflowMenuState } from "../../menus/editor-menu-types";
-import type { ActiveEditorBackgroundSession } from "./background-session";
-import type { ActiveEditorActions } from "./controller-actions";
-import type { ActiveEditorChromeState } from "./controller-chrome-state";
-import type { ActiveEditorStyleSession } from "./style-session";
-import type { EditableDocumentModel } from "../document-session/vault-document-session";
-import type { ActiveEditorMenuController } from "./controller-menu";
-import type { ActiveEditorControllerOptions } from "./controller-types";
 import { backgroundState, createToolbarState } from "./controller-helpers";
-import { ActiveEditorOnboarding } from "./onboarding";
-import type { BrowserScrollElement } from "../../scrolling/index";
+import type { ActiveEditorActions } from "./controller-actions";
 import type { ActiveEditorAvailability } from "./controller-availability";
+import type { ActiveEditorBackgroundSession } from "./background-session";
+import type { ActiveEditorChromeState } from "./controller-chrome-state";
+import type { ActiveEditorControllerOptions } from "./controller-types";
 import type { ActiveEditorHistory } from "./history";
+import type { ActiveEditorMenuController } from "./controller-menu";
+import { ActiveEditorOnboarding } from "./onboarding";
+import type { ActiveEditorStyleSession } from "./style-session";
 import type { ActiveEditorTouchMode } from "./input/controller-touch-mode";
+import type { BrowserScrollElement } from "../../scrolling/index";
+import type { EditableDocumentModel } from "../document-session/vault-document-session";
+import type { EditorTool } from "../../../editor/input/index";
+import type { Localization } from "../../../domain/localization";
 
 /** Keeps the retained menu controls and canvas cursor in the same coarse UI snapshot. */
 export function refreshActiveEditorChrome(
@@ -92,7 +92,9 @@ export function createActiveEditorChrome(
     onBackgroundTypeChange: (type) => background.changeType(type),
     onOverflowAction: (action) => {
       chromeState.setFlyout(null);
-      if (actions.isAvailable(action)) actions.execute(action);
+      if (actions.isAvailable(action)) {
+        actions.execute(action);
+      }
     },
     onOpenSettings: openings.onOpenSettings,
     onOpenShortcuts: openings.onOpenShortcuts,

@@ -1,9 +1,9 @@
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
-
 import type { ExistingFilePort, MetadataGuardedFileRead } from "./save-ports";
+
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
+import { MetadataGuardedFileReadCandidate } from "./metadata-guarded-file-read";
 import { VerifiedMetadataGuardedFileRead } from "./verified-file-read";
 import { utf8ByteLengthWithinLimit } from "../scheduling/utf8-byte-length";
-import { MetadataGuardedFileReadCandidate } from "./metadata-guarded-file-read";
 
 export async function readExistingFileWithinLimit(
   vault: ExistingFilePort,
@@ -42,6 +42,8 @@ export async function readGuardedFileWithinLimit(
   ) {
     throw new RangeError("The vault file exceeds the input byte limit after reading.");
   }
-  if (read.isCurrent?.() === false) throw new Error("The guarded host read is obsolete.");
+  if (read.isCurrent?.() === false) {
+    throw new Error("The guarded host read is obsolete.");
+  }
   return read;
 }

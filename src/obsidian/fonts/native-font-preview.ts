@@ -1,7 +1,7 @@
 import type { FontResourceV2 } from "../../domain/schema/public";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { fontCssFamily } from "../../domain/text/font-family";
 import { decodeFontResource } from "../../persistence/fonts/font-resources";
+import { fontCssFamily } from "../../domain/text/font-family";
 import { inspectFont } from "../../persistence/fonts/font-validation";
 
 export interface FontPreviewBudget {
@@ -33,10 +33,14 @@ export async function loadNativeFontPreview(
   const bytes =
     preparedBytes ?? (await decodeFontResource(resource, options.scheduler, options.signal));
   const budget = { bytes: bytes.length, decodedBytes: inspectFont(bytes).decodedBytes };
-  if (options.admit?.(budget) === false) return undefined;
+  if (options.admit?.(budget) === false) {
+    return undefined;
+  }
   options.signal.throwIfAborted();
   const ownerWindow = options.document.defaultView;
-  if (ownerWindow === null) throw new Error("Font previews require their owning window.");
+  if (ownerWindow === null) {
+    throw new Error("Font previews require their owning window.");
+  }
   const family = fontCssFamily(`preview-${resource.id}`);
   const native = new ownerWindow.FontFace(family, bytes.buffer, {
     weight: resource.weightRange?.join(" ") ?? String(resource.weight),
@@ -52,7 +56,9 @@ export async function loadNativeFontPreview(
     weight: resource.weight,
     style: resource.style,
     dispose: () => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       disposed = true;
       options.document.fonts.delete(native);
     },
@@ -69,8 +75,11 @@ export function captureFontPreviewStyle(element: HTMLElement): () => void {
   }));
   return () => {
     for (const { property, value, priority } of previous) {
-      if (value === "") element.style.removeProperty(property);
-      else element.style.setProperty(property, value, priority);
+      if (value === "") {
+        element.style.removeProperty(property);
+      } else {
+        element.style.setProperty(property, value, priority);
+      }
     }
   };
 }

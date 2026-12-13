@@ -1,5 +1,5 @@
-import { NativeAnimation } from "motion";
 import { ERASE_EASING } from "../../motion/transitions";
+import { NativeAnimation } from "motion";
 import type { SceneElementRecord } from "../types";
 import { clearImageOpacity } from "../content/image-opacity";
 
@@ -42,23 +42,29 @@ export function setMountedElementFade(
 ): void {
   const presentation = elementFadePresentation(entry);
   const previousPresentation = entry.fadePresentation ?? presentation;
-  if (durationMs !== null && entry.fadeActive && previousPresentation !== presentation)
+  if (durationMs !== null && entry.fadeActive && previousPresentation !== presentation) {
     setMountedElementFade(entry, null);
+  }
   const targetPresentation = durationMs === null ? previousPresentation : presentation;
   entry.fadeActive = durationMs !== null;
   entry.fadePresentation = durationMs === null ? null : presentation;
   for (let index = 0; index < elementFadeTargetCount(entry, targetPresentation); index += 1) {
     const node = elementFadeTarget(entry, index, targetPresentation);
-    if (node !== undefined) setElementFadeNode(node, durationMs, targetPresentation);
+    if (node !== undefined) {
+      setElementFadeNode(node, durationMs, targetPresentation);
+    }
   }
 }
 
 export function elementFadePresentation(entry: ElementFadeTargets): ElementFadePresentation {
   const element = entry.displayedElement;
-  if (element.kind !== "stroke" && element.kind !== "straight-highlighter") return "opacity";
-  // Multiple pressure paths must composite together while their group fades.
-  if (element.kind === "stroke" && element.style.pressureEnabled && entry.paths.length !== 1)
+  if (element.kind !== "stroke" && element.kind !== "straight-highlighter") {
     return "opacity";
+  }
+  // Multiple pressure paths must composite together while their group fades.
+  if (element.kind === "stroke" && element.style.pressureEnabled && entry.paths.length !== 1) {
+    return "opacity";
+  }
   return element.kind === "stroke" && element.style.pressureEnabled ? "fill" : "stroke";
 }
 
@@ -91,11 +97,15 @@ export function setElementFadeNode(
   const fadeNode = node as FadeNode;
   const property: FadeProperty = presentation === "fill" ? "fill-opacity" : "opacity";
   const current = releaseFadeAnimation(fadeNode, property, durationMs);
-  if (durationMs === null) return;
+  if (durationMs === null) {
+    return;
+  }
   const base = node.getAttribute(property) ?? "1";
   if (durationMs === 0) {
     const hiddenOpacity = "0";
-    if (direction === "exit") node.style.setProperty(property, hiddenOpacity);
+    if (direction === "exit") {
+      node.style.setProperty(property, hiddenOpacity);
+    }
     return;
   }
   const hidden =
@@ -125,17 +135,22 @@ function releaseFadeAnimation(
   const previous = node[FADE_ANIMATION];
   // Motion commits the current native paint before stopping; only that owned
   // inline value is needed for interruption, without a computed-style read.
-  if (durationMs !== null && durationMs > 0) previous?.animation.stop();
-  else previous?.animation.cancel();
+  if (durationMs !== null && durationMs > 0) {
+    previous?.animation.stop();
+  } else {
+    previous?.animation.cancel();
+  }
   const previousProperty = previous?.property ?? property;
   const current =
     previous === undefined || previousProperty !== property
       ? ""
       : node.style.getPropertyValue(property);
   delete node[FADE_ANIMATION];
-  if (previousProperty === "opacity") clearImageOpacity(node);
-  else if (node.style.getPropertyValue(previousProperty))
+  if (previousProperty === "opacity") {
+    clearImageOpacity(node);
+  } else if (node.style.getPropertyValue(previousProperty)) {
     node.style.removeProperty(previousProperty);
+  }
   return current;
 }
 
@@ -163,8 +178,11 @@ export function setHistoryFadeGate(
 
 export function showElementFadeRoots(entry: ElementFadeTargets): void {
   const roots = entry.group === null ? entry.paths.map((path) => path.node) : [entry.group];
-  for (const root of roots)
-    if (root.style.getPropertyValue("visibility")) root.style.removeProperty("visibility");
+  for (const root of roots) {
+    if (root.style.getPropertyValue("visibility")) {
+      root.style.removeProperty("visibility");
+    }
+  }
 }
 
 export function hideElementFadeRoots(

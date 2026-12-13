@@ -2,15 +2,15 @@ import type {
   BoxAnchorV1,
   BoxShapeElementV1,
   CoordinateSystemElementV1,
+  InkElementV1,
+  LinearElementV1,
   PointV1,
   ShapeAnchorV1,
   TableElementV1,
-  InkElementV1,
-  LinearElementV1,
   TextElementV2,
 } from "../schema/types";
-import { shapeVertices, tableWidth } from "./creation";
 import { canonicalPoint, midpoint, rotatePointClockwise } from "./primitives";
+import { shapeVertices, tableWidth } from "./creation";
 
 type AnchorTransform = Pick<BoxShapeElementV1, "pivot" | "rotation">;
 
@@ -93,7 +93,9 @@ export function resolveShapeAnchor(
   anchor: ShapeAnchorV1,
 ): PointV1 | null {
   const unrotated = resolveUnrotatedAnchor(target, anchor);
-  if (unrotated === null) return null;
+  if (unrotated === null) {
+    return null;
+  }
   return canonicalPoint(rotatePointClockwise(unrotated, target.pivot, target.rotation));
 }
 
@@ -125,7 +127,9 @@ export function visitLocalAnchorPoints(
 
 function visitPolygonAnchorPoints(target: PolygonAnchorTarget, visit: LocalAnchorVisitor): boolean {
   const vertices = shapeVertices(target);
-  if (vertices.some((point, index) => visit(point, "polygon-vertex", index))) return true;
+  if (vertices.some((point, index) => visit(point, "polygon-vertex", index))) {
+    return true;
+  }
   return vertices.some((point, index) =>
     visit(
       midpoint(point, vertices[(index + 1) % vertices.length]!),
@@ -136,10 +140,18 @@ function visitPolygonAnchorPoints(target: PolygonAnchorTarget, visit: LocalAncho
 }
 
 function anchorIdentifier(kind: ShapeAnchorV1["kind"], index: number): ShapeAnchorV1 {
-  if (kind === "linear-endpoint") return { kind, endpoint: index === 0 ? "start" : "end" };
-  if (kind === "box") return { kind, position: BOX_POSITIONS[index]! };
-  if (kind === "ellipse-cardinal") return { kind, angle: CARDINAL_ANGLES[index]! };
-  if (kind === "coordinate-origin") return { kind };
+  if (kind === "linear-endpoint") {
+    return { kind, endpoint: index === 0 ? "start" : "end" };
+  }
+  if (kind === "box") {
+    return { kind, position: BOX_POSITIONS[index]! };
+  }
+  if (kind === "ellipse-cardinal") {
+    return { kind, angle: CARDINAL_ANGLES[index]! };
+  }
+  if (kind === "coordinate-origin") {
+    return { kind };
+  }
   return { kind, index };
 }
 
@@ -154,19 +166,26 @@ function resolveUnrotatedAnchor(target: AnchorTargetView, anchor: ShapeAnchorV1)
     return target.kind === "coordinate-system" ? (target.axes[anchor.index] ?? null) : null;
   }
   if (anchor.kind === "box") {
-    if (target.kind !== "rectangle" && target.kind !== "table" && target.kind !== "text")
+    if (target.kind !== "rectangle" && target.kind !== "table" && target.kind !== "text") {
       return null;
+    }
     return resolveBoxAnchor(target, anchor.position);
   }
   if (anchor.kind === "ellipse-cardinal") {
     return target.kind === "ellipse" ? resolveEllipseAnchor(target, anchor.angle) : null;
   }
-  if (!isPolygonAnchorTarget(target)) return null;
+  if (!isPolygonAnchorTarget(target)) {
+    return null;
+  }
 
   const vertices = shapeVertices(target);
   const vertex = vertices[anchor.index];
-  if (vertex === undefined) return null;
-  if (anchor.kind === "polygon-vertex") return vertex;
+  if (vertex === undefined) {
+    return null;
+  }
+  if (anchor.kind === "polygon-vertex") {
+    return vertex;
+  }
   const next = vertices[(anchor.index + 1) % vertices.length];
   return next === undefined ? null : midpoint(vertex, next);
 }
@@ -212,8 +231,14 @@ function boxAnchorPoints(
 
 function resolveEllipseAnchor(ellipse: BoxAnchorTarget, angle: 0 | 90 | 180 | 270): PointV1 {
   const center = { x: ellipse.x + ellipse.width / 2, y: ellipse.y + ellipse.height / 2 };
-  if (angle === 0) return { x: ellipse.x + ellipse.width, y: center.y };
-  if (angle === 90) return { x: center.x, y: ellipse.y + ellipse.height };
-  if (angle === 180) return { x: ellipse.x, y: center.y };
+  if (angle === 0) {
+    return { x: ellipse.x + ellipse.width, y: center.y };
+  }
+  if (angle === 90) {
+    return { x: center.x, y: ellipse.y + ellipse.height };
+  }
+  if (angle === 180) {
+    return { x: ellipse.x, y: center.y };
+  }
   return { x: center.x, y: ellipse.y };
 }

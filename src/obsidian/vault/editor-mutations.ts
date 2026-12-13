@@ -1,5 +1,10 @@
 import type { Editor, EditorPosition, EditorRange } from "obsidian";
 
+export type EditorMutationPort = Pick<
+  Editor,
+  "getRange" | "replaceRange" | "getLine" | "lineCount"
+>;
+
 export interface EditorReplacement {
   readonly expected: string;
   readonly range: EditorRange;
@@ -21,7 +26,9 @@ function isEditorPosition(position: EditorPosition): boolean {
 }
 
 function isOrderedRange(range: EditorRange): boolean {
-  if (!isEditorPosition(range.from) || !isEditorPosition(range.to)) return false;
+  if (!isEditorPosition(range.from) || !isEditorPosition(range.to)) {
+    return false;
+  }
   return (
     range.from.line < range.to.line ||
     (range.from.line === range.to.line && range.from.ch <= range.to.ch)
@@ -29,9 +36,9 @@ function isOrderedRange(range: EditorRange): boolean {
 }
 
 export class ObsidianEditorMutationAdapter {
-  readonly #editor: Editor;
+  readonly #editor: EditorMutationPort;
 
-  constructor(editor: Editor) {
+  constructor(editor: EditorMutationPort) {
     this.#editor = editor;
   }
 
@@ -67,8 +74,12 @@ export class ObsidianEditorMutationAdapter {
     }
     let first = line;
     let last = line;
-    while (first > 0 && this.#editor.getLine(first - 1) === "") first -= 1;
-    while (last + 1 < this.#editor.lineCount() && this.#editor.getLine(last + 1) === "") last += 1;
+    while (first > 0 && this.#editor.getLine(first - 1) === "") {
+      first -= 1;
+    }
+    while (last + 1 < this.#editor.lineCount() && this.#editor.getLine(last + 1) === "") {
+      last += 1;
+    }
     const from = { ch: 0, line: first };
     const replacement = `\n\n${embedMarkdown}\n`;
     this.#editor.replaceRange(replacement, from, { ch: 0, line: last });

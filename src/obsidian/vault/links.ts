@@ -1,12 +1,12 @@
 import type { FileManager, MetadataCache, TFile } from "obsidian";
 
+import type { ObsidianFileClasses, ObsidianVaultFileAdapter } from "./file-adapter";
+
+import { type PathNormalizer, normalizeSourcePath, normalizeVaultPath } from "./boundary";
 import {
   findMarkdownInkbookEmbeds,
   markdownInkbookEmbedDisplayText,
 } from "../embeds/markdown-embed";
-
-import { normalizeSourcePath, normalizeVaultPath, type PathNormalizer } from "./boundary";
-import type { ObsidianFileClasses, ObsidianVaultFileAdapter } from "./file-adapter";
 
 type ReferenceKnowledge =
   { readonly state: "unresolved" } | { readonly state: "resolved"; readonly references: number };
@@ -39,7 +39,9 @@ export function resolveObsidianSvgLink(
     }
     const source = normalizeSourcePath(sourcePath, ports.normalizePath);
     const file = ports.metadataCache.getFirstLinkpathDest(ports.normalizePath(path), source);
-    if (!(file instanceof ports.fileClass) || !/\.svg$/iu.test(file.path)) return null;
+    if (!(file instanceof ports.fileClass) || !/\.svg$/iu.test(file.path)) {
+      return null;
+    }
     const normalized = normalizeVaultPath(file.path, ports.normalizePath);
     return normalized === file.path && ports.resolveFile(normalized) === file ? file : null;
   } catch {
@@ -48,7 +50,9 @@ export function resolveObsidianSvgLink(
 }
 
 function isCompleteMarkdownLink(value: string): boolean {
-  if (value.includes("\n") || value.includes("\r")) return false;
+  if (value.includes("\n") || value.includes("\r")) {
+    return false;
+  }
   return (
     (value.startsWith("[[") && value.endsWith("]]")) ||
     (value.startsWith("[") && value.includes("](") && value.endsWith(")"))
@@ -57,8 +61,9 @@ function isCompleteMarkdownLink(value: string): boolean {
 
 function portableEmbed(filePath: string, markdown: string): string {
   const [original, extra] = findMarkdownInkbookEmbeds(markdown);
-  if (original?.markdown !== markdown || extra !== undefined)
+  if (original?.markdown !== markdown || extra !== undefined) {
     throw new Error("The copied embed is not one complete reference.");
+  }
   const display = markdownInkbookEmbedDisplayText(original);
   // A clipboard target has no source note; host-preferred relative or shortest links can retarget it.
   const wiki = markdown.startsWith("![[") && !/[#|\]\r\n]/u.test(filePath);
@@ -76,8 +81,9 @@ function portableEmbed(filePath: string, markdown: string): string {
     parsed.linkpath !== filePath ||
     parsed.description !== original.description ||
     parsed.width !== original.width
-  )
+  ) {
     throw new Error("The copied embed cannot preserve its target and presentation.");
+  }
   return copied;
 }
 
@@ -117,8 +123,9 @@ export class ObsidianLinkAdapter {
     }
     const markdown = `!${link}`;
     const [embed, extra] = findMarkdownInkbookEmbeds(markdown);
-    if (embed?.markdown !== markdown || extra !== undefined)
+    if (embed?.markdown !== markdown || extra !== undefined) {
       throw new Error("Obsidian generated an unsupported native image link.");
+    }
     return markdown;
   }
 
@@ -157,12 +164,16 @@ export class ObsidianLinkAdapter {
         return { state: "unresolved" };
       }
       normalizedSource = normalizeSourcePath(currentSource.sourcePath, this.#normalizePath);
-      references = currentSource.references;
+      ({ references } = currentSource);
     }
     for (const [sourcePath, destinations] of Object.entries(this.#metadataCache.resolvedLinks)) {
-      if (sourcePath === normalizedSource) continue;
+      if (sourcePath === normalizedSource) {
+        continue;
+      }
       const count = destinations[target];
-      if (count === undefined) continue;
+      if (count === undefined) {
+        continue;
+      }
       if (!Number.isSafeInteger(count) || count < 0) {
         return { state: "unresolved" };
       }

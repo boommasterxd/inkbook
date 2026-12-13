@@ -1,7 +1,7 @@
-import type { PreparedExportCuts } from "../../../domain/export/export-pagination";
 import { BoundedVersionLru } from "../../../domain/cache/bounded-version-lru";
-import type { StaticExportFragment } from "../../../persistence/export/static-export-fragments";
 import type { LoadedPreviewSvg } from "../preview/safe-preview-svg";
+import type { PreparedExportCuts } from "../../../domain/export/export-pagination";
+import type { StaticExportFragment } from "../../../persistence/export/static-export-fragments";
 
 export const EXPORT_GEOMETRY_CACHE_LIMITS = {
   entries: 8,
@@ -32,15 +32,21 @@ export class ExportGeometryCache {
     signal: AbortSignal,
   ): Promise<CachedExportGeometry> {
     signal.throwIfAborted();
-    if (this.#disposed) return { cuts: undefined, fragments: undefined };
+    if (this.#disposed) {
+      return { cuts: undefined, fragments: undefined };
+    }
     // Recognition must validate the current source before this full-content identity is used.
     const { outputHash, revision } = descriptor.contentIdentity;
     const key = JSON.stringify([outputHash, revision]);
     const cached = this.#entries.get(key, revision);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      return cached;
+    }
     const geometry = await prepare();
     signal.throwIfAborted();
-    if (this.#disposed) return { cuts: undefined, fragments: undefined };
+    if (this.#disposed) {
+      return { cuts: undefined, fragments: undefined };
+    }
     if (geometry.cuts !== undefined && geometry.fragments !== undefined) {
       this.#entries.set(
         key,

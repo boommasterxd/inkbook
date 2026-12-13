@@ -1,15 +1,15 @@
 import {
+  MAX_LASSO_SELECTION_POINTS,
+  type SelectionArea,
+  createLassoSelectionArea,
+} from "./selection-area";
+import {
   assertFinitePoint,
   pointDistance,
   pointSegmentDistance,
 } from "../../../domain/geometry/public";
-import type { PointV1 } from "../../../domain/schema/public";
 
-import {
-  createLassoSelectionArea,
-  MAX_LASSO_SELECTION_POINTS,
-  type SelectionArea,
-} from "./selection-area";
+import type { PointV1 } from "../../../domain/schema/public";
 
 const INITIAL_SAMPLE_DISTANCE_PIXELS = 1.5;
 const COMPACTION_TARGET_POINTS = Math.floor(MAX_LASSO_SELECTION_POINTS / 2);
@@ -41,10 +41,14 @@ export class LassoSelectionSession {
     for (const point of points) {
       assertFinitePoint(point, "Lasso points must contain finite coordinates.");
       const previous = this.#points[this.#points.length - 1]!;
-      if (pointDistance(previous, point) * this.#zoom < this.#simplificationPixels) continue;
+      if (pointDistance(previous, point) * this.#zoom < this.#simplificationPixels) {
+        continue;
+      }
       this.#points.push(copyPoint(point));
       changed = true;
-      if (this.#points.length > MAX_LASSO_SELECTION_POINTS) this.#compact();
+      if (this.#points.length > MAX_LASSO_SELECTION_POINTS) {
+        this.#compact();
+      }
     }
     return changed;
   }
@@ -53,7 +57,9 @@ export class LassoSelectionSession {
     try {
       return createLassoSelectionArea(this.#points);
     } catch (error: unknown) {
-      if (error instanceof RangeError) return null;
+      if (error instanceof RangeError) {
+        return null;
+      }
       throw error;
     }
   }
@@ -71,7 +77,9 @@ export class LassoSelectionSession {
 }
 
 function simplifyPolyline(points: readonly PointV1[], tolerance: number): PointV1[] {
-  if (points.length <= 2) return points.map(copyPoint);
+  if (points.length <= 2) {
+    return points.map(copyPoint);
+  }
   const keep = new Uint8Array(points.length);
   keep[0] = 1;
   keep[points.length - 1] = 1;
@@ -89,7 +97,9 @@ function simplifyPolyline(points: readonly PointV1[], tolerance: number): PointV
         farthestIndex = index;
       }
     }
-    if (farthestIndex < 0) continue;
+    if (farthestIndex < 0) {
+      continue;
+    }
     keep[farthestIndex] = 1;
     ranges.push([startIndex, farthestIndex], [farthestIndex, endIndex]);
   }

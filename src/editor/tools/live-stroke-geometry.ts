@@ -1,37 +1,37 @@
 import {
-  smoothStrokeCenters,
-  buildCenterline,
-  type StrokeCenter,
-  type StrokePathGeometry,
-} from "../../domain/geometry/stroke-path";
-import {
-  simplifyStrokeCenters,
-  STROKE_SIMPLIFICATION_WINDOW,
-} from "../../domain/geometry/stroke-simplification";
-import {
-  visitPreparedPressureOutline,
-  type PressureOutlinePiece,
-} from "../../domain/geometry/pressure/pressure-outline";
-import {
-  preparePressureWindows,
-  serializePressureWindows,
-  serializePressureCapsules,
-  pressureWindowMemoryUsage,
-  pressureOutlinePieceMemoryUsage,
-  type PressureWindow,
-} from "../../domain/geometry/pressure/pressure-path-serialization";
-import {
-  tryPrepareLivePressureWindow,
-  completeLivePressureWindow,
-  type LivePressureWindowPreparation,
-} from "../../domain/geometry/pressure/pressure-window";
-import type { StrokeStyleV1 } from "../../domain/schema/public";
-import {
+  type Bounds,
   boundsFromPoints,
   expandBounds,
   unionBounds,
-  type Bounds,
 } from "../../domain/geometry/primitives";
+import {
+  type LivePressureWindowPreparation,
+  completeLivePressureWindow,
+  tryPrepareLivePressureWindow,
+} from "../../domain/geometry/pressure/pressure-window";
+import {
+  type PressureOutlinePiece,
+  visitPreparedPressureOutline,
+} from "../../domain/geometry/pressure/pressure-outline";
+import {
+  type PressureWindow,
+  preparePressureWindows,
+  pressureOutlinePieceMemoryUsage,
+  pressureWindowMemoryUsage,
+  serializePressureCapsules,
+  serializePressureWindows,
+} from "../../domain/geometry/pressure/pressure-path-serialization";
+import {
+  STROKE_SIMPLIFICATION_WINDOW,
+  simplifyStrokeCenters,
+} from "../../domain/geometry/stroke-simplification";
+import {
+  type StrokeCenter,
+  type StrokePathGeometry,
+  buildCenterline,
+  smoothStrokeCenters,
+} from "../../domain/geometry/stroke-path";
+import type { StrokeStyleV1 } from "../../domain/schema/public";
 
 export const LIVE_STROKE_WINDOW = STROKE_SIMPLIFICATION_WINDOW;
 export const MAX_LIVE_TAIL_SAMPLES = 2 * LIVE_STROKE_WINDOW + 3;
@@ -72,8 +72,9 @@ export class LiveStrokeGeometry {
     this.pendingWindows.delete(first);
     this.pendingPaths.delete(first);
     this.pendingWindows.set(nextStart, next);
-    if (this.style.pressureEnabled && !this.pendingPaths.has(nextStart))
+    if (this.style.pressureEnabled && !this.pendingPaths.has(nextStart)) {
       this.pendingPaths.set(nextStart, this.capsulePreview(next));
+    }
     let geometry: StrokePathGeometry | undefined;
     if (this.style.pressureEnabled) {
       for (const piece of this.pressurePieces(current, successors, false)) {
@@ -86,7 +87,9 @@ export class LiveStrokeGeometry {
           if (window === undefined) {
             this.deferredGeometryPreparation = true;
             this.committedWindows.length = 0;
-          } else if (!this.deferredGeometryPreparation) this.committedWindows.push(window);
+          } else if (!this.deferredGeometryPreparation) {
+            this.committedWindows.push(window);
+          }
           geometry = [
             {
               d:
@@ -119,8 +122,9 @@ export class LiveStrokeGeometry {
   }
 
   prepareCommit(): boolean {
-    if (!this.style.pressureEnabled || this.deferredGeometryPreparation)
+    if (!this.style.pressureEnabled || this.deferredGeometryPreparation) {
       return this.deferredGeometryPreparation;
+    }
     const pieces = [...this.pendingPieces, ...this.pressurePieces(this.tailCenters, [], true)];
     const prepared: LivePressureWindowPreparation[] = [];
     for (let start = 0; start < pieces.length; start += 64) {
@@ -141,13 +145,17 @@ export class LiveStrokeGeometry {
     if (last >= first + LIVE_STROKE_WINDOW + 2 && !this.pendingWindows.has(first)) {
       const selected = this.window(points, first, first + LIVE_STROKE_WINDOW);
       this.pendingWindows.set(first, selected);
-      if (this.style.pressureEnabled) this.pendingPaths.set(first, this.capsulePreview(selected));
+      if (this.style.pressureEnabled) {
+        this.pendingPaths.set(first, this.capsulePreview(selected));
+      }
     }
     const centers: StrokeCenter[] = [];
     const paths = [this.pendingPiecesPath];
     let start = first;
     for (const [windowStart, selected] of this.pendingWindows) {
-      if (windowStart !== start) break;
+      if (windowStart !== start) {
+        break;
+      }
       centers.push(...(centers.length === 0 ? selected : selected.slice(1)));
       paths.push(this.pendingPaths.get(windowStart) ?? "");
       start += LIVE_STROKE_WINDOW;
@@ -168,7 +176,9 @@ export class LiveStrokeGeometry {
   }
 
   finish(points: readonly number[]): StrokePathGeometry {
-    if (this.tail === undefined) throw new RangeError("A live stroke requires geometry.");
+    if (this.tail === undefined) {
+      throw new RangeError("A live stroke requires geometry.");
+    }
     if (this.style.pressureEnabled) {
       return [
         {
@@ -189,11 +199,15 @@ export class LiveStrokeGeometry {
   }
 
   pressureWindows(points: readonly number[]): readonly PressureWindow[] | undefined {
-    if (!this.style.pressureEnabled) return undefined;
+    if (!this.style.pressureEnabled) {
+      return undefined;
+    }
     if (this.deferredGeometryPreparation) {
       return (this.completedWindows ??= this.prepareDeferredWindows(points));
     }
-    if (this.completedWindows !== undefined) return this.completedWindows;
+    if (this.completedWindows !== undefined) {
+      return this.completedWindows;
+    }
     const tail = (this.commitWindows ?? []).map(completeLivePressureWindow);
     this.commitWindows = undefined;
     return (this.completedWindows = [...this.committedWindows, ...tail]);

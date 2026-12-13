@@ -1,11 +1,11 @@
-import type { FontResourceV2, InkElementV1, TextStyleV2 } from "../../domain/schema/public";
 import {
+  type FontFaceRequest,
   assertFontResourceSelection,
   selectFontResources,
-  type FontFaceRequest,
 } from "./font-resources";
-import { textRunFontResource } from "./bound-font-resources";
+import type { FontResourceV2, InkElementV1, TextStyleV2 } from "../../domain/schema/public";
 import { textFontFaceRequest } from "../../domain/text/font-face-matching";
+import { textRunFontResource } from "./bound-font-resources";
 
 /** Retain actual glyph and strut bindings, with snapshot-local resolution for legacy layouts. */
 export function* usedFontResourcesSteps(
@@ -19,7 +19,9 @@ export function* usedFontResourcesSteps(
     requests.set(`${request.family}:${request.weight}:${request.style}`, request);
   };
   for (const element of elements) {
-    if (element.kind !== "text") continue;
+    if (element.kind !== "text") {
+      continue;
+    }
     let hasTextRuns = false;
     for (const line of element.layout.lines) {
       for (const run of line.runs) {
@@ -35,14 +37,18 @@ export function* usedFontResourcesSteps(
     const baseId = element.layout.baseFontResourceId;
     if (baseId !== undefined) {
       const baseFace = resources.find((face) => face.id === baseId);
-      if (baseFace === undefined)
+      if (baseFace === undefined) {
         throw new RangeError("The bound text strut font resource is unavailable.");
+      }
       bound.set(baseFace.id, baseFace);
-    } else if (!hasTextRuns) add(element.style);
+    } else if (!hasTextRuns) {
+      add(element.style);
+    }
     yield;
   }
-  for (const resource of selectFontResources(resources, [...requests.values()]))
+  for (const resource of selectFontResources(resources, [...requests.values()])) {
     bound.set(resource.id, resource);
+  }
   const selected = [...bound.values()];
   assertFontResourceSelection(selected);
   return selected;

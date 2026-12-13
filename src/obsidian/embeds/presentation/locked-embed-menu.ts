@@ -1,9 +1,9 @@
-import { Component } from "obsidian";
 import { Localization, type MessageKey } from "../../../domain/localization";
-
 import type { MenuFactoryPort, MenuItemPort, MenuPort, MenuPosition } from "../../menus/menu-ports";
-import { isTouchCompatibilityEvent } from "../active-editor/input/controller-touch";
+
+import { Component } from "obsidian";
 import { LockedEmbedTouch } from "./locked-embed-touch";
+import { isTouchCompatibilityEvent } from "../active-editor/input/controller-touch";
 
 export interface LockedEmbedMenuOptions {
   readonly localization?: Localization | undefined;
@@ -33,7 +33,9 @@ export class LockedEmbedMenu extends Component {
     this.#localization = options.localization ?? new Localization();
     this.register(
       this.#localization.subscribe(() => {
-        for (const [item, key] of this.#labels) item.setTitle(this.#localization.t(key));
+        for (const [item, key] of this.#labels) {
+          item.setTitle(this.#localization.t(key));
+        }
       }),
     );
     this.#touch = this.addChild(
@@ -46,9 +48,13 @@ export class LockedEmbedMenu extends Component {
     this.registerDomEvent(options.preview, "contextmenu", (event) => this.#contextMenu(event));
     this.registerDomEvent(options.preview, "keydown", (event) => this.#keyDown(event));
     const ownerWindow = options.root.ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The locked embed has no owning window.");
+    if (ownerWindow === null) {
+      throw new Error("The locked embed has no owning window.");
+    }
     const observer = new ownerWindow.MutationObserver(() => {
-      if (!this.#available()) this.close();
+      if (!this.#available()) {
+        this.close();
+      }
     });
     observer.observe(options.root, { attributeFilter: ["data-inkbook-state"], attributes: true });
     this.register(() => observer.disconnect());
@@ -65,7 +71,9 @@ export class LockedEmbedMenu extends Component {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.close();
     this.unload();
@@ -82,21 +90,28 @@ export class LockedEmbedMenu extends Component {
   }
 
   #contextMenu(event: MouseEvent): void {
-    if (!this.#available()) return;
+    if (!this.#available()) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (
       ("pointerType" in event && event.pointerType === "touch") ||
       isTouchCompatibilityEvent(event) ||
       (this.#keyboardInvocation && event.button !== 2)
-    )
+    ) {
       return;
+    }
     this.#open({ x: event.clientX, y: event.clientY }, true);
   }
 
   #keyDown(event: KeyboardEvent): void {
-    if (!this.#available()) return;
-    if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
+    if (!this.#available()) {
+      return;
+    }
+    if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const rect = this.#options.preview.getBoundingClientRect();
@@ -105,7 +120,9 @@ export class LockedEmbedMenu extends Component {
   }
 
   #open(position: MenuPosition, restoreFocus: boolean): void {
-    if (!this.#available()) return;
+    if (!this.#available()) {
+      return;
+    }
     this.close();
     this.#restoreFocus = restoreFocus;
     const menu = this.#options.factory.create("context");
@@ -115,12 +132,15 @@ export class LockedEmbedMenu extends Component {
     menu.addSeparator();
     this.#addAction(menu, "presentation.menu.delete", "trash-2", this.#options.onDeleteEmbed, true);
     menu.onHide(() => {
-      if (this.#menu !== menu) return;
+      if (this.#menu !== menu) {
+        return;
+      }
       this.#menu = undefined;
       this.#releaseDismissal();
       this.#keyboardInvocation = false;
-      if (this.#restoreFocus && this.#available())
+      if (this.#restoreFocus && this.#available()) {
         this.#options.preview.focus({ preventScroll: true });
+      }
       this.#restoreFocus = false;
     });
     this.#watchDismissal(menu);
@@ -129,13 +149,15 @@ export class LockedEmbedMenu extends Component {
 
   #watchDismissal(menu: MenuPort): void {
     const owner = new Component();
-    const preview = this.#options.preview;
+    const { preview } = this.#options;
     owner.registerDomEvent(
       preview.ownerDocument,
       "pointerdown",
       (event) => {
         // A disappearing phone backdrop can retarget the click onto the preview.
-        if (this.#menu === menu && event.pointerType === "touch") this.#touch.consumeClick();
+        if (this.#menu === menu && event.pointerType === "touch") {
+          this.#touch.consumeClick();
+        }
       },
       true,
     );
@@ -159,9 +181,13 @@ export class LockedEmbedMenu extends Component {
     menu.addItem((item) => {
       this.#labels.set(item, title);
       item.setTitle(this.#localization.t(title)).setIcon(icon);
-      if (warning) item.setWarning(true);
+      if (warning) {
+        item.setWarning(true);
+      }
       item.onClick(() => {
-        if (!this.#available() || this.#menu !== menu) return;
+        if (!this.#available() || this.#menu !== menu) {
+          return;
+        }
         this.#restoreFocus = false;
         menu.close("handoff");
         this.#options.preview.focus({ preventScroll: true });

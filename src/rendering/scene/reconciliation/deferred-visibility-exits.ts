@@ -10,8 +10,11 @@ export class DeferredVisibilityExits {
   }
 
   public skipped(id: string, visible: boolean, mounted: boolean): void {
-    if (visible || !mounted) this.#ids.delete(id);
-    else this.#ids.add(id);
+    if (visible || !mounted) {
+      this.#ids.delete(id);
+    } else {
+      this.#ids.add(id);
+    }
   }
 
   public removed(id: string): void {
@@ -23,7 +26,9 @@ export class DeferredVisibilityExits {
     elements: ReadonlyMap<string, InkElementV1>,
   ): boolean {
     for (const id of this.#ids) {
-      if (transforms.get(id)?.transform == null && !elements.has(id)) return true;
+      if (transforms.get(id)?.transform == null && !elements.has(id)) {
+        return true;
+      }
     }
     return false;
   }

@@ -5,29 +5,29 @@ import type {
   PageV1,
   PointV1,
 } from "../../domain/schema/public";
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
-import { validateInkElementV1Steps } from "../../domain/schema/element-validation";
-import { calculateElementBoundsSteps } from "../../domain/geometry/bounds";
-import { translateElementGeometry } from "../../domain/geometry/public";
-import {
-  completeSerializationSteps,
-  consumeSerializationSteps,
-} from "../serialization/output/serialization-model-preparation";
-import { countDocumentLimitsSteps, countValidatedDocumentLimitsSteps } from "./paste-plan-capacity";
-import type { AggregateFacts } from "../serialization/output/incremental-validation";
-import { DOCUMENT_LIMITS, REPEATED_PASTE_OFFSET } from "./constants";
 import type {
   ClipboardResult,
   ClipboardShortcutAction,
   ClipboardShortcutContext,
   DecodedClipboard,
   ElementBounds,
-  PastePlan,
   PasteInvocation,
+  PastePlan,
   PasteRepeatState,
 } from "./types";
+import { DOCUMENT_LIMITS, REPEATED_PASTE_OFFSET } from "./constants";
+import {
+  completeSerializationSteps,
+  consumeSerializationSteps,
+} from "../serialization/output/serialization-model-preparation";
+import { countDocumentLimitsSteps, countValidatedDocumentLimitsSteps } from "./paste-plan-capacity";
+import type { AggregateFacts } from "../serialization/output/incremental-validation";
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
+import { calculateElementBoundsSteps } from "../../domain/geometry/bounds";
 import { getValidatedClipboardBounds } from "./validation";
+import { translateElementGeometry } from "../../domain/geometry/public";
 import { usedImageResourcesSteps } from "../images/used-image-resources";
+import { validateInkElementV1Steps } from "../../domain/schema/element-validation";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -49,7 +49,9 @@ export interface ValidatedModelPasteOptions extends Omit<PlanPasteOptions, "exis
 }
 
 export const resolvePasteTarget = (invocation: PasteInvocation): PointV1 => {
-  if (invocation.kind === "context-menu") return invocation.invocationPoint;
+  if (invocation.kind === "context-menu") {
+    return invocation.invocationPoint;
+  }
   if (invocation.kind === "shortcut" && invocation.lastSessionPointer !== null) {
     return invocation.lastSessionPointer;
   }
@@ -60,7 +62,9 @@ export const shouldHandleClipboardShortcut = (
   action: ClipboardShortcutAction,
   context: ClipboardShortcutContext,
 ): boolean => {
-  if (!context.pointerOverActiveEditor || context.textFieldFocused) return false;
+  if (!context.pointerOverActiveEditor || context.textFieldFocused) {
+    return false;
+  }
   return action === "paste" ? context.hasValidInkPayload : context.hasSelection;
 };
 
@@ -106,7 +110,9 @@ const remapConnection = (
   connection: { targetClipId: string; anchor: EndpointConnectionV1["anchor"] } | null,
   ids: ReadonlyMap<string, string>,
 ): EndpointConnectionV1 | null => {
-  if (connection === null) return null;
+  if (connection === null) {
+    return null;
+  }
   const targetId = ids.get(connection.targetClipId);
   return targetId === undefined ? null : { targetId, anchor: connection.anchor };
 };
@@ -214,7 +220,9 @@ export async function planPasteSliced(
     return context.checkpoint()?.then(assertLive);
   };
   const admission = checkpoint();
-  if (admission !== undefined) await admission;
+  if (admission !== undefined) {
+    await admission;
+  }
   const result = await consumeSerializationSteps(planPasteSteps(options), {
     checkpoint,
     signal: context.signal,
@@ -260,7 +268,9 @@ function* planPasteInternalSteps(
     hasExistingId,
     options.createId,
   );
-  if (!ids.ok) return ids;
+  if (!ids.ok) {
+    return ids;
+  }
   const adopted: InkElementV1[] = [];
   for (const { clipId, element } of options.decoded.payload.elements) {
     adopted.push(adoptBody(element, ids.value.get(clipId)!, options.commandTimestamp, ids.value));
@@ -284,20 +294,19 @@ function* planPasteInternalSteps(
       ? yield* unionBoundsSteps(requested)
       : translateBounds(initialBounds, requestedTranslation);
   const translated = requested;
-  const translatedBounds = validatedBounds === null ? undefined : ([] as ElementBounds[]);
-  if (validatedBounds !== null) {
-    for (const value of validatedBounds) {
-      translatedBounds!.push(translateBounds(value, requestedTranslation));
-      yield;
-    }
-  }
+  const translatedBounds =
+    validatedBounds === null
+      ? undefined
+      : yield* translateRecordedBoundsSteps(validatedBounds, requestedTranslation);
   const bounds = requestedBounds;
   if (bounds.maxY > (DOCUMENT_LIMITS.maximumDerivedHeight ?? Infinity)) {
     return failure("Pasted content exceeds the supported document height.");
   }
   if (validatedBounds === null) {
     const records = yield* validateUntrustedInsertionRecordsSteps(translated);
-    if (!records.ok) return records;
+    if (!records.ok) {
+      return records;
+    }
   }
   if (existingFacts === undefined && existingElements === null) {
     throw new Error("Paste requires existing elements or validated aggregate facts.");
@@ -316,7 +325,9 @@ function* planPasteInternalSteps(
           options.page,
           translatedBounds,
         );
-  if (!documentLimits.ok) return documentLimits;
+  if (!documentLimits.ok) {
+    return documentLimits;
+  }
   const grouped = yield* groupPlannedElementsSteps(translated);
   const imageResources = yield* planImageResourcesSteps(
     translated,
@@ -340,11 +351,25 @@ function* planPasteInternalSteps(
   };
 }
 
+function* translateRecordedBoundsSteps(
+  bounds: readonly ElementBounds[],
+  translation: PointV1,
+): Generator<void, ElementBounds[]> {
+  const translated: ElementBounds[] = [];
+  for (const value of bounds) {
+    translated.push(translateBounds(value, translation));
+    yield;
+  }
+  return translated;
+}
+
 function* planImageResourcesSteps(
   elements: readonly InkElementV1[],
   resources: PastePlan["imageResources"],
 ): Generator<void, Pick<PastePlan, "imageResources">> {
-  if (resources === undefined || resources.length === 0) return {};
+  if (resources === undefined || resources.length === 0) {
+    return {};
+  }
   const imageResources = yield* usedImageResourcesSteps(elements, resources);
   return imageResources.length === 0 ? {} : { imageResources };
 }
@@ -358,8 +383,9 @@ function* groupPlannedElementsSteps(
   const contentIds: string[] = [];
   for (const element of translated) {
     selectedIds.push(element.id);
-    if (element.kind === "image") imageIds.push(element.id);
-    else if (
+    if (element.kind === "image") {
+      imageIds.push(element.id);
+    } else if (
       element.kind === "straight-highlighter" ||
       (element.kind === "stroke" && element.tool === "highlighter")
     ) {

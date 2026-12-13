@@ -14,7 +14,9 @@ export const INTERACTION_REFRESH_PROFILE = Object.freeze({
 
 function readRefreshRate(): (typeof SUPPORTED_REFRESH_RATES)[number] {
   const configured = process.env["INKBOOK_PERFORMANCE_REFRESH_RATE"];
-  if (configured === undefined) return 120;
+  if (configured === undefined) {
+    return 120;
+  }
   const candidate = Number(configured);
   const supported = SUPPORTED_REFRESH_RATES.find((value) => value === candidate);
   if (supported === undefined) {

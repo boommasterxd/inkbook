@@ -3,11 +3,15 @@ import { createWindowSchedulerForwarding } from "../../performance/window-schedu
 
 type BackgroundGate = () => Promise<void> | undefined;
 
+function releaseNothing(): void {}
+
 export function waitForRecognitionBackground(gates: ReadonlySet<BackgroundGate>) {
   const pending: Promise<void>[] = [];
   for (const gate of gates) {
     const ready = gate();
-    if (ready !== undefined) pending.push(ready);
+    if (ready !== undefined) {
+      pending.push(ready);
+    }
   }
   return pending.length === 0 ? undefined : Promise.all(pending).then(() => undefined);
 }
@@ -19,9 +23,15 @@ export function waitForRecognitionResult<T>(
   gate: BackgroundGate | undefined,
   signal: AbortSignal | undefined,
 ): Promise<T | undefined> {
-  if (signal?.aborted === true) return Promise.resolve(undefined);
-  if (gate === undefined && signal === undefined) return pending;
-  if (gate !== undefined) gates?.add(gate);
+  if (signal?.aborted === true) {
+    return Promise.resolve(undefined);
+  }
+  if (gate === undefined && signal === undefined) {
+    return pending;
+  }
+  if (gate !== undefined) {
+    gates?.add(gate);
+  }
   return new Promise((resolve, reject) => {
     let receiver:
       { resolve(value: T | undefined): void; reject(error: unknown): void } | undefined = {
@@ -37,7 +47,9 @@ export function waitForRecognitionResult<T>(
     const abort = (): void => receiver?.resolve(undefined);
     function release(): void {
       receiver = undefined;
-      if (gate !== undefined) gates?.delete(gate);
+      if (gate !== undefined) {
+        gates?.delete(gate);
+      }
       signal?.removeEventListener("abort", abort);
     }
     signal?.addEventListener("abort", abort, { once: true });
@@ -62,14 +74,16 @@ export function createRecognitionWorkScheduler(
     const scheduler = current();
     const transfer = transferSignal();
     let signal: FrameCancellation = transfer;
-    let release = (): void => undefined;
+    let release = releaseNothing;
     if (callerSignal !== undefined) {
       const combined = new AbortController();
       const abort = (): void => combined.abort();
       callerSignal.addEventListener("abort", abort, { once: true });
       transfer.addEventListener("abort", abort, { once: true });
-      if (callerSignal.aborted || transfer.aborted) abort();
-      signal = combined.signal;
+      if (callerSignal.aborted || transfer.aborted) {
+        abort();
+      }
+      ({ signal } = combined);
       release = () => {
         callerSignal.removeEventListener("abort", abort);
         transfer.removeEventListener("abort", abort);
@@ -90,8 +104,12 @@ export function createRecognitionWorkScheduler(
       () => release(),
       (error: unknown) => {
         release();
-        if (cancellation.aborted || callerSignal?.aborted) throw error;
-        if (!transfer.aborted && current() === scheduler) throw error;
+        if (cancellation.aborted || callerSignal?.aborted) {
+          throw error;
+        }
+        if (!transfer.aborted && current() === scheduler) {
+          throw error;
+        }
         return wait(run, callerSignal);
       },
     );
@@ -102,11 +120,14 @@ export function createRecognitionWorkScheduler(
     checkpoint: (signal, priority) => {
       cancellation.throwIfAborted();
       if (signal !== undefined) {
-        if (signal.aborted)
+        if (signal.aborted) {
           return Promise.reject(
             signal.reason instanceof Error ? signal.reason : new Error("Frame work cancelled."),
           );
-        if (!current().shouldYield()) return undefined;
+        }
+        if (!current().shouldYield()) {
+          return undefined;
+        }
       }
       return wait((scheduler, active) => scheduler.checkpoint(active, priority), signal);
     },

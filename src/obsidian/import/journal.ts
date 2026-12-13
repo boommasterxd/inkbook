@@ -1,12 +1,21 @@
+import {
+  INK_IMPORT_FOLDER,
+  type InkImportJournal,
+  type InkImportNoteRecord,
+  type InkImportPatch,
+  type InkImportPorts,
+  type InkImportSourceRecord,
+} from "./types";
+import { findMarkdownInkbookEmbeds } from "../embeds/markdown-embed";
 import { isObsidianInkWarningCode } from "../../persistence/import/obsidian-ink/warnings";
 import { validImportDiagnostics } from "./diagnostics";
-import { INK_IMPORT_FOLDER, type InkImportJournal, type InkImportPorts } from "./types";
-import { findMarkdownInkbookEmbeds } from "../embeds/markdown-embed";
 
 export const MAX_JOURNAL_CHARS = 16 * 1024 * 1024;
 
 export function runFolder(id: string): string {
-  if (!/^[a-z\d-]{1,100}$/iu.test(id)) throw new Error("Invalid import run identifier.");
+  if (!/^[a-z\d-]{1,100}$/iu.test(id)) {
+    throw new Error("Invalid import run identifier.");
+  }
   return `${INK_IMPORT_FOLDER}/${id}`;
 }
 
@@ -29,18 +38,33 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validSourceRecord(value: Record<string, unknown>): boolean {
-  const path = value["path"];
+function validBackupRecord(
+  value: unknown,
+  folder: string,
+): value is Record<string, unknown> & { path: string; backupPath: string } {
+  return (
+    object(value) &&
+    safeImportPath(value["path"]) &&
+    !value["path"].startsWith(`${INK_IMPORT_FOLDER}/`) &&
+    safeImportPath(value["backupPath"]) &&
+    value["backupPath"].startsWith(`${folder}/`)
+  );
+}
+
+function validSourceRecord(value: unknown, folder: string): value is InkImportSourceRecord {
+  if (!validBackupRecord(value, folder)) {
+    return false;
+  }
   const target = value["targetPath"];
   return (
-    typeof path === "string" &&
-    /\.(?:svg|writing)$/iu.test(path) &&
+    /\.(?:svg|writing)$/iu.test(value.path) &&
     safeImportPath(target) &&
     target.endsWith(".svg") &&
     !target.startsWith(`${INK_IMPORT_FOLDER}/`) &&
     typeof value["hash"] === "string" &&
     typeof value["outputHash"] === "string" &&
-    ["intent", "created", "conflict", "cleaned"].includes(String(value["status"])) &&
+    ["intent", "created", "conflict", "cleaned"].some((status) => value["status"] === status) &&
+    (value["cleanupIntent"] === undefined || typeof value["cleanupIntent"] === "boolean") &&
     Array.isArray(value["warnings"]) &&
     value["warnings"].every((item: unknown) => typeof item === "string") &&
     (value["warningCodes"] === undefined ||
@@ -50,70 +74,90 @@ function validSourceRecord(value: Record<string, unknown>): boolean {
   );
 }
 
-function validRecord(value: unknown, folder: string, source: boolean): boolean {
-  if (
-    !object(value) ||
-    !safeImportPath(value["path"]) ||
-    value["path"].startsWith(`${INK_IMPORT_FOLDER}/`) ||
-    typeof value["backupPath"] !== "string" ||
-    !safeImportPath(value["backupPath"]) ||
-    !value["backupPath"].startsWith(`${folder}/`)
-  )
-    return false;
-  if (source) return validSourceRecord(value);
+function validNoteRecord(value: unknown, folder: string): value is InkImportNoteRecord {
   return (
-    value["path"].endsWith(".md") &&
+    validBackupRecord(value, folder) &&
+    value.path.endsWith(".md") &&
     typeof value["originalHash"] === "string" &&
     typeof value["importedHash"] === "string" &&
-    ["intent", "applied", "undone", "conflict"].includes(String(value["status"])) &&
+    ["intent", "applied", "undone", "conflict"].some((status) => value["status"] === status) &&
     Array.isArray(value["patches"]) &&
     value["patches"].length <= 10_000 &&
-    value["patches"].every((patch: unknown) => validPatch(patch))
+    value["patches"].every(validPatch) &&
+    validUndoIntent(value["undoIntent"], value["patches"].length)
   );
 }
 
-function validPatch(value: unknown): boolean {
+function validUndoIntent(value: unknown, patchCount: number): boolean {
+  return (
+    value === undefined ||
+    (object(value) &&
+      typeof value["expectedHash"] === "string" &&
+      typeof value["resultHash"] === "string" &&
+      Array.isArray(value["patchIndexes"]) &&
+      value["patchIndexes"].length <= patchCount &&
+      value["patchIndexes"].every(
+        (index: unknown) =>
+          typeof index === "number" &&
+          Number.isSafeInteger(index) &&
+          index >= 0 &&
+          index < patchCount,
+      ))
+  );
+}
+
+function validPatch(value: unknown): value is InkImportPatch {
   if (
     !object(value) ||
     !safeImportPath(value["sourcePath"]) ||
+    typeof value["start"] !== "number" ||
     !Number.isSafeInteger(value["start"]) ||
-    Number(value["start"]) < 0
-  )
+    value["start"] < 0
+  ) {
     return false;
+  }
   return (
     ["before", "after", "prefix", "suffix"].every(
       (key) => typeof value[key] === "string" && value[key].length <= 8192,
     ) &&
-    String(value["before"]).length > 0 &&
-    ["pending", "applied", "undone", "conflict"].includes(String(value["status"]))
+    value["before"] !== "" &&
+    ["pending", "applied", "undone", "conflict"].some((status) => value["status"] === status)
+  );
+}
+
+function validJournal(value: unknown, id: string): value is InkImportJournal {
+  const folder = runFolder(id);
+  return (
+    object(value) &&
+    value["version"] === 1 &&
+    value["id"] === id &&
+    typeof value["createdAt"] === "string" &&
+    ["running", "complete", "cancelled", "undone", "conflict"].some(
+      (status) => value["status"] === status,
+    ) &&
+    Array.isArray(value["sources"]) &&
+    value["sources"].length <= 1000 &&
+    value["sources"].every((item: unknown) => validSourceRecord(item, folder)) &&
+    Array.isArray(value["notes"]) &&
+    value["notes"].length <= 10_000 &&
+    value["notes"].every((item: unknown) => validNoteRecord(item, folder)) &&
+    Array.isArray(value["issues"]) &&
+    value["issues"].every((item: unknown) => typeof item === "string") &&
+    validImportDiagnostics(value["issueDetails"], value["issues"].length) &&
+    (value["unreadable"] === undefined || value["unreadable"] === true)
   );
 }
 
 export function parseJournal(content: string, id: string): InkImportJournal {
-  if (content.length > MAX_JOURNAL_CHARS)
+  if (content.length > MAX_JOURNAL_CHARS) {
     throw new Error("Import history exceeds the safe size limit.");
+  }
   const value: unknown = JSON.parse(content);
-  if (
-    !object(value) ||
-    value["version"] !== 1 ||
-    value["id"] !== id ||
-    typeof value["createdAt"] !== "string" ||
-    !["running", "complete", "cancelled", "undone", "conflict"].includes(String(value["status"])) ||
-    !Array.isArray(value["sources"]) ||
-    value["sources"].length > 1000 ||
-    !value["sources"].every((item: unknown) => validRecord(item, runFolder(id), true)) ||
-    !Array.isArray(value["notes"]) ||
-    value["notes"].length > 10_000 ||
-    !value["notes"].every((item: unknown) => validRecord(item, runFolder(id), false)) ||
-    !Array.isArray(value["issues"]) ||
-    !value["issues"].every((item: unknown) => typeof item === "string") ||
-    !validImportDiagnostics(value["issueDetails"], value["issues"].length)
-  ) {
+  if (!validJournal(value, id)) {
     throw new Error("Import history is invalid; no vault files were changed.");
   }
-  const journal = value as unknown as InkImportJournal;
-  validateJournalRelations(journal);
-  return journal;
+  validateJournalRelations(value);
+  return value;
 }
 
 function validateJournalRelations(journal: InkImportJournal): void {
@@ -132,8 +176,9 @@ function validateJournalRelations(journal: InkImportJournal): void {
     sourcePaths.add(source.path);
   });
   journal.notes.forEach((note, index) => {
-    if (note.backupPath !== `${runFolder(journal.id)}/note-${index}.md`)
+    if (note.backupPath !== `${runFolder(journal.id)}/note-${index}.md`) {
       throw new Error("Import note backup is invalid.");
+    }
     for (const patch of note.patches) {
       const source = journal.sources.find((candidate) => candidate.path === patch.sourcePath);
       const parsed = findMarkdownInkbookEmbeds(patch.after);
@@ -157,14 +202,18 @@ export class ImportJournalStore {
 
   async save(): Promise<void> {
     const next = JSON.stringify(this.journal);
-    if (next.length > MAX_JOURNAL_CHARS)
+    if (next.length > MAX_JOURNAL_CHARS) {
       throw new Error("Import history exceeds the safe size limit.");
+    }
     const path = journalPath(this.journal.id);
-    if (this.#saved === undefined) await this.#ports.create(path, next);
-    else if (!(await this.#ports.compareAndWrite(path, this.#saved, next))) {
+    if (this.#saved === undefined) {
+      await this.#ports.create(path, next);
+    } else if (!(await this.#ports.compareAndWrite(path, this.#saved, next))) {
       throw new Error("Import history changed externally; the operation stopped.");
     }
-    if ((await this.#ports.read(path)) !== next) throw new Error("Import history readback failed.");
+    if ((await this.#ports.read(path)) !== next) {
+      throw new Error("Import history readback failed.");
+    }
     this.#saved = next;
   }
 }
@@ -180,6 +229,7 @@ export async function createVerified(
   content: string,
 ): Promise<void> {
   await ports.create(path, content);
-  if ((await ports.read(path)) !== content)
+  if ((await ports.read(path)) !== content) {
     throw new Error("Import backup or output readback failed.");
+  }
 }

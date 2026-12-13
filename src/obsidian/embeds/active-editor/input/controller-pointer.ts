@@ -1,67 +1,37 @@
+import { type CoalescedCreationSample, filtersPenRelease } from "./coalesced-input";
 import {
-  classifyPointerDown,
-  isValidInputPoint,
-  isValidPointerSample,
-  type InputAction,
   type InputPoint,
   type InputState,
   type PointerSample,
+  classifyPointerDown,
+  isValidInputPoint,
+  isValidPointerSample,
 } from "../../../../editor/input/index";
-import type { SvgSceneRenderer } from "../../../../rendering/scene/index";
-import {
-  hasPenContact,
-  usesPenContactLifecycle,
-} from "../../../../editor/input/pointer-validation";
-
-import type { ActiveToolCursorController } from "./tool-cursor-controller";
-import {
-  filtersPenRelease,
-  type CoalescedCreationSample,
-  type CoalescedPointerInput,
-} from "./coalesced-input";
-import { selectedTargetAt, selectionTargetAt } from "../controller-elements";
-import { isMacPlatform, normalizePointerType } from "../controller-helpers";
-import type { ActiveEditorHandleInteraction } from "../previews/handle-interaction";
-import type { SelectionHandle } from "../../../../editor/selection/public";
 import { beginHandlePointer, finishHandlePointer } from "./controller-handle-pointer";
-import type { ActiveEditorMenuController } from "../controller-menu";
-import type { ActiveEditorNavigation } from "../navigation/navigation";
-import type { ElementSceneStore } from "../scene-store";
-import type { SelectionFrameSession } from "../../../../editor/selection/public";
-import { isTouchCompatibilityEvent } from "./controller-touch";
 import {
   claimsPointerGesture,
   interactionOwnsPointer,
-  ownsTouchPan,
   ownsSecondaryNavigation,
+  ownsTouchPan,
 } from "./pointer-ownership";
+import { isMacPlatform, normalizePointerType } from "../controller-helpers";
+import { selectedTargetAt, selectionTargetAt } from "../controller-elements";
+import type { ActiveEditorPointerOptions } from "./controller-pointer-options";
+import type { SelectionHandle } from "../../../../editor/selection/public";
+import { hasPenContact } from "../../../../editor/input/pointer-validation";
+import { isTouchCompatibilityEvent } from "./controller-touch";
+import { routePenContact } from "./controller-pen-contact";
 
-export interface ActiveEditorPointerOptions {
-  readonly coalesced: CoalescedPointerInput;
-  readonly cursor: ActiveToolCursorController;
-  readonly capturePointer: (pointerId: number) => void;
-  readonly beginHandlePointer: (pointerType: PointerSample["pointerType"]) => void;
-  readonly dispatch: (action: InputAction) => void;
-  readonly getInput: () => InputState;
-  readonly finishHandlePointer: () => void;
-  readonly handles: ActiveEditorHandleInteraction;
-  readonly interruptForInput: () => void;
-  readonly isEnabled: () => boolean;
-  readonly menus: ActiveEditorMenuController;
-  readonly navigation: ActiveEditorNavigation;
-  readonly ownerWindow: Window;
-  readonly renderer: SvgSceneRenderer;
-  readonly releasePointer: (pointerId: number) => void;
-  readonly sceneStore: ElementSceneStore;
-  readonly selection: () => ReadonlySet<string>;
-  readonly selectionFrames?: SelectionFrameSession;
-  readonly setLastPointer: (page: PointerSample, screen: PointerSample) => void;
-  readonly setSnappingInverted?: (pointerId: number, inverted: boolean | null) => void;
-}
+export type { ActiveEditorPointerOptions } from "./controller-pointer-options";
 
 export class ActiveEditorPointerController {
   readonly #options: ActiveEditorPointerOptions;
   #secondaryContextOwned = false;
+  readonly #penRoutes = {
+    down: (event: PointerEvent) => this.handlePointerDown(event),
+    up: (event: PointerEvent) => this.handlePointerUp(event),
+    pointerOrCancel: (event: PointerEvent) => this.#pointerOrCancel(event),
+  };
 
   public constructor(options: ActiveEditorPointerOptions) {
     this.#options = options;
@@ -77,8 +47,10 @@ export class ActiveEditorPointerController {
   }
 
   readonly #cancelSecondary = (event?: Event): void => {
-    if (event?.type === "visibilitychange" && !this.#options.ownerWindow.document.hidden) return;
-    const interaction = this.#options.getInput().interaction;
+    if (event?.type === "visibilitychange" && !this.#options.ownerWindow.document.hidden) {
+      return;
+    }
+    const { interaction } = this.#options.getInput();
     if (ownsSecondaryNavigation(interaction)) {
       this.cancelPointer(interaction.pointerId);
     }
@@ -86,7 +58,9 @@ export class ActiveEditorPointerController {
 
   public handleContextMenu(event: MouseEvent): void {
     if (event.button === 2 && this.#secondaryContextOwned) {
-      if (event.cancelable) event.preventDefault();
+      if (event.cancelable) {
+        event.preventDefault();
+      }
       event.stopPropagation();
       return;
     }
@@ -94,14 +68,20 @@ export class ActiveEditorPointerController {
       ("pointerType" in event && (event.pointerType === "pen" || event.pointerType === "touch")) ||
       isTouchCompatibilityEvent(event)
     ) {
-      if (event.cancelable) event.preventDefault();
+      if (event.cancelable) {
+        event.preventDefault();
+      }
       return;
     }
     this.#options.cursor.clear();
-    if (!this.#options.isEnabled()) return;
+    if (!this.#options.isEnabled()) {
+      return;
+    }
     const screenPoint = this.#options.navigation.localScreenPoint(event);
     const point = this.#options.navigation.pagePointFromScreen(screenPoint);
-    if (!isValidInputPoint(point)) return;
+    if (!isValidInputPoint(point)) {
+      return;
+    }
     const pointer = {
       pointerId: -1,
       pointerType: "mouse" as const,
@@ -117,7 +97,9 @@ export class ActiveEditorPointerController {
         ...(target === undefined ? {} : { target }),
       }),
     );
-    if (event.cancelable) event.preventDefault();
+    if (event.cancelable) {
+      event.preventDefault();
+    }
   }
 
   public handlePointerCancel(event: PointerEvent): void {
@@ -125,7 +107,9 @@ export class ActiveEditorPointerController {
   }
 
   public cancelPointer(pointerId: number): void {
-    if (this.#isForeignHandlePointer(pointerId)) return;
+    if (this.#isForeignHandlePointer(pointerId)) {
+      return;
+    }
     this.#options.cursor.clear(pointerId);
     this.#options.navigation.cancelPanMomentum();
     this.#setSnappingInverted(pointerId, null);
@@ -143,14 +127,20 @@ export class ActiveEditorPointerController {
   }
 
   public handlePointerDown(event: PointerEvent, preferredHandle?: SelectionHandle): void {
-    if (this.#isForeignHandlePointer(event.pointerId)) return;
-    this.#options.cursor.record(event, "down");
-    if (!this.#options.isEnabled()) return;
-    if (event.pointerType === "pen" && !hasPenContact(event)) {
-      if (event.cancelable) event.preventDefault();
+    if (this.#isForeignHandlePointer(event.pointerId)) {
       return;
     }
-    this.#setSnappingInverted(event.pointerId, event.altKey === true);
+    this.#options.cursor.record(event, "down");
+    if (!this.#options.isEnabled()) {
+      return;
+    }
+    if (event.pointerType === "pen" && !hasPenContact(event)) {
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+      return;
+    }
+    this.#setSnappingInverted(event.pointerId, event.altKey);
     this.#options.renderer.inputSurface.focus({ preventScroll: true });
     this.#options.navigation.cancelPanMomentum();
     this.#options.renderer.interruptMotionForPointerDown();
@@ -183,8 +173,9 @@ export class ActiveEditorPointerController {
         eligible: normalPrimary,
         preferredHandle,
       })
-    )
+    ) {
       return;
+    }
     const target = this.#pointerDownTarget(pagePointer, event.button, normalPrimary);
     this.#options.menus.dispatchFromEvent(
       classification.isPlatformContextClick ? event : undefined,
@@ -265,26 +256,32 @@ export class ActiveEditorPointerController {
   #pointerDownTarget(pointer: PointerSample, button: number, normalPrimary: boolean) {
     if (pointer.pointerType === "mouse") {
       this.#secondaryContextOwned = false;
-      if (button === 2) return this.#selectionTarget(pointer, "mouse", true);
+      if (button === 2) {
+        return this.#selectionTarget(pointer, "mouse", true);
+      }
     }
     if (pointer.pointerType !== "touch") {
       const { activeTool } = this.#options.getInput();
-      if (activeTool === "select") return this.#selectedTarget(pointer);
+      if (activeTool === "select") {
+        return this.#selectedTarget(pointer);
+      }
       const freehand = activeTool === "draw" || activeTool === "highlighter";
       if (
         normalPrimary &&
         (freehand || activeTool === "eraser") &&
         this.#options.selection().size === 0
-      )
+      ) {
         return undefined;
+      }
     }
     return this.#selectionTarget(pointer, pointer.pointerType);
   }
 
   #pendingSelectTarget(pointer: PointerSample) {
-    const interaction = this.#options.getInput().interaction;
-    if (interaction?.phase !== "select-pending" || interaction.pointerId !== pointer.pointerId)
+    const { interaction } = this.#options.getInput();
+    if (interaction?.phase !== "select-pending" || interaction.pointerId !== pointer.pointerId) {
       return undefined;
+    }
     return this.#selectionTarget(
       this.#options.navigation.pageSample({ ...pointer, ...interaction.start }),
       pointer.pointerType,
@@ -293,15 +290,16 @@ export class ActiveEditorPointerController {
   }
 
   public longPressTarget(pointerId: number) {
-    const interaction = this.#options.getInput().interaction;
+    const { interaction } = this.#options.getInput();
     if (
       !this.#options.isEnabled() ||
       interaction?.phase !== "select-pending" ||
       interaction.pointerType !== "pen" ||
       interaction.pointerId !== pointerId ||
       !interaction.longPressScheduled
-    )
+    ) {
       return undefined;
+    }
     return this.#selectionTarget(
       this.#options.navigation.pagePointFromScreen(interaction.start),
       "pen",
@@ -310,29 +308,39 @@ export class ActiveEditorPointerController {
   }
 
   public handlePointerMove(event: PointerEvent): void {
-    if (this.#isForeignHandlePointer(event.pointerId)) return;
+    if (this.#isForeignHandlePointer(event.pointerId)) {
+      return;
+    }
     if (event.pointerType === "mouse" && event.buttons !== 2 && this.#secondaryContextOwned) {
       this.#cancelSecondary();
     }
     this.#options.cursor.record(event, "move");
-    if (this.#routePenContact(event)) return;
+    if (routePenContact(event, this.#options, this.#penRoutes)) {
+      return;
+    }
     if (
       this.#options.getInput().interaction === undefined &&
       this.#options.handles.activePointerId === undefined
-    )
+    ) {
       return;
+    }
     const pointer = this.#pointerOrCancel(event);
-    if (pointer === undefined) return;
-    this.#setSnappingInverted(event.pointerId, event.altKey === true);
+    if (pointer === undefined) {
+      return;
+    }
+    this.#setSnappingInverted(event.pointerId, event.altKey);
     const previous = this.#options.getInput().interaction;
     if (
       this.#options.handles.pointerMove(
         this.#options.navigation.pageSample(pointer),
         event.shiftKey,
-        event.altKey === true,
+
+        event.altKey,
       )
     ) {
-      if (event.cancelable) event.preventDefault();
+      if (event.cancelable) {
+        event.preventDefault();
+      }
       return;
     }
     if (
@@ -343,21 +351,29 @@ export class ActiveEditorPointerController {
       this.handlePointerCancel(event);
       return;
     }
-    const interaction = this.#options.getInput().interaction;
-    if (event.cancelable && claimsPointerGesture(event, interaction)) event.preventDefault();
+    const { interaction } = this.#options.getInput();
+    if (event.cancelable && claimsPointerGesture(event, interaction)) {
+      event.preventDefault();
+    }
     if (event.pointerType === "touch" && interaction?.phase === "page-pan") {
       event.stopPropagation();
     }
   }
 
   public handlePointerUp(event: PointerEvent): void {
-    if (this.#isForeignHandlePointer(event.pointerId)) return;
+    if (this.#isForeignHandlePointer(event.pointerId)) {
+      return;
+    }
     this.#options.cursor.record(event, "up");
-    this.#setSnappingInverted(event.pointerId, event.altKey === true);
+    this.#setSnappingInverted(event.pointerId, event.altKey);
     const previous = this.#options.getInput().interaction;
     const pointer = this.#pointerOrCancel(event);
-    if (pointer === undefined) return;
-    if (this.#finishHandleRelease(event, pointer)) return;
+    if (pointer === undefined) {
+      return;
+    }
+    if (this.#finishHandleRelease(event, pointer)) {
+      return;
+    }
     const penContactOnly = filtersPenRelease(event, previous);
     if (
       !this.#options.coalesced.dispatch(event, penContactOnly, (samples) =>
@@ -367,7 +383,7 @@ export class ActiveEditorPointerController {
       this.handlePointerCancel(event);
       return;
     }
-    const interaction = this.#options.getInput().interaction;
+    const { interaction } = this.#options.getInput();
     const blocksHostGesture =
       event.pointerType === "touch" &&
       ownsTouchPan(interaction, event.pointerId) &&
@@ -379,15 +395,25 @@ export class ActiveEditorPointerController {
       timestamp: event.timeStamp,
       ...(target === undefined ? {} : { target }),
     });
-    if (blocksHostGesture) this.#options.navigation.releaseTouchPan(event.timeStamp);
-    if (event.cancelable && claimsPointerGesture(event, previous)) event.preventDefault();
-    if (blocksHostGesture) event.stopPropagation();
+    if (blocksHostGesture) {
+      this.#options.navigation.releaseTouchPan(event.timeStamp);
+    }
+    if (event.cancelable && claimsPointerGesture(event, previous)) {
+      event.preventDefault();
+    }
+    if (blocksHostGesture) {
+      event.stopPropagation();
+    }
     this.#setSnappingInverted(event.pointerId, null);
   }
 
   public handleLostPointerCapture(event: PointerEvent): void {
-    if (this.#isForeignHandlePointer(event.pointerId)) return;
-    if (!this.#options.isEnabled()) return;
+    if (this.#isForeignHandlePointer(event.pointerId)) {
+      return;
+    }
+    if (!this.#options.isEnabled()) {
+      return;
+    }
     this.#options.cursor.clear(event.pointerId);
     this.#setSnappingInverted(event.pointerId, null);
     this.#options.navigation.cancelPanMomentum();
@@ -399,57 +425,14 @@ export class ActiveEditorPointerController {
     this.#options.dispatch({ type: "lost-pointer-capture", pointerId: event.pointerId });
   }
 
-  #routePenContact(event: PointerEvent): boolean {
-    const input = this.#options.getInput();
-    const interaction = input.interaction;
-    if (
-      !usesPenContactLifecycle(event, this.#options.cursor.penRole(event.pointerId), interaction) ||
-      !this.#options.isEnabled() ||
-      this.#options.handles.activePointerId !== undefined
-    )
-      return false;
-    const consumed = input.consumedPointerIds.includes(event.pointerId);
-    if (!hasPenContact(event)) {
-      if (consumed || interactionOwnsPointer(interaction, event.pointerId)) {
-        this.handlePointerUp(event);
-      }
-      return true;
-    }
-    if (consumed) return true;
-    const penRole = this.#options.cursor.penRole(event.pointerId);
-    if (interaction === undefined && penRole !== "normal") {
-      this.handlePointerDown(event);
-      return true;
-    }
-    if (
-      input.activeTool === "select" ||
-      interaction === undefined ||
-      (interaction.phase !== "tool-gesture" && interaction.phase !== "eraser-gesture") ||
-      interaction.pointerId !== event.pointerId ||
-      interaction.penRole === penRole
-    )
-      return false;
-    const pointer = this.#pointerOrCancel(event);
-    if (pointer === undefined) return true;
-    this.#options.dispatch({
-      type: "pen-mode-change",
-      ...pointer,
-      penRole,
-      controlOrMeta: event.ctrlKey || event.metaKey,
-      shift: event.shiftKey,
-      timestamp: event.timeStamp,
-    });
-    if (this.#options.getInput().interaction === interaction) return false;
-    if (event.cancelable) event.preventDefault();
-    return true;
-  }
-
   #finishHandleRelease(event: PointerEvent, pointer: PointerSample): boolean {
     return finishHandlePointer(event, pointer, this.#options);
   }
 
   #pointerOrCancel(event: PointerEvent): PointerSample | undefined {
-    if (!this.#options.isEnabled()) return undefined;
+    if (!this.#options.isEnabled()) {
+      return undefined;
+    }
     const pointer = this.#options.navigation.screenPointer(event);
     if (isValidPointerSample(pointer)) {
       this.#options.setLastPointer(this.#options.navigation.pageSample(pointer), pointer);

@@ -1,17 +1,17 @@
-import { roundCanonical } from "../../domain/geometry/public";
-import { PAGE_WIDTH, PORTABLE_PALETTE_V1, type BackgroundV1 } from "../../domain/schema/public";
-import type { RenderBand } from "../../domain/commands/render-bands";
-import { createToolCursorDom, type SceneToolCursorDom } from "./tool-cursor";
-import { SVG_NAMESPACE } from "./constants";
+import { type BackgroundV1, PAGE_WIDTH, PORTABLE_PALETTE_V1 } from "../../domain/schema/public";
 import type {
   DocumentScheme,
   MutableSceneInstrumentation,
   SceneInputHandlers,
   SceneRendererOptions,
 } from "./types";
-import { SceneSurface } from "./scene-surface";
+import { type SceneToolCursorDom, createToolCursorDom } from "./tool-cursor";
+import type { RenderBand } from "../../domain/commands/render-bands";
 import { SCENE_SURFACE_STYLES } from "./scene-surface-styles";
+import { SVG_NAMESPACE } from "./constants";
 import { SceneImageResources } from "./content/image-resources";
+import { SceneSurface } from "./scene-surface";
+import { roundCanonical } from "../../domain/geometry/public";
 
 type InputEventName = keyof SceneInputHandlers;
 type SurfaceOptions = Pick<
@@ -62,7 +62,7 @@ export class SceneDom {
   #patternOriginX: number | undefined;
   #livePathBand: RenderBand = "content";
   #liveStrokeBand: RenderBand = "content";
-  readonly #listeners: { name: InputEventName; listener: EventListener }[] = [];
+  readonly #listeners: (() => void)[] = [];
   readonly #surface: SceneSurface;
   #editingDocument: Document | undefined;
 
@@ -108,10 +108,7 @@ export class SceneDom {
     this.selectionHandlePath = this.createSvg("path");
     this.snapMarkerPath = this.createSvg("path");
     const themeStyle = this.createSvg("style");
-    this.inputSurface = container.ownerDocument.createElementNS(
-      "http://www.w3.org/1999/xhtml",
-      "div",
-    ) as HTMLDivElement;
+    this.inputSurface = container.ownerDocument.createElement("div");
     this.svg.setAttribute("aria-hidden", "true");
     this.svg.setAttribute("class", "inkbook-scene");
     this.svg.setAttribute("preserveAspectRatio", "none");
@@ -193,14 +190,23 @@ export class SceneDom {
 
   public setTextEditing(active: boolean): void {
     this.#surface.setInteractive(active);
-    if (active) this.svg.setAttribute("data-inkbook-text-editing", "");
-    else this.svg.removeAttribute("data-inkbook-text-editing");
+    if (active) {
+      this.svg.setAttribute("data-inkbook-text-editing", "");
+    } else {
+      this.svg.removeAttribute("data-inkbook-text-editing");
+    }
     this.inputSurface.style.pointerEvents = active ? "none" : "";
     this.inputSurface.tabIndex = active ? -1 : 0;
-    if (active) this.inputSurface.setAttribute("inert", "");
-    else this.inputSurface.removeAttribute("inert");
-    if (active) this.svg.removeAttribute("aria-hidden");
-    else this.svg.setAttribute("aria-hidden", "true");
+    if (active) {
+      this.inputSurface.setAttribute("inert", "");
+    } else {
+      this.inputSurface.removeAttribute("inert");
+    }
+    if (active) {
+      this.svg.removeAttribute("aria-hidden");
+    } else {
+      this.svg.setAttribute("aria-hidden", "true");
+    }
   }
 
   private attachSurface(overlayGroup: SVGGElement): void {
@@ -239,7 +245,9 @@ export class SceneDom {
   }
 
   public group(band: RenderBand): SVGGElement {
-    if (band === "image") return this.imageGroup;
+    if (band === "image") {
+      return this.imageGroup;
+    }
     return band === "highlight" ? this.highlightGroup : this.contentGroup;
   }
 
@@ -250,7 +258,9 @@ export class SceneDom {
    */
   public placeLiveGroup(kind: "path" | "stroke", band: RenderBand): void {
     const currentBand = kind === "path" ? this.#livePathBand : this.#liveStrokeBand;
-    if (currentBand === band) return;
+    if (currentBand === band) {
+      return;
+    }
     const group = kind === "path" ? this.liveGroup : this.liveStrokeGroup;
     if (band === "highlight" || band === "image") {
       this.group(band).append(group);
@@ -259,8 +269,11 @@ export class SceneDom {
     } else {
       this.cameraGroup.insertBefore(group, this.motionGroup);
     }
-    if (kind === "path") this.#livePathBand = band;
-    else this.#liveStrokeBand = band;
+    if (kind === "path") {
+      this.#livePathBand = band;
+    } else {
+      this.#liveStrokeBand = band;
+    }
   }
 
   public setPageHeight(height: number): void {
@@ -283,18 +296,23 @@ export class SceneDom {
       this.#editingDocument?.body.style.setProperty(property, value);
     }
     this.svg.style.colorScheme = scheme;
-    if (this.#editingDocument) this.#editingDocument.body.style.colorScheme = scheme;
+    if (this.#editingDocument) {
+      this.#editingDocument.body.style.colorScheme = scheme;
+    }
   }
 
   public attachTextDocument(document: Document): () => void {
     const releaseTheme = this.#surface.attachEditorTheme(document);
     this.#editingDocument = document;
-    for (const property of ["--inkbook-guide", "--inkbook-page", "--inkbook-text"])
+    for (const property of ["--inkbook-guide", "--inkbook-page", "--inkbook-text"]) {
       document.body.style.setProperty(property, this.svg.style.getPropertyValue(property));
+    }
     document.body.style.colorScheme = this.svg.style.colorScheme;
     return () => {
       releaseTheme();
-      if (this.#editingDocument === document) this.#editingDocument = undefined;
+      if (this.#editingDocument === document) {
+        this.#editingDocument = undefined;
+      }
     };
   }
 
@@ -323,8 +341,9 @@ export class SceneDom {
     const width = String(roundCanonical(strokeWidth / zoom));
     this.#backgroundPatternPath.setAttribute("stroke-width", width);
     this.backgroundEdgePath.setAttribute("stroke-width", width);
-    if (this.#patternType !== background.type || this.#patternSpacing !== background.spacing)
+    if (this.#patternType !== background.type || this.#patternSpacing !== background.spacing) {
       this.setPatternStyle(background);
+    }
   }
 
   private setPatternStyle(background: Exclude<BackgroundV1, { type: "none" }>): void {
@@ -353,8 +372,8 @@ export class SceneDom {
   private releaseInputSurface(): void {
     this.inputSurface.setAttribute("inert", "");
     this.inputSurface.tabIndex = -1;
-    for (const { listener, name } of this.#listeners) {
-      this.inputSurface.removeEventListener(name, listener);
+    for (const remove of this.#listeners) {
+      remove();
     }
     this.#listeners.length = 0;
     this.inputSurface.remove();
@@ -419,12 +438,22 @@ export class SceneDom {
   }
 
   private attachHandlers(handlers: SceneInputHandlers): void {
-    for (const name of Object.keys(handlers) as InputEventName[]) {
-      const handler = handlers[name];
-      if (handler === undefined) continue;
-      const listener = handler as EventListener;
+    this.attachHandler("contextmenu", handlers.contextmenu);
+    this.attachHandler("keydown", handlers.keydown);
+    this.attachHandler("pointercancel", handlers.pointercancel);
+    this.attachHandler("pointerdown", handlers.pointerdown);
+    this.attachHandler("pointermove", handlers.pointermove);
+    this.attachHandler("pointerup", handlers.pointerup);
+    this.attachHandler("wheel", handlers.wheel);
+  }
+
+  private attachHandler<Name extends InputEventName>(
+    name: Name,
+    listener: ((event: HTMLElementEventMap[Name]) => void) | undefined,
+  ): void {
+    if (listener !== undefined) {
       this.inputSurface.addEventListener(name, listener);
-      this.#listeners.push({ listener, name });
+      this.#listeners.push(() => this.inputSurface.removeEventListener(name, listener));
     }
   }
 }
@@ -432,7 +461,11 @@ export class SceneDom {
 function patternPath(background: Exclude<BackgroundV1, { type: "none" }>, inset: number): string {
   const spacing = String(background.spacing);
   const offset = String(inset);
-  if (background.type === "dots") return `M ${offset} ${offset} L ${offset} ${offset}`;
-  if (background.type === "lines") return `M 0 ${offset} H ${spacing}`;
+  if (background.type === "dots") {
+    return `M ${offset} ${offset} L ${offset} ${offset}`;
+  }
+  if (background.type === "lines") {
+    return `M 0 ${offset} H ${spacing}`;
+  }
   return `M 0 ${offset} H ${spacing} M ${offset} 0 V ${spacing}`;
 }

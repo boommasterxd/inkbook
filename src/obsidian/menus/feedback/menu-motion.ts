@@ -1,4 +1,4 @@
-import { animateOwnedElements, type ElementMotionTarget } from "../../runtime/element-motion";
+import { type ElementMotionTarget, animateOwnedElements } from "../../runtime/element-motion";
 
 import { STANDARD_EASING } from "../../../rendering/motion/transitions";
 import { effectiveTransitionDuration } from "../../runtime/effective-motion";
@@ -25,12 +25,14 @@ export function playMenuMotionGroup(
   easing: MenuEasing = STANDARD_EASING,
 ): () => void {
   if (durationMs === 0) {
-    for (const { element, keyframes } of targets)
+    for (const { element, keyframes } of targets) {
       for (const [name, values] of Object.entries(keyframes)) {
         const value: unknown = Array.isArray(values) ? values[values.length - 1] : values;
-        if (typeof value === "string" || typeof value === "number")
+        if (typeof value === "string" || typeof value === "number") {
           element.style.setProperty(toCssProperty(name), String(value));
+        }
       }
+    }
     onComplete?.();
     return () => undefined;
   }
@@ -39,7 +41,9 @@ export function playMenuMotionGroup(
     duration: durationMs / 1000,
     ease: easing,
     onComplete: () => {
-      if (!canceled) onComplete?.();
+      if (!canceled) {
+        onComplete?.();
+      }
     },
   });
   // Native WAAPI rejects `finished` when an interrupted animation is canceled.
@@ -62,10 +66,15 @@ export function playMenuEntrance(
   }
   let released = false;
   const release = (): void => {
-    if (released) return;
+    if (released) {
+      return;
+    }
     released = true;
-    for (const { element, keyframes } of targets)
-      for (const name of Object.keys(keyframes)) element.style.removeProperty(toCssProperty(name));
+    for (const { element, keyframes } of targets) {
+      for (const name of Object.keys(keyframes)) {
+        element.style.removeProperty(toCssProperty(name));
+      }
+    }
   };
   const stop = playMenuMotionGroup(
     targets,
@@ -94,7 +103,9 @@ export function observeMenuMotionPreference(
 ): () => void {
   const query = ownerWindow.matchMedia?.("(prefers-reduced-motion: reduce)");
   const check = (): void => {
-    if (effectiveTransitionDuration(anchor, ownerWindow, "adaptiveMenu") === 0) onReduced();
+    if (effectiveTransitionDuration(anchor, ownerWindow, "adaptiveMenu") === 0) {
+      onReduced();
+    }
   };
   query?.addEventListener("change", check);
   const root = anchor.closest("[data-inkbook-motion]");
@@ -103,8 +114,9 @@ export function observeMenuMotionPreference(
   ).MutationObserver;
   const observer =
     root !== null && observerConstructor !== undefined ? new observerConstructor(check) : undefined;
-  if (root !== null)
+  if (root !== null) {
     observer?.observe(root, { attributes: true, attributeFilter: ["data-inkbook-motion"] });
+  }
   return () => {
     query?.removeEventListener("change", check);
     observer?.disconnect();

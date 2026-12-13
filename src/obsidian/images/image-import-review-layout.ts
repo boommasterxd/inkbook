@@ -69,13 +69,23 @@ export class ImageImportReviewLayout {
   }
 
   public setReview(mode: "single-page" | "standard" | "pdf-pages" | undefined): void {
-    if (this.surface.dataset.review === mode) return;
-    if (mode !== undefined) this.surface.dataset.review = mode;
-    else delete this.surface.dataset.review;
-    if (!Platform.isPhone) return;
+    if (this.surface.dataset.review === mode) {
+      return;
+    }
+    if (mode !== undefined) {
+      this.surface.dataset.review = mode;
+    } else {
+      delete this.surface.dataset.review;
+    }
+    if (!Platform.isPhone) {
+      return;
+    }
     const ready = mode !== undefined;
     this.surface.classList.toggle("inkbook-phone-image-review", ready);
-    if (mode === "pdf-pages" || !ready) this.controls.before(this.previews);
-    else this.previews.before(this.controls);
+    if (mode === "pdf-pages" || !ready) {
+      this.controls.before(this.previews);
+    } else {
+      this.previews.before(this.controls);
+    }
   }
 }

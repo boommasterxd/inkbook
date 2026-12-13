@@ -1,9 +1,9 @@
-import type { InkElementV1 } from "../../../domain/schema/public";
-import { codecFailure, generatedOutputLimitFailure } from "../codec-failure";
-import type { ElementFragments, RenderBand } from "./element-fragments";
-import type { EncodedByteBudget } from "./encoded-byte-budget";
 import type { ElementAssembly, FragmentAssembly } from "./incremental-document-serializer-types";
+import type { ElementFragments, RenderBand } from "./element-fragments";
+import { codecFailure, generatedOutputLimitFailure } from "../codec-failure";
 import type { DocumentCodecResult } from "../types";
+import type { EncodedByteBudget } from "./encoded-byte-budget";
+import type { InkElementV1 } from "../../../domain/schema/public";
 
 /** Collects ordered export fragments while charging complete document byte limits. */
 function collectOrderedElementFragments(options: {
@@ -61,8 +61,12 @@ export function assembleOrderedElementFragments(
   options: Parameters<typeof collectOrderedElementFragments>[0],
 ): DocumentCodecResult<ElementAssembly> {
   const fragments = collectOrderedElementFragments(options);
-  if (!fragments.ok) return fragments;
-  if (!options.metadataBudget.tryReserve(2)) return generatedOutputLimitFailure();
+  if (!fragments.ok) {
+    return fragments;
+  }
+  if (!options.metadataBudget.tryReserve(2)) {
+    return generatedOutputLimitFailure();
+  }
   return {
     ok: true,
     value: {

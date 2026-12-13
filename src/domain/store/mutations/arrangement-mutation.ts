@@ -1,8 +1,8 @@
-import { arrangeRenderBandSteps, type ArrangeAction } from "../../commands/arrange";
-import type { RenderBand } from "../../commands/render-bands";
-import { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
-import { createUnchangedMutationOrder, type MutationOrder } from "./mutation-order";
+import { type ArrangeAction, arrangeRenderBandSteps } from "../../commands/arrange";
 import type { ElementMutation, ElementRank, StoreSliceScheduler } from "../types";
+import { type MutationOrder, createUnchangedMutationOrder } from "./mutation-order";
+import { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
+import type { RenderBand } from "../../commands/render-bands";
 
 interface ArrangementSource {
   readonly bands: Readonly<Record<RenderBand, readonly string[]>>;
@@ -23,6 +23,8 @@ export function arrangementRange(
       return [selected.first, length];
     case "send-to-back":
       return [0, selected.last + 1];
+    default:
+      throw new TypeError("Unknown arrangement action.");
   }
 }
 
@@ -38,25 +40,36 @@ export async function prepareArrangementMutation(
   const work = new MutationPreparationScheduler(scheduler);
   const pendingRanges = work.run(selectedArrangementRanges(source, selection));
   const ranges = pendingRanges instanceof Promise ? await pendingRanges : pendingRanges;
-  if (ranges === "cancelled") return ranges;
+  if (ranges === "cancelled") {
+    return ranges;
+  }
   const order = createUnchangedMutationOrder(source.bands);
   const { bands, ranks, dirtyBands, relativeOrderPreserved } = order;
   for (const [band, selected] of ranges) {
     const [start, end] = arrangementRange(source.bands[band].length, selected, action);
+    // oxlint-disable-next-line no-await-in-loop -- Each band uses the same scheduler cursor and writes to the shared rank patch.
     const prepared = await prepareArrangedBand(
       source,
       { band, start, end, action, ranks },
       selection,
       work,
     );
-    if (prepared === "cancelled") return prepared;
-    if (prepared === null) continue;
+    if (prepared === "cancelled") {
+      return prepared;
+    }
+    if (prepared === null) {
+      continue;
+    }
     bands[band] = prepared;
     dirtyBands[band] = true;
     relativeOrderPreserved[band] = false;
   }
-  if (scheduler.isCancelled?.()) return "cancelled";
-  if (!dirtyBands.image && !dirtyBands.content && !dirtyBands.highlight) return null;
+  if (scheduler.isCancelled?.()) {
+    return "cancelled";
+  }
+  if (!dirtyBands.image && !dirtyBands.content && !dirtyBands.highlight) {
+    return null;
+  }
   return { mutation: { bands }, order };
 }
 
@@ -65,10 +78,13 @@ function* selectedArrangementRanges(source: ArrangementSource, selection: Readon
   for (const id of selection) {
     yield;
     const rank = source.ranks.get(id);
-    if (rank === undefined) continue;
+    if (rank === undefined) {
+      continue;
+    }
     const range = ranges.get(rank.band);
-    if (range === undefined) ranges.set(rank.band, { first: rank.rank, last: rank.rank });
-    else {
+    if (range === undefined) {
+      ranges.set(rank.band, { first: rank.rank, last: rank.rank });
+    } else {
       range.first = Math.min(range.first, rank.rank);
       range.last = Math.max(range.last, rank.rank);
     }
@@ -91,23 +107,34 @@ async function prepareArrangedBand(
   const { band, start, end, action, ranks } = range;
   const affected: string[] = [];
   for (let index = start; index < end; index += 1) {
-    if (!(work.checkpoint() || (await work.resume()))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Admit each range entry before adding it to the arrangement input.
+    if (!(work.checkpoint() || (await work.resume()))) {
+      return "cancelled";
+    }
     affected.push(source.bands[band][index]!);
   }
   const pending = work.run(arrangeRenderBandSteps(affected, (id) => selection.has(id), action));
   const arranged = pending instanceof Promise ? await pending : pending;
-  if (arranged === "cancelled") return arranged;
-  if (!arranged.changed) return null;
+  if (arranged === "cancelled") {
+    return arranged;
+  }
+  if (!arranged.changed) {
+    return null;
+  }
   const next: string[] = [];
   for (let index = 0; index < source.bands[band].length; index += 1) {
-    if (!(work.checkpoint() || (await work.resume()))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Fill the arranged band and its rank patch in source order after admission.
+    if (!(work.checkpoint() || (await work.resume()))) {
+      return "cancelled";
+    }
     const id =
       index >= start && index < end
         ? arranged.elements[index - start]!
         : source.bands[band][index]!;
     next.push(id);
-    if (index >= start && index < end && affected[index - start] !== id)
+    if (index >= start && index < end && affected[index - start] !== id) {
       ranks.set(id, { band, rank: index });
+    }
   }
   return next;
 }

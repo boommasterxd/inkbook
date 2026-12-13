@@ -26,7 +26,9 @@ export class AutosaveTimer {
   }
 
   public clear(): void {
-    if (this.#handle === null) return;
+    if (this.#handle === null) {
+      return;
+    }
     this.#clock.clearTimeout(this.#handle);
     this.#handle = null;
   }

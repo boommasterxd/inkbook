@@ -1,13 +1,13 @@
-import type { InkSnapshotV1 } from "../../../domain/schema/public";
-import type { SafeSvgPrelude } from "../../documents/safe-svg-validator";
 import {
   bindSnapshotFontResourcesSteps,
   textFontBindingMode,
 } from "../../fonts/bound-font-resources";
-import { consumeSerializationSteps } from "../output/serialization-model-preparation";
 import { matchesFontStylesheetSteps, snapshotTextResources } from "../output/text-fonts";
-import { codecFailure } from "../codec-failure";
 import type { DocumentCodecResult } from "../types";
+import type { InkSnapshotV1 } from "../../../domain/schema/public";
+import type { SafeSvgPrelude } from "../../documents/safe-svg-validator";
+import { codecFailure } from "../codec-failure";
+import { consumeSerializationSteps } from "../output/serialization-model-preparation";
 
 interface BoundSnapshot {
   readonly snapshot: InkSnapshotV1;
@@ -22,8 +22,9 @@ export async function prepareValidatedTextFontBindings(
 ): Promise<DocumentCodecResult<BoundSnapshot>> {
   try {
     const mode = textFontBindingMode(snapshot);
-    if (mode === "mixed")
+    if (mode === "mixed") {
       return codecFailure("snapshot-invalid", "Text font bindings must be complete.");
+    }
     const fonts =
       mode === "legacy"
         ? (snapshot.fontResources ?? [])
@@ -40,11 +41,12 @@ export async function prepareValidatedTextFontBindings(
         !(await consumeSerializationSteps(matchesFontStylesheetSteps(supplied, fonts, true), {
           checkpoint,
         }))
-      )
+      ) {
         return codecFailure(
           "static-path-mismatch",
           "Embedded font styles do not match the snapshot.",
         );
+      }
       requiresCanonicalRewrite = true;
     }
     const bound = await consumeSerializationSteps(bindSnapshotFontResourcesSteps(snapshot), {
@@ -58,7 +60,9 @@ export async function prepareValidatedTextFontBindings(
       },
     };
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
     return codecFailure("snapshot-invalid", "A required text font resource is unavailable.");
   }
 }

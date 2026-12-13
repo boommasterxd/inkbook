@@ -1,5 +1,5 @@
-import { deriveRenderBands } from "../../../domain/commands/render-bands";
 import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
+import { deriveRenderBands } from "../../../domain/commands/render-bands";
 
 import { serializeBackgroundPaths } from "../output/background";
 import { serializeElementPaths } from "../output/path-markup";
@@ -42,15 +42,21 @@ export class StreamingStaticIntegrityMatcher {
   }
 
   public write(input: string): boolean {
-    if (!this.#valid) return false;
+    if (!this.#valid) {
+      return false;
+    }
     let cursor = 0;
     while (cursor < input.length) {
       this.#advancePastEmptyTokens();
-      if (this.#finished) return /^[ \t\r\n]*$/u.test(input.slice(cursor));
+      if (this.#finished) {
+        return /^[ \t\r\n]*$/u.test(input.slice(cursor));
+      }
       const current = this.#current!;
       if (this.#alternatives.length > 0) {
         const consumed = this.#matchAlternative(input, cursor);
-        if (!this.#valid) return false;
+        if (!this.#valid) {
+          return false;
+        }
         cursor += consumed;
         continue;
       }
@@ -81,20 +87,25 @@ export class StreamingStaticIntegrityMatcher {
   }
 
   public finish(): boolean {
-    if (!this.#valid) return false;
+    if (!this.#valid) {
+      return false;
+    }
     this.#advancePastEmptyTokens();
     return this.#finished;
   }
 
   #matchAlternative(input: string, cursor: number): number {
     let length = input.length - cursor;
-    for (const [index, alternative] of this.#alternatives.entries())
-      if (this.#possibleAlternatives & (1 << index))
+    for (const [index, alternative] of this.#alternatives.entries()) {
+      if (this.#possibleAlternatives & (1 << index)) {
         length = Math.min(length, alternative.length - this.#offset);
+      }
+    }
     const supplied = input.slice(cursor, cursor + length);
     for (const [index, alternative] of this.#alternatives.entries()) {
-      if (supplied !== alternative.slice(this.#offset, this.#offset + length))
+      if (supplied !== alternative.slice(this.#offset, this.#offset + length)) {
         this.#possibleAlternatives &= ~(1 << index);
+      }
     }
     this.#valid = this.#possibleAlternatives !== 0;
     this.#offset += length;
@@ -102,13 +113,17 @@ export class StreamingStaticIntegrityMatcher {
       (alternative, index) =>
         (this.#possibleAlternatives & (1 << index)) !== 0 && this.#offset === alternative.length,
     );
-    if (this.#alternativeComplete && !(this.#possibleAlternatives & 1)) this.#legacyTextLengths++;
+    if (this.#alternativeComplete && !(this.#possibleAlternatives & 1)) {
+      this.#legacyTextLengths++;
+    }
     return length;
   }
 
   #classifyMismatch(input: string, cursor: number, length: number): void {
-    const text = this.#current!.text;
-    if (!text.startsWith("</") || this.#offset > 1) return;
+    const { text } = this.#current!;
+    if (!text.startsWith("</") || this.#offset > 1) {
+      return;
+    }
     const prefixLength = Math.min(length, 2 - this.#offset);
     if (
       input.slice(cursor, cursor + prefixLength) !==
@@ -143,7 +158,9 @@ export class StreamingStaticIntegrityMatcher {
         ];
         this.#possibleAlternatives = (1 << this.#alternatives.length) - 1;
       }
-      if (next.value.text.length > 0) return;
+      if (next.value.text.length > 0) {
+        return;
+      }
     }
   }
 }
@@ -171,8 +188,11 @@ function* staticTokens(snapshot: InkSnapshotV1, lockedHeight: number): Iterable<
 
 function* elementTokens(elements: readonly InkElementV1[]): Iterable<ExpectedToken> {
   for (const element of elements) {
-    if (element.kind === "text") yield* serializeTextMarkupFragments(element, true);
-    else yield { text: serializeElementPaths(element).join("") };
+    if (element.kind === "text") {
+      yield* serializeTextMarkupFragments(element, true);
+    } else {
+      yield { text: serializeElementPaths(element).join("") };
+    }
   }
 }
 

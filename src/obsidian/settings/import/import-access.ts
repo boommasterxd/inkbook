@@ -1,7 +1,7 @@
 import type { App } from "obsidian";
-
+import { InkImportDialog } from "./ink-import-dialog";
+import type { InkImportDialogOptions } from "./import-dialog-options";
 import type { InkImportJournal } from "../../import/types";
-import { InkImportDialog, type InkImportDialogOptions } from "./ink-import-dialog";
 
 export interface InkImportSettingsAccess {
   readonly open: (
@@ -52,13 +52,16 @@ export class InkImportAccess implements InkImportSettingsAccess {
       signal?.aborted === true ||
       this.#dialog ||
       this.#opening
-    )
+    ) {
       return;
+    }
     this.#opening = true;
     try {
       this.#historyController?.abort();
       await this.#historyTail;
-      if (this.#options.signal.aborted || signal?.aborted) return;
+      if (this.#options.signal.aborted || signal?.aborted) {
+        return;
+      }
       const dialog = new InkImportDialog(this.#options.app, {
         service: this.#options.createService(ownerWindow),
         localization: this.#options.localization,
@@ -71,9 +74,13 @@ export class InkImportAccess implements InkImportSettingsAccess {
           : { observeMotion: this.#options.observeMotion }),
         ...(journal === undefined ? {} : { initialJournal: journal }),
         onClose: () => {
-          if (this.#dialog !== dialog) return;
+          if (this.#dialog !== dialog) {
+            return;
+          }
           this.#dialog = undefined;
-          for (const listener of [...this.#listeners]) listener();
+          for (const listener of Array.from(this.#listeners)) {
+            listener();
+          }
         },
       });
       this.#dialog = dialog;
@@ -90,10 +97,12 @@ export class InkImportAccess implements InkImportSettingsAccess {
     const operation = this.#historyTail.then(async () => {
       signal.throwIfAborted();
       this.#options.signal.throwIfAborted();
-      if (ownerWindow === null)
+      if (ownerWindow === null) {
         throw new Error(this.#options.localization.t("import.windowUnavailable"));
-      if (this.#dialog !== undefined || this.#opening)
+      }
+      if (this.#dialog !== undefined || this.#opening) {
         throw new Error(this.#options.localization.t("import.windowBusy"));
+      }
       const controller = new AbortController();
       this.#historyController = controller;
       const lifetime = AbortSignal.any([signal, controller.signal, this.#options.signal]);
@@ -113,7 +122,9 @@ export class InkImportAccess implements InkImportSettingsAccess {
   }
 
   public subscribe(listener: () => void): () => void {
-    if (!this.#options.signal.aborted) this.#listeners.add(listener);
+    if (!this.#options.signal.aborted) {
+      this.#listeners.add(listener);
+    }
     return () => this.#listeners.delete(listener);
   }
 }

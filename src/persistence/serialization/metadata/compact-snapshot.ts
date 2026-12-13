@@ -1,7 +1,7 @@
 import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/constants";
-import { decodeStrokeSamplesSteps } from "./stroke-sample-codec";
 import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
 import type { StrokeSampleEncodingCache } from "./stroke-sample-encoding-cache";
+import { decodeStrokeSamplesSteps } from "./stroke-sample-codec";
 
 interface CompactSnapshotOptions {
   readonly proof?: ParsedJsonProof;
@@ -14,8 +14,12 @@ export function* decodeCompactSnapshotSteps(
   signal?: AbortSignal,
   options: CompactSnapshotOptions = {},
 ): Generator<void> {
-  if (!isRecord(value) || !Array.isArray(value.elements)) return;
-  if (value.elements.length > FILE_SCHEMA_LIMITS.elements) invalidCompactSnapshot();
+  if (!isRecord(value) || !Array.isArray(value.elements)) {
+    return;
+  }
+  if (value.elements.length > FILE_SCHEMA_LIMITS.elements) {
+    invalidCompactSnapshot();
+  }
   let remainingPoints = FILE_SCHEMA_LIMITS.strokePoints;
   let strokes = 0;
   for (const element of value.elements) {

@@ -1,27 +1,27 @@
-import type { UniformSpatialIndex } from "../../spatial/index";
-
-import { DeltaBuilder } from "../delta-builder";
-import type { DocumentCapacity } from "../records/document-capacity";
-import { restoreOwnedRecord } from "../mutations/owned-mutation-history";
-import type { ReplacementHistory } from "./replacement-history";
-import {
-  createReplacementRecord,
-  createOwnedReplacementRecord,
-  createOwnedTranslatedReplacementRecord,
-  nextRecordVersion,
-} from "../records/record-factory";
-import { getCanonicalStrokeReplacementProof } from "../../elements/stroke-replacement-proof";
-import {
-  commitReverseConnectionPatches,
-  createReverseConnectionPatches,
-} from "./replacement-reverse-patch";
-import type { ReplacementCandidate } from "./replacement-planner";
 import type {
   ElementRecord,
   ElementReplacementHistoryData,
   EndpointReference,
   StoreDelta,
 } from "../types";
+
+import {
+  commitReverseConnectionPatches,
+  createReverseConnectionPatches,
+} from "./replacement-reverse-patch";
+import {
+  createOwnedReplacementRecord,
+  createOwnedTranslatedReplacementRecord,
+  createReplacementRecord,
+  nextRecordVersion,
+} from "../records/record-factory";
+import { DeltaBuilder } from "../delta-builder";
+import type { DocumentCapacity } from "../records/document-capacity";
+import type { ReplacementCandidate } from "./replacement-planner";
+import type { ReplacementHistory } from "./replacement-history";
+import type { UniformSpatialIndex } from "../../spatial/index";
+import { getCanonicalStrokeReplacementProof } from "../../elements/stroke-replacement-proof";
+import { restoreOwnedRecord } from "../mutations/owned-mutation-history";
 
 interface ReplacementState {
   readonly capacity: DocumentCapacity;

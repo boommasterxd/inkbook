@@ -1,36 +1,31 @@
-import { TFile, type Vault } from "obsidian";
+import {
+  type LoadedPreviewSvg,
+  type PreviewContentIdentity,
+  immutablePreview,
+  inspectPreviewSvg,
+  recognizeCanonicalInkbookRoot,
+  requirePreviewIdentity,
+  samePreviewContentIdentity,
+} from "./safe-preview-svg";
 
-import { adoptOwnedSvgOutputSync } from "../../../persistence/scheduling/owned-svg-output";
-import type { MetadataGuardedFileRead } from "../../../persistence/saving/save-ports";
-import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { TFile, type Vault } from "obsidian";
 import {
   createRecognitionWorkScheduler,
   waitForRecognitionBackground,
   waitForRecognitionResult,
 } from "./document-recognition-scheduler";
-import {
-  inspectPreviewSvg,
-  recognizeCanonicalInkbookRoot,
-  samePreviewContentIdentity,
-  type LoadedPreviewSvg,
-  type PreviewContentIdentity,
-} from "./safe-preview-svg";
-import { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
 import { matchesPreviewResource, previewSourceIdentity } from "./preview-resource-identity";
+import { DocumentRecognitionCache } from "./document-recognition-cache";
 import { DocumentRecognitionSubscriptions } from "./document-recognition-subscriptions";
+import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/public";
+import type { MetadataGuardedFileRead } from "../../../persistence/saving/save-ports";
+import type { RecognitionEntry } from "./document-recognition-cache";
+import { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { adoptOwnedSvgOutputSync } from "../../../persistence/scheduling/owned-svg-output";
 
-const MAXIMUM_RECOGNITION_CACHE_ENTRIES = 256;
-const MAXIMUM_RECOGNITION_MARKUP_CODE_UNITS = 32 * 1024 * 1024;
 const MAXIMUM_ACTIVE_READS = 4;
 const MAXIMUM_QUEUED_READS = 4096;
-interface RecognitionEntry {
-  readonly file: TFile;
-  readonly origin?: "recognized" | "confirmed";
-  readonly signature: string;
-  readonly value: InkbookDocumentRecognition;
-}
-
 interface PendingRecognition {
   readonly abort: AbortController;
   readonly owners: Set<Window>;
@@ -45,6 +40,8 @@ interface PendingRecognition {
 }
 
 export type InkbookDocumentRecognition = false | LoadedPreviewSvg;
+
+type RecognitionVault = Pick<Vault, "getFileByPath" | "cachedRead" | "getResourcePath">;
 
 export interface InkbookDocumentRecognitionPort {
   cached(documentId: string): InkbookDocumentRecognition | undefined;
@@ -70,31 +67,26 @@ function isCurrentPreview(entry: RecognitionEntry, file: TFile, signature: strin
 }
 
 export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecognitionPort {
-  readonly #entries = new Map<string, RecognitionEntry>();
+  readonly #cache = new DocumentRecognitionCache();
   readonly #deferred = new WeakSet<TFile>();
-  readonly #validated = new WeakMap<
-    TFile,
-    { signature: string; identity: PreviewContentIdentity }
-  >();
   readonly #subscriptions = new DocumentRecognitionSubscriptions();
-  readonly #vault: Vault;
+  readonly #vault: RecognitionVault;
   readonly #pending = new Map<string, PendingRecognition>();
   readonly #queue = new Map<string, PendingRecognition>();
   #activeReads = 0;
-  #markupCodeUnits = 0;
   #layoutReady: boolean;
   readonly #workScheduler: (ownerWindow: Window | null) => WorkScheduler;
   #disposed = false;
 
   public constructor(
-    vault: Vault,
+    vault: RecognitionVault,
     options: {
       readonly deferUntilLayoutReady?: boolean;
       readonly workScheduler: WorkScheduler | ((ownerWindow: Window | null) => WorkScheduler);
     },
   ) {
     this.#vault = vault;
-    const workScheduler = options.workScheduler;
+    const { workScheduler } = options;
     this.#workScheduler = typeof workScheduler === "function" ? workScheduler : () => workScheduler;
     this.#layoutReady = options.deferUntilLayoutReady !== true;
   }
@@ -118,46 +110,55 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
       file === undefined ||
       identity === undefined ||
       (typeof source === "string" && !matchesPreviewResource(this.#vault, file, source))
-    )
+    ) {
       throw new Error("The Inkbook preview source does not match its file.");
-    if (this.#deferred.has(file)) throw new Error("The Inkbook preview source is being refreshed.");
+    }
+    if (this.#deferred.has(file)) {
+      throw new Error("The Inkbook preview source is being refreshed.");
+    }
     const signature = fileSignature(file);
-    const cached = this.#entries.get(documentId);
+    const cached = this.#cache.get(documentId);
     if (cached !== undefined && isCurrentPreview(cached, file, signature)) {
       const value = requirePreviewIdentity(cached.value, identity);
-      this.#touch(documentId, cached);
+      this.#cache.touch(documentId, cached);
       return value;
     }
     const pending = this.recognize(documentId, ownerWindow);
     const gates = this.#pending.get(documentId)?.gates;
     await waitForRecognitionResult(pending, gates, waitForBackground, signal);
     signal?.throwIfAborted();
-    const current = this.#entries.get(documentId);
+    const current = this.#cache.get(documentId);
     if (
       this.#resolveFile(documentId) !== file ||
       fileSignature(file) !== signature ||
       this.#deferred.has(file) ||
       current === undefined ||
       !isCurrentPreview(current, file, signature)
-    )
+    ) {
       throw new Error("The Inkbook preview source changed while loading.");
+    }
     return requirePreviewIdentity(current.value, identity);
   };
 
   public cached(documentId: string): InkbookDocumentRecognition | undefined {
     const file = this.#resolveFile(documentId);
-    if (file === undefined) return false;
-    if (this.#deferred.has(file)) return undefined;
-    const entry = this.#entries.get(documentId);
-    if (entry === undefined || !isCurrentPreview(entry, file, fileSignature(file)))
+    if (file === undefined) {
+      return false;
+    }
+    if (this.#deferred.has(file)) {
       return undefined;
-    this.#touch(documentId, entry);
+    }
+    const entry = this.#cache.get(documentId);
+    if (entry === undefined || !isCurrentPreview(entry, file, fileSignature(file))) {
+      return undefined;
+    }
+    this.#cache.touch(documentId, entry);
     return entry.value;
   }
 
   public canPublishPreview(documentId: string, identity: PreviewContentIdentity): boolean {
     const file = this.#resolveFile(documentId);
-    const validated = file === undefined ? undefined : this.#validated.get(file);
+    const validated = file === undefined ? undefined : this.#cache.validated.get(file);
     return (
       file !== undefined &&
       validated?.signature === fileSignature(file) &&
@@ -168,15 +169,16 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
   /** Only current lifecycle-owned preview validation authorizes static scan reuse. */
   public safeStaticProof(documentId: string): SafeStaticProof | undefined {
     const file = this.#resolveFile(documentId);
-    const entry = this.#entries.get(documentId);
+    const entry = this.#cache.get(documentId);
     if (
       file === undefined ||
       this.#deferred.has(file) ||
       entry?.origin !== "recognized" ||
       !isCurrentPreview(entry, file, fileSignature(file)) ||
       entry.value === false
-    )
+    ) {
       return undefined;
+    }
     const proof = entry.value.safeStaticProof;
     return SafeStaticProof.isAuthentic(proof) ? proof : undefined;
   }
@@ -184,7 +186,7 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
   /** Only a confirmed own writer readback can authorize skipping canonical validation. */
   public matchesConfirmedOutput(read: MetadataGuardedFileRead): boolean {
     const file = this.#resolveFile(read.identity.path);
-    const entry = this.#entries.get(read.identity.path);
+    const entry = this.#cache.get(read.identity.path);
     return (
       file !== undefined &&
       !this.#deferred.has(file) &&
@@ -203,7 +205,9 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     ownerWindow?: Window | null,
   ): Promise<InkbookDocumentRecognition> {
     const file = this.#resolveFile(documentId);
-    if (file !== undefined && this.#deferred.delete(file)) this.#deleteEntry(documentId);
+    if (file !== undefined && this.#deferred.delete(file)) {
+      this.#cache.delete(documentId);
+    }
     return this.recognize(documentId, ownerWindow);
   }
   public recognize(
@@ -212,11 +216,13 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
   ): Promise<InkbookDocumentRecognition> {
     const file = this.#resolveFile(documentId);
     // A deferred read has no result. Only a cached false disqualifies an existing embed.
-    if (file === undefined || this.#deferred.has(file)) return Promise.resolve(false);
+    if (file === undefined || this.#deferred.has(file)) {
+      return Promise.resolve(false);
+    }
     const signature = fileSignature(file);
-    const current = this.#entries.get(documentId);
+    const current = this.#cache.get(documentId);
     if (current !== undefined && isCurrentPreview(current, file, signature)) {
-      this.#touch(documentId, current);
+      this.#cache.touch(documentId, current);
       return Promise.resolve(current.value);
     }
     const pending = this.#pending.get(documentId);
@@ -225,7 +231,9 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
       return pending.promise;
     }
     this.#cancelPending(documentId);
-    if (this.#queue.size >= MAXIMUM_QUEUED_READS) return Promise.resolve(false);
+    if (this.#queue.size >= MAXIMUM_QUEUED_READS) {
+      return Promise.resolve(false);
+    }
     let resolve!: (value: InkbookDocumentRecognition) => void;
     const promise = new Promise<InkbookDocumentRecognition>((settle) => {
       resolve = settle;
@@ -249,10 +257,14 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     return promise;
   }
   #drain(): void {
-    if (this.#disposed || !this.#layoutReady) return;
+    if (this.#disposed || !this.#layoutReady) {
+      return;
+    }
     while (this.#activeReads < MAXIMUM_ACTIVE_READS) {
       const next = this.#queue.entries().next().value;
-      if (next === undefined) return;
+      if (next === undefined) {
+        return;
+      }
       const [documentId, request] = next;
       this.#queue.delete(documentId);
       this.#activeReads += 1;
@@ -277,17 +289,21 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
         !this.#deferred.has(file) &&
         fileSignature(file) === signature
       ) {
-        this.#store(documentId, { file, origin: "recognized", signature, value });
+        this.#cache.store(documentId, { file, origin: "recognized", signature, value });
         resolve(value);
         this.#subscriptions.notify(documentId);
-      } else resolve(false);
+      } else {
+        resolve(false);
+      }
     }
     this.#drain();
   }
 
   #cancelPending(documentId: string): void {
     const request = this.#pending.get(documentId);
-    if (request === undefined) return;
+    if (request === undefined) {
+      return;
+    }
     request.abort.abort();
     request.schedulerAbort.abort();
     this.#releaseOwners(request);
@@ -305,7 +321,7 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     const file = this.#resolveFile(documentId);
     if (file !== undefined) {
       this.#deferred.add(file);
-      this.#validated.delete(file);
+      this.#cache.validated.delete(file);
     }
     this.#cancelPending(documentId);
   }
@@ -318,7 +334,9 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     signature: string,
   ): void {
     const file = this.#resolveFile(documentId);
-    if (file === undefined || fileSignature(file) !== signature) return;
+    if (file === undefined || fileSignature(file) !== signature) {
+      return;
+    }
     const output = adoptOwnedSvgOutputSync(content, outputHash);
     this.#deferred.delete(file);
     this.#cancelPending(documentId);
@@ -327,7 +345,7 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
       contentIdentity: { outputHash, revision: output.revision },
       safeSvg: content,
     });
-    this.#store(documentId, { file, origin: "confirmed", signature, value });
+    this.#cache.store(documentId, { file, origin: "confirmed", signature, value });
     this.#subscriptions.notify(documentId);
   }
 
@@ -335,23 +353,26 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     const file = this.#resolveFile(documentId);
     if (file !== undefined) {
       this.#deferred.delete(file);
-      this.#validated.delete(file);
+      this.#cache.validated.delete(file);
     }
     this.#cancelPending(documentId);
-    this.#deleteEntry(documentId);
+    this.#cache.delete(documentId);
     this.#subscriptions.notify(documentId);
   }
 
   public dispose(): void {
     this.#disposed = true;
-    for (const documentId of this.#pending.keys()) this.#cancelPending(documentId);
-    this.#markupCodeUnits = 0;
-    this.#entries.clear();
+    for (const documentId of this.#pending.keys()) {
+      this.#cancelPending(documentId);
+    }
+    this.#cache.clear();
     this.#subscriptions.clear();
   }
 
   #addOwner(request: PendingRecognition, ownerWindow: Window | null | undefined): void {
-    if (ownerWindow === null || ownerWindow === undefined || ownerWindow.closed) return;
+    if (ownerWindow === null || ownerWindow === undefined || ownerWindow.closed) {
+      return;
+    }
     if (!request.ownerReleases.has(ownerWindow)) {
       const ownerDocument = ownerWindow.document;
       const onVisibilityChange = (): void => this.#refreshOwner(request);
@@ -375,14 +396,18 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
 
   #refreshOwner(request: PendingRecognition): void {
     const next = this.#chosenOwner(request);
-    if (request.selectedOwner === next) return;
+    if (request.selectedOwner === next) {
+      return;
+    }
     request.selectedOwner = next;
     request.schedulerAbort.abort();
     request.schedulerAbort = new AbortController();
   }
 
   #releaseOwners(request: PendingRecognition): void {
-    for (const release of request.ownerReleases.values()) release();
+    for (const release of request.ownerReleases.values()) {
+      release();
+    }
     request.ownerReleases.clear();
     request.owners.clear();
     request.selectedOwner = null;
@@ -392,9 +417,14 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     let visible: Window | null = null;
     let hidden: Window | null = null;
     for (const owner of request.owners) {
-      if (owner.closed) continue;
-      if (owner.document.visibilityState === "hidden") hidden = owner;
-      else visible = owner;
+      if (owner.closed) {
+        continue;
+      }
+      if (owner.document.visibilityState === "hidden") {
+        hidden = owner;
+      } else {
+        visible = owner;
+      }
     }
     return visible ?? hidden;
   }
@@ -403,7 +433,9 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
   #requestScheduler(request: PendingRecognition): WorkScheduler {
     return createRecognitionWorkScheduler(
       () => {
-        if (request.selectedOwner?.closed) this.#refreshOwner(request);
+        if (request.selectedOwner?.closed) {
+          this.#refreshOwner(request);
+        }
         return this.#workScheduler(request.selectedOwner);
       },
       () => request.schedulerAbort.signal,
@@ -413,16 +445,25 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
 
   async #readMarker(request: PendingRecognition): Promise<InkbookDocumentRecognition> {
     const { file, signature, abort } = request;
-    if (abort.signal.aborted) return false;
-    if (this.#resolveFile(file.path) !== file || fileSignature(file) !== signature) return false;
-    if (file.stat.size < 0 || file.stat.size > FILE_SCHEMA_LIMITS.totalInputBytes) return false;
+    if (abort.signal.aborted) {
+      return false;
+    }
+    if (this.#resolveFile(file.path) !== file || fileSignature(file) !== signature) {
+      return false;
+    }
+    if (file.stat.size < 0 || file.stat.size > FILE_SCHEMA_LIMITS.totalInputBytes) {
+      return false;
+    }
     try {
       const content = await this.#vault.cachedRead(file);
       const current = this.#resolveFile(file.path);
-      if (abort.signal.aborted || current !== file || fileSignature(current) !== signature)
+      if (abort.signal.aborted || current !== file || fileSignature(current) !== signature) {
         return false;
+      }
       const descriptor = recognizeCanonicalInkbookRoot(content);
-      if (descriptor === false) return false;
+      if (descriptor === false) {
+        return false;
+      }
       const workScheduler = this.#requestScheduler(request);
       const preview = await inspectPreviewSvg(content, {
         waitForBackground: () => waitForRecognitionBackground(request.gates),
@@ -439,57 +480,10 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
   }
 
   #resolveFile(documentId: string): TFile | undefined {
-    if (this.#disposed) return undefined;
+    if (this.#disposed) {
+      return undefined;
+    }
     const file = this.#vault.getFileByPath(documentId);
     return file instanceof TFile && file.extension.toLowerCase() === "svg" ? file : undefined;
   }
-
-  #touch(documentId: string, entry: RecognitionEntry): void {
-    this.#entries.delete(documentId);
-    this.#entries.set(documentId, entry);
-  }
-
-  #store(documentId: string, entry: RecognitionEntry): void {
-    const { file, signature, value } = entry;
-    this.#deleteEntry(documentId);
-    this.#entries.set(documentId, entry);
-    if (value === false) this.#validated.delete(file);
-    else {
-      this.#validated.set(file, { signature, identity: value.contentIdentity });
-      this.#markupCodeUnits += value.safeSvg.length;
-    }
-    this.#evictOverflow();
-  }
-
-  #evictOverflow(): void {
-    while (
-      this.#entries.size > MAXIMUM_RECOGNITION_CACHE_ENTRIES ||
-      (this.#entries.size > 1 && this.#markupCodeUnits > MAXIMUM_RECOGNITION_MARKUP_CODE_UNITS)
-    ) {
-      const oldest = this.#entries.keys().next().value;
-      if (oldest === undefined) return;
-      this.#deleteEntry(oldest);
-    }
-  }
-
-  #deleteEntry(documentId: string): boolean {
-    const entry = this.#entries.get(documentId);
-    if (entry === undefined) return false;
-    this.#markupCodeUnits -= entry.value === false ? 0 : entry.value.safeSvg.length;
-    return this.#entries.delete(documentId);
-  }
-}
-
-function immutablePreview(value: LoadedPreviewSvg): LoadedPreviewSvg {
-  Object.freeze(value.contentIdentity);
-  return Object.freeze(value);
-}
-
-function requirePreviewIdentity(
-  value: InkbookDocumentRecognition,
-  identity: PreviewContentIdentity,
-): LoadedPreviewSvg {
-  if (value === false || !samePreviewContentIdentity(value.contentIdentity, identity))
-    throw new Error("The Inkbook preview source changed while loading.");
-  return value;
 }

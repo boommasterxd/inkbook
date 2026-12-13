@@ -1,8 +1,8 @@
 import {
-  getTransitionDuration,
-  isReducedMotion,
   type MotionPreference,
   type TransitionName,
+  getTransitionDuration,
+  isReducedMotion,
 } from "../../rendering/motion/transitions";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -20,14 +20,18 @@ export function effectiveTransitionDuration(
 function inkbookRoot(element: HTMLElement): HTMLElement | undefined {
   let current: HTMLElement | null = element;
   while (current !== null) {
-    if (current.hasAttribute("data-inkbook-motion")) return current;
+    if (current.hasAttribute("data-inkbook-motion")) {
+      return current;
+    }
     current = current.parentElement;
   }
   return undefined;
 }
 
 function motionPreference(value: string | undefined): MotionPreference {
-  if (value === "full" || value === "reduced") return value;
+  if (value === "full" || value === "reduced") {
+    return value;
+  }
   return "system";
 }
 
@@ -48,7 +52,9 @@ export function observeEffectiveMotion(
     const preference =
       readMotion?.() ?? motionPreference(inkbookRoot(element)?.dataset.inkbookMotion);
     const reduced = isReducedMotion(preference, query?.matches ?? false);
-    if (reduced === previous && preference === previousPreference) return;
+    if (reduced === previous && preference === previousPreference) {
+      return;
+    }
     previousPreference = preference;
     previous = reduced;
     onChange(reduced);
@@ -61,8 +67,9 @@ export function observeEffectiveMotion(
     root === undefined || observerConstructor === undefined
       ? undefined
       : new observerConstructor(check);
-  if (root !== undefined)
+  if (root !== undefined) {
     observer?.observe(root, { attributes: true, attributeFilter: ["data-inkbook-motion"] });
+  }
   query?.addEventListener?.("change", check);
   const unsubscribe = observeMotion?.(check);
   check();

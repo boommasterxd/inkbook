@@ -1,9 +1,10 @@
+import { ActiveHeightTransition } from "../active-editor/layout/height-transition";
+import { ActiveScenePreviewSource } from "./active-scene-preview-source";
 import type { InitialPresentationEntrance } from "../presentation/presentation-entrance";
 import type { InkbookDeviceSettingsV2 } from "../../../domain/settings/types";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { TRANSITION_DURATIONS } from "../../../rendering/motion/transitions";
-import { ActiveHeightTransition } from "../active-editor/layout/height-transition";
 import { ToolbarSpacing } from "./toolbar-spacing";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 type MotionPreference = InkbookDeviceSettingsV2["motion"];
 
@@ -44,14 +45,11 @@ export class ActiveScenePreviewHandoff {
   readonly #unlockHeight: ActiveHeightTransition;
   readonly #toolbarSpacing: ToolbarSpacing | undefined;
   readonly #setPreviewAspectRatio: ((aspectRatio: number) => void) | undefined;
-  readonly #ensurePreviewReady: (() => Promise<void>) | undefined;
   readonly #onDispose: (() => void) | undefined;
   readonly #refreshPreview: (() => void) | undefined;
-  readonly #setPreviewSource: ((source: string) => Promise<void>) | undefined;
   readonly #lockedBlockSize: string;
+  readonly #source: ActiveScenePreviewSource;
   #disposed = false;
-  #pendingPreviewSource: string | undefined;
-  #sourcePreparation: Promise<void> | undefined;
   #onReady: (() => void) | undefined;
   #readSceneProof: () => number | undefined = () => 0;
   #onLockComplete: (() => void) | undefined;
@@ -64,18 +62,23 @@ export class ActiveScenePreviewHandoff {
 
   public constructor(options: PreviewHandoffOptions) {
     const ownerWindow = options.root.ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The preview handoff requires an owning window.");
+    if (ownerWindow === null) {
+      throw new Error("The preview handoff requires an owning window.");
+    }
     this.#beginScrollStability = options.beginScrollStability;
     this.#initialEntrance = options.initialEntrance;
     this.#container = options.container;
     this.#motion = options.motion;
     this.#workScheduler = options.workScheduler;
     this.#preview = options.preview;
+    this.#source = new ActiveScenePreviewSource(
+      options.preview,
+      options.setPreviewSource,
+      options.ensurePreviewReady,
+    );
     this.#setPreviewAspectRatio = options.setPreviewAspectRatio;
     this.#refreshPreview = options.refreshPreview;
-    this.#ensurePreviewReady = options.ensurePreviewReady;
     this.#onDispose = options.onDispose;
-    this.#setPreviewSource = options.setPreviewSource;
     this.#previewNextSibling = options.preview?.nextSibling ?? null;
     this.#previewParent = options.preview?.parentNode ?? null;
     this.#root = options.root;
@@ -101,7 +104,9 @@ export class ActiveScenePreviewHandoff {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.onSceneReveal = undefined;
     this.onUnlockSettled = undefined;
@@ -112,7 +117,9 @@ export class ActiveScenePreviewHandoff {
     this.#unlockHeight.cancel();
     this.#toolbarSpacing?.dispose();
     this.#releaseTransitionStability();
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#mediaQuery?.removeEventListener("change", this.#handleMotionChange);
     const onLockComplete = this.#onLockComplete;
@@ -172,11 +179,15 @@ export class ActiveScenePreviewHandoff {
     // The intervening paint establishes the transition's start styles without a forced layout.
     this.#frame = this.#workScheduler.requestFrame(() => {
       this.#frame = undefined;
-      if (this.#disposed) return;
+      if (this.#disposed) {
+        return;
+      }
       beforePaint?.();
       this.#frame = this.#workScheduler.requestFrame(() => {
         this.#frame = undefined;
-        if (this.#disposed) return;
+        if (this.#disposed) {
+          return;
+        }
         callback();
       });
     });
@@ -198,7 +209,9 @@ export class ActiveScenePreviewHandoff {
     this.#releaseScrollStability ??= this.#beginScrollStability?.();
     this.#root.classList.remove("inkbook-active-preparing");
     this.onSceneReveal?.();
-    if (this.#preview !== undefined) this.#preview.hidden = true;
+    if (this.#preview !== undefined) {
+      this.#preview.hidden = true;
+    }
     this.#root.classList.add("inkbook-active-transitioning");
     if (this.#reducedMotion()) {
       this.#container.style.blockSize = activeBlockSize;
@@ -233,11 +246,16 @@ export class ActiveScenePreviewHandoff {
 
   public restorePreview(prepare = true): void {
     const preview = this.#preview;
-    if (preview === undefined) return;
-    if (preview.ownerDocument !== this.#root.ownerDocument)
+    if (preview === undefined) {
+      return;
+    }
+    if (preview.ownerDocument !== this.#root.ownerDocument) {
       this.#root.ownerDocument.adoptNode(preview);
+    }
     preview.hidden = false;
-    if (prepare) this.#refreshPreview?.();
+    if (prepare) {
+      this.#refreshPreview?.();
+    }
     if (!preview.isConnected && this.#previewParent !== null) {
       if (this.#previewNextSibling?.parentNode === this.#previewParent) {
         this.#previewParent.insertBefore(preview, this.#previewNextSibling);
@@ -245,10 +263,7 @@ export class ActiveScenePreviewHandoff {
         this.#previewParent.appendChild(preview);
       }
     }
-    if (
-      prepare &&
-      (this.#pendingPreviewSource !== undefined || this.#sourcePreparation !== undefined)
-    ) {
+    if (prepare && this.#source.pending) {
       void this.ensurePreviewReady().then(
         () => this.#refreshPreview?.(),
         () => undefined,
@@ -262,38 +277,13 @@ export class ActiveScenePreviewHandoff {
       !this.#initialRevealPending &&
       this.#root.classList.contains("inkbook-active-ready") &&
       this.#preview?.hidden === true
-    )
+    ) {
       this.onUnlockSettled?.();
-  }
-
-  public async ensurePreviewReady(): Promise<void> {
-    do {
-      await this.#prepareLatestSource();
-      await this.#ensurePreviewReady?.();
-    } while (this.#pendingPreviewSource !== undefined);
-  }
-
-  #prepareLatestSource(): Promise<void> {
-    if (this.#sourcePreparation !== undefined) return this.#sourcePreparation;
-    if (this.#pendingPreviewSource === undefined) return Promise.resolve();
-    const task = this.#drainPreviewSources().finally(() => {
-      if (this.#sourcePreparation === task) this.#sourcePreparation = undefined;
-    });
-    this.#sourcePreparation = task;
-    return task;
-  }
-
-  async #drainPreviewSources(): Promise<void> {
-    while (this.#pendingPreviewSource !== undefined) {
-      const source = this.#pendingPreviewSource;
-      this.#pendingPreviewSource = undefined;
-      try {
-        await this.#loadPreviewSource(source);
-      } catch (error) {
-        this.#pendingPreviewSource ??= source;
-        throw error;
-      }
     }
+  }
+
+  public ensurePreviewReady(): Promise<void> {
+    return this.#source.ensurePreviewReady();
   }
 
   public get reducedMotion(): boolean {
@@ -303,7 +293,9 @@ export class ActiveScenePreviewHandoff {
   public stopUnlockHeight(): string | undefined {
     this.#locking = true;
     this.#toolbarSpacing?.setOpen(false, this.#reducedMotion());
-    if (!this.#unlockHeight.active) return undefined;
+    if (!this.#unlockHeight.active) {
+      return undefined;
+    }
     const activeBlockSize = this.#container.style.getPropertyValue(
       ACTIVE_SCENE_BLOCK_SIZE_PROPERTY,
     );
@@ -314,10 +306,14 @@ export class ActiveScenePreviewHandoff {
   }
 
   public updateMotion(motion: MotionPreference): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#motion = motion;
     this.onReducedMotionChange?.(this.#reducedMotion());
-    if (this.#reducedMotion()) this.#finishReducedMotion();
+    if (this.#reducedMotion()) {
+      this.#finishReducedMotion();
+    }
   }
 
   public restoreActiveSpacing(): void {
@@ -326,23 +322,7 @@ export class ActiveScenePreviewHandoff {
   }
 
   public setPreviewSource(source: string): Promise<void> {
-    if (this.#disposed || this.#preview === undefined) return Promise.resolve();
-    this.#pendingPreviewSource = source;
-    return this.#preview.hidden ? Promise.resolve() : this.#prepareLatestSource();
-  }
-
-  #loadPreviewSource(source: string): Promise<void> {
-    const preview = this.#preview;
-    if (preview === undefined) return Promise.resolve();
-    if (this.#setPreviewSource !== undefined) {
-      return this.#setPreviewSource(source);
-    }
-    if (preview.tagName !== "IMG") return Promise.resolve();
-    const image = preview as HTMLImageElement;
-    image.src = source;
-    return typeof image.decode === "function"
-      ? image.decode().catch(() => undefined)
-      : Promise.resolve();
+    return this.#disposed ? Promise.resolve() : this.#source.setPreviewSource(source);
   }
 
   public setPreviewAspectRatio(aspectRatio: number): void {
@@ -354,7 +334,9 @@ export class ActiveScenePreviewHandoff {
     onComplete: () => void,
     finalizeLayout: () => void = () => undefined,
   ): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     finalizeLayout();
     this.#toolbarSpacing?.finish();
     this.restorePreview();
@@ -385,16 +367,24 @@ export class ActiveScenePreviewHandoff {
   }
 
   readonly #handleMotionChange = (): void => {
-    if (this.#disposed || this.#motion !== "system") return;
+    if (this.#disposed || this.#motion !== "system") {
+      return;
+    }
     const reduced = this.#reducedMotion();
     this.onReducedMotionChange?.(reduced);
-    if (reduced) this.#finishReducedMotion();
+    if (reduced) {
+      this.#finishReducedMotion();
+    }
   };
 
   #finishReducedMotion(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#toolbarSpacing?.finish();
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#unlockHeight.finishImmediately();
     const lockComplete = this.#onLockComplete;
@@ -415,7 +405,9 @@ export class ActiveScenePreviewHandoff {
         this.#scheduleUnlockTransition(this.#container.style.blockSize);
         return;
       }
-      if (!this.#locking) this.restoreActiveSpacing();
+      if (!this.#locking) {
+        this.restoreActiveSpacing();
+      }
       this.#complete();
     }
   }
@@ -429,12 +421,16 @@ export class ActiveScenePreviewHandoff {
   }
 
   #complete(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#unlockHeight.cancel();
     const preparing = this.#root.classList.contains("inkbook-active-preparing");
     this.#root.classList.remove("inkbook-active-preparing", "inkbook-active-transitioning");
     this.#root.classList.add("inkbook-active-ready");
-    if (preparing) this.onSceneReveal?.();
+    if (preparing) {
+      this.onSceneReveal?.();
+    }
     this.#container.style.removeProperty(ACTIVE_SCENE_BLOCK_SIZE_PROPERTY);
     this.#container.style.removeProperty(LOCKED_CONTAINER_BLOCK_SIZE_PROPERTY);
     if (this.#preview !== undefined) {
@@ -448,7 +444,9 @@ export class ActiveScenePreviewHandoff {
   }
 
   readonly #finishInitialReveal = (): void => {
-    if (!this.#initialRevealPending) return;
+    if (!this.#initialRevealPending) {
+      return;
+    }
     this.#initialRevealPending = false;
     this.#releaseTransitionStability();
     this.releaseHiddenPreview();

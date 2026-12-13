@@ -1,7 +1,7 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { ExecutorIdentity } from "../protocol";
 import { DocumentWorkerRuntime } from "./document-runtime";
+import type { ExecutorIdentity } from "../protocol";
 import { GestureAwareSliceScheduler } from "./slice-scheduler";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export interface ProductionRuntimeScheduling {
   readonly workScheduler: WorkScheduler;

@@ -1,11 +1,15 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { SelectionHandle } from "../../../editor/selection/public";
-import type { ActiveTextSession } from "./text-session";
+import {
+  TextHandleProjection,
+  isTextHandleContent,
+  textHandleDocument,
+} from "./text-handle-projection";
 import type { ActiveEditorHandleInteraction } from "./previews/handle-interaction";
+import type { ActiveEditorNavigation } from "./navigation/navigation";
 import type { ActiveEditorPointerController } from "./input/controller-pointer";
 import type { ActivePointerCaptureOwner } from "./input/pointer-capture";
-import type { ActiveEditorNavigation } from "./navigation/navigation";
-import { TextHandleProjection } from "./text-handle-projection";
+import type { ActiveTextSession } from "./text-session";
+import type { SelectionHandle } from "../../../editor/selection/public";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 interface GeometryPointer {
   readonly down: PointerEvent;
@@ -44,22 +48,33 @@ export class TextHandleInput {
   ) {}
 
   public pointerDown(event: PointerEvent): boolean {
-    if (this.#disposed || !this.options.session.active) return false;
-    if (this.#gesture) return true;
-    if (event.button !== 0 || (event.pointerType === "pen" && event.pressure === 0)) return false;
+    if (this.#disposed || !this.options.session.active) {
+      return false;
+    }
+    if (this.#gesture) {
+      return true;
+    }
+    if (event.button !== 0 || (event.pointerType === "pen" && event.pressure === 0)) {
+      return false;
+    }
+    const coordinates = this.options.coordinates?.();
+    const source = textHandleDocument(
+      event.target,
+      this.options.ownerWindow.document,
+      this.options.session.inputElement?.ownerDocument,
+      coordinates?.drawingDocument,
+    );
     const projection = new TextHandleProjection(
-      event,
+      source,
       this.options.ownerWindow,
       this.options.scheduler,
-      this.options.coordinates?.(),
+      coordinates,
     );
     const projectedDown = projection.event(event);
     const pointer = this.options.navigation.pageSample(
       this.options.navigation.screenPointer(projectedDown),
     );
-    const content = Boolean(
-      (event.target as Element | null)?.closest?.(".cm-content,.inkbook-text-table-controls-layer"),
-    );
+    const content = isTextHandleContent(event.target);
     const handle = this.options.handles.hitHandle(pointer, content);
     if (!handle || (handle.kind !== "scale" && handle.kind !== "rotate")) {
       projection.dispose();
@@ -85,8 +100,12 @@ export class TextHandleInput {
     };
     this.#gesture = gesture;
     void this.start(gesture).catch(() => {
-      if (this.#gesture !== gesture) return;
-      if (gesture.ready) this.options.pointer().cancelPointer(gesture.down.pointerId);
+      if (this.#gesture !== gesture) {
+        return;
+      }
+      if (gesture.ready) {
+        this.options.pointer().cancelPointer(gesture.down.pointerId);
+      }
       this.settled();
     });
     return true;
@@ -94,11 +113,15 @@ export class TextHandleInput {
 
   public settled(): void {
     const gesture = this.#gesture;
-    if (!gesture || gesture.settling) return;
+    if (!gesture || gesture.settling) {
+      return;
+    }
     gesture.settling = true;
     this.release(gesture);
     const finish = () => {
-      if (this.#gesture === gesture) this.#gesture = undefined;
+      if (this.#gesture === gesture) {
+        this.#gesture = undefined;
+      }
     };
     void this.options.session.resumeAfterGeometry().then(finish, finish);
   }
@@ -106,9 +129,13 @@ export class TextHandleInput {
   public dispose(): void {
     this.#disposed = true;
     const gesture = this.#gesture;
-    if (!gesture) return;
+    if (!gesture) {
+      return;
+    }
     this.#gesture = undefined;
-    if (gesture.ready) this.options.pointer().cancelPointer(gesture.down.pointerId);
+    if (gesture.ready) {
+      this.options.pointer().cancelPointer(gesture.down.pointerId);
+    }
     this.release(gesture);
   }
 
@@ -118,7 +145,9 @@ export class TextHandleInput {
       this.#gesture !== gesture ||
       this.#disposed
     ) {
-      if (this.#gesture === gesture) this.settled();
+      if (this.#gesture === gesture) {
+        this.settled();
+      }
       return;
     }
     if (gesture.terminal === "cancel") {
@@ -131,28 +160,38 @@ export class TextHandleInput {
       this.settled();
       return;
     }
-    if (gesture.latest)
+    if (gesture.latest) {
       this.options.pointer().handlePointerMove(gesture.projection.event(gesture.latest));
-    if (gesture.terminal === "up")
+    }
+    if (gesture.terminal === "up") {
       this.options
         .pointer()
         .handlePointerUp(gesture.projection.event(gesture.latest ?? gesture.down));
+    }
   }
 
   private readonly move = (event: PointerEvent) => {
     const gesture = this.owned(event);
-    if (!gesture || gesture.terminal) return;
+    if (!gesture || gesture.terminal) {
+      return;
+    }
     gesture.latest = event;
-    if (gesture.ready) this.options.pointer().handlePointerMove(gesture.projection.event(event));
+    if (gesture.ready) {
+      this.options.pointer().handlePointerMove(gesture.projection.event(event));
+    }
   };
   private readonly up = (event: PointerEvent) => this.finish(event, "up");
   private readonly cancel = (event: PointerEvent) => this.finish(event, "cancel");
   private readonly key = (event: KeyboardEvent) => {
     const gesture = this.#gesture;
-    if (!gesture) return;
+    if (!gesture) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    if (event.key === "Escape") this.finish(gesture.down, "cancel");
+    if (event.key === "Escape") {
+      this.finish(gesture.down, "cancel");
+    }
   };
   private readonly touch = (event: TouchEvent) => {
     if (this.#gesture) {
@@ -163,18 +202,26 @@ export class TextHandleInput {
 
   private finish(event: PointerEvent, terminal: "up" | "cancel"): void {
     const gesture = this.owned(event);
-    if (!gesture || gesture.terminal) return;
+    if (!gesture || gesture.terminal) {
+      return;
+    }
     gesture.latest = event;
     gesture.terminal = terminal;
-    if (!gesture.ready) return;
-    if (terminal === "up") this.options.pointer().handlePointerUp(gesture.projection.event(event));
-    else this.options.pointer().cancelPointer(event.pointerId);
+    if (!gesture.ready) {
+      return;
+    }
+    if (terminal === "up") {
+      this.options.pointer().handlePointerUp(gesture.projection.event(event));
+    } else {
+      this.options.pointer().cancelPointer(event.pointerId);
+    }
   }
 
   private owned(event: PointerEvent): GeometryPointer | undefined {
     const gesture = this.#gesture;
-    if (!gesture || gesture.settling || gesture.down.pointerId !== event.pointerId)
+    if (!gesture || gesture.settling || gesture.down.pointerId !== event.pointerId) {
       return undefined;
+    }
     event.preventDefault();
     event.stopPropagation();
     return gesture;
@@ -190,13 +237,21 @@ export class TextHandleInput {
       document,
       this.options.session.inputElement?.ownerDocument ?? document,
     ]);
-    for (const [name, listener] of entries) document.addEventListener(name, listener, true);
-    for (const owner of keyboardDocuments) owner.addEventListener("keydown", this.key, true);
+    for (const [name, listener] of entries) {
+      document.addEventListener(name, listener, true);
+    }
+    for (const owner of keyboardDocuments) {
+      owner.addEventListener("keydown", this.key, true);
+    }
     document.addEventListener("touchstart", this.touch, { capture: true, passive: false });
     document.addEventListener("touchmove", this.touch, { capture: true, passive: false });
     return () => {
-      for (const [name, listener] of entries) document.removeEventListener(name, listener, true);
-      for (const owner of keyboardDocuments) owner.removeEventListener("keydown", this.key, true);
+      for (const [name, listener] of entries) {
+        document.removeEventListener(name, listener, true);
+      }
+      for (const owner of keyboardDocuments) {
+        owner.removeEventListener("keydown", this.key, true);
+      }
       document.removeEventListener("touchstart", this.touch, true);
       document.removeEventListener("touchmove", this.touch, true);
     };

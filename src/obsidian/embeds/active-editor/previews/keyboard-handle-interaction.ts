@@ -1,16 +1,16 @@
 import { Localization, type Translator } from "../../../../domain/localization";
-import { rotatePointClockwise } from "../../../../domain/geometry/public";
-import type { PointV1 } from "../../../../domain/schema/public";
 import {
-  SelectionHandleSession,
-  selectionOverlayGeometry,
   type SelectionFrameSession,
   type SelectionHandle,
+  SelectionHandleSession,
+  selectionOverlayGeometry,
 } from "../../../../editor/selection/public";
 import type { ActiveEditorControllerOptions } from "../controller-types";
 import type { ActiveEditorHandleInteraction } from "./handle-interaction";
+import type { PointV1 } from "../../../../domain/schema/public";
 import type { PreparedElementHistory } from "../prepared-element-history";
 import { commitHandlePreview } from "./handle-preview-commit";
+import { rotatePointClockwise } from "../../../../domain/geometry/public";
 import { selectionHandleAction } from "./selection-handle-action";
 
 export interface KeyboardHandleOptions {
@@ -66,14 +66,20 @@ export class KeyboardHandleInteraction {
   }
 
   public step(index: number, delta: PointV1): void {
-    if (this.pending) return;
+    if (this.pending) {
+      return;
+    }
     this.#finish?.(false);
     const { controller, frames, handles, preparedHistory } = this.#options;
     const selected = handles.selectionGeometry();
-    if (selected.length === 0) return;
+    if (selected.length === 0) {
+      return;
+    }
     const frame = frames.current(selected);
     const handle = index < 0 ? undefined : this.choices()[index];
-    if (index >= 0 && handle === undefined) return;
+    if (index >= 0 && handle === undefined) {
+      return;
+    }
     const action =
       handle === undefined
         ? { kind: "move" as const }
@@ -101,14 +107,22 @@ export class KeyboardHandleInteraction {
     let completed = false;
     this.#session = session;
     const finish = (committed: boolean): void => {
-      if (completed) return;
+      if (completed) {
+        return;
+      }
       completed = true;
-      if (this.#session === session) this.#session = undefined;
-      if (this.#finish === finish) this.#finish = undefined;
+      if (this.#session === session) {
+        this.#session = undefined;
+      }
+      if (this.#finish === finish) {
+        this.#finish = undefined;
+      }
       controller.selectionMoveLayout.finish(committed);
       handles.renderSelection();
       this.#options.settled(committed);
-      for (const listener of this.#settled) listener(committed);
+      for (const listener of this.#settled) {
+        listener(committed);
+      }
     };
     this.#finish = finish;
     controller.selectionMoveLayout.begin();
@@ -129,13 +143,17 @@ export class KeyboardHandleInteraction {
           previewMaximumBottom: undefined,
         },
         () => {
-          if (this.#session === session) this.#session = undefined;
+          if (this.#session === session) {
+            this.#session = undefined;
+          }
         },
       );
     } catch {
       session.cancel();
     } finally {
-      if (!deferred) finish(false);
+      if (!deferred) {
+        finish(false);
+      }
     }
   }
 }
@@ -144,8 +162,7 @@ export function keyboardHandleName(
   handle: SelectionHandle | undefined,
   t: Translator = new Localization().t,
 ): string {
-  if (handle === undefined) return t("canvas.move");
-  switch (handle.kind) {
+  switch (handle?.kind) {
     case "scale":
       return t("canvas.resize", { position: t(`canvas.position_${handle.position}`) });
     case "rotate":
@@ -162,5 +179,8 @@ export function keyboardHandleName(
       return t("canvas.table_header");
     case "table-column":
       return t("canvas.table_separator", { index: handle.separatorIndex + 1 });
+    case undefined:
+    default:
+      return t("canvas.move");
   }
 }

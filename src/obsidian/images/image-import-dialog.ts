@@ -1,23 +1,24 @@
-import type { ImageResourceV3 } from "../../domain/schema/public";
-import { imageImportResolution } from "../../domain/images/image-import-resolution";
-import { ImageImportPreparations, type PreparedImportImage } from "./image-import-preparations";
-import { setIcon } from "obsidian";
-import { ImageImportStaging } from "./image-import-staging";
-import { ImageImportSpinner } from "./image-import-spinner";
-import { ImageImportPages } from "./image-import-pages";
-import { ImageImportReviewLayout } from "./image-import-review-layout";
-import { imageImportErrorMessage } from "./image-import-error";
 import { ImageDialog, type ImageImportDialogOptions } from "./image-dialog";
-import { ImagePlacementPreview } from "./image-placement-preview";
-import { readImageSource } from "./image-import";
-import { openPdfImageSource, type PdfImageSource } from "./pdf-image-source";
+import { ImageImportPreparations, type PreparedImportImage } from "./image-import-preparations";
 import {
   ImageImportResolutionControl,
   imageResolutionDescription,
 } from "./image-import-resolution-control";
+import { type PdfImageSource, openPdfImageSource } from "./pdf-image-source";
+import { ImageImportPages } from "./image-import-pages";
+import { ImageImportReviewLayout } from "./image-import-review-layout";
+import { ImageImportSourceControl } from "./image-import-source-control";
+import { ImageImportStaging } from "./image-import-staging";
+import { ImagePlacementPreview } from "./image-placement-preview";
+import type { ImageResourceV3 } from "../../domain/schema/public";
+import { imageImportErrorMessage } from "./image-import-error";
+import { imageImportResolution } from "../../domain/images/image-import-resolution";
+import { readImageSource } from "./image-import";
 
 export function openImageImportDialog(options: ImageImportDialogOptions): Promise<void> {
-  if (options.signal?.aborted === true) return Promise.resolve();
+  if (options.signal?.aborted === true) {
+    return Promise.resolve();
+  }
   return new Promise((resolve) => new ImageImportDialog(options, resolve).open());
 }
 
@@ -31,17 +32,10 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
   #busy = false;
   #refreshing = false;
   #generation = 0;
-  #input!: HTMLInputElement;
-  #choose!: HTMLButtonElement;
   #body!: HTMLElement;
-  #fileName!: HTMLElement;
-  #fileHint!: HTMLElement;
-  #fileIcon!: HTMLElement;
-  #spinner: ImageImportSpinner | undefined;
-  #replace!: HTMLElement;
+  #source!: ImageImportSourceControl;
   #review!: ImageImportReviewLayout;
   #previewHint!: HTMLElement;
-  #sourceDescription = "";
   #insert!: HTMLButtonElement;
   #placementPreview!: ImagePlacementPreview;
   #status!: HTMLElement;
@@ -63,7 +57,15 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.modalEl.classList.add("inkbook-image-import-surface");
     this.contentEl.classList.add("inkbook-image-import-content");
     this.#body = this.contentEl.createDiv({ cls: "inkbook-image-import-body" });
-    this.#buildSource();
+    this.#source = new ImageImportSourceControl(
+      this.contentEl,
+      this.#body,
+      this.options,
+      this.listen.bind(this),
+      (file) => {
+        void this.#select(file);
+      },
+    );
     this.#error = this.#body.createEl("p", {
       cls: "inkbook-image-import-error inkbook-settings-control-error",
     });
@@ -97,45 +99,6 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#insert.disabled = true;
   }
 
-  #buildSource(): void {
-    const { t } = this.options.localization;
-    this.#input = this.contentEl.createEl("input", { type: "file" });
-    this.#input.accept =
-      ".png,.jpg,.jpeg,.webp,.pdf,image/png,image/jpeg,image/webp,application/pdf";
-    this.#input.hidden = true;
-    this.#input.setAttribute("aria-label", t("images.choose"));
-    this.listen(this.#input, "change", () => {
-      const file = this.#input.files?.[0];
-      this.#input.value = "";
-      if (file !== undefined) void this.#select(file);
-    });
-    this.#choose = this.action(this.#body, "", () => {
-      if (!this.#refreshing) this.#input.click();
-    });
-    this.#choose.classList.add("inkbook-image-import-source");
-    this.#fileIcon = this.#choose.createSpan({
-      cls: "inkbook-image-import-source-icon",
-      attr: { "aria-hidden": "true" },
-    });
-    setIcon(this.#fileIcon, "image-plus");
-    this.#spinner = new ImageImportSpinner(this.#fileIcon, this.options);
-    const copy = this.#choose.createSpan({ cls: "inkbook-image-import-source-copy" });
-    this.#fileName = copy.createSpan({
-      cls: "inkbook-image-import-source-name",
-      text: t("images.choose"),
-    });
-    this.#fileHint = copy.createSpan({
-      cls: "inkbook-image-import-source-hint",
-      text: t("images.formats"),
-    });
-    this.#sourceDescription = t("images.formats");
-    this.#replace = this.#choose.createSpan({
-      cls: "inkbook-image-import-replace",
-      text: t("images.change"),
-    });
-    this.#replace.hidden = true;
-  }
-
   #buildPdfFields(): void {
     this.#pdfPages = new ImageImportPages(this.#review.pageRange, this.#review.previews, {
       localization: this.options.localization,
@@ -150,7 +113,9 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
       mutate: (update) => update(),
       changed: (page) => {
         this.#updateInsert();
-        if (page !== undefined) void this.#refreshPreview();
+        if (page !== undefined) {
+          void this.#refreshPreview();
+        }
       },
     });
     this.#review.figure.insertBefore(this.#pdfPages.navigation, this.#caption);
@@ -168,7 +133,9 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
   }
 
   async #select(file: File): Promise<void> {
-    if (this.#busy || this.#refreshing || this.abort.signal.aborted) return;
+    if (this.#busy || this.#refreshing || this.abort.signal.aborted) {
+      return;
+    }
     this.#setBusy(true);
     this.#prepared.clear();
     this.#preview = undefined;
@@ -180,9 +147,7 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#resolution.element.hidden = true;
     this.#resizeWarning.hidden = true;
     this.#resizeWarningText.textContent = "";
-    this.#sourceDescription = this.options.localization.t("images.formats");
-    this.#fileName.textContent = file.name;
-    this.#fileName.title = file.name;
+    this.#source.select(file);
     const generation = ++this.#generation;
     try {
       await this.#pdf?.dispose();
@@ -192,16 +157,22 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         this.#pdf = await openPdfImageSource(bytes, this.abort.signal);
         this.#pdfPages.setSource(this.#pdf.pageCount);
         this.#pdfPages.setThumbnailSource(this.#pdf);
-      } else this.#rasterBytes = bytes;
+      } else {
+        this.#rasterBytes = bytes;
+      }
       this.#previewPage = 1;
       this.#previewQuality = this.#quality.value;
       const prepared = await this.#prepare(1);
-      if (this.abort.signal.aborted) return;
+      if (this.abort.signal.aborted) {
+        return;
+      }
       this.#showPreview(prepared);
     } catch (error) {
       this.#showError(error);
     } finally {
-      if (generation === this.#generation) this.#setBusy(false);
+      if (generation === this.#generation) {
+        this.#setBusy(false);
+      }
     }
   }
 
@@ -225,21 +196,28 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
   }
 
   async #refreshPreview(): Promise<void> {
-    if (this.#busy || this.#refreshing || !this.#needsPreview()) return;
+    if (this.#busy || this.#refreshing || !this.#needsPreview()) {
+      return;
+    }
     this.#setRefreshing(true);
     try {
       // Keep one foreground render in flight and publish only the latest requested view.
       while (this.#needsPreview()) {
-        const page = this.#pdfPages.page;
+        const { page } = this.#pdfPages;
         const quality = this.#quality.value;
         try {
+          // oxlint-disable-next-line no-await-in-loop -- The next request depends on changes made during this render.
           const prepared = await this.#prepare(page);
-          if (!this.#matchesPreviewRequest(page, quality)) continue;
+          if (!this.#matchesPreviewRequest(page, quality)) {
+            continue;
+          }
           this.#previewPage = page;
           this.#previewQuality = quality;
           this.#showPreview(prepared);
         } catch (error) {
-          if (!this.#matchesPreviewRequest(page, quality)) continue;
+          if (!this.#matchesPreviewRequest(page, quality)) {
+            continue;
+          }
           this.#preview = undefined;
           this.#showError(error);
           break;
@@ -270,27 +248,30 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
   }
 
   #setRefreshing(refreshing: boolean): void {
-    if (this.abort.signal.aborted) return;
+    if (this.abort.signal.aborted) {
+      return;
+    }
     this.#refreshing = refreshing;
     this.#pdfPages.setPreviewPreparing(refreshing);
     this.#review.figure.setAttribute("aria-busy", String(refreshing));
-    if (refreshing) this.#choose.setAttribute("aria-disabled", "true");
-    else this.#choose.removeAttribute("aria-disabled");
-    if (refreshing) this.#error.textContent = "";
+    this.#source.setPreviewPreparing(refreshing);
+    if (refreshing) {
+      this.#error.textContent = "";
+    }
     this.#status.textContent = refreshing ? this.options.localization.t("images.preparing") : "";
     this.#updateInsert();
   }
 
   #showPreview({ resource, resizedFrom, resolution }: PreparedImportImage): void {
-    if (this.abort.signal.aborted) return;
+    if (this.abort.signal.aborted) {
+      return;
+    }
     this.#preview = resource;
-    this.#review.setReview(
-      this.#pdf === undefined
-        ? "standard"
-        : this.#pdf.pageCount === 1
-          ? "single-page"
-          : "pdf-pages",
-    );
+    if (this.#pdf === undefined) {
+      this.#review.setReview("standard");
+    } else {
+      this.#review.setReview(this.#pdf.pageCount === 1 ? "single-page" : "pdf-pages");
+    }
     this.#resolution.show(this.#pdf !== undefined);
     const { details, dpi, warning } = imageResolutionDescription(
       this.options.localization.t,
@@ -302,8 +283,7 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#details.textContent = details;
     this.#dpi.textContent = dpi;
     this.#dpi.hidden = dpi === "";
-    this.#choose.dataset.selected = "true";
-    this.#replace.hidden = false;
+    this.#source.markSelected();
     this.#placementPreview.show(
       resource,
       this.#pdf === undefined ? "image" : "pdf",
@@ -313,32 +293,41 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#review.figure.hidden = false;
     this.#placement.hidden = false;
     this.#previewHint.hidden = this.#pdf?.pageCount !== 1;
-    this.#sourceDescription =
-      this.#pdf === undefined
-        ? resource.mimeType === "image/png"
-          ? "PNG"
-          : resource.mimeType === "image/webp"
-            ? "WebP"
-            : "JPEG"
-        : this.options.localization.t(
-            this.#pdf.pageCount === 1 ? "images.singlePage" : "images.pageCount",
-            { count: this.#pdf.pageCount },
-          );
-    this.#fileHint.textContent = this.#sourceDescription;
+    if (this.#pdf === undefined) {
+      this.#source.describe(rasterFormat(resource.mimeType));
+    } else {
+      const { pageCount } = this.#pdf;
+      this.#source.describe(
+        this.options.localization.t(pageCount === 1 ? "images.singlePage" : "images.pageCount", {
+          count: pageCount,
+        }),
+      );
+    }
   }
 
   async #commit(): Promise<void> {
-    if (this.#busy || this.#refreshing || this.#preview === undefined || this.abort.signal.aborted)
+    if (
+      this.#busy ||
+      this.#refreshing ||
+      this.#preview === undefined ||
+      this.abort.signal.aborted
+    ) {
       return;
-    if (this.#pdf !== undefined && !this.#pdfPages.valid) return;
+    }
+    if (this.#pdf !== undefined && !this.#pdfPages.valid) {
+      return;
+    }
     const restoreFocus = this.#insert.ownerDocument.activeElement === this.#insert;
     this.#setBusy(true);
     try {
       const staging = new ImageImportStaging(
         this.#pdf === undefined ? undefined : this.options.retainedResources,
       );
-      if (this.#pdf === undefined) staging.add(this.#preview);
-      else await this.#stagePdfPages(staging, this.#preview);
+      if (this.#pdf === undefined) {
+        staging.add(this.#preview);
+      } else {
+        await this.#stagePdfPages(staging, this.#preview);
+      }
       this.abort.signal.throwIfAborted();
       const status = await this.options.submit(
         {
@@ -348,11 +337,13 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         },
         this.abort.signal,
       );
-      if (status === "committed") this.close();
-      else if (!this.abort.signal.aborted)
+      if (status === "committed") {
+        this.close();
+      } else if (!this.abort.signal.aborted) {
         this.#error.textContent = this.options.localization.t(
           status === "capacity" ? "images.failureCapacity" : "images.failureUnavailable",
         );
+      }
     } catch (error) {
       this.#showError(error);
     } finally {
@@ -361,8 +352,9 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         restoreFocus &&
         !this.abort.signal.aborted &&
         this.#insert.ownerDocument.activeElement === this.#insert.ownerDocument.body
-      )
+      ) {
         this.#insert.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -375,11 +367,12 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         index: index + 1,
         total: pages.length,
       });
-      this.#fileHint.textContent = this.#status.textContent;
-      const resource =
-        page === this.#previewPage && this.#quality.value === this.#previewQuality
-          ? preview
-          : (await this.#prepare(page, true)).resource;
+      this.#source.showHint(this.#status.textContent);
+      let resource = preview;
+      if (page !== this.#previewPage || this.#quality.value !== this.#previewQuality) {
+        // oxlint-disable-next-line no-await-in-loop -- The PDF rasterizer permits one page at a time.
+        ({ resource } = await this.#prepare(page, true));
+      }
       this.abort.signal.throwIfAborted();
       staging.add(resource);
     }
@@ -393,55 +386,55 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         this.#resizeWarningText.textContent = "";
         this.#review.figure.hidden = this.#pdf === undefined;
         this.#caption.hidden = true;
-        if (this.#pdf !== undefined || this.#rasterBytes !== undefined)
+        if (this.#pdf !== undefined || this.#rasterBytes !== undefined) {
           this.#resolution.show(this.#pdf !== undefined);
+        }
         this.#placement.hidden = true;
-        this.#choose.dataset.selected = "true";
-        this.#replace.hidden = false;
+        this.#source.markSelected();
       }
       this.#error.textContent = this.options.localization.t(imageImportErrorMessage(error));
     }
   }
 
   #setBusy(busy: boolean): void {
-    if (this.abort.signal.aborted) return;
+    if (this.abort.signal.aborted) {
+      return;
+    }
     this.#busy = busy;
     this.#body.setAttribute("aria-busy", String(busy));
     this.#body.dataset.preparing = String(busy);
-    this.#choose.dataset.busy = String(busy);
-    this.#fileName.hidden = busy;
-    this.#replace.hidden = busy || this.#choose.dataset.selected !== "true";
-    setIcon(
-      this.#fileIcon,
-      busy
-        ? "loader-circle"
-        : this.#pdf !== undefined
-          ? "file-text"
-          : this.#preview !== undefined
-            ? "file-image"
-            : "image-plus",
-    );
-    this.#spinner?.setActive(busy);
-    this.#choose.disabled = busy;
+    if (this.#pdf !== undefined) {
+      this.#source.setBusy(busy, "pdf");
+    } else {
+      this.#source.setBusy(busy, this.#preview === undefined ? "empty" : "image");
+    }
     this.#updateInsert();
     this.#pdfPages.setBusy(busy);
-    for (const input of [this.#quality, this.#pageWidth]) input.disabled = busy;
+    for (const input of [this.#quality, this.#pageWidth]) {
+      input.disabled = busy;
+    }
     this.#status.textContent = busy ? this.options.localization.t("images.preparing") : "";
-    this.#fileHint.textContent = busy ? this.#status.textContent : this.#sourceDescription;
-    if (busy) this.#error.textContent = "";
+    this.#source.showHint(busy ? this.#status.textContent : undefined);
+    if (busy) {
+      this.#error.textContent = "";
+    }
   }
 
   #updateInsert(): void {
     const { t } = this.options.localization;
     const pages = this.#pdfPages.selection;
-    this.#insert.textContent =
-      this.#pdf === undefined
-        ? t("images.insert")
-        : pages === undefined
-          ? t("images.insertSelectedPages")
-          : t(pages.length === 1 ? "images.insertPage" : "images.insertPages", {
-              count: pages.length,
-            });
+    if (this.#pdf === undefined) {
+      this.#insert.textContent = t("images.insert");
+    } else if (pages === undefined) {
+      this.#insert.textContent = t("images.insertSelectedPages");
+    } else {
+      this.#insert.textContent = t(
+        pages.length === 1 ? "images.insertPage" : "images.insertPages",
+        {
+          count: pages.length,
+        },
+      );
+    }
     this.#insert.disabled =
       this.#busy ||
       this.#refreshing ||
@@ -455,7 +448,7 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
 
   protected override onClosing(): void {
     this.#prepared.clear();
-    this.#spinner?.dispose();
+    this.#source?.dispose();
     super.onClosing();
     void this.#pdf?.dispose().catch(() => undefined);
     this.#pdf = undefined;
@@ -463,8 +456,7 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
 
   public override onClose(): void {
     this.#prepared.clear();
-    this.#spinner?.dispose();
-    this.#spinner = undefined;
+    this.#source?.dispose();
     this.#placementPreview?.dispose();
     void this.#pdf?.dispose().catch(() => undefined);
     this.#pdf = undefined;
@@ -472,4 +464,11 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#preview = undefined;
     super.onClose();
   }
+}
+
+function rasterFormat(mimeType: ImageResourceV3["mimeType"]): string {
+  if (mimeType === "image/png") {
+    return "PNG";
+  }
+  return mimeType === "image/webp" ? "WebP" : "JPEG";
 }

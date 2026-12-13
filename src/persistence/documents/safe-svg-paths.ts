@@ -1,14 +1,14 @@
 import {
-  validateDashArray,
-  validatePathDataSteps,
-  type PathValidationStepOptions,
-} from "./path-data-validator";
-import {
   DOCUMENT_PALETTE,
   DOCUMENT_THEME_FALLBACK,
   THEME_CLASSES,
   type ThemeClass,
 } from "./svg-theme";
+import {
+  type PathValidationStepOptions,
+  validateDashArray,
+  validatePathDataSteps,
+} from "./path-data-validator";
 import { parseCanonicalSvgDecimal, parseCanonicalSvgOpacity } from "./svg-number";
 import { isSafeSvgPathTransform } from "./safe-svg-transform";
 const RGBA = /^#[0-9A-F]{8}$/u;
@@ -59,7 +59,9 @@ export function* validatePathAttributesSteps(
     return null;
   }
   const transform = attributes.get("transform");
-  if (transform !== undefined && (version < 2 || !isSafeSvgPathTransform(transform))) return null;
+  if (transform !== undefined && (version < 2 || !isSafeSvgPathTransform(transform))) {
+    return null;
+  }
   const pathData = attributes.get("d");
   const pathResult =
     pathData === undefined
@@ -71,7 +73,9 @@ export function* validatePathAttributesSteps(
   if (pathResult === null) {
     return null;
   }
-  if (!validateClass(attributes)) return null;
+  if (!validateClass(attributes)) {
+    return null;
+  }
   if (
     !optionalMember(attributes.get("fill-rule"), ["nonzero", "evenodd"]) ||
     !optionalMember(attributes.get("stroke-linecap"), ["butt", "round", "square"]) ||
@@ -86,18 +90,18 @@ export function* validatePathAttributesSteps(
 
 function validateClass(attributes: ReadonlyMap<string, string>): boolean {
   const className = attributes.get("class");
-  return (
-    className === undefined ||
-    (THEME_CLASSES.some((entry) => entry === className) &&
-      validateThemeFallback(attributes, className as ThemeClass))
-  );
+  if (className === undefined) {
+    return true;
+  }
+  const themeClass = THEME_CLASSES.find((entry) => entry === className);
+  return themeClass !== undefined && validateThemeFallback(attributes, themeClass);
 }
 
 function validateThemeFallback(
   attributes: ReadonlyMap<string, string>,
   className: ThemeClass,
 ): boolean {
-  const text = DOCUMENT_PALETTE.light.text;
+  const { text } = DOCUMENT_PALETTE.light;
   switch (className) {
     case "inkbook-theme-page":
       return attributes.get("fill") === DOCUMENT_PALETTE.light.page;
@@ -109,5 +113,7 @@ function validateThemeFallback(
       return attributes.get("fill") === text;
     case "inkbook-theme-stroke-fill":
       return attributes.get("stroke") === text && attributes.get("fill") === text;
+    default:
+      return false;
   }
 }

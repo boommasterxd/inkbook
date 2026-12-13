@@ -16,11 +16,15 @@ it("scales a cropped image around its fixed corner without changing its source p
   });
   const preview = handle.update({ x: 500, y: 370 });
   const commit = handle.prepareCommit();
-  if (commit.status !== "ready") throw new Error(`Image scale was not ready: ${commit.status}`);
+  if (commit.status !== "ready") {
+    throw new Error(`Image scale was not ready: ${commit.status}`);
+  }
   expect(preview.exactElements).toEqual(commit.replacements);
   expect(commit.replacements).toHaveLength(1);
-  const scaled = commit.replacements[0];
-  if (scaled?.kind !== "image") throw new Error("Expected a scaled image.");
+  const [scaled] = commit.replacements;
+  if (scaled?.kind !== "image") {
+    throw new Error("Expected a scaled image.");
+  }
   expect(scaled).toMatchObject({
     id: image.id,
     ...anchor,

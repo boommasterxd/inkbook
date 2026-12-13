@@ -6,7 +6,9 @@ export function lockedSelectionOutline(
   bounds: SpatialBounds | undefined,
   project: (point: PointV1) => PointV1,
 ): string | null {
-  if (bounds === undefined) return null;
+  if (bounds === undefined) {
+    return null;
+  }
   const top = project({ x: bounds.minX, y: bounds.minY });
   const bottom = project({ x: bounds.maxX, y: bounds.maxY });
   const left = String(top.x);

@@ -1,5 +1,5 @@
-import type { PointV1 } from "../../../domain/schema/public";
 import { mayCoverPoint, mayProjectVertex, visitBoundaryCandidates } from "./lasso-boundary-ranges";
+import type { PointV1 } from "../../../domain/schema/public";
 
 const EPSILON = 1e-9;
 
@@ -12,16 +12,26 @@ export function* hasInteriorLassoBoundary(
   let checked = 0;
   for (const [start, end] of lassoEdges(outer)) {
     checked += 1;
-    if (checked % 32 === 0) yield;
+    if (checked % 32 === 0) {
+      yield;
+    }
     const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
-    if (!strictlyInside(middle, inner, contains)) continue;
+    if (!strictlyInside(middle, inner, contains)) {
+      continue;
+    }
     const times = yield* overlapTimes(start, end, outer);
     for (let step = 1; step < times.length; step += 1) {
-      if (times[step]! - times[step - 1]! <= EPSILON) continue;
+      if (times[step]! - times[step - 1]! <= EPSILON) {
+        continue;
+      }
       const t = (times[step]! + times[step - 1]!) / 2;
       const point = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t };
-      if (!strictlyInside(point, inner, contains)) continue;
-      if ((yield* edgeMultiplicity(point, start, end, outer)) % 2 === 1) return true;
+      if (!strictlyInside(point, inner, contains)) {
+        continue;
+      }
+      if ((yield* edgeMultiplicity(point, start, end, outer)) % 2 === 1) {
+        return true;
+      }
     }
   }
   return false;
@@ -35,18 +45,27 @@ export function* hasOddLassoBoundary(
   let checked = 0;
   for (const [start, end] of lassoEdges(outer)) {
     checked += 1;
-    if (checked % 16 === 0) yield 16;
-    if (!near(start, end)) continue;
+    if (checked % 16 === 0) {
+      yield 16;
+    }
+    if (!near(start, end)) {
+      continue;
+    }
     const times = yield* overlapTimes(start, end, outer);
     for (let part = 1; part < times.length; part += 1) {
       const from = times[part - 1]!;
       const to = times[part]!;
-      if (to - from <= EPSILON) continue;
+      if (to - from <= EPSILON) {
+        continue;
+      }
       const first = interpolate(start, end, from);
       const last = interpolate(start, end, to);
-      if (!near(first, last)) continue;
-      if ((yield* edgeMultiplicity(interpolate(first, last, 0.5), start, end, outer)) % 2 === 1)
+      if (!near(first, last)) {
+        continue;
+      }
+      if ((yield* edgeMultiplicity(interpolate(first, last, 0.5), start, end, outer)) % 2 === 1) {
         return true;
+      }
     }
   }
   return false;
@@ -56,7 +75,9 @@ function* lassoEdges(outer: readonly PointV1[]): Generator<readonly [PointV1, Po
   for (let index = 0; index < outer.length; index += 1) {
     const start = outer[index]!;
     const end = outer[(index + 1) % outer.length]!;
-    if (start.x !== end.x || start.y !== end.y) yield [start, end];
+    if (start.x !== end.x || start.y !== end.y) {
+      yield [start, end];
+    }
   }
 }
 
@@ -77,11 +98,14 @@ function* overlapTimes(
       const point = outer[vertex]!;
       if (onLine(point, start, end)) {
         const time = projectedTime(point, start, end);
-        if (time > 0 && time < 1) times.push(time);
+        if (time > 0 && time < 1) {
+          times.push(time);
+        }
       }
     },
   );
-  return times.sort((left, right) => left - right);
+  times.sort((left, right) => left - right);
+  return times;
 }
 
 function* edgeMultiplicity(
@@ -98,8 +122,9 @@ function* edgeMultiplicity(
       const first = outer[edge]!;
       const last = outer[(edge + 1) % outer.length]!;
       const time = projectedTime(point, first, last);
-      if (onLine(first, start, end) && onLine(last, start, end) && time > 0 && time < 1)
+      if (onLine(first, start, end) && onLine(last, start, end) && time > 0 && time < 1) {
         multiplicity += 1;
+      }
     },
   );
   return multiplicity;
@@ -110,7 +135,9 @@ function strictlyInside(
   polygon: readonly PointV1[],
   contains: (point: PointV1, polygon: readonly PointV1[]) => boolean,
 ): boolean {
-  if (!contains(point, polygon)) return false;
+  if (!contains(point, polygon)) {
+    return false;
+  }
   return !polygon.some((start, index) => {
     const end = polygon[(index + 1) % polygon.length]!;
     const time = projectedTime(point, start, end);

@@ -1,7 +1,7 @@
 import {
+  type EmbeddedSourceWindow,
   decodeEmbeddedSource,
   isEmbeddedSourceWindow,
-  type EmbeddedSourceWindow,
 } from "../../persistence/worker/runtime/embedded-source";
 
 export interface EmbeddedModuleWindow extends EmbeddedSourceWindow {
@@ -62,10 +62,14 @@ export class EmbeddedModuleLoader<Module> {
     return {
       module: record.promise,
       release: () => {
-        if (released) return;
+        if (released) {
+          return;
+        }
         released = true;
         record.consumers -= 1;
-        if (record.consumers !== 0 || !record.pending()) return;
+        if (record.consumers !== 0 || !record.pending()) {
+          return;
+        }
         this.#modules.delete(browserWindow);
         record.cancel();
       },
@@ -76,7 +80,7 @@ export class EmbeddedModuleLoader<Module> {
     let objectUrl: string | undefined;
     let settled = false;
     let resolveLoad = (_module: Module): void => undefined;
-    let rejectLoad = (_error: unknown): void => undefined;
+    let rejectLoad: ((error: unknown) => void) | undefined;
     const promise = new Promise<Module>((resolve, reject) => {
       resolveLoad = resolve;
       rejectLoad = reject;
@@ -103,18 +107,27 @@ export class EmbeddedModuleLoader<Module> {
       (error: unknown) => finish(undefined, error),
     );
     void promise.catch(() => {
-      if (this.#modules.get(owningWindow) === record) this.#modules.delete(owningWindow);
+      if (this.#modules.get(owningWindow) === record) {
+        this.#modules.delete(owningWindow);
+      }
     });
     return record;
 
     function finish(module?: Module, error?: unknown): void {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       owningWindow.clearTimeout(timer);
       timer = 0;
-      if (objectUrl !== undefined) owningWindow.URL.revokeObjectURL(objectUrl);
-      if (module !== undefined) resolveLoad(module);
-      else rejectLoad(error);
+      if (objectUrl !== undefined) {
+        owningWindow.URL.revokeObjectURL(objectUrl);
+      }
+      if (module !== undefined) {
+        resolveLoad(module);
+      } else {
+        rejectLoad?.(error);
+      }
     }
   }
 
@@ -124,7 +137,9 @@ export class EmbeddedModuleLoader<Module> {
     ownObjectUrl: (url: string) => void,
   ): Promise<Module> {
     const source = await decodeEmbeddedSource(this.#options.source, owningWindow);
-    if (!pending()) throw new Error(`The ${this.#options.label} module load is no longer active.`);
+    if (!pending()) {
+      throw new Error(`The ${this.#options.label} module load is no longer active.`);
+    }
     const blob = new owningWindow.Blob([source], { type: "text/javascript" });
     const createdUrl = owningWindow.URL.createObjectURL(blob);
     ownObjectUrl(createdUrl);
@@ -160,10 +175,13 @@ function isEmbeddedModuleWindow(value: unknown): value is EmbeddedModuleWindow {
     typeof value.clearTimeout !== "function" ||
     !("setTimeout" in value) ||
     typeof value.setTimeout !== "function"
-  )
+  ) {
     return false;
+  }
   const url: unknown = value.URL;
-  if (url === null || (typeof url !== "object" && typeof url !== "function")) return false;
+  if (url === null || (typeof url !== "object" && typeof url !== "function")) {
+    return false;
+  }
   return (
     "createObjectURL" in url &&
     typeof url.createObjectURL === "function" &&

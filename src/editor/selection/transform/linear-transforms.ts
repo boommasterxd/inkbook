@@ -1,18 +1,18 @@
-import {
-  assertFinitePoint,
-  canonicalPoint,
-  linearPivot,
-  rotatePointClockwise,
-} from "../../../domain/geometry/public";
 import type {
   EndpointConnectionV1,
   InkElementV1,
   LinearElementV1,
   PointV1,
 } from "../../../domain/schema/public";
+import {
+  assertFinitePoint,
+  canonicalPoint,
+  linearPivot,
+  rotatePointClockwise,
+} from "../../../domain/geometry/public";
 
-import { normalizeLinearBend } from "./linear-bend";
 import { isLinearElement } from "./linear-elements";
+import { normalizeLinearBend } from "./linear-bend";
 
 export interface LinearEndpointEditOptions {
   readonly connection?: EndpointConnectionV1 | null;
@@ -48,8 +48,10 @@ export function editLinearEndpoint(
   endpoint: "start" | "end",
   point: PointV1,
   options: LinearEndpointEditOptions = {},
-): InkElementV1 {
-  if (!isLinearElement(element)) throw new TypeError("Endpoint editing requires a linear element.");
+): LinearElementV1 {
+  if (!isLinearElement(element)) {
+    throw new TypeError("Endpoint editing requires a linear element.");
+  }
   assertFinitePoint(point);
   const canonicalEndpoint = canonicalPoint(point);
   const start = endpoint === "start" ? canonicalEndpoint : element.start;
@@ -62,7 +64,9 @@ export function editLinearEndpoint(
     bend,
     pivot: linearPivot(start, end, bend),
   };
-  if (element.kind === "straight-highlighter") return replacement;
+  if (element.kind === "straight-highlighter") {
+    return replacement;
+  }
   return {
     ...replacement,
     [endpoint === "start" ? "startConnection" : "endConnection"]: options.connection ?? null,
@@ -89,7 +93,7 @@ export function editLinearEndpointFromWorld(
     rotation: 0,
     start: worldStart,
   };
-  return editLinearEndpoint(worldElement, endpoint, point, options) as LinearElementV1;
+  return editLinearEndpoint(worldElement, endpoint, point, options);
 }
 
 function normalizeEditedBend(
@@ -107,6 +111,8 @@ function connectionAt(
   element: LinearElementV1,
   endpoint: "start" | "end",
 ): EndpointConnectionV1 | null {
-  if (element.kind === "straight-highlighter") return null;
+  if (element.kind === "straight-highlighter") {
+    return null;
+  }
   return endpoint === "start" ? element.startConnection : element.endConnection;
 }

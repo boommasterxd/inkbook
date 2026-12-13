@@ -1,11 +1,11 @@
 import { type ChangeDesc, ChangeSet, type Range, RangeSet, RangeValue } from "@codemirror/state";
-import type { TextRangeStyleV2 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import {
   applyTextEditsSteps,
   applyTextStyleRangeSteps,
 } from "../../../domain/text/text-source-edits";
+import type { TextRangeStyleV2 } from "../../../domain/schema/public";
 import type { TextSourceState } from "../../../domain/text/text-types";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { runTextEditorWork } from "./text-editor-work";
 
 class TypingStyle extends RangeValue {
@@ -63,7 +63,9 @@ export class TextSourceController {
   /** Rebase authoritative source offsets without rewriting the normalized native document. */
   public normalizeLineEndings(source: string): void {
     const changes = sourceLineEndingChanges(source);
-    if (changes.length) this.record(ChangeSet.of(changes, source.length), {}, false);
+    if (changes.length) {
+      this.record(ChangeSet.of(changes, source.length), {}, false);
+    }
   }
 
   public adoptNormalized(state: TextSourceState, normalization: ChangeDesc | undefined): void {
@@ -78,20 +80,28 @@ export class TextSourceController {
     semantic = true,
     userInput = semantic,
   ): void {
-    if (this.#disposed || changes.empty) return;
-    if (userInput && !this.#meaningfulUserInput) this.#recordUserInput(changes);
+    if (this.#disposed || changes.empty) {
+      return;
+    }
+    if (userInput && !this.#meaningfulUserInput) {
+      this.#recordUserInput(changes);
+    }
     this.#abort.abort();
     this.#abort = new AbortController();
     const wasSemantic = this.#semantic;
     this.#changes = this.#changes?.compose(changes) ?? changes;
     this.#pendingInverse = undefined;
     this.#semantic ||= semantic;
-    if (!wasSemantic && this.#semantic) this.#ports.onPending?.(true);
+    if (!wasSemantic && this.#semantic) {
+      this.#ports.onPending?.(true);
+    }
     this.#styles = this.#styles.map(changes);
     if (Object.keys(style).length) {
       const add: Range<TypingStyle>[] = [];
       changes.iterChangedRanges((_from, _to, start, end) => {
-        if (start < end) add.push(new TypingStyle(style).range(start, end));
+        if (start < end) {
+          add.push(new TypingStyle(style).range(start, end));
+        }
       });
       this.#styles = this.#styles.update({ add, sort: true });
     }
@@ -105,7 +115,9 @@ export class TextSourceController {
 
   #recordUserInput(changes: ChangeSet): void {
     changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
-      if (this.#meaningfulUserInput) return;
+      if (this.#meaningfulUserInput) {
+        return;
+      }
       const parts = inserted.iter();
       for (let part = parts.next(); !part.done; part = parts.next()) {
         if (/\S/u.test(part.value)) {
@@ -117,9 +129,11 @@ export class TextSourceController {
   }
 
   async #prepare(): Promise<void> {
-    const signal = this.#abort.signal;
+    const { signal } = this.#abort;
     await runTextEditorWork(this.#steps(), this.#scheduler, signal, (state) => {
-      if (!this.#disposed) this.#publish(state);
+      if (!this.#disposed) {
+        this.#publish(state);
+      }
     });
   }
 
@@ -129,7 +143,7 @@ export class TextSourceController {
       changes.push({ start, end, insert: insert.toString() }),
     );
     let state = yield* applyTextEditsSteps(this.#state, changes);
-    for (let cursor = this.#styles.iter(); cursor.value; cursor.next()) {
+    for (const cursor = this.#styles.iter(); cursor.value; cursor.next()) {
       try {
         state = yield* applyTextStyleRangeSteps(
           state,
@@ -172,18 +186,24 @@ export class TextSourceController {
   /** Explicit formatting/history/lifecycle boundaries may need the current native transaction atomically. */
   public flush(): TextSourceState {
     this.#abort.abort();
-    if (this.#frame !== undefined) this.#scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     const steps = this.#steps();
     let step = steps.next();
-    while (!step.done) step = steps.next();
+    while (!step.done) {
+      step = steps.next();
+    }
     this.#publish(step.value);
     return this.#state;
   }
 
   public replace(state: TextSourceState, preserveNormalization = false): void {
     this.#abort.abort();
-    if (this.#frame !== undefined) this.#scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#state = state;
     const pending = this.#semantic;
@@ -191,8 +211,12 @@ export class TextSourceController {
     this.#styles = RangeSet.of<TypingStyle>([]);
     this.#semantic = false;
     this.#pendingInverse = undefined;
-    if (!preserveNormalization) this.#clearNormalization();
-    if (pending) this.#ports.onPending?.(false);
+    if (!preserveNormalization) {
+      this.#clearNormalization();
+    }
+    if (pending) {
+      this.#ports.onPending?.(false);
+    }
   }
 
   public get normalization(): ChangeDesc | undefined {
@@ -219,8 +243,12 @@ export class TextSourceController {
   }
 
   public flushChanges(): Promise<TextSourceState> {
-    if (this.#flushing) return this.#flushing;
-    if (!this.pending) return Promise.resolve(this.#state);
+    if (this.#flushing) {
+      return this.#flushing;
+    }
+    if (!this.pending) {
+      return Promise.resolve(this.#state);
+    }
     const flush = this.#flushChanges();
     this.#flushing = flush;
     void flush.then(
@@ -237,18 +265,27 @@ export class TextSourceController {
   async #flushChanges(): Promise<TextSourceState> {
     this.#abort.abort();
     this.#abort = new AbortController();
-    if (this.#frame !== undefined) this.#scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
-    while (this.pending && !this.#disposed) await this.#prepare();
+    while (this.pending && !this.#disposed) {
+      // oxlint-disable-next-line no-await-in-loop -- Each preparation settles the pending revision before the next check.
+      await this.#prepare();
+    }
     return this.#state;
   }
 
   public dispose(): void {
     this.#abort.abort();
-    if (this.#frame !== undefined) this.#scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#disposed = true;
-    if (this.#semantic) this.#ports.onPending?.(false);
+    if (this.#semantic) {
+      this.#ports.onPending?.(false);
+    }
     this.#semantic = false;
     this.#changes = undefined;
     this.#styles = RangeSet.of<TypingStyle>([]);
@@ -264,7 +301,9 @@ export function* normalizedTextSourceSteps(
 > {
   state = { source: state.source, ranges: state.ranges, paragraphs: state.paragraphs };
   const changes = sourceLineEndingChanges(state.source);
-  if (!changes.length) return { state, normalization: undefined };
+  if (!changes.length) {
+    return { state, normalization: undefined };
+  }
   const normalization = ChangeSet.of(changes, state.source.length);
   return {
     state: yield* applyTextEditsSteps(

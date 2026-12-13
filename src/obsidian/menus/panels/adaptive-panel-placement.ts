@@ -1,5 +1,5 @@
-import { Platform } from "obsidian";
 import { PhoneSheetHeight, readMenuViewport } from "./menu-viewport";
+import { Platform } from "obsidian";
 
 interface PanelPlacementOptions {
   readonly anchor: HTMLElement;
@@ -26,7 +26,7 @@ export class AdaptivePanelPlacement {
   }
 
   public refreshOcclusion(): void {
-    const surface = this.#options.surface;
+    const { surface } = this.#options;
     const measured =
       Platform.isPhone && surface.dataset.kind === "style"
         ? surface.getBoundingClientRect().top
@@ -41,7 +41,9 @@ export class AdaptivePanelPlacement {
   }
 
   private publishOcclusion(top: number | undefined): void {
-    if (top === this.#occlusionTop) return;
+    if (top === this.#occlusionTop) {
+      return;
+    }
     this.#occlusionTop = top;
     this.#options.onOcclusionChanged?.(top);
   }
@@ -52,14 +54,18 @@ export class AdaptivePanelPlacement {
         readonly ResizeObserver?: typeof ResizeObserver;
       }
     ).ResizeObserver;
-    if (constructor === undefined) return undefined;
+    if (constructor === undefined) {
+      return undefined;
+    }
     const observer = new constructor(onResize);
     observer.observe(content);
     return observer;
   }
 
   public observeKeyboard(onResize: () => void): () => void {
-    if (!Platform.isPhone) return () => undefined;
+    if (!Platform.isPhone) {
+      return () => undefined;
+    }
     const { layer, ownerWindow } = this.#options;
     const probe = layer.createDiv({ cls: "inkbook-phone-keyboard-inset" });
     probe.setAttribute("aria-hidden", "true");
@@ -91,14 +97,17 @@ export class AdaptivePanelPlacement {
 
   #maximumScrollHeight(viewport: ReturnType<typeof readMenuViewport>): number {
     const { ownerWindow, surface } = this.#options;
-    if (!Platform.isPhone) return Math.max(0, viewport.height - 16);
+    if (!Platform.isPhone) {
+      return Math.max(0, viewport.height - 16);
+    }
     let maximum = this.#phoneHeight.maximum(
       viewport,
       ownerWindow.innerHeight,
       surface.dataset.kind === "menu" ? 16 : 0,
     );
-    if (surface.dataset.kind === "style" && this.#options.externalFocusTarget?.()?.isConnected)
+    if (surface.dataset.kind === "style" && this.#options.externalFocusTarget?.()?.isConnected) {
       maximum = Math.min(maximum, viewport.height * 0.6);
+    }
     return Math.max(0, maximum - 16);
   }
 

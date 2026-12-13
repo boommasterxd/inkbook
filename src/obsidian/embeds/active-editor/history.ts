@@ -1,13 +1,13 @@
-import { AppliedCommandHistory } from "../../../domain/commands/history";
-import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
-import type { InkElementV1, PageV1, StrokeElementV1 } from "../../../domain/schema/public";
-import { prepareStrokeInsertion } from "../../../domain/store/mutations/prepared-insertion-element";
 import type {
   DocumentMutationAvailability,
   EditableDocumentModel,
 } from "../document-session/document-model-port";
-import type { SelectionFrameHistoryEffect } from "../../../editor/selection/public";
+import type { InkElementV1, PageV1, StrokeElementV1 } from "../../../domain/schema/public";
+import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
+import { AppliedCommandHistory } from "../../../domain/commands/history";
 import type { ElementReplacementHistoryData } from "../../../domain/store/public";
+import type { SelectionFrameHistoryEffect } from "../../../editor/selection/public";
+import { prepareStrokeInsertion } from "../../../domain/store/mutations/prepared-insertion-element";
 
 export type ActiveEditorBandOrder = Readonly<Record<RenderBand, readonly string[]>>;
 
@@ -91,9 +91,13 @@ export class ActiveEditorHistory {
   }
 
   public create(elements: readonly InkElementV1[]): boolean {
-    if (elements.length === 0) return false;
-    const first = elements[0];
-    if (elements.length === 1 && first?.kind === "stroke") return this.#createStroke(first);
+    if (elements.length === 0) {
+      return false;
+    }
+    const [first] = elements;
+    if (elements.length === 1 && first?.kind === "stroke") {
+      return this.#createStroke(first);
+    }
     return this.#execute({
       apply: () => this.#model.commitElements(elements),
       payloadBytes: estimateElementHistoryPayloadBytes(elements),
@@ -119,8 +123,8 @@ export class ActiveEditorHistory {
       throw new TypeError("Only line and arrow creation can be refined.");
     }
     let retained: InkElementV1 = element;
-    const id = element.id;
-    const kind = element.kind;
+    const { id } = element;
+    const { kind } = element;
     let cancel: (() => void) | undefined = onUndo;
     let applied = false;
     let cancelled = false;
@@ -161,7 +165,9 @@ export class ActiveEditorHistory {
           finish,
           canRefine,
           acceptRefinement: (next) => {
-            if (!canRefine(next)) return false;
+            if (!canRefine(next)) {
+              return false;
+            }
             retained = next;
             return true;
           },
@@ -170,7 +176,9 @@ export class ActiveEditorHistory {
   }
 
   public reorder(previous: ActiveEditorBandOrder, replacement: ActiveEditorBandOrder): boolean {
-    if (sameBandOrder(previous, replacement)) return false;
+    if (sameBandOrder(previous, replacement)) {
+      return false;
+    }
     return this.#execute({
       apply: () => this.#model.commitBandOrder(replacement),
       payloadBytes: estimateBandOrderPayloadBytes(previous, replacement),
@@ -183,19 +191,18 @@ export class ActiveEditorHistory {
     replacements: readonly InkElementV1[],
     effect?: SelectionFrameHistoryEffect,
   ): boolean {
-    if (previous.length === 0 || previous.length !== replacements.length) return false;
+    if (previous.length === 0 || previous.length !== replacements.length) {
+      return false;
+    }
     const captured = captureElementReplacementHistory(previous, replacements);
     let initialCommit = true;
     return this.#execute({
       apply: () => {
         if (initialCommit) {
-          this.#model.replaceElements(
-            captured.replacements as readonly InkElementV1[],
-            captured.capture,
-          );
+          this.#model.replaceElements(captured.replacements, captured.capture);
           initialCommit = false;
         } else {
-          this.#model.replaceElements(captured.replacements as readonly InkElementV1[]);
+          this.#model.replaceElements(captured.replacements);
         }
         effect?.apply();
       },
@@ -203,14 +210,16 @@ export class ActiveEditorHistory {
         return captured.payloadBytes;
       },
       revert: () => {
-        this.#model.replaceElements(captured.previous as readonly InkElementV1[]);
+        this.#model.replaceElements(captured.previous);
         effect?.revert();
       },
     });
   }
 
   public updatePage(previous: PageV1, replacement: PageV1): boolean {
-    if (JSON.stringify(previous) === JSON.stringify(replacement)) return false;
+    if (JSON.stringify(previous) === JSON.stringify(replacement)) {
+      return false;
+    }
     return this.#execute({
       apply: () => this.#model.commitPage(replacement),
       payloadBytes: new TextEncoder().encode(JSON.stringify([previous, replacement])).byteLength,
@@ -219,12 +228,16 @@ export class ActiveEditorHistory {
   }
 
   public redo(): boolean {
-    if (this.#model.mutationAvailability === "revision-exhausted") return false;
+    if (this.#model.mutationAvailability === "revision-exhausted") {
+      return false;
+    }
     return this.#history.redoSync();
   }
 
   public undo(): boolean {
-    if (this.#model.mutationAvailability === "revision-exhausted") return false;
+    if (this.#model.mutationAvailability === "revision-exhausted") {
+      return false;
+    }
     return this.#history.undoSync();
   }
 
@@ -232,7 +245,9 @@ export class ActiveEditorHistory {
     transition: AppliedAsyncHistoryTransition,
     effect?: SelectionFrameHistoryEffect,
   ): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed) {
+      return false;
+    }
     if (this.isTraversing) {
       throw new Error("Applied history cannot be registered during an Undo or Redo operation.");
     }
@@ -262,7 +277,9 @@ export class ActiveEditorHistory {
     transition: Omit<AppliedAsyncHistoryTransition, "payloadBytes">,
     effect?: SelectionFrameHistoryEffect,
   ): boolean {
-    if (previous.length === 0 || previous.length !== replacements.length) return false;
+    if (previous.length === 0 || previous.length !== replacements.length) {
+      return false;
+    }
     return this.registerApplied(
       {
         payloadBytes:
@@ -276,7 +293,9 @@ export class ActiveEditorHistory {
   }
 
   public redoAsync(): Promise<boolean> {
-    if (this.#model.mutationAvailability === "revision-exhausted") return Promise.resolve(false);
+    if (this.#model.mutationAvailability === "revision-exhausted") {
+      return Promise.resolve(false);
+    }
     return this.#traverse(() => this.#history.redo());
   }
 
@@ -286,7 +305,9 @@ export class ActiveEditorHistory {
   }
 
   public undoAsync(): Promise<boolean> {
-    if (this.#model.mutationAvailability === "revision-exhausted") return Promise.resolve(false);
+    if (this.#model.mutationAvailability === "revision-exhausted") {
+      return Promise.resolve(false);
+    }
     return this.#traverse(() => this.#history.undo());
   }
 
@@ -297,7 +318,9 @@ export class ActiveEditorHistory {
   }
 
   async #traverse(operation: () => Promise<boolean>): Promise<boolean> {
-    if (this.#disposed) return false;
+    if (this.#disposed) {
+      return false;
+    }
     const release = this.#model.beginInteractiveOperation?.();
     try {
       return await operation();
@@ -307,12 +330,18 @@ export class ActiveEditorHistory {
   }
 
   async #replayAsync(operation: () => Promise<boolean>, effect: () => void): Promise<boolean> {
-    if (this.#disposed) return false;
+    if (this.#disposed) {
+      return false;
+    }
     this.#replayDepth += 1;
     try {
       const applied = await operation();
-      if (this.#disposed) return false;
-      if (applied) effect();
+      if (this.#disposed) {
+        return false;
+      }
+      if (applied) {
+        effect();
+      }
       return applied;
     } finally {
       this.#replayDepth -= 1;
@@ -320,7 +349,9 @@ export class ActiveEditorHistory {
   }
 
   #replaySync(operation: () => void): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed) {
+      return false;
+    }
     this.#replayDepth += 1;
     try {
       operation();
@@ -331,11 +362,15 @@ export class ActiveEditorHistory {
   }
 
   #execute(mutation: SynchronousEditorMutation): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed) {
+      return false;
+    }
     if (this.isTraversing) {
       throw new Error("Editor history cannot commit during an Undo or Redo operation.");
     }
-    if (this.#model.mutationAvailability === "revision-exhausted") return false;
+    if (this.#model.mutationAvailability === "revision-exhausted") {
+      return false;
+    }
     mutation.apply();
     this.#history.registerAppliedSync({
       payloadBytes: mutation.payloadBytes,
@@ -347,7 +382,9 @@ export class ActiveEditorHistory {
   }
 
   #notifyCommitted(): void {
-    for (const listener of this.#committedListeners) listener();
+    for (const listener of this.#committedListeners) {
+      listener();
+    }
   }
 }
 
@@ -390,14 +427,13 @@ function estimateElementPayloadBytes(
   element: ElementReplacementHistoryData["previous"][number],
 ): number {
   const structuralBytes = 256 + element.id.length * 2;
-  switch (element.kind) {
-    case "stroke":
-      return structuralBytes + element.points.length * 8;
-    case "coordinate-system":
-      return structuralBytes + element.axes.length * 16;
-    default:
-      return structuralBytes;
+  if (element.kind === "stroke") {
+    return structuralBytes + element.points.length * 8;
   }
+  if (element.kind === "coordinate-system") {
+    return structuralBytes + element.axes.length * 16;
+  }
+  return structuralBytes;
 }
 
 function sameBandOrder(left: ActiveEditorBandOrder, right: ActiveEditorBandOrder): boolean {
@@ -421,7 +457,9 @@ function estimateBandOrderPayloadBytes(
   let bytes = 0;
   for (const order of [previous, replacement]) {
     for (const band of RENDER_BANDS) {
-      for (const id of order[band]) bytes += 8 + id.length * 2;
+      for (const id of order[band]) {
+        bytes += 8 + id.length * 2;
+      }
     }
   }
   return bytes;

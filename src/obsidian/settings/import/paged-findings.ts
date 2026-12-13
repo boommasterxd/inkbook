@@ -19,7 +19,9 @@ export function renderPagedItems(
   },
 ): void {
   const { label, count, entry } = options;
-  if (count === 0) return;
+  if (count === 0) {
+    return;
+  }
   const list = container.createEl("ul", { cls: "inkbook-import-list" });
   list.setAttribute("aria-label", label);
   let page = Math.min(
@@ -36,7 +38,9 @@ export function renderPagedItems(
     }
   };
   publish();
-  if (count <= PAGE_SIZE) return;
+  if (count <= PAGE_SIZE) {
+    return;
+  }
   const navigation = container.createDiv({ cls: "inkbook-import-pagination" });
   const previous = pageButton(
     navigation,
@@ -63,19 +67,28 @@ export function renderPagedItems(
     previous.disabled = page === 0;
     next.disabled = end === count;
   };
-  const turn = (direction: number, target: HTMLButtonElement): void => {
-    page += direction;
-    if (options.state !== undefined) options.state.page = page;
-    const update = (): void => {
-      publish();
-      updateNavigation();
-    };
-    if (options.mutate === undefined) update();
-    else options.mutate(update);
-    (target.disabled ? (direction > 0 ? previous : next) : target).focus();
+  const update = (): void => {
+    publish();
+    updateNavigation();
   };
-  previous.addEventListener("click", () => turn(-1, previous));
-  next.addEventListener("click", () => turn(1, next));
+  const turn = (
+    direction: number,
+    target: HTMLButtonElement,
+    fallback: HTMLButtonElement,
+  ): void => {
+    page += direction;
+    if (options.state !== undefined) {
+      options.state.page = page;
+    }
+    if (options.mutate === undefined) {
+      update();
+    } else {
+      options.mutate(update);
+    }
+    (target.disabled ? fallback : target).focus();
+  };
+  previous.addEventListener("click", () => turn(-1, previous, next));
+  next.addEventListener("click", () => turn(1, next, previous));
   updateNavigation();
 }
 

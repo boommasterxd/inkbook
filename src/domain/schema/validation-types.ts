@@ -1,6 +1,6 @@
-import type { StrokeSampleExtrema } from "./stroke-sample-extrema";
 import type { InkSnapshotV1 } from "./types";
 import type { SpatialBounds } from "../spatial/index";
+import type { StrokeSampleExtrema } from "./stroke-sample-extrema";
 
 export type ValidationErrorCode =
   | "invalid-json-value"

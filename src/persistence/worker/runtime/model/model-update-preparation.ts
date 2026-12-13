@@ -1,17 +1,17 @@
-import type { StrokeSamplesV1 } from "../../../../domain/schema/public";
-import type { IncrementalDocumentSerializer } from "../../../serialization/output/incremental-document-serializer";
+import type { DocumentExportRequest, ModelSyncRuntimeRequest, RuntimeSliceContext } from "../types";
 import {
-  captureSnapshotInputSteps,
-  captureDeltaInputSteps,
-} from "../../../serialization/output/serialization-input-preparation";
-import { consumeSerializationSteps } from "../../../serialization/output/serialization-model-preparation";
-import {
+  type RuntimeStrokeSamples,
   copyElementsToRuntimeSliced,
   copySnapshotToRuntimeSliced,
-  type RuntimeStrokeSamples,
 } from "./runtime-elements";
+import {
+  captureDeltaInputSteps,
+  captureSnapshotInputSteps,
+} from "../../../serialization/output/serialization-input-preparation";
+import type { IncrementalDocumentSerializer } from "../../../serialization/output/incremental-document-serializer";
 import { RuntimeModelError } from "./runtime-model-error";
-import type { DocumentExportRequest, ModelSyncRuntimeRequest, RuntimeSliceContext } from "../types";
+import type { StrokeSamplesV1 } from "../../../../domain/schema/public";
+import { consumeSerializationSteps } from "../../../serialization/output/serialization-model-preparation";
 
 type ModelUpdateRequest = DocumentExportRequest | ModelSyncRuntimeRequest;
 
@@ -29,7 +29,9 @@ class CandidatePointCopies extends WeakMap<StrokeSamplesV1, RuntimeStrokeSamples
     return this;
   }
   public confirm(): void {
-    for (const [source, points] of this.#pending) this.current.set(source, points);
+    for (const [source, points] of this.#pending) {
+      this.current.set(source, points);
+    }
     this.#pending.clear();
   }
   public discard(): void {
@@ -86,8 +88,9 @@ async function prepareFullUpdate(
   copies: CandidatePointCopies,
   options: ModelUpdatePreparationOptions,
 ) {
-  if (request.snapshot.revision !== request.modelRevision)
+  if (request.snapshot.revision !== request.modelRevision) {
     throw new RuntimeModelError("revision-mismatch", false);
+  }
   const candidate = await copySnapshotToRuntimeSliced(
     request.snapshot,
     options.context,
@@ -98,12 +101,12 @@ async function prepareFullUpdate(
   return options.serializer.resetRuntimeSliced(candidate, options.context, true);
 }
 
-function* captureModelUpdateHeaderSteps<T extends ModelUpdateRequest>(
-  source: T,
-): Generator<void, T> {
+function* captureModelUpdateHeaderSteps(
+  source: ModelUpdateRequest,
+): Generator<void, ModelUpdateRequest> {
   const request = { ...source };
   if ("snapshot" in request) {
     return { ...request, snapshot: yield* captureSnapshotInputSteps(request.snapshot) };
   }
-  return (yield* captureDeltaInputSteps(request)) as T;
+  return yield* captureDeltaInputSteps(request);
 }

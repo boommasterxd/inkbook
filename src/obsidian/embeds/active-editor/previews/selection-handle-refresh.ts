@@ -16,7 +16,9 @@ export function subscribeSelectionHandleRefresh(
   let frame: number | undefined;
   let disposed = false;
   const cancel = () => {
-    if (frame === undefined) return;
+    if (frame === undefined) {
+      return;
+    }
     options.frameScheduler.cancelFrame(frame);
     frame = undefined;
   };
@@ -34,17 +36,25 @@ export function subscribeSelectionHandleRefresh(
           change.domains.includes("geometry") ||
           change.domains.includes("interaction")),
     );
-    if (!affected || frame !== undefined) return;
+    if (!affected || frame !== undefined) {
+      return;
+    }
     let synchronous = false;
     const handle = options.frameScheduler.requestFrame(() => {
       synchronous = true;
       frame = undefined;
-      if (!disposed) refresh();
+      if (!disposed) {
+        refresh();
+      }
     }, "input");
-    if (!synchronous) frame = handle;
+    if (!synchronous) {
+      frame = handle;
+    }
   });
   return () => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     disposed = true;
     unsubscribe();
     cancel();

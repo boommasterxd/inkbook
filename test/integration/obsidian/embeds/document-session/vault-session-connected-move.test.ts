@@ -1,15 +1,15 @@
-import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
-import { describe, expect, it } from "vitest";
-
 import type {
   BoxShapeElementV1,
   InkSnapshotV1,
   LineElementV1,
 } from "../../../../../src/domain/schema/public";
+import { describe, expect, it } from "vitest";
+
+import { emptySnapshot, operation, persistenceHarness, rectangle } from "./vault-session-fixtures";
 import { ActiveEditorHistory } from "../../../../../src/obsidian/embeds/active-editor/history";
 import type { EditableDocumentModel } from "../../../../../src/obsidian/embeds/document-session/vault-document-session";
 
-import { emptySnapshot, operation, persistenceHarness, rectangle } from "./vault-session-fixtures";
+import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
 
 describe("vault-backed connected selection moves", () => {
   it("persists propagated line geometry through move, undo, and redo", async () => {
@@ -35,7 +35,9 @@ describe("vault-backed connected selection moves", () => {
     ).resolves.toMatchObject({ revision: 10, status: "confirmed" });
     const persisted = await parseInkbookDocumentForTest(content());
     expect(persisted.ok).toBe(true);
-    if (!persisted.ok) throw new Error("Expected a persisted connected document.");
+    if (!persisted.ok) {
+      throw new Error("Expected a persisted connected document.");
+    }
     expect(persisted.value.snapshot.elements).toEqual([
       movedFirst,
       movedSecond,
@@ -92,7 +94,9 @@ function requireModel(
   factory: ReturnType<typeof persistenceHarness>["factory"],
 ): EditableDocumentModel {
   const model = factory.getDocumentModel("session-1");
-  if (model === undefined) throw new Error("Expected an editable document model.");
+  if (model === undefined) {
+    throw new Error("Expected an editable document model.");
+  }
   return model;
 }
 

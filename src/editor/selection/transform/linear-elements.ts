@@ -1,5 +1,5 @@
-import { rotatePointClockwise } from "../../../domain/geometry/public";
 import type { InkElementV1, LinearElementV1, PointV1 } from "../../../domain/schema/public";
+import { rotatePointClockwise } from "../../../domain/geometry/public";
 
 export function isLinearElement(element: InkElementV1): element is LinearElementV1 {
   return (

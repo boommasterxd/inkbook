@@ -1,29 +1,4 @@
-import { CURRENT_DOCUMENT_VERSION } from "../../../documents/svg-envelope-root";
 import type { ClipboardResult, PastePlan } from "../../../clipboard/types";
-import type { ExportFailure, ExportSuccess } from "../../protocol";
-import {
-  packClipboardText,
-  type PackedDecodedClipboard,
-  type PackedClipboardText,
-  unpackClipboardWriteResult,
-  unpackClipboardWriteResultChunked,
-  unpackDecodedClipboardResult,
-  unpackDecodedClipboardResultChunked,
-} from "./clipboard-text-wire";
-import { packClipboardPayload } from "./clipboard-wire-payload";
-import {
-  packElements,
-  packValidatedElementsChunked,
-  packElementsChunked,
-  type PackedElements,
-  type RuntimeWireSliceOptions,
-  unpackInsertionElementsSteps,
-  unpackValidatedElements,
-} from "./element-wire-codec";
-import {
-  completeSerializationSteps,
-  consumeSerializationSteps,
-} from "../../../serialization/output/serialization-model-preparation";
 import type {
   DecodeClipboardRuntimeSuccess,
   DocumentRuntimeRequest,
@@ -31,44 +6,72 @@ import type {
   EncodeClipboardRuntimeSuccess,
   ImportInkRuntimeSuccess,
   PlanClipboardPasteRuntimeSuccess,
-  UnlockRuntimeBatch,
 } from "../types";
-import { assertUnlockBatchWireLimits } from "./unlock-batch-limits";
-import { assertClipboardElementWireLimits } from "./packed-element-wire-limits";
-import { encodeModelSyncRequest, encodeModelSyncRequestChunked } from "./model-sync-wire";
-import { isRuntimeWireResultType } from "./wire-message-types";
-import { encodeUnlockRequest, isUnlockPurposeIdentity } from "./unlock-request-wire";
-import {
-  adoptExportSuccess,
-  encodeExportSuccess,
-  encodeExportSuccessChunked,
-  type ExportSuccessWireResult,
-} from "./export-output-wire";
-import { adoptOwnedSvgOutput, adoptOwnedSvgOutputSync } from "../../../scheduling/owned-svg-output";
-import { isDocumentIntegrityManifest } from "../../../serialization/metadata/document-integrity-manifest";
-import { isNativeArrayBuffer, isNativeUint8Array } from "../../../serialization/transfer-array";
-import {
-  encodeImportInkSuccess,
-  decodeImportInkSuccess,
-  decodeImportInkSuccessChunked,
-  validImportInkDetails,
-  type ImportInkWireSuccess,
-  assertImportInkRequest,
-} from "./ink-import-wire";
-import {
-  encodeExportGeometryRequest,
-  encodeExportGeometryRequestChunked,
-  validateExportIntervalsSteps,
-} from "./export-geometry-wire";
-
-export type { RuntimeWireSliceOptions } from "./element-wire-codec";
 import type {
   DocumentRuntimeWireRequest,
   FullExportWireRequest,
   IncrementalExportWireRequest,
 } from "./request-wire-decoding";
+import type { ExportFailure, ExportSuccess } from "../../protocol";
+import {
+  type ExportSuccessWireResult,
+  adoptExportSuccess,
+  encodeExportSuccess,
+  encodeExportSuccessChunked,
+} from "./export-output-wire";
+import {
+  type ImportInkWireSuccess,
+  assertImportInkRequest,
+  decodeImportInkSuccess,
+  decodeImportInkSuccessChunked,
+  encodeImportInkSuccess,
+  validImportInkDetails,
+} from "./ink-import-wire";
+import {
+  type PackedClipboardText,
+  type PackedDecodedClipboard,
+  packClipboardText,
+  unpackClipboardWriteResult,
+  unpackClipboardWriteResultChunked,
+  unpackDecodedClipboardResult,
+  unpackDecodedClipboardResultChunked,
+} from "./clipboard-text-wire";
+import {
+  type PackedElements,
+  type RuntimeWireSliceOptions,
+  packElements,
+  packElementsChunked,
+  unpackInsertionElementsSteps,
+} from "./element-wire-codec";
+import { adoptOwnedSvgOutput, adoptOwnedSvgOutputSync } from "../../../scheduling/owned-svg-output";
+import {
+  completeSerializationSteps,
+  consumeSerializationSteps,
+} from "../../../serialization/output/serialization-model-preparation";
+import {
+  encodeExportGeometryRequest,
+  encodeExportGeometryRequestChunked,
+  validateExportIntervalsSteps,
+} from "./export-geometry-wire";
+import { encodeModelSyncRequest, encodeModelSyncRequestChunked } from "./model-sync-wire";
+import { isNativeArrayBuffer, isNativeUint8Array } from "../../../serialization/transfer-array";
+import { CURRENT_DOCUMENT_VERSION } from "../../../documents/svg-envelope-root";
+import { assertClipboardElementWireLimits } from "./packed-element-wire-limits";
+import { encodeUnlockRequest } from "./unlock-request-wire";
+import { isDocumentIntegrityManifest } from "../../../serialization/metadata/document-integrity-manifest";
+import { isRuntimeWireResultType } from "./wire-message-types";
+import { packClipboardPayload } from "./clipboard-wire-payload";
+import { requireTransferableBuffer } from "./transferable-bytes";
+
+export type { RuntimeWireSliceOptions } from "./element-wire-codec";
 export { decodeRuntimeRequestChunked, isDocumentRuntimeWireRequest } from "./request-wire-decoding";
 export type { DocumentRuntimeWireRequest } from "./request-wire-decoding";
+export {
+  type DocumentRuntimeWireUnlockBatch,
+  decodeUnlockBatch,
+  encodeUnlockBatchChunked,
+  isDocumentRuntimeWireUnlockBatch,
+} from "./unlock-batch-wire";
 
 type PackedPastePlan = Omit<PastePlan, "elements"> & { readonly elements: PackedElements };
 
@@ -112,17 +115,12 @@ export interface StructuredTransfer<T> {
   readonly value: T;
 }
 
-export interface DocumentRuntimeWireUnlockBatch {
-  readonly batchIndex: number;
-  readonly derivations: UnlockRuntimeBatch["derivations"];
-  readonly elements: PackedElements;
-  readonly identity: UnlockRuntimeBatch["identity"];
-}
-
 export function encodeRuntimeRequest(
   request: DocumentRuntimeRequest,
 ): StructuredTransfer<DocumentRuntimeWireRequest> {
-  if (request.type === "import-ink") assertImportInkRequest(request);
+  if (request.type === "import-ink") {
+    assertImportInkRequest(request);
+  }
   if (request.type === "model-sync-full" || request.type === "model-sync-incremental") {
     return encodeModelSyncRequest(request);
   }
@@ -135,8 +133,12 @@ export function encodeRuntimeRequest(
     const packed = packElements(changedElements ?? []);
     return encodeIncrementalExportRequest(identity, changedElements, packed);
   }
-  if (request.type === "unlock") return encodeUnlockRequest(request);
-  if (request.type === "prepare-export-geometry") return encodeExportGeometryRequest(request);
+  if (request.type === "unlock") {
+    return encodeUnlockRequest(request);
+  }
+  if (request.type === "prepare-export-geometry") {
+    return encodeExportGeometryRequest(request);
+  }
   return { transfer: [], value: request };
 }
 
@@ -145,8 +147,9 @@ export async function encodeRuntimeRequestChunked(
   options: RuntimeWireSliceOptions,
 ): Promise<StructuredTransfer<DocumentRuntimeWireRequest>> {
   options.signal.throwIfAborted();
-  if (request.type === "prepare-export-geometry")
+  if (request.type === "prepare-export-geometry") {
     return encodeExportGeometryRequestChunked(request, options);
+  }
   if (request.type === "model-sync-full" || request.type === "model-sync-incremental") {
     return encodeModelSyncRequestChunked(request, options);
   }
@@ -194,11 +197,21 @@ function encodeIncrementalExportRequest(
 export function encodeRuntimeResult(
   result: DocumentRuntimeResult,
 ): StructuredTransfer<DocumentRuntimeWireResult> {
-  if (result.type === "import-ink-success") return encodeImportInkSuccess(result);
-  if (result.type === "clipboard-encode-success") return encodeClipboardResult(result);
-  if (result.type === "clipboard-decode-success") return decodeClipboardResult(result);
-  if (result.type === "clipboard-plan-paste-success") return encodePastePlanResult(result);
-  if (result.type !== "export-success") return { transfer: [], value: result };
+  if (result.type === "import-ink-success") {
+    return encodeImportInkSuccess(result);
+  }
+  if (result.type === "clipboard-encode-success") {
+    return encodeClipboardResult(result);
+  }
+  if (result.type === "clipboard-decode-success") {
+    return decodeClipboardResult(result);
+  }
+  if (result.type === "clipboard-plan-paste-success") {
+    return encodePastePlanResult(result);
+  }
+  if (result.type !== "export-success") {
+    return { transfer: [], value: result };
+  }
   return encodeExportSuccess(result);
 }
 
@@ -221,7 +234,9 @@ export function decodeRuntimeResult(result: unknown): DocumentRuntimeResult {
   if (!isDocumentRuntimeWireResult(result)) {
     throw new TypeError("Worker result does not match the runtime wire protocol.");
   }
-  if (result.type === "import-ink-success-wire") return decodeImportInkSuccess(result);
+  if (result.type === "import-ink-success-wire") {
+    return decodeImportInkSuccess(result);
+  }
   if (result.type === "prepare-export-geometry-success") {
     completeSerializationSteps(validateExportIntervalsSteps(result.intervals));
     return result;
@@ -262,8 +277,9 @@ export async function decodeRuntimeResultChunked(
   if (!isDocumentRuntimeWireResult(result)) {
     throw new TypeError("Worker result does not match the runtime wire protocol.");
   }
-  if (result.type === "import-ink-success-wire")
+  if (result.type === "import-ink-success-wire") {
     return decodeImportInkSuccessChunked(result, options);
+  }
   if (result.type === "prepare-export-geometry-success") {
     await consumeSerializationSteps(validateExportIntervalsSteps(result.intervals), options);
     return result;
@@ -313,7 +329,7 @@ function encodeClipboardResult(
   }
   const text = packClipboardText(result.result.value);
   return {
-    transfer: [text.canonicalText.buffer as ArrayBuffer],
+    transfer: [text.canonicalText.buffer],
     value: {
       identity: result.identity,
       result: { ok: true, value: text },
@@ -331,10 +347,7 @@ function decodeClipboardResult(
   const text = packClipboardText(result.result.value);
   const payload = packClipboardPayload(result.result.value.payload);
   return {
-    transfer: [
-      text.canonicalText.buffer as ArrayBuffer,
-      ...buffersAsTransferables(payload.pointBuffers),
-    ],
+    transfer: [text.canonicalText.buffer, ...buffersAsTransferables(payload.pointBuffers)],
     value: {
       identity: result.identity,
       result: {
@@ -375,7 +388,9 @@ function packedPastePlan(
   result: PlanClipboardPasteRuntimeSuccess,
   elements: PackedElements,
 ): StructuredTransfer<PlanClipboardPasteWireResult> {
-  if (!result.result.ok) throw new TypeError("Only successful paste plans can be packed.");
+  if (!result.result.ok) {
+    throw new TypeError("Only successful paste plans can be packed.");
+  }
   return {
     transfer: buffersAsTransferables(elements.pointBuffers),
     value: {
@@ -387,48 +402,24 @@ function packedPastePlan(
 }
 
 function unpackPastePlan(result: ClipboardResult<PackedPastePlan>): ClipboardResult<PastePlan> {
-  if (!result.ok) return result;
+  if (!result.ok) {
+    return result;
+  }
   assertClipboardElementWireLimits(result.value.elements);
   const elements = completeSerializationSteps(unpackInsertionElementsSteps(result.value.elements));
   return { ok: true, value: { ...result.value, elements } };
 }
 
-export async function encodeUnlockBatchChunked(
-  batch: UnlockRuntimeBatch,
-  options: RuntimeWireSliceOptions,
-): Promise<StructuredTransfer<DocumentRuntimeWireUnlockBatch>> {
-  const elements = await packValidatedElementsChunked(batch.elements, batch.derivations, options);
-  return encodedUnlockBatch(batch, elements);
-}
-
-function encodedUnlockBatch(
-  batch: UnlockRuntimeBatch,
-  elements: PackedElements,
-): StructuredTransfer<DocumentRuntimeWireUnlockBatch> {
-  return {
-    transfer: buffersAsTransferables(elements.pointBuffers),
-    value: {
-      batchIndex: batch.batchIndex,
-      derivations: batch.derivations,
-      elements,
-      identity: batch.identity,
-    },
-  };
-}
-
-export function decodeUnlockBatch(batch: unknown): UnlockRuntimeBatch {
-  if (!isDocumentRuntimeWireUnlockBatch(batch)) {
-    throw new TypeError("Worker unlock batch does not match the runtime wire protocol.");
-  }
-  assertUnlockBatchWireLimits(batch.elements);
-  return { ...batch, elements: unpackValidatedElements(batch.elements, batch.derivations) };
-}
-
 export function isDocumentRuntimeWireResult(value: unknown): value is DocumentRuntimeWireResult {
-  if (!isRecord(value) || typeof value.type !== "string") return false;
-  if (!isRuntimeWireResultType(value.type)) return false;
-  if (value.type === "import-ink-success-wire")
+  if (!isRecord(value) || typeof value.type !== "string") {
+    return false;
+  }
+  if (!isRuntimeWireResultType(value.type)) {
+    return false;
+  }
+  if (value.type === "import-ink-success-wire") {
     return validImportInkDetails(value) && isDocumentRuntimeWireResult(value.exported);
+  }
   if (value.type === "unlock-success") {
     return (
       typeof value.lockedHeight === "number" &&
@@ -441,7 +432,9 @@ export function isDocumentRuntimeWireResult(value: unknown): value is DocumentRu
       value.sourceVersion <= CURRENT_DOCUMENT_VERSION
     );
   }
-  if (value.type !== "export-success-wire") return true;
+  if (value.type !== "export-success-wire") {
+    return true;
+  }
   return (
     isDocumentIntegrityManifest(value.integrityManifest) &&
     isNativeUint8Array(value.output) &&
@@ -451,26 +444,8 @@ export function isDocumentRuntimeWireResult(value: unknown): value is DocumentRu
   );
 }
 
-export function isDocumentRuntimeWireUnlockBatch(
-  value: unknown,
-): value is DocumentRuntimeWireUnlockBatch {
-  return (
-    isRecord(value) &&
-    typeof value.batchIndex === "number" &&
-    Number.isSafeInteger(value.batchIndex) &&
-    value.batchIndex >= 0 &&
-    Array.isArray(value.derivations) &&
-    isUnlockPurposeIdentity(value.identity) &&
-    isPackedElements(value.elements)
-  );
-}
-
 function buffersAsTransferables(buffers: readonly Float64Array[]): Transferable[] {
-  return buffers.map((buffer) => buffer.buffer as ArrayBuffer);
-}
-
-function isPackedElements(value: unknown): value is PackedElements {
-  return isRecord(value) && Array.isArray(value.records) && Array.isArray(value.pointBuffers);
+  return buffers.map(requireTransferableBuffer);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

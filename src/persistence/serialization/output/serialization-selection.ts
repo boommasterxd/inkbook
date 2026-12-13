@@ -1,5 +1,5 @@
+import { type RenderBand, renderBandOf } from "../../../domain/commands/render-bands";
 import type { InkElementV1 } from "../../../domain/schema/public";
-import { renderBandOf, type RenderBand } from "../../../domain/commands/render-bands";
 
 export interface SerializationRank {
   readonly band: RenderBand;
@@ -17,7 +17,9 @@ export function* prepareSerializationRanks(
   for (const band of ["image", "highlight", "content"] as const) {
     for (let rank = 0; rank < orders[band].length; rank += 1) {
       ranks[band].set(orders[band][rank]!, { band, rank });
-      if (++visited % nodesPerStep === 0) yield;
+      if (++visited % nodesPerStep === 0) {
+        yield;
+      }
     }
   }
   return ranks;
@@ -37,13 +39,17 @@ export function* prepareSerializationRankUpdate(
   const next = { ...currentRanks };
   let visited = 0;
   for (const band of ["image", "highlight", "content"] as const) {
-    if (currentOrders[band] === nextOrders[band]) continue;
+    if (currentOrders[band] === nextOrders[band]) {
+      continue;
+    }
     const prepared = new Map<string, SerializationRank>();
     for (let rank = 0; rank < nextOrders[band].length; rank += 1) {
       const id = nextOrders[band][rank]!;
       const current = currentRanks[band].get(id);
       prepared.set(id, current?.rank === rank ? current : { band, rank });
-      if (++visited % nodesPerStep === 0) yield;
+      if (++visited % nodesPerStep === 0) {
+        yield;
+      }
     }
     next[band] = prepared;
   }
@@ -63,12 +69,18 @@ export function* serializationSelectionSteps(
   const selected: Array<{ element: InkElementV1; position: SerializationRank }> = [];
   const seen = new Set<string>();
   for (const id of selectedIds) {
-    if (seen.has(id)) continue;
+    if (seen.has(id)) {
+      continue;
+    }
     seen.add(id);
     const element = elements.get(id);
-    if (element === undefined) return null;
+    if (element === undefined) {
+      return null;
+    }
     const position = ranks[renderBandOf(element)].get(id);
-    if (position === undefined) return null;
+    if (position === undefined) {
+      return null;
+    }
     selected.push({ element, position });
     yield;
   }
@@ -79,4 +91,18 @@ export function* serializationSelectionSteps(
         ["image", "highlight", "content"].indexOf(right.position.band),
   );
   return selected.map(({ element }) => element);
+}
+
+export function serializationElementIdAt(
+  { image, highlight, content }: Readonly<Record<RenderBand, readonly string[]>>,
+  index: number,
+): string | undefined {
+  if (index < image.length) {
+    return image[index];
+  }
+  const highlightIndex = index - image.length;
+  if (highlightIndex < highlight.length) {
+    return highlight[highlightIndex];
+  }
+  return content[highlightIndex - highlight.length];
 }

@@ -1,11 +1,11 @@
-import { derivePageExtent, PAGE_WIDTH } from "../../../domain/geometry/public";
-import type { InkSnapshotV1 } from "../../../domain/schema/public";
-import type { ElementStore } from "../../../domain/store/public";
+import { PAGE_WIDTH, derivePageExtent } from "../../../domain/geometry/public";
 import type {
   PersistedDocumentIdentity,
   SessionOperationIdentity,
   UnlockResult,
 } from "../../../editor/session/session-port";
+import type { ElementStore } from "../../../domain/store/public";
+import type { InkSnapshotV1 } from "../../../domain/schema/public";
 import type { LoadedVaultDocument } from "./vault-document-loader";
 import { requireVaultPage } from "./vault-document-model";
 

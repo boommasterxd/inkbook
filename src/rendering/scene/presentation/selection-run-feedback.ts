@@ -1,56 +1,24 @@
-import { updatePreviewTransform, type MountedSceneElement } from "../content/mounted-element";
-import type { SceneElementRecord } from "../types";
-import type { SelectionRunPlan } from "./selection-run-plan";
-import type { SelectionRunGroups } from "./selection-run-groups";
-import type { SelectionRunTraces } from "./selection-run-traces";
-import type { SelectionRunTargets } from "./selection-run-targets";
-import type { SceneRunStrokeWidth } from "./selection-run-width";
 import {
-  SelectionFeedbackTransforms,
-  selectionWorldTransform,
-} from "./selection-feedback-transforms";
-import {
-  SelectionRunTranslationBasis,
-  type PublishedSelectionTranslation,
-} from "./selection-run-translation";
-import type { ProgressivePreviewTransform } from "./progressive-preview-request";
-import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
-import type { SceneDeltaEntry, MutableSceneInstrumentation, SceneStorePort } from "../types";
-import type { SceneDom } from "../scene-dom";
-import {
+  IDENTITY_MATRIX,
   SelectionRunResiduals,
   composeMatrices,
   inverseMatrix,
-  IDENTITY_MATRIX,
 } from "./selection-run-residuals";
+import { type MountedSceneElement, updatePreviewTransform } from "../content/mounted-element";
+import {
+  type PublishedSelectionTranslation,
+  SelectionRunTranslationBasis,
+} from "./selection-run-translation";
+import type { SceneDeltaEntry, SceneElementRecord } from "../types";
+import {
+  SelectionFeedbackTransforms,
+  applySelectionDirectTransform,
+  selectionWorldTransform,
+} from "./selection-feedback-transforms";
+import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import type { ProgressivePreviewTransform } from "./progressive-preview-request";
+import type { SelectionRunFeedbackContext } from "./selection-run-ports";
 import { SelectionRunHidden } from "./selection-run-hidden";
-export interface SelectionRunPorts {
-  readonly dom: SceneDom;
-  readonly mounted: ReadonlyMap<string, MountedSceneElement>;
-  readonly store: SceneStorePort;
-  readonly instrumentation: MutableSceneInstrumentation;
-  readonly trace: (id: string) => SVGElement | undefined;
-  readonly zoom: () => number;
-  readonly visible: (id: string) => boolean;
-  readonly syncTrace: (entry: MountedSceneElement) => void;
-}
-interface FeedbackContext {
-  readonly ports: SelectionRunPorts;
-  readonly groups: SelectionRunGroups;
-  readonly traces: SelectionRunTraces;
-  readonly width: SceneRunStrokeWidth;
-  readonly targets: SelectionRunTargets;
-  readonly selection: () => ReadonlySet<string> | undefined;
-  readonly plan: () => SelectionRunPlan | undefined;
-  readonly exceptions: () => ReadonlySet<string>;
-  readonly ready: () => boolean;
-  readonly sourceValid: () => boolean;
-  readonly grouped: (id: string) => boolean;
-  readonly canRetain: () => boolean;
-  readonly retaining: () => void;
-  readonly finished: (hasSkipped: boolean) => void;
-  readonly cleared: () => void;
-}
 /** Owns physical feedback bases and their canonical publication handoff. */
 export class SelectionRunFeedback {
   readonly #residuals = new SelectionRunResiduals();
@@ -68,7 +36,7 @@ export class SelectionRunFeedback {
   #directFeedback = false;
   readonly #hidden: SelectionRunHidden;
   public readonly transforms: SelectionFeedbackTransforms;
-  public constructor(private readonly context: FeedbackContext) {
+  public constructor(private readonly context: SelectionRunFeedbackContext) {
     this.#hidden = new SelectionRunHidden(context.ports.instrumentation);
     this.transforms = new SelectionFeedbackTransforms({
       size: () =>
@@ -127,8 +95,9 @@ export class SelectionRunFeedback {
       feedback === undefined ||
       feedback.selection !== this.context.selection() ||
       (!this.context.ready() && !this.#committing && !this.active)
-    )
+    ) {
       return;
+    }
     if (feedback.matrix !== undefined) {
       const prefix = composeMatrices(feedback.matrix, this.#committedMatrix ?? IDENTITY_MATRIX);
       if (
@@ -136,8 +105,9 @@ export class SelectionRunFeedback {
         inverseMatrix(prefix) !== undefined &&
         (!this.#committing ||
           inverseMatrix(composeMatrices(prefix, this.#frozenMatrix)) !== undefined)
-      )
+      ) {
         return;
+      }
     }
     this.#directFeedback = true;
     this.#current ??= {
@@ -149,15 +119,22 @@ export class SelectionRunFeedback {
     };
   }
   public canUse(feedback: ProgressivePreviewTransform | undefined): boolean {
-    if (this.#directFeedback) return false;
-    if (!this.context.ready() && !this.#committing) return false;
-    if (feedback?.matrix === undefined || !feedback.matrix.every(Number.isFinite)) return false;
+    if (this.#directFeedback) {
+      return false;
+    }
+    if (!this.context.ready() && !this.#committing) {
+      return false;
+    }
+    if (feedback?.matrix === undefined || !feedback.matrix.every(Number.isFinite)) {
+      return false;
+    }
     const prefix = composeMatrices(feedback.matrix, this.#committedMatrix ?? IDENTITY_MATRIX);
     if (
       inverseMatrix(prefix) === undefined ||
       (this.#committing && inverseMatrix(composeMatrices(prefix, this.#frozenMatrix)) === undefined)
-    )
+    ) {
       return false;
+    }
     return (
       (this.#committing || this.context.sourceValid()) &&
       feedback.selection === this.context.selection() &&
@@ -165,23 +142,30 @@ export class SelectionRunFeedback {
     );
   }
   public ids(feedback: ProgressivePreviewTransform | undefined): readonly string[] | undefined {
-    if (this.#directFeedback && feedback?.selection === this.context.selection())
+    if (this.#directFeedback && feedback?.selection === this.context.selection()) {
       return this.context.plan()?.ids;
+    }
     return this.canUse(feedback) ? this.context.plan()?.ids : undefined;
   }
   public snapshotIds(
     feedback: ProgressivePreviewTransform | undefined,
   ): readonly string[] | undefined {
     const direct = this.#directFeedback && feedback?.selection === this.context.selection();
-    if (!direct && !this.canUse(feedback)) return undefined;
+    if (!direct && !this.canUse(feedback)) {
+      return undefined;
+    }
     return this.#committing || (!direct && feedback?.invertible !== true)
       ? this.context.plan()?.exceptionIds
       : this.context.plan()?.snapshots;
   }
   public publish(feedback: ProgressivePreviewTransform, version: number): boolean {
-    if (!this.canUse(feedback)) return false;
+    if (!this.canUse(feedback)) {
+      return false;
+    }
     const current = this.#translationBasis.resolve(feedback);
-    if (current === undefined) return false;
+    if (current === undefined) {
+      return false;
+    }
     this.#current = current;
     this.#frameVersion = version;
     this.context.width.refreshZoom();
@@ -210,7 +194,9 @@ export class SelectionRunFeedback {
       this.context.targets.capture(id, change, this.context.ports.store);
       const entry = this.context.ports.mounted.get(id);
       if (entry !== undefined) {
-        if (this.#directFeedback) this.#residuals.retainBase(entry);
+        if (this.#directFeedback) {
+          this.#residuals.retainBase(entry);
+        }
         this.#residuals.capture(entry, change.afterGeometryVersion);
       }
     }
@@ -221,9 +207,14 @@ export class SelectionRunFeedback {
       : undefined;
   }
   public basis(id: string, feedback: ProgressivePreviewTransform | undefined): void {
-    if (this.#committing || !this.context.grouped(id)) return;
-    if (feedback === undefined) this.#basis.delete(id);
-    else this.#basis.set(id, feedback);
+    if (this.#committing || !this.context.grouped(id)) {
+      return;
+    }
+    if (feedback === undefined) {
+      this.#basis.delete(id);
+    } else {
+      this.#basis.set(id, feedback);
+    }
   }
   public applyTransform(
     entry: MountedSceneElement,
@@ -233,7 +224,9 @@ export class SelectionRunFeedback {
     matrix?: ProgressivePreviewTransform["matrix"],
   ): boolean {
     this.#hidden.preview(entry.id, transform ?? null, version, width, matrix);
-    if (!this.context.groups.owns(entry)) return false;
+    if (!this.context.groups.owns(entry)) {
+      return false;
+    }
     if (this.#committing) {
       if (this.#directFeedback && transform !== null && transform !== undefined) {
         const previous = inverseMatrix(this.#current?.matrix ?? IDENTITY_MATRIX)!;
@@ -247,9 +240,16 @@ export class SelectionRunFeedback {
         this.context.ports.instrumentation,
       );
     }
-    if (!this.active) return false;
-    if (this.#directFeedback)
-      return this.applyDirectTransform(entry, transform, version, width, matrix);
+    if (!this.active) {
+      return false;
+    }
+    if (this.#directFeedback) {
+      return applySelectionDirectTransform(entry, transform, version, width, matrix, {
+        parent: this.parentMatrix(entry),
+        hasBasis: this.#basis.has(entry.id),
+        instrumentation: this.context.ports.instrumentation,
+      });
+    }
     updatePreviewTransform(
       entry,
       this.#basis.get(entry.id)?.inverse ?? null,
@@ -260,38 +260,12 @@ export class SelectionRunFeedback {
     );
     return true;
   }
-  private applyDirectTransform(
-    entry: MountedSceneElement,
-    transform: string | null | undefined,
-    version: number,
-    width: number | null,
-    matrix: ProgressivePreviewTransform["matrix"],
-  ): boolean {
-    const parentInverse = inverseMatrix(this.parentMatrix(entry))!;
-    const canonicalSnapshot = transform == null && this.#basis.has(entry.id);
-    const localMatrix = canonicalSnapshot
-      ? parentInverse
-      : matrix === undefined
-        ? undefined
-        : composeMatrices(parentInverse, matrix);
-    updatePreviewTransform(
-      entry,
-      transform == null && !canonicalSnapshot
-        ? null
-        : localMatrix === undefined
-          ? `matrix(${parentInverse.join(" ")}) ${transform}`
-          : `matrix(${localMatrix.join(" ")})`,
-      version,
-      width,
-      this.context.ports.instrumentation,
-      localMatrix,
-    );
-    return true;
-  }
   private parentMatrix(
     entry: MountedSceneElement,
   ): NonNullable<ProgressivePreviewTransform["matrix"]> {
-    if (!this.#committing) return this.#current?.matrix ?? IDENTITY_MATRIX;
+    if (!this.#committing) {
+      return this.#current?.matrix ?? IDENTITY_MATRIX;
+    }
     const prefix = composeMatrices(
       this.#current?.matrix ?? IDENTITY_MATRIX,
       this.#committedMatrix ?? IDENTITY_MATRIX,
@@ -318,7 +292,7 @@ export class SelectionRunFeedback {
           this.context.groups.owns(entry) &&
           this.active &&
           this.#directFeedback
-        )
+        ) {
           this.applyTransform(
             entry,
             desired.version,
@@ -326,7 +300,7 @@ export class SelectionRunFeedback {
             desired.strokeWidthScale,
             desired.matrix,
           );
-        else
+        } else {
           updatePreviewTransform(
             entry,
             desired?.transform ?? null,
@@ -335,6 +309,7 @@ export class SelectionRunFeedback {
             this.context.ports.instrumentation,
             desired?.matrix,
           );
+        }
       }
       this.#hidden.show(entry.id);
       this.#skipped.delete(entry.id);
@@ -342,8 +317,9 @@ export class SelectionRunFeedback {
     return true;
   }
   public bindTrace(entry: MountedSceneElement): void {
-    if (this.context.groups.owns(entry))
+    if (this.context.groups.owns(entry)) {
       this.context.traces.member(entry, this.#committing && this.#canonical.has(entry.id));
+    }
   }
   public needsVisibleGeometry(entry: MountedSceneElement): boolean {
     return this.#skipped.has(entry.id) && this.context.ports.visible(entry.id);
@@ -357,10 +333,16 @@ export class SelectionRunFeedback {
     return this.#hidden.livePreview(id);
   }
   public worldTransform(id: string): PreviewTransform | undefined {
-    if (this.context.plan()?.members.has(id) !== true) return undefined;
+    if (this.context.plan()?.members.has(id) !== true) {
+      return undefined;
+    }
     const entry = this.context.ports.mounted.get(id);
-    if (entry === undefined || (this.#current === undefined && !this.#committing)) return undefined;
-    if (!this.context.exceptions().has(id) && !this.context.groups.owns(entry)) return undefined;
+    if (entry === undefined || (this.#current === undefined && !this.#committing)) {
+      return undefined;
+    }
+    if (!this.context.exceptions().has(id) && !this.context.groups.owns(entry)) {
+      return undefined;
+    }
     return selectionWorldTransform(
       entry,
       this.context.groups.parentTransform(entry),
@@ -374,9 +356,12 @@ export class SelectionRunFeedback {
     );
   }
   public retainCommit(): boolean {
-    if (this.#committing && this.#current === undefined) return true;
-    if (!this.active || (!this.context.ready() && !this.#committing && !this.context.canRetain()))
+    if (this.#committing && this.#current === undefined) {
+      return true;
+    }
+    if (!this.active || (!this.context.ready() && !this.#committing && !this.context.canRetain())) {
       return false;
+    }
     this.#translationBasis.clear();
     this.#directFeedback = false;
     if (this.#committing) {
@@ -403,9 +388,11 @@ export class SelectionRunFeedback {
     write: (id: string, skipGeometry?: boolean) => boolean,
     admittedFirstStep = false,
   ): boolean {
-    if (!this.#committing) return false;
-    let stepped = false;
-    while ((admittedFirstStep && !stepped) || now() < deadline) {
+    if (!this.#committing) {
+      return false;
+    }
+    let mayStep = admittedFirstStep;
+    while (mayStep || now() < deadline) {
       const entry = this.context.groups.pendingCanonical;
       if (entry === undefined) {
         this.context.groups.finishCommit();
@@ -430,17 +417,21 @@ export class SelectionRunFeedback {
         // Its last active legacy feedback is already painted locally; the
         // ordinary preview writer resumes ownership of canonical geometry.
         this.#residuals.discard();
-        if (this.#current === undefined)
+        if (this.#current === undefined) {
           this.context.ports.dom.svg.removeAttribute("data-inkbook-run-feedback");
+        }
         return false;
       }
-      stepped = true;
-      if (this.context.ports.mounted.get(entry.id) !== entry)
+      mayStep = false;
+      if (this.context.ports.mounted.get(entry.id) !== entry) {
         throw new Error(
           "Run prototype requires mounted entry identity during canonical normalization.",
         );
+      }
       const skipGeometry = !this.context.ports.visible(entry.id);
-      if (!write(entry.id, skipGeometry)) return true;
+      if (!write(entry.id, skipGeometry)) {
+        return true;
+      }
       const previousParent = this.parentMatrix(entry);
       this.context.groups.canonical(entry);
       if (skipGeometry) {

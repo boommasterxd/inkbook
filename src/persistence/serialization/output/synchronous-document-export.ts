@@ -1,15 +1,15 @@
-import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
-import type { BackgroundFragmentCache } from "./background";
+import * as document from "./document-assembly";
+import type { DocumentCodecResult, SerializedInkbookDocument } from "../types";
 import type { ElementFragments, RenderBand } from "./element-fragments";
-import { prepareSerialization } from "./serialization-budgets";
-import { assembleOrderedElementFragments } from "./ordered-element-fragments";
+import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
 import {
   canonicalMetadataFragmentsSha256,
   metadataPrefix as canonicalMetadataPrefix,
 } from "../metadata/canonical-metadata";
+import type { BackgroundFragmentCache } from "./background";
 import type { DocumentHashPort } from "../sha256";
-import type { DocumentCodecResult, SerializedInkbookDocument } from "../types";
-import * as document from "./document-assembly";
+import { assembleOrderedElementFragments } from "./ordered-element-fragments";
+import { prepareSerialization } from "./serialization-budgets";
 
 interface SynchronousExportOptions {
   readonly snapshot: InkSnapshotV1 | null;
@@ -32,7 +32,9 @@ export function serializeDocumentFragments(
     options.backgroundCache,
     currentSnapshot ?? undefined,
   );
-  if (!prepared.ok) return prepared;
+  if (!prepared.ok) {
+    return prepared;
+  }
   const {
     background,
     lockedHeight,
@@ -48,7 +50,9 @@ export function serializeDocumentFragments(
     outputBudget,
     metadataBudget,
   });
-  if (!assembly.ok) return assembly;
+  if (!assembly.ok) {
+    return assembly;
+  }
   const snapshot = document.snapshotValue(
     revision,
     page,

@@ -1,13 +1,13 @@
 import {
-  prepareExportCutsSteps,
   type PreparedExportCuts,
+  prepareExportCutsSteps,
 } from "../../domain/export/export-pagination";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { SafeStaticProof } from "../serialization/input/safe-static-proof";
-import { consumeSerializationSteps } from "../serialization/output/serialization-model-preparation";
 import type { DocumentRuntimePort } from "../worker/runtime/types";
 import type { PurposeOperationIdentity } from "../worker/protocol";
+import type { SafeStaticProof } from "../serialization/input/safe-static-proof";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { assertResultMatchesRequest } from "../worker/runtime/bridge/request-result-validation";
+import { consumeSerializationSteps } from "../serialization/output/serialization-model-preparation";
 
 interface ExportGeometryOptions {
   readonly runtime: DocumentRuntimePort;
@@ -29,7 +29,9 @@ export async function prepareExportGeometry(
     checkpoint: () => options.workScheduler.checkpoint(signal),
   };
   const pending = context.checkpoint();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   signal.throwIfAborted();
   const request = {
     identity: options.identity,
@@ -43,6 +45,8 @@ export async function prepareExportGeometry(
   if (result.type !== "prepare-export-geometry-success") {
     throw new Error("Export geometry execution failed.");
   }
-  if (result.intervals === undefined) return undefined;
+  if (result.intervals === undefined) {
+    return undefined;
+  }
   return consumeSerializationSteps(prepareExportCutsSteps(result.intervals), context);
 }

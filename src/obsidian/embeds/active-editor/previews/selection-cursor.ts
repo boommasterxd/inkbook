@@ -1,24 +1,24 @@
-import {
-  pointInPolygon,
-  pointSegmentDistance,
-  rotatePointClockwise,
-} from "../../../../domain/geometry/public";
-import { textContentWidth } from "../../../../domain/geometry/text-padding";
 import type {
   BoxAnchorV1,
   InkElementV1,
   PointV1,
   TextElementV2,
 } from "../../../../domain/schema/public";
-import type { PointerSample } from "../../../../editor/input/index";
-import type { ToolSystemCursor } from "../../../../editor/input/tool-cursor";
+import {
+  type HitTestScratch,
+  type SelectedElementGeometry,
+  type SelectionOverlayGeometry,
+  findSelectionHandle,
+} from "../../../../editor/selection/public";
 import type { SelectionHandle, SelectionOutline } from "../../../../editor/selection/public";
 import {
-  findSelectionHandle,
-  type HitTestScratch,
-  type SelectionOverlayGeometry,
-  type SelectedElementGeometry,
-} from "../../../../editor/selection/public";
+  pointInPolygon,
+  pointSegmentDistance,
+  rotatePointClockwise,
+} from "../../../../domain/geometry/public";
+import type { PointerSample } from "../../../../editor/input/index";
+import type { ToolSystemCursor } from "../../../../editor/input/tool-cursor";
+import { textContentWidth } from "../../../../domain/geometry/text-padding";
 
 export function selectionCursorAt(
   geometry: SelectionOverlayGeometry | null,
@@ -33,7 +33,9 @@ export function selectionCursorAt(
     readonly visualOnly?: boolean;
   },
 ): ToolSystemCursor | undefined {
-  if (geometry === null) return undefined;
+  if (geometry === null) {
+    return undefined;
+  }
   const handle = selectionCursorHandle(
     geometry,
     pointer,
@@ -41,10 +43,18 @@ export function selectionCursorAt(
     options.selected,
     options.visualOnly,
   );
-  if (handle !== null) return selectionHandleCursor(handle, options.rotation);
-  if (options.handlesOnly) return undefined;
-  if (selectionCursorContainsPoint(geometry.outline, pointer)) return "move";
-  if (options.linear === undefined) return undefined;
+  if (handle !== null) {
+    return selectionHandleCursor(handle, options.rotation);
+  }
+  if (options.handlesOnly) {
+    return undefined;
+  }
+  if (selectionCursorContainsPoint(geometry.outline, pointer)) {
+    return "move";
+  }
+  if (options.linear === undefined) {
+    return undefined;
+  }
   options.hit.begin(pointer, pointer.pointerType, options.zoom);
   options.hit.consider(options.linear.id, "content", options.linear, 0);
   return options.hit.finish() === null ? undefined : "move";
@@ -104,10 +114,18 @@ const SCALE_ANGLES: Readonly<Record<BoxAnchorV1, number>> = {
 const RESIZE_CURSORS = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"] as const;
 
 export function selectionHandleCursor(handle: SelectionHandle, rotation: number): ToolSystemCursor {
-  if (handle.kind === "rotate") return "grab";
-  if (handle.kind === "table-header") return resizeCursor(90 + rotation);
-  if (handle.kind === "table-column") return resizeCursor(rotation);
-  if (handle.kind === "scale") return resizeCursor(SCALE_ANGLES[handle.position] + rotation);
+  if (handle.kind === "rotate") {
+    return "grab";
+  }
+  if (handle.kind === "table-header") {
+    return resizeCursor(90 + rotation);
+  }
+  if (handle.kind === "table-column") {
+    return resizeCursor(rotation);
+  }
+  if (handle.kind === "scale") {
+    return resizeCursor(SCALE_ANGLES[handle.position] + rotation);
+  }
   return "move";
 }
 
@@ -128,13 +146,26 @@ export function selectionCursorRadius(
   pointer: PointerSample,
   zoom: number,
 ): number {
-  const base = pointer.pointerType === "touch" ? 24 : pointer.pointerType === "pen" ? 16 : 13;
+  let base;
+  if (pointer.pointerType === "touch") {
+    base = 24;
+  } else {
+    if (pointer.pointerType === "pen") {
+      base = 16;
+    } else {
+      base = 13;
+    }
+  }
   const radius = Math.min(28, Math.max(11, base / Math.sqrt(zoom)));
-  if (outline?.kind !== "polygon" || !selectionCursorContainsPoint(outline, pointer)) return radius;
+  if (outline?.kind !== "polygon" || !selectionCursorContainsPoint(outline, pointer)) {
+    return radius;
+  }
   for (let index = 0; index < outline.points.length; index += 1) {
     const start = outline.points[index]!;
     const end = outline.points[(index + 1) % outline.points.length]!;
-    if (pointSegmentDistance(pointer, start, end) * zoom <= 10) return radius;
+    if (pointSegmentDistance(pointer, start, end) * zoom <= 10) {
+      return radius;
+    }
   }
   return Math.min(radius, 10);
 }

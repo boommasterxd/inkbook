@@ -11,7 +11,9 @@ export function resolveVisibleOwnerBoundary(
 ): VisibleOwnerBoundary {
   const viewport = viewportBoundary(ownerDocument);
   const owner = resolveVisibleOwner(trigger, ownerDocument);
-  if (owner === null || owner === ownerDocument.scrollingElement) return viewport;
+  if (owner === null || owner === ownerDocument.scrollingElement) {
+    return viewport;
+  }
   const rect = owner.getBoundingClientRect();
   const left = rect.left + owner.clientLeft;
   const top = rect.top + owner.clientTop;
@@ -23,9 +25,11 @@ export function resolveVisibleOwnerBoundary(
   };
 }
 
-function resolveVisibleOwner(trigger: HTMLElement, ownerDocument: Document): HTMLElement | null {
+function resolveVisibleOwner(trigger: HTMLElement, ownerDocument: Document): Element | null {
   const owningWindow = ownerDocument.defaultView ?? null;
-  if (owningWindow === null) return ownerDocument.scrollingElement as HTMLElement | null;
+  if (owningWindow === null) {
+    return ownerDocument.scrollingElement;
+  }
   for (let current = trigger.parentElement; current !== null; current = current.parentElement) {
     const overflow = owningWindow.getComputedStyle(current).overflowY;
     if (
@@ -35,7 +39,7 @@ function resolveVisibleOwner(trigger: HTMLElement, ownerDocument: Document): HTM
       return current;
     }
   }
-  return ownerDocument.scrollingElement as HTMLElement | null;
+  return ownerDocument.scrollingElement;
 }
 
 function viewportBoundary(ownerDocument: Document): VisibleOwnerBoundary {

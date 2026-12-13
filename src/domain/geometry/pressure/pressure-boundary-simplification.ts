@@ -1,7 +1,7 @@
+import { type PressureAdditionRecorder, recordPressureAddition } from "./pressure-additions";
+import { PRESSURE_PREPARATION_CHECK_INTERVAL } from "./pressure-union";
 import type { PointV1 } from "../../schema/types";
 import { pointSegmentDistance } from "../primitives";
-import { PRESSURE_PREPARATION_CHECK_INTERVAL } from "./pressure-union";
-import { recordPressureAddition, type PressureAdditionRecorder } from "./pressure-additions";
 
 interface Vertex {
   point: PointV1;
@@ -30,9 +30,12 @@ export function* iteratePressureBoundarySimplification(
   tolerance: number,
   addedTriangle?: PressureAdditionRecorder,
 ): Generator<void, PointV1[]> {
-  if (!Number.isFinite(tolerance) || tolerance < 0)
+  if (!Number.isFinite(tolerance) || tolerance < 0) {
     throw new RangeError("Invalid boundary tolerance");
-  if (points.length < 3) return points.slice();
+  }
+  if (points.length < 3) {
+    return points.slice();
+  }
   const vertices: Vertex[] = [];
   const extent = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (const [index, point] of points.entries()) {
@@ -48,25 +51,33 @@ export function* iteratePressureBoundarySimplification(
     extent.minY = Math.min(extent.minY, point.y);
     extent.maxX = Math.max(extent.maxX, point.x);
     extent.maxY = Math.max(extent.maxY, point.y);
-    if ((index + 1) % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
+    if ((index + 1) % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) {
+      yield;
+    }
   }
   let index = 0;
   let inspected = 0;
   while (vertices[index]!.next >= 0) {
     const first = vertices[index]!;
     const middle = vertices[first.next]!;
-    if (middle.next < 0) break;
+    if (middle.next < 0) {
+      break;
+    }
     const changed =
       (yield* removeConcave(vertices, index, tolerance, points, addedTriangle)) ||
       replaceConvexPair(vertices, index, tolerance, extent, addedTriangle);
     index = changed ? Math.max(0, first.previous) : first.next;
-    if (++inspected % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
+    if (++inspected % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) {
+      yield;
+    }
     // Every successful rewrite removes a vertex; backtracking is at most one link.
   }
   const result: PointV1[] = [];
   for (let current = 0; current >= 0; current = vertices[current]!.next) {
     result.push(vertices[current]!.point);
-    if (result.length % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
+    if (result.length % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) {
+      yield;
+    }
   }
   return result;
 }
@@ -84,15 +95,18 @@ function* removeConcave(
   if (
     cross(first.point, middle.point, last.point) <
     -orientationError(first.point, middle.point, last.point)
-  )
+  ) {
     return false;
+  }
   let error =
     Math.max(first.error, middle.error) +
     pointSegmentDistance(middle.point, first.point, last.point);
   if (error > tolerance && first.anchor && last.anchor) {
     error = yield* chordError(source, first.source, last.source, tolerance);
   }
-  if (error > tolerance) return false;
+  if (error > tolerance) {
+    return false;
+  }
   recordPressureAddition(addedTriangle, first.point, middle.point, last.point);
   first.error = error;
   last.previous = index;
@@ -110,14 +124,20 @@ function replaceConvexPair(
   const first = vertices[index]!;
   const left = vertices[first.next]!;
   const right = vertices[left.next]!;
-  if (right.next < 0) return false;
+  if (right.next < 0) {
+    return false;
+  }
   const last = vertices[right.next]!;
   const intersection = outwardIntersection(first.point, left.point, right.point, last.point);
-  if (intersection === undefined || !inside(intersection, extent)) return false;
+  if (intersection === undefined || !inside(intersection, extent)) {
+    return false;
+  }
   const error =
     Math.max(first.error, left.error, right.error) +
     pointSegmentDistance(intersection, left.point, right.point);
-  if (error > tolerance) return false;
+  if (error > tolerance) {
+    return false;
+  }
   recordPressureAddition(addedTriangle, left.point, intersection, right.point);
   first.error = error;
   left.point = intersection;
@@ -141,8 +161,12 @@ function* chordError(
       maximum,
       pointSegmentDistance(points[index]!, points[first]!, points[last]!),
     );
-    if ((index - first) % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
-    if (maximum > tolerance) break;
+    if ((index - first) % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) {
+      yield;
+    }
+    if (maximum > tolerance) {
+      break;
+    }
   }
   return maximum;
 }
@@ -158,12 +182,16 @@ function outwardIntersection(
   const bx = last.x - right.x;
   const by = last.y - right.y;
   const determinant = ax * by - ay * bx;
-  if (determinant === 0) return undefined;
+  if (determinant === 0) {
+    return undefined;
+  }
   const dx = right.x - first.x;
   const dy = right.y - first.y;
   const forward = (dx * by - dy * bx) / determinant;
   const backward = (dx * ay - dy * ax) / determinant;
-  if (forward < 1 || backward > 0) return undefined;
+  if (forward < 1 || backward > 0) {
+    return undefined;
+  }
   const intersection = { x: first.x + forward * ax, y: first.y + forward * ay };
   return cross(left, intersection, right) < 0 ? intersection : undefined;
 }

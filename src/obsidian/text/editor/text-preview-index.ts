@@ -3,8 +3,8 @@ import type {
   TextMarkdownDocument,
   TextSourceRange,
 } from "../../../domain/text/text-types";
+import { type TextMathSyntaxToken, textMathSyntaxSteps } from "./text-math-syntax";
 import { textBlockGlyphStrut } from "../../../rendering/text/text-layout-strut";
-import { textMathSyntaxSteps, type TextMathSyntaxToken } from "./text-math-syntax";
 
 type PreviewGlyphStrut = ReturnType<typeof textBlockGlyphStrut>;
 
@@ -22,8 +22,11 @@ class PreviewRangeIndex<Value extends TextSourceRange> {
       let upper = this.values.length;
       while (lower < upper) {
         const middle = Math.floor((lower + upper) / 2);
-        if (this.ends[middle]! < visible.start) lower = middle + 1;
-        else upper = middle;
+        if (this.ends[middle]! < visible.start) {
+          lower = middle + 1;
+        } else {
+          upper = middle;
+        }
       }
       for (
         let index = lower;
@@ -100,7 +103,9 @@ function* indexRangesSteps<Value extends TextSourceRange>(
     ends.push(end);
     yield;
     const continuation = prepare?.(value);
-    if (continuation) yield* continuation;
+    if (continuation) {
+      yield* continuation;
+    }
   }
   return new PreviewRangeIndex(values, ends);
 }

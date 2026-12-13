@@ -1,9 +1,9 @@
-import type { IndexedEntry } from "./index-state";
 import {
-  spatialMutationCheckpoint,
   type PreparedSpatialMutation,
   type StagedSpatialMutation,
+  spatialMutationCheckpoint,
 } from "./mutation-preparation";
+import type { IndexedEntry } from "./index-state";
 import type { SpatialReplacementPreparationScheduler } from "./replacement-preparation";
 
 interface RemovalPreparationPorts<Id, State> {
@@ -27,7 +27,10 @@ export async function prepareSpatialRemoval<Id, State>(
   let removedMaximum = false;
   for (const entry of stage.removed) {
     const admission = removalAdmission(ports, scheduler, generation);
-    if (admission === false || (admission !== true && !(await admission))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+    if (admission === false || (admission !== true && !(await admission))) {
+      return "cancelled";
+    }
     ports.remove(pending, entry);
     removedMaximum ||= entry.overflow && entry.maxY === ports.overflowMaximum;
   }
@@ -36,14 +39,21 @@ export async function prepareSpatialRemoval<Id, State>(
     let maximum: number | undefined;
     for (const slot of ports.overflowSlots(pending)) {
       const admission = removalAdmission(ports, scheduler, generation);
-      if (admission === false || (admission !== true && !(await admission))) return "cancelled";
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+      if (admission === false || (admission !== true && !(await admission))) {
+        return "cancelled";
+      }
       const bottom = ports.overflowBottom(pending, slot);
-      if (bottom !== undefined) maximum = Math.max(maximum ?? -Infinity, bottom);
+      if (bottom !== undefined) {
+        maximum = Math.max(maximum ?? -Infinity, bottom);
+      }
     }
     ports.setOverflowMaximum(pending, maximum);
   }
   const admission = removalAdmission(ports, scheduler, generation);
-  if (admission === false || (admission !== true && !(await admission))) return "cancelled";
+  if (admission === false || (admission !== true && !(await admission))) {
+    return "cancelled";
+  }
   return stage.commitWith(() => {
     const ready = pending!;
     pending = undefined;

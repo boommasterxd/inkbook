@@ -1,20 +1,20 @@
-import { Localization } from "../../domain/localization";
-import type { App } from "obsidian";
-
-import type { InkbookSettingsStore } from "../settings";
-import type { PlacementFallbackFeedbackPort } from "./command-ports";
-import { EmbedPasteController } from "./embed-paste";
-import { chooseInkbookAction } from "../dialogs/action-dialog";
 import {
-  validateDocumentOutput,
   type DocumentOutputScheduling,
+  validateDocumentOutput,
 } from "./document-output-validation";
-import type { ObsidianInkbookDocumentRecognition } from "../embeds/preview/document-recognition";
 import {
   activeMarkdownOwnerWindow,
   createObsidianCommandVaultPorts,
   notifyPlacementFallback,
 } from "./obsidian-host";
+
+import type { App } from "obsidian";
+import { EmbedPasteController } from "./embed-paste";
+import type { InkbookSettingsStore } from "../settings";
+import { Localization } from "../../domain/localization";
+import type { ObsidianInkbookDocumentRecognition } from "../embeds/preview/document-recognition";
+import type { PlacementFallbackFeedbackPort } from "./command-ports";
+import { chooseInkbookAction } from "../dialogs/action-dialog";
 
 export function createObsidianEmbedPasteController(
   app: App,
@@ -78,7 +78,9 @@ export function createObsidianEmbedPasteController(
     trash: managedFiles,
     validation: {
       validate: (content) => {
-        if (scheduling === undefined) throw new Error("Embed paste requires a work scheduler.");
+        if (scheduling === undefined) {
+          throw new Error("Embed paste requires a work scheduler.");
+        }
         return validateDocumentOutput(app, content, scheduling);
       },
     },

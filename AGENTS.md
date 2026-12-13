@@ -73,13 +73,13 @@
 | `npm run test:unit`, `npm run test:integration`              | Native focused test groups                              |
 | `npm run architecture`                                       | Complete import graph, cycles and area directions       |
 | `npm run format:check`, `npm run docs:check`                 | Formatting and documentation validation                 |
-| `npm run lint`, `npm run lint:styles`, `npm run lint:layout` | ESLint, CSS and source-layout checks                    |
+| `npm run lint`, `npm run lint:styles`, `npm run lint:layout` | Oxlint, CSS and source-layout checks                    |
 | `npm run typecheck`, `npm run typecheck:worker`              | TypeScript projects and isolated worker checks          |
 | `npm run duplication`, `npm run dead-code`                   | jscpd with `minTokens: 50` and Knip                     |
 | `npm run audit`                                              | Production dependency audit with high/critical failures |
 | `npm run build`, `npm run package:verify`                    | Production build and package contract                   |
 
-Use the npm, esbuild, Vitest, ESLint, Stylelint, Prettier and dependency-cruiser workflow in [Quality and Testing](docs/quality-and-testing.md#ci-gates). Keep applicable findings from the official type-aware `eslint-plugin-obsidianmd` configuration blocking. See [README setup](README.md#development) for `npm run dev` and the [manual verification guide](docs/manual-release-checks.md#manual-obsidian-display-verification) for the Flatpak launch.
+Use the npm, esbuild, Vitest, Oxlint, Stylelint, Prettier and source-graph workflow in [Quality and Testing](docs/quality-and-testing.md#ci-gates). Keep the native type-aware Oxlint gate, rendering boundaries and package checks blocking. Review the [Obsidian-specific gaps](docs/obsidian-integration.md#community-directory-release-contract) before submission. See [README setup](README.md#development) for `npm run dev` and the [manual verification guide](docs/manual-release-checks.md#manual-obsidian-display-verification) for the Flatpak launch.
 
 ## Documentation
 

@@ -1,9 +1,9 @@
 import type { ImageElementV3, InkElementV1 } from "../../../domain/schema/public";
-import { SVG_NAMESPACE } from "../constants";
-import type { MutableSceneInstrumentation } from "../types";
 import type { SceneImageLease, SceneImageResources } from "./image-resources";
-import { writeRaw } from "./mounted-path";
+import type { MutableSceneInstrumentation } from "../types";
+import { SVG_NAMESPACE } from "../constants";
 import { bindImagePaintInstrumentation } from "./image-opacity";
+import { writeRaw } from "./mounted-path";
 
 /** Geometry changes touch only the crop viewport; encoded source ownership stays shared. */
 export class MountedImagePresentation {
@@ -45,7 +45,7 @@ export class MountedImagePresentation {
     for (const key of ["x", "y", "width", "height"] as const) {
       this.write(key, String(element[key]));
     }
-    const crop = element.crop;
+    const { crop } = element;
     this.write("viewBox", `${crop.x} ${crop.y} ${crop.width} ${crop.height}`);
   }
 
@@ -56,7 +56,9 @@ export class MountedImagePresentation {
   }
 
   private write(name: string, value: string): void {
-    if (this.#attributes.get(name) === value) return;
+    if (this.#attributes.get(name) === value) {
+      return;
+    }
     writeRaw(this.#viewport, name, value, this.instrumentation, true);
     this.#attributes.set(name, value);
   }
@@ -72,7 +74,9 @@ export function imageMotionSnapshot(
   instrumentation: MutableSceneInstrumentation,
 ):
   { readonly root: SVGGElement; readonly bytes: number; readonly release: () => void } | undefined {
-  if (element.kind !== "image" || maximumBytes < 1024) return undefined;
+  if (element.kind !== "image" || maximumBytes < 1024) {
+    return undefined;
+  }
   const image = new MountedImagePresentation(
     context.ownerDocument,
     element,

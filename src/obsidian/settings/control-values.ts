@@ -1,12 +1,13 @@
 import {
-  loadDeviceSettings,
-  loadSettings,
   type ColorV1,
   type InkbookDeviceSettingsV2,
   type InkbookSettingsV4,
+  loadDeviceSettings,
+  loadSettings,
 } from "../../domain/settings";
 import { BUILT_IN_COLORS } from "../../domain/settings/defaults";
 import { InkbookSettingsStore } from "./storage";
+import { isRecord } from "../../domain/settings/validation";
 
 type VaultControlKey =
   | "copyTextFieldsAsText"
@@ -71,39 +72,65 @@ const NUMERIC_KEY_SUFFIXES = [
 
 function getNested(root: object, path: string): unknown {
   return path.split(".").reduce<unknown>((value, segment) => {
-    if (typeof value !== "object" || value === null) return undefined;
-    return (value as Record<string, unknown>)[segment];
+    if (!isRecord(value) || !Object.prototype.hasOwnProperty.call(value, segment)) {
+      return undefined;
+    }
+    return value[segment];
   }, root);
 }
 
 function setNested(root: object, path: string, value: unknown): void {
   const segments = path.split(".");
   const leaf = segments.pop();
-  let target = root as Record<string, unknown>;
-  for (const segment of segments) target = target[segment] as Record<string, unknown>;
-  if (leaf !== undefined) target[leaf] = value;
+  let target: unknown = root;
+  for (const segment of segments) {
+    if (!isRecord(target) || !Object.prototype.hasOwnProperty.call(target, segment)) {
+      throw new Error("Invalid setting key");
+    }
+    target = target[segment];
+  }
+  if (
+    !isRecord(target) ||
+    leaf === undefined ||
+    !Object.prototype.hasOwnProperty.call(target, leaf)
+  ) {
+    throw new Error("Invalid setting key");
+  }
+  target[leaf] = value;
 }
 
 function controlValue(value: unknown): unknown {
-  if (value === null) return "none";
-  if (typeof value === "object" && value !== null && "type" in value) {
-    const color = value as ColorV1;
-    return color.type === "theme-text" ? "theme-text" : color.value;
+  if (value === null) {
+    return "none";
+  }
+  if (isRecord(value)) {
+    if (value.type === "theme-text") {
+      return "theme-text";
+    }
+    if (value.type === "rgba") {
+      return value.value;
+    }
   }
   return value;
 }
 
-function domainValue(key: SettingsControlKey, value: unknown): unknown {
-  if (key === "refreshRatePreference") return value === "auto" ? value : Number(value);
-  if (key.endsWith("Color") || key.endsWith(".color")) return COLOR_VALUES.get(String(value));
-  if (NUMERIC_KEY_SUFFIXES.some((suffix) => key.endsWith(suffix))) return Number(value);
+function domainValue(key: string, value: unknown): unknown {
+  if (key === "refreshRatePreference") {
+    return value === "auto" ? value : Number(value);
+  }
+  if (key.endsWith("Color") || key.endsWith(".color")) {
+    return COLOR_VALUES.get(String(value));
+  }
+  if (NUMERIC_KEY_SUFFIXES.some((suffix) => key.endsWith(suffix))) {
+    return Number(value);
+  }
   return value;
 }
 
 export class SettingsControlValues {
   public constructor(private readonly store: InkbookSettingsStore) {}
 
-  public get(key: SettingsControlKey): unknown {
+  public get(key: string): unknown {
     if (key === "device.penTapInsertionEnabled") {
       return this.store.getDeviceSettings().penTapInsertion === "handwriting";
     }
@@ -120,7 +147,7 @@ export class SettingsControlValues {
     return controlValue(getNested(root, path));
   }
 
-  public async set(key: SettingsControlKey, value: unknown): Promise<void> {
+  public async set(key: string, value: unknown): Promise<void> {
     if (key.startsWith("device.")) {
       const candidate = structuredClone(this.store.getDeviceSettings());
       if (key === "device.penTapInsertionEnabled") {
@@ -129,24 +156,31 @@ export class SettingsControlValues {
         setNested(candidate, key.slice(7), domainValue(key, value));
       }
       const loaded = loadDeviceSettings(candidate);
-      if (loaded.diagnostics.length > 0) throw new Error("Invalid setting value");
+      if (loaded.diagnostics.length > 0) {
+        throw new Error("Invalid setting value");
+      }
       this.store.replaceDeviceSettings(loaded.value);
       return;
     }
 
     await this.store.updateVaultSettings((candidate) => {
       if (key === "filePlacement.mode") {
-        candidate.filePlacement =
-          value === "custom-vault-folder"
-            ? { mode: "custom-vault-folder", folder: "Inkbook" }
-            : { mode: value as "obsidian-attachment-folder" | "note-folder" };
+        if (value === "custom-vault-folder") {
+          candidate.filePlacement = { mode: value, folder: "Inkbook" };
+        } else if (value === "obsidian-attachment-folder" || value === "note-folder") {
+          candidate.filePlacement = { mode: value };
+        } else {
+          throw new Error("Invalid setting value");
+        }
       } else if (key === "filePlacement.folder") {
         candidate.filePlacement = { mode: "custom-vault-folder", folder: String(value) };
       } else {
         setNested(candidate, key, domainValue(key, value));
       }
       const loaded = loadSettings(candidate);
-      if (loaded.diagnostics.length > 0) throw new Error("Invalid setting value");
+      if (loaded.diagnostics.length > 0) {
+        throw new Error("Invalid setting value");
+      }
       return loaded.value;
     });
   }

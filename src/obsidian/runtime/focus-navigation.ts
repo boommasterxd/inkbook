@@ -11,7 +11,9 @@ export function registerFocusNavigation(root: HTMLElement, initial = false): () 
   };
   const pointer = (event: Event): void => {
     // Motion's keyboard press has no pointer type.
-    if ("pointerType" in event && event.pointerType) setNavigation(false);
+    if ("pointerType" in event && event.pointerType) {
+      setNavigation(false);
+    }
   };
   const keyboard = (event: KeyboardEvent): void => {
     if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) {
@@ -21,15 +23,13 @@ export function registerFocusNavigation(root: HTMLElement, initial = false): () 
       setNavigation(true);
       return;
     }
-    const target = event.target;
+    const { target } = event;
     const navigable =
-      target !== null &&
-      "nodeType" in target &&
-      root.contains(target as Node) &&
-      "closest" in target &&
-      typeof target.closest === "function" &&
-      (target as Element).closest('[role="toolbar"], .inkbook-adaptive-panel') !== null;
-    if (navigable && /^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(event.key)) {
+      document.defaultView !== null &&
+      target instanceof document.defaultView.Element &&
+      root.contains(target) &&
+      target.closest('[role="toolbar"], .inkbook-adaptive-panel') !== null;
+    if (navigable && /^(?:Arrow(?:Up|Down|Left|Right)|Home|End)$/.test(event.key)) {
       setNavigation(true);
     }
   };
@@ -45,9 +45,11 @@ export function registerFocusNavigation(root: HTMLElement, initial = false): () 
 
 /** Cycles a modal surface's current controls without letting Tab reach the host. */
 export function cycleModalFocus(event: KeyboardEvent, focusable: readonly HTMLElement[]): void {
-  if (event.key !== "Tab" || event.defaultPrevented || focusable.length === 0) return;
+  if (event.key !== "Tab" || event.defaultPrevented || focusable.length === 0) {
+    return;
+  }
   const active = focusable[0]?.ownerDocument.activeElement;
-  const index = focusable.indexOf(active as HTMLElement);
+  const index = focusable.findIndex((element) => element === active);
   const next = event.shiftKey
     ? focusable[(index <= 0 ? focusable.length : index) - 1]
     : focusable[(index + 1) % focusable.length];

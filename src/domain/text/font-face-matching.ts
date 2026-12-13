@@ -22,7 +22,9 @@ export function allowsFontSynthesis(family: string): boolean {
 }
 
 export function fontFacesOverlap(left: FontFaceDescriptor, right: FontFaceDescriptor): boolean {
-  if (left.family !== right.family || left.style !== right.style) return false;
+  if (left.family !== right.family || left.style !== right.style) {
+    return false;
+  }
   const [minimum, maximum] = left.weightRange ?? [left.weight, left.weight];
   const [otherMinimum, otherMaximum] = right.weightRange ?? [right.weight, right.weight];
   return minimum <= otherMaximum && maximum >= otherMinimum;
@@ -36,12 +38,25 @@ export function matchFontFace<T extends FontFaceDescriptor>(
 ): T | undefined {
   const family = faces.filter((face) => face.family === request.family);
   const exactStyle = family.filter((face) => face.style === request.style);
-  const candidates = exactStyle.length > 0 ? exactStyle : allowFallback ? family : [];
+  let candidates: T[];
+  if (exactStyle.length > 0) {
+    candidates = exactStyle;
+  } else {
+    if (allowFallback) {
+      candidates = family;
+    } else {
+      candidates = [];
+    }
+  }
   let best: { face: T; group: number; distance: number } | undefined;
   for (const face of candidates) {
     const [minimum, maximum] = face.weightRange ?? [face.weight, face.weight];
-    if (minimum <= request.weight && maximum >= request.weight) return face;
-    if (!allowFallback) continue;
+    if (minimum <= request.weight && maximum >= request.weight) {
+      return face;
+    }
+    if (!allowFallback) {
+      continue;
+    }
     const weight = maximum < request.weight ? maximum : minimum;
     const group = weightGroup(request.weight, weight);
     const distance = Math.abs(request.weight - weight);
@@ -57,8 +72,14 @@ export function matchFontFace<T extends FontFaceDescriptor>(
 }
 
 function weightGroup(request: number, available: number): number {
-  if (request < 400) return available < request ? 0 : 1;
-  if (request > 500) return available > request ? 0 : 1;
-  if (available >= request && available <= 500) return 0;
+  if (request < 400) {
+    return available < request ? 0 : 1;
+  }
+  if (request > 500) {
+    return available > request ? 0 : 1;
+  }
+  if (available >= request && available <= 500) {
+    return 0;
+  }
   return available < request ? 1 : 2;
 }

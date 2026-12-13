@@ -15,7 +15,9 @@ export class ToolbarResizeObservation {
         changed = true;
         continue;
       }
-      if (width !== this.#rootInlineSize) changed = true;
+      if (width !== this.#rootInlineSize) {
+        changed = true;
+      }
       this.#rootInlineSize = width;
     }
     return changed;

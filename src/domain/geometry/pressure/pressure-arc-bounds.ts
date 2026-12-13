@@ -1,5 +1,5 @@
-import type { PressureBoundaryArc } from "./pressure-joins";
 import type { PressureArcAngleCache } from "./pressure-boundary-intersections";
+import type { PressureBoundaryArc } from "./pressure-joins";
 
 interface Bounds {
   minX: number;
@@ -31,8 +31,9 @@ export function pressureArcBounds(arc: PressureBoundaryArc, angles: PressureArcA
     arc.radius <= pad ||
     sweep <= ANGLE_ERROR ||
     sweep >= TURN - ANGLE_ERROR
-  )
+  ) {
     return padded(full, pad);
+  }
   let initial = angles.get(arc);
   if (initial === undefined) {
     initial = Math.atan2(arc.start.y - arc.center.y, arc.start.x - arc.center.x);
@@ -41,8 +42,9 @@ export function pressureArcBounds(arc: PressureBoundaryArc, angles: PressureArcA
   const first = circlePoint(arc, initial);
   const last = circlePoint(arc, initial + arc.sweep);
   // Inconsistent or unresolved endpoint geometry cannot safely narrow the carrier.
-  if (!nearEndpoint(first, arc.start, pad) || !nearEndpoint(last, arc.end, pad))
+  if (!nearEndpoint(first, arc.start, pad) || !nearEndpoint(last, arc.end, pad)) {
     return padded(full, pad);
+  }
   const bounds = {
     minX: Math.min(first.x, last.x, arc.start.x, arc.end.x),
     minY: Math.min(first.y, last.y, arc.start.y, arc.end.y),
@@ -52,7 +54,9 @@ export function pressureArcBounds(arc: PressureBoundaryArc, angles: PressureArcA
   for (let index = 0; index < 4; index += 1) {
     const angle = (index * Math.PI) / 2;
     const travel = ((((angle - initial) * Math.sign(arc.sweep)) % TURN) + TURN) % TURN;
-    if (travel > sweep + ANGLE_ERROR) continue;
+    if (travel > sweep + ANGLE_ERROR) {
+      continue;
+    }
     includeCardinal(bounds, arc, index);
   }
   return padded(bounds, pad);
@@ -74,10 +78,15 @@ function nearEndpoint(
 }
 
 function includeCardinal(bounds: Bounds, arc: PressureBoundaryArc, index: number): void {
-  if (index === 0) bounds.maxX = Math.max(bounds.maxX, arc.center.x + arc.radius);
-  else if (index === 1) bounds.maxY = Math.max(bounds.maxY, arc.center.y + arc.radius);
-  else if (index === 2) bounds.minX = Math.min(bounds.minX, arc.center.x - arc.radius);
-  else bounds.minY = Math.min(bounds.minY, arc.center.y - arc.radius);
+  if (index === 0) {
+    bounds.maxX = Math.max(bounds.maxX, arc.center.x + arc.radius);
+  } else if (index === 1) {
+    bounds.maxY = Math.max(bounds.maxY, arc.center.y + arc.radius);
+  } else if (index === 2) {
+    bounds.minX = Math.min(bounds.minX, arc.center.x - arc.radius);
+  } else {
+    bounds.minY = Math.min(bounds.minY, arc.center.y - arc.radius);
+  }
 }
 
 function padded(bounds: Bounds, pad: number): Bounds {

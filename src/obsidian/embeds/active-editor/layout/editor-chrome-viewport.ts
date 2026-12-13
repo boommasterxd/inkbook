@@ -1,6 +1,6 @@
+import type { BrowserScrollElement } from "../../../scrolling/index";
 import { Platform } from "obsidian";
 import { readMenuViewport } from "../../../menus/panels/menu-viewport";
-import type { BrowserScrollElement } from "../../../scrolling/index";
 import { readScrollOwnerViewport } from "../../active-scene/active-scene-viewport";
 
 /** Resolves the usable note viewport through host theme insets and the existing scroll owner. */

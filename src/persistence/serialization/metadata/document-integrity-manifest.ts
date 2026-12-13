@@ -1,7 +1,7 @@
-import type { InkSnapshotV1 } from "../../../domain/schema/public";
-
-import { canonicalMetadataSha256 } from "./canonical-metadata";
 import { ChunkedSha256 } from "../chunked-output-sha256";
+
+import type { InkSnapshotV1 } from "../../../domain/schema/public";
+import { canonicalMetadataSha256 } from "./canonical-metadata";
 
 const encoder = new TextEncoder();
 const SHA256_HEX = /^[a-f\d]{64}$/u;
@@ -43,7 +43,9 @@ export function sameDocumentIntegrityManifest(
 }
 
 export function isDocumentIntegrityManifest(value: unknown): value is DocumentIntegrityManifest {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
   const candidate = value as Partial<DocumentIntegrityManifest>;
   return (
     Number.isSafeInteger(candidate.revision) &&
@@ -71,7 +73,9 @@ function orderedIdDigest(snapshot: InkSnapshotV1): string {
   let chunk = "inkbook-ordered-ids-v1";
   for (const element of snapshot.elements) {
     chunk += `\0${element.id}`;
-    if (chunk.length < ORDER_DIGEST_CHUNK_CHARACTERS) continue;
+    if (chunk.length < ORDER_DIGEST_CHUNK_CHARACTERS) {
+      continue;
+    }
     hasher.update(encoder.encode(chunk));
     chunk = "";
   }
@@ -80,5 +84,7 @@ function orderedIdDigest(snapshot: InkSnapshotV1): string {
 }
 
 function assertDigest(value: string): void {
-  if (!SHA256_HEX.test(value)) throw new TypeError("Content digest must be a SHA-256 hex value.");
+  if (!SHA256_HEX.test(value)) {
+    throw new TypeError("Content digest must be a SHA-256 hex value.");
+  }
 }

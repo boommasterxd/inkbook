@@ -13,7 +13,9 @@ export function growVisibilityMarkers(
   instrumentation: MutableSceneInstrumentation,
 ): VisibilityMarkers {
   let capacity = Math.max(16, previous.visible.length || 1);
-  while (capacity < required) capacity *= 2;
+  while (capacity < required) {
+    capacity *= 2;
+  }
   const visible = new Uint32Array(capacity);
   const bands = new Uint8Array(capacity);
   const ranks = new Float64Array(capacity);
@@ -29,9 +31,13 @@ export function growVisibilityCapacity(
   current: number,
   instrumentation: MutableSceneInstrumentation,
 ): number {
-  if (required <= current) return current;
+  if (required <= current) {
+    return current;
+  }
   let capacity = Math.max(16, current || 1);
-  while (capacity < required) capacity *= 2;
+  while (capacity < required) {
+    capacity *= 2;
+  }
   instrumentation.collectionAllocations += 1;
   return capacity;
 }

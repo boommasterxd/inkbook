@@ -1,29 +1,30 @@
-import type { Bounds } from "../../../domain/geometry/public";
-import type { Localization } from "../../../domain/localization";
-import {
-  canonicalizeGeometryNumber,
-  canonicalizeUnitIntervalNumber,
-  type TextElementV2,
-} from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { validateTextStyleValue } from "../../../domain/settings/text-style-values";
-import { textStyleKey } from "../../../editor/tools/style-change-validation";
 import type {
   TextEditingCallbacks,
   TextEditingSurface,
 } from "../../../rendering/scene/text-editing-surface";
-import { TextFieldEditor, type TextFieldEditorOptions } from "../../text/editor/text-field-editor";
-import type { TextTableUiPort } from "../../text/editor/text-table-controls";
-import type { ActiveTextPreparation } from "./text-preparation";
-import { TextSessionExtent, type TextSourceExtentLayout } from "./text-session-extent";
-import { textSessionTablePreview } from "./text-session-table-preview";
 import {
+  type TextElementV2,
+  canonicalizeGeometryNumber,
+  canonicalizeUnitIntervalNumber,
+} from "../../../domain/schema/public";
+import { TextFieldEditor, type TextFieldEditorOptions } from "../../text/editor/text-field-editor";
+import { TextSessionExtent, type TextSourceExtentLayout } from "./text-session-extent";
+import {
+  prepareTextCaretReveal,
   relayTextTheme,
   renderTextMathWidget,
-  prepareTextCaretReveal,
   textMenuStyleValue,
   textSelectionSummary,
 } from "./text-session-presentation";
+import type { ActiveTextPreparation } from "./text-preparation";
+import type { Bounds } from "../../../domain/geometry/public";
+import type { Localization } from "../../../domain/localization";
+import type { TextTableUiPort } from "../../text/editor/text-table-controls";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { closestEventTarget } from "./closest-event-target";
+import { textSessionTablePreview } from "./text-session-table-preview";
+import { textStyleKey } from "../../../editor/tools/style-change-validation";
+import { validateTextStyleValue } from "../../../domain/settings/text-style-values";
 
 interface TextSessionEditorOptions extends Pick<
   TextFieldEditorOptions,
@@ -50,7 +51,9 @@ export async function prepareTextSessionSurface(
 ): Promise<boolean> {
   try {
     await surface.ready;
-    if (!signal.aborted) return true;
+    if (!signal.aborted) {
+      return true;
+    }
   } catch (error) {
     surface.dispose();
     throw error;
@@ -77,7 +80,9 @@ export function textSessionViewportChanged(
 ): (geometryChanged?: boolean) => void {
   return (geometryChanged) => {
     input()?.requestViewportMeasure();
-    if (geometryChanged !== false) extent()?.invalidate();
+    if (geometryChanged !== false) {
+      extent()?.invalidate();
+    }
   };
 }
 
@@ -164,7 +169,9 @@ export function textSessionStyleSummary(
   element: TextElementV2 | undefined,
   preparation: ActiveTextPreparation | undefined,
 ) {
-  if (!input || !element) return undefined;
+  if (!input || !element) {
+    return undefined;
+  }
   return textSelectionSummary(
     element,
     preparation?.document(element),
@@ -181,34 +188,44 @@ export function applyTextSessionStyle(
 ): boolean {
   const key = id.startsWith("text-") ? textStyleKey(id) : id;
   let value = textMenuStyleValue(key, raw);
-  if (!validateTextStyleValue(key, value)) return false;
-  if (key === "fontSize") value = canonicalizeGeometryNumber(value as number);
-  else if (key === "opacity" || key === "backgroundOpacity")
-    value = canonicalizeUnitIntervalNumber(value as number);
+  if (!validateTextStyleValue(key, value)) {
+    return false;
+  }
+  if (typeof value === "number" && key === "fontSize") {
+    value = canonicalizeGeometryNumber(value);
+  } else if (typeof value === "number" && (key === "opacity" || key === "backgroundOpacity")) {
+    value = canonicalizeUnitIntervalNumber(value);
+  }
   return validateTextStyleValue(key, value) && input.applyStyle(id, value);
 }
 
 export function revealTextSessionCaret(input: TextFieldEditor | undefined, focus = false): void {
-  if (!input) return;
-  if (focus) input.focusSelectionPreserved();
-  else input.requestCaretReveal();
+  if (!input) {
+    return;
+  }
+  if (focus) {
+    input.focusSelectionPreserved();
+  } else {
+    input.requestCaretReveal();
+  }
 }
 
 function finishTextSessionOnOutsidePointer(
   event: PointerEvent,
   finish: () => void | Promise<boolean>,
 ): void {
-  const target = event.target as Element | null;
   if (
-    target?.closest?.(
+    closestEventTarget(
+      event.target,
       ".inkbook-toolbar-shell,.inkbook-adaptive-panel-layer,.inkbook-owned-menu,.inkbook-phone-sheet-host",
     )
-  )
+  ) {
     return;
+  }
   void finish();
 }
 
 /** Floating table chrome is an input surface owned by this text session. */
 function ownsTextSessionPointer(target: EventTarget | null): boolean {
-  return Boolean((target as Element | null)?.closest?.(".inkbook-text-table-controls-layer"));
+  return closestEventTarget(target, ".inkbook-text-table-controls-layer") !== null;
 }

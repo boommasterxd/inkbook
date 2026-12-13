@@ -1,27 +1,27 @@
+import type {
+  DocumentRuntimePort,
+  UnlockRuntimeBatch,
+} from "../../../persistence/worker/runtime/public";
+import { ElementStore, type StoreSliceScheduler } from "../../../domain/store/public";
+import type { ExistingFilePort, NewFilePort } from "../../../persistence/saving/save-ports";
 import {
   FILE_SCHEMA_LIMITS,
   type InkElementV1,
   type InkSnapshotV1,
 } from "../../../domain/schema/public";
-import { derivePageExtent } from "../../../domain/geometry/public";
-import { ElementStore, type StoreSliceScheduler } from "../../../domain/store/public";
-import type { SessionOperationIdentity } from "../../../editor/session/session-port";
-import type {
-  DocumentRuntimePort,
-  UnlockRuntimeBatch,
-} from "../../../persistence/worker/runtime/public";
-import type { UnlockFile } from "../../vault/file-adapter";
-import type { ExistingFilePort, NewFilePort } from "../../../persistence/saving/save-ports";
-import type { RecoveryFilePort } from "./vault-document-recovery";
-import type { MigrationBackupPort } from "../../../persistence/documents/migration-backup";
-import { serializeSvgNumber } from "../../../persistence/documents/svg-number";
 import {
-  verifyVaultUnlockIntegrity,
   type VaultTextUnlockCandidate,
+  verifyVaultUnlockIntegrity,
 } from "./vault-unlock-integrity";
-import { readVaultPreviewProofCandidate } from "./vault-preview-proof";
+import type { MigrationBackupPort } from "../../../persistence/documents/migration-backup";
+import type { RecoveryFilePort } from "./vault-document-recovery";
 import type { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
+import type { SessionOperationIdentity } from "../../../editor/session/session-port";
+import type { TFile } from "obsidian";
+import type { UnlockFile } from "../../vault/file-adapter";
+import { derivePageExtent } from "../../../domain/geometry/public";
 import { nextSafeCounter } from "../../../persistence/worker/identity";
+import { readVaultPreviewProofCandidate } from "./vault-preview-proof";
 
 export interface VaultExecutorReplacementOutcome {
   readonly executor: DocumentRuntimePort;
@@ -68,7 +68,9 @@ export async function createVaultDocumentExecutor(options: {
   readonly fallbackUsed: boolean;
   readonly workerEpoch: number;
 }> {
-  if (options.disposed()) throw new Error("The document session has been disposed.");
+  if (options.disposed()) {
+    throw new Error("The document session has been disposed.");
+  }
   let candidate: DocumentRuntimePort | undefined;
   try {
     const executor = await options.runtimes.create(
@@ -84,8 +86,12 @@ export async function createVaultDocumentExecutor(options: {
     return { executor, fallbackUsed: options.fallbackUsed, workerEpoch: options.workerEpoch };
   } catch {
     candidate?.terminate();
-    if (options.disposed()) throw new Error("The document session has been disposed.");
-    if (options.fallbackUsed) throw new Error("The document fallback executor already failed.");
+    if (options.disposed()) {
+      throw new Error("The document session has been disposed.");
+    }
+    if (options.fallbackUsed) {
+      throw new Error("The document fallback executor already failed.");
+    }
     const workerEpoch = nextSafeCounter(options.workerEpoch, "workerEpoch");
     if (options.createReplacement !== undefined) {
       const replacement = await options.createReplacement(workerEpoch);
@@ -112,7 +118,9 @@ function createVaultFallbackExecutor(options: {
   readonly sessionId: string;
   readonly workerEpoch: number;
 }): DocumentRuntimePort {
-  if (options.disposed()) throw new Error("The document session has been disposed.");
+  if (options.disposed()) {
+    throw new Error("The document session has been disposed.");
+  }
   const executor = options.runtimes.createFallback(
     options.sessionId,
     options.workerEpoch,
@@ -132,8 +140,12 @@ function initializeExecutorActivity(
   executor: DocumentRuntimePort,
   options: { readonly isGestureActive: () => boolean; readonly isNavigationActive?: () => boolean },
 ): void {
-  if (options.isGestureActive()) executor.setLiveInputActive?.(true);
-  if (options.isNavigationActive?.()) executor.setNavigationActive?.(true);
+  if (options.isGestureActive()) {
+    executor.setLiveInputActive?.(true);
+  }
+  if (options.isNavigationActive?.()) {
+    executor.setNavigationActive?.(true);
+  }
 }
 
 export function createVaultFallbackFactory(options: {
@@ -149,6 +161,42 @@ export function createVaultFallbackFactory(options: {
     const executor = createVaultFallbackExecutor({ ...options, workerEpoch });
     options.adopt(executor, workerEpoch);
     return executor;
+  };
+}
+
+export function createVaultSessionExecutorFactory(options: {
+  readonly adopt: (
+    state: VaultExecutorReplacementOutcome & { readonly workerEpoch: number },
+  ) => void;
+  readonly documentId: string;
+  readonly disposed: () => boolean;
+  readonly fallbackUsed: () => boolean;
+  readonly isGestureActive: () => boolean;
+  readonly isNavigationActive: () => boolean;
+  readonly runtimes: ExecutorFactoryPort;
+  readonly sessionId: string;
+}) {
+  return {
+    createFallback: createVaultFallbackFactory({
+      ...options,
+      adopt: (executor, workerEpoch) =>
+        options.adopt({ executor, workerEpoch, fallbackUsed: true }),
+    }),
+    create: async (
+      workerEpoch: number,
+      cancelled: () => boolean,
+      createReplacement: (epoch: number) => Promise<VaultExecutorReplacementOutcome>,
+    ): Promise<DocumentRuntimePort> => {
+      const created = await createVaultDocumentExecutor({
+        ...options,
+        disposed: cancelled,
+        fallbackUsed: options.fallbackUsed(),
+        createReplacement,
+        workerEpoch,
+      });
+      options.adopt(created);
+      return created.executor;
+    },
   };
 }
 
@@ -195,23 +243,27 @@ export async function loadVaultDocumentWithExecutorRecovery(
   readonly loaded: LoadedVaultDocument | undefined;
   readonly workerEpoch: number;
 }> {
-  let executor = options.executor;
-  let workerEpoch = options.workerEpoch;
-  let fallbackUsed = options.fallbackUsed;
+  let { executor } = options;
+  let { workerEpoch } = options;
+  let { fallbackUsed } = options;
   for (let replacementCount = 0; ; replacementCount += 1) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- A replacement load starts only after the current executor fails.
       const loaded = await options.load(executor, workerEpoch);
       return { executor, fallbackUsed, loaded, workerEpoch };
     } catch (error) {
       executor.terminate();
-      if (options.cancelled() || fallbackUsed || replacementCount >= 2) throw error;
+      if (options.cancelled() || fallbackUsed || replacementCount >= 2) {
+        throw error;
+      }
       workerEpoch = nextSafeCounter(workerEpoch, "workerEpoch");
       const replacement =
         options.createReplacement === undefined
           ? { executor: options.createFallback(workerEpoch), fallbackUsed: true }
-          : await options.createReplacement(workerEpoch);
-      executor = replacement.executor;
-      fallbackUsed = replacement.fallbackUsed;
+          : // oxlint-disable-next-line no-await-in-loop -- The next attempt requires the replacement executor.
+            await options.createReplacement(workerEpoch);
+      ({ executor } = replacement);
+      ({ fallbackUsed } = replacement);
       if (options.cancelled()) {
         executor.terminate();
         throw error;
@@ -225,12 +277,16 @@ export async function loadVaultDocument(
 ): Promise<LoadedVaultDocument | undefined> {
   const bytes = await (options.prefetchedBytes ??
     readVaultDocumentBytes(options.files, options.documentId));
-  if (bytes === undefined || options.cancelled()) return undefined;
+  if (bytes === undefined || options.cancelled()) {
+    return undefined;
+  }
   const safeStaticProof =
     options.safeStaticProof === undefined
       ? undefined
       : readVaultPreviewProofCandidate(bytes, options.safeStaticProof);
-  if (options.cancelled()) return undefined;
+  if (options.cancelled()) {
+    return undefined;
+  }
   const elements: InkElementV1[] = [];
   const builder = ElementStore.createBuilder(options.scheduler(options.cancelled));
   let nextBatchIndex = 0;
@@ -273,7 +329,9 @@ export async function loadVaultDocument(
       return undefined;
     }
     const store = await builder.finalize();
-    if (store === null || options.cancelled()) return undefined;
+    if (store === null || options.cancelled()) {
+      return undefined;
+    }
     const snapshot: InkSnapshotV1 = {
       elements,
       format: result.snapshot.format,
@@ -354,4 +412,4 @@ function acceptBatch(
     throw new Error("The unlock batch identity is stale or out of order.");
   }
 }
-import type { TFile } from "obsidian";
+import { serializeSvgNumber } from "../../../persistence/documents/svg-number";

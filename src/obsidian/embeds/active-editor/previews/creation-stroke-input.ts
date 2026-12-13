@@ -2,9 +2,15 @@ import type { StrokeStyleV1 } from "../../../../domain/schema/public";
 import type { ToolDefaultsV1 } from "../../../../domain/settings/types";
 
 export function inputPressure(pressure: number | undefined, source: "pen" | "simulated"): number {
-  if (source === "simulated") return 0.5;
-  if (pressure === undefined) return 0.5;
-  if (!Number.isFinite(pressure)) throw new RangeError("Pen pressure must be finite.");
+  if (source === "simulated") {
+    return 0.5;
+  }
+  if (pressure === undefined) {
+    return 0.5;
+  }
+  if (!Number.isFinite(pressure)) {
+    throw new RangeError("Pen pressure must be finite.");
+  }
   return Math.min(1, Math.max(0, pressure));
 }
 

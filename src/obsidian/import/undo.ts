@@ -1,9 +1,9 @@
-import { recordImportIssue, filterImportIssues, type ImportDiagnostic } from "./diagnostics";
-import { createVerified, type ImportJournalStore } from "./journal";
-import { refreshCleanupIssues } from "./cleanup-issues";
-import { applyImportPatches, reverseImportPatches, withImportedContexts } from "./patches";
-import { resolveInkReferences } from "./references";
+import { type ImportDiagnostic, filterImportIssues, recordImportIssue } from "./diagnostics";
+import { type ImportJournalStore, createVerified } from "./journal";
 import type { InkImportNoteRecord, InkImportPorts } from "./types";
+import { applyImportPatches, reverseImportPatches, withImportedContexts } from "./patches";
+import { refreshCleanupIssues } from "./cleanup-issues";
+import { resolveInkReferences } from "./references";
 
 function recordIssue(store: ImportJournalStore, issue: string, diagnostic: ImportDiagnostic): void {
   recordImportIssue(store.journal, issue, diagnostic);
@@ -30,25 +30,34 @@ async function restoreCleanedSources(
   const files = new Set(ports.listFiles().map((file) => file.path));
   for (const source of store.journal.sources) {
     if (files.has(source.path)) {
-      if ((await ports.hash(await ports.read(source.path))) !== source.hash)
+      // oxlint-disable-next-line no-await-in-loop -- Bound restoration validation to one original at a time.
+      const current = await ports.read(source.path);
+      // oxlint-disable-next-line no-await-in-loop -- Finish this original's validation before advancing.
+      if ((await ports.hash(current)) !== source.hash) {
         blocked.add(source.path);
+      }
       continue;
     }
+    // oxlint-disable-next-line no-await-in-loop -- Verify and restore one backup before loading the next.
     const backup = await ports.read(source.backupPath);
+    // oxlint-disable-next-line no-await-in-loop -- Check the backup digest before attempting restoration.
     if ((await ports.hash(backup)) !== source.hash) {
       blocked.add(source.path);
       continue;
     }
     try {
+      // oxlint-disable-next-line no-await-in-loop -- Complete this restoration before recording it in the shared journal.
       await createVerified(ports, source.path, backup);
       source.status = "created";
+      // oxlint-disable-next-line no-await-in-loop -- Persist this restoration before starting another vault write.
       await store.save();
     } catch {
       blocked.add(source.path);
     }
   }
-  for (const path of blocked)
+  for (const path of blocked) {
     recordIssue(store, `Original restoration conflict: ${path}`, { code: "restoreConflict", path });
+  }
   const resolvedIssues = new Set(
     store.journal.sources
       .filter((source) => !blocked.has(source.path))
@@ -68,7 +77,9 @@ async function undoNote(options: {
   const current = await ports.read(note.path);
   if ((await ports.hash(current)) === note.originalHash) {
     note.status = "undone";
-    for (const patch of note.patches) patch.status = "undone";
+    for (const patch of note.patches) {
+      patch.status = "undone";
+    }
     delete note.undoIntent;
     await store.save();
     return;
@@ -141,7 +152,9 @@ async function undoNote(options: {
   }
   for (const index of patchIndexes) {
     const patch = note.patches[index];
-    if (patch !== undefined) patch.status = "undone";
+    if (patch !== undefined) {
+      patch.status = "undone";
+    }
   }
   delete note.undoIntent;
   note.status = note.patches.every((patch) => patch.status === "undone") ? "undone" : "conflict";
@@ -154,13 +167,21 @@ export async function undoInkImport(
   signal?: AbortSignal,
 ): Promise<void> {
   const stopped = (): boolean => signal?.aborted === true;
-  if (stopped()) return;
+  if (stopped()) {
+    return;
+  }
   const blocked = await restoreCleanedSources(ports, store);
   for (const note of store.journal.notes) {
-    if (stopped()) break;
-    if (note.status === "undone") continue;
+    if (stopped()) {
+      break;
+    }
+    if (note.status === "undone") {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
     await ports.workScheduler.checkpoint(undefined, "background");
     try {
+      // oxlint-disable-next-line no-await-in-loop -- Undo writes share a journal and must finish in sequence.
       await undoNote({ ports, store, note, blocked });
     } catch {
       note.status = "conflict";
@@ -169,15 +190,18 @@ export async function undoInkImport(
         `${note.path}: Undo could not read or write this note or its recovery backup. Check that both are available before retrying.`,
         { code: "undoReadFailure", path: note.path },
       );
+      // oxlint-disable-next-line no-await-in-loop -- Persist this failure before changing the next note.
       await store.save();
     }
   }
   clearRestoredNoteIssues(store);
-  store.journal.status = stopped()
-    ? "cancelled"
-    : store.journal.notes.every((note) => note.status === "undone")
+  if (stopped()) {
+    store.journal.status = "cancelled";
+  } else {
+    store.journal.status = store.journal.notes.every((note) => note.status === "undone")
       ? "undone"
       : "conflict";
+  }
   refreshCleanupIssues(store.journal);
   await store.save();
 }

@@ -1,17 +1,17 @@
-import type { PreparedPressureGeometryPort } from "./prepared-pressure-geometry";
-import type { PressureOutlinePiece } from "./pressure-outline-piece";
-import { assertPressureOutlineInput } from "./pressure-outline-validation";
+import type { PressureCapsule, PressureDisk } from "./pressure-joins";
 import {
+  type PressureCenter,
   buildPressureCapsule,
   buildPressureCapsuleFromNibs,
   preparePressureNib,
-  type PressureCenter,
 } from "./pressure-joins";
-import type { PressureDisk, PressureCapsule } from "./pressure-joins";
-import { pressureRadius } from "./pressure-radius";
-import { simplifyStrokeCenters } from "../stroke-simplification";
+import type { PreparedPressureGeometryPort } from "./prepared-pressure-geometry";
+import type { PressureOutlinePiece } from "./pressure-outline-piece";
 import type { SvgPathPart } from "../svg-path-part";
+import { assertPressureOutlineInput } from "./pressure-outline-validation";
+import { pressureRadius } from "./pressure-radius";
 import { serializePressurePieces } from "./pressure-path-serialization";
+import { simplifyStrokeCenters } from "../stroke-simplification";
 
 interface PressureSlice {
   readonly firstBoundary: number | null;
@@ -49,8 +49,11 @@ export function visitPreparedPressureOutline(
   visitor: (piece: PressureOutlinePiece) => boolean,
   slice: PressureSlice = COMPLETE_SLICE,
 ): boolean {
-  for (const piece of iteratePreparedPressureOutline(centers, width, slice))
-    if (piece !== undefined && visitor(piece)) return true;
+  for (const piece of iteratePreparedPressureOutline(centers, width, slice)) {
+    if (piece !== undefined && visitor(piece)) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -70,7 +73,9 @@ export function* iteratePreparedPressureOutline(
   }
   const first = slice.firstBoundary ?? 0;
   const last = slice.lastBoundary ?? centers.length - 1;
-  if (first >= last) return;
+  if (first >= last) {
+    return;
+  }
   let start = preparePressureNib(centers[first]!, width);
   for (let index = first; index < last; index += 1) {
     const end = preparePressureNib(centers[index + 1]!, width);
@@ -91,19 +96,23 @@ function coveredDisk(
   disk: PressureDisk,
 ): boolean {
   for (const adjacent of [index - 1, index + 1]) {
-    if (adjacent < 0 || adjacent >= centers.length - 1) continue;
+    if (adjacent < 0 || adjacent >= centers.length - 1) {
+      continue;
+    }
     const neighbor = buildPressureCapsule(centers[adjacent]!, centers[adjacent + 1]!, width);
     if (
       neighbor.kind === "capsule" &&
       [neighbor.start, neighbor.end].some((nib) => containsDisk(nib, disk))
-    )
+    ) {
       return true;
+    }
     if (
       neighbor.kind === "dot" &&
       containsDisk(neighbor, disk) &&
       (neighbor.radius > disk.radius || adjacent < index)
-    )
+    ) {
       return true;
+    }
   }
   return false;
 }

@@ -1,22 +1,22 @@
-import { elementSnapshotVersion } from "../../../domain/schema/snapshot-version";
-import type { InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
-
-import { canonicalElement, canonicalPage } from "./canonical-snapshot";
-import { serializeCanonicalElementMetadata } from "./canonical-element-fragments";
 import { COMPACT_METADATA_ENCODING, type SnapshotMetadataEncoding } from "./stroke-sample-codec";
 import {
-  hashExactUtf8Output,
   type ChunkedOutputAssemblyOptions,
   type ExactOutputDigest,
+  hashExactUtf8Output,
 } from "../output/chunked-output-assembler";
-import { ChunkedSha256 } from "../chunked-output-sha256";
-import type { MigratedSnapshot } from "./document-migration";
-import type { DocumentCodecResult } from "../types";
-import { canonicalFontResource, snapshotTextResources } from "../output/text-fonts";
-import { snapshotImageResources } from "../output/image-markup";
-import { boundedJsonFragments } from "./bounded-json-fragments";
-import { metadataSliceEnd } from "../input/chunked-input-utils";
+
+import type { InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
 import { bindSnapshotFontResources, textFontBindingMode } from "../../fonts/bound-font-resources";
+import { canonicalElement, canonicalPage } from "./canonical-snapshot";
+import { canonicalFontResource, snapshotTextResources } from "../output/text-fonts";
+import { ChunkedSha256 } from "../chunked-output-sha256";
+import type { DocumentCodecResult } from "../types";
+import type { MigratedSnapshot } from "./document-migration";
+import { boundedJsonFragments } from "./bounded-json-fragments";
+import { elementSnapshotVersion } from "../../../domain/schema/snapshot-version";
+import { metadataSliceEnd } from "../input/chunked-input-utils";
+import { serializeCanonicalElementMetadata } from "./canonical-element-fragments";
+import { snapshotImageResources } from "../output/image-markup";
 
 const encoder = new TextEncoder();
 const HASH_INPUT_CHARACTERS = 64 * 1024;
@@ -64,7 +64,10 @@ export async function canonicalMetadataSha256Async(
       bytesSinceCheckpoint += written;
       if (options.checkpoint !== undefined && bytesSinceCheckpoint >= sliceByteLimit) {
         const pending = options.checkpoint();
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         options.signal?.throwIfAborted();
         bytesSinceCheckpoint = 0;
       }
@@ -82,7 +85,9 @@ function canonicalMetadataMatches(
 ): boolean {
   let offset = 0;
   for (const fragment of canonicalMetadataFragments(snapshot, encoding, false, sourceVersion)) {
-    if (!input.startsWith(fragment, offset)) return false;
+    if (!input.startsWith(fragment, offset)) {
+      return false;
+    }
     offset += fragment.length;
   }
   return offset === input.length;
@@ -96,7 +101,9 @@ export function validateCurrentMetadataIntegrity(
   encoding: SnapshotMetadataEncoding = COMPACT_METADATA_ENCODING,
   actualMetadataHash?: string,
 ): DocumentCodecResult<undefined> {
-  if (migrated.sourceVersion < 1) return { ok: true, value: undefined };
+  if (migrated.sourceVersion < 1) {
+    return { ok: true, value: undefined };
+  }
   if (
     validation === "canonical" &&
     !canonicalMetadataMatches(metadataText, migrated.snapshot, encoding, migrated.sourceVersion)
@@ -117,7 +124,9 @@ export function metadataSha256(input: string): string {
   let offset = 0;
   while (offset < input.length) {
     let end = Math.min(offset + HASH_INPUT_CHARACTERS, input.length);
-    if (end < input.length && isHighSurrogate(input.charCodeAt(end - 1))) end -= 1;
+    if (end < input.length && isHighSurrogate(input.charCodeAt(end - 1))) {
+      end -= 1;
+    }
     hash.update(encoder.encode(input.slice(offset, end)));
     offset = end;
   }
@@ -126,7 +135,9 @@ export function metadataSha256(input: string): string {
 
 function hashFragments(fragments: Iterable<string>): string {
   const hash = new ChunkedSha256();
-  for (const fragment of fragments) updateHash(hash, fragment);
+  for (const fragment of fragments) {
+    updateHash(hash, fragment);
+  }
   return hash.digestHex();
 }
 
@@ -136,12 +147,16 @@ export function metadataPrefix(
   snapshot?: InkSnapshotV1,
   preserveResourceOrder = false,
 ): string {
-  const resources =
-    snapshot === undefined
-      ? {}
-      : preserveResourceOrder
-        ? { fontResources: snapshot.fontResources?.map(canonicalFontResource) }
-        : snapshotTextResources(snapshot);
+  let resources;
+  if (snapshot === undefined) {
+    resources = {};
+  } else {
+    if (preserveResourceOrder) {
+      resources = { fontResources: snapshot.fontResources?.map(canonicalFontResource) };
+    } else {
+      resources = snapshotTextResources(snapshot);
+    }
+  }
   const version =
     snapshot === undefined || snapshot.version === 1
       ? 1
@@ -168,7 +183,9 @@ function* canonicalMetadataFragments(
   normalizeBindings = true,
   sourceVersion?: number,
 ): Iterable<string> {
-  if (normalizeBindings) snapshot = bindSnapshotFontResources(snapshot);
+  if (normalizeBindings) {
+    snapshot = bindSnapshotFontResources(snapshot);
+  }
   const prefix = metadataPrefix(
     snapshot.revision,
     snapshot.page,
@@ -184,7 +201,9 @@ function* canonicalMetadataFragments(
       )
     : prefix;
   for (let index = 0; index < snapshot.elements.length; index += 1) {
-    if (index > 0) yield ",";
+    if (index > 0) {
+      yield ",";
+    }
     const element = snapshot.elements[index]!;
     yield encoding === "json"
       ? JSON.stringify(canonicalElement(element))
@@ -240,7 +259,9 @@ function* completeMetadataByteFragments(
   }
   let first = true;
   for (const element of elements) {
-    if (!first) yield COMMA_BYTES;
+    if (!first) {
+      yield COMMA_BYTES;
+    }
     yield element;
     first = false;
   }
@@ -254,7 +275,9 @@ function* completeMetadataTextFragments(
   yield prefix;
   let first = true;
   for (const element of elements) {
-    if (!first) yield ",";
+    if (!first) {
+      yield ",";
+    }
     yield element;
     first = false;
   }

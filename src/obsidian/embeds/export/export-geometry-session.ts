@@ -1,13 +1,13 @@
-import { FRAME_WORK_SHARE, type WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import {
-  createDocumentRuntime,
+  type DocumentRuntimePort,
   DocumentWorkerRuntime,
   GestureAwareSliceScheduler,
-  type DocumentRuntimePort,
+  createDocumentRuntime,
 } from "../../../persistence/worker/runtime/public";
+import { FRAME_WORK_SHARE, type WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { PreparedExportCuts } from "../../../domain/export/export-pagination";
 import type { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
 import { prepareExportGeometry } from "../../../persistence/export/export-geometry";
-import type { PreparedExportCuts } from "../../../domain/export/export-pagination";
 
 /** One temporary executor is reused for this render, then released before printing. */
 export class ExportGeometrySession {
@@ -41,11 +41,15 @@ export class ExportGeometrySession {
   ): Promise<PreparedExportCuts | undefined> {
     this.#signal.throwIfAborted();
     try {
-      if (this.#runtime === undefined) await this.#createRuntime();
+      if (this.#runtime === undefined) {
+        await this.#createRuntime();
+      }
       return await this.#prepare(input, safeStaticProof);
     } catch {
       this.#signal.throwIfAborted();
-      if (this.#fallback || this.#disposed) return undefined;
+      if (this.#fallback || this.#disposed) {
+        return undefined;
+      }
       this.#createFallback();
       try {
         return await this.#prepare(input, safeStaticProof);
@@ -69,7 +73,9 @@ export class ExportGeometrySession {
 
   async #createRuntime(): Promise<void> {
     this.#sessionId ||= `inkbook-print-${crypto.randomUUID()}`;
-    if (this.#ownerWindow === null) return this.#createFallback();
+    if (this.#ownerWindow === null) {
+      return this.#createFallback();
+    }
     try {
       const runtime = await createDocumentRuntime(this.#sessionId, this.#epoch, this.#ownerWindow, {
         workScheduler: this.#scheduler,
@@ -86,7 +92,9 @@ export class ExportGeometrySession {
       this.#runtime = runtime;
     } catch {
       this.#signal.throwIfAborted();
-      if (!this.#disposed) this.#createFallback();
+      if (!this.#disposed) {
+        this.#createFallback();
+      }
     }
   }
 
@@ -107,7 +115,9 @@ export class ExportGeometrySession {
     input: string,
     safeStaticProof?: SafeStaticProof,
   ): Promise<PreparedExportCuts | undefined> {
-    if (this.#runtime === undefined) throw new Error("The print executor is unavailable.");
+    if (this.#runtime === undefined) {
+      throw new Error("The print executor is unavailable.");
+    }
     return prepareExportGeometry(input, {
       runtime: this.#runtime,
       identity: {

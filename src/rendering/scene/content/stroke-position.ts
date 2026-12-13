@@ -1,9 +1,10 @@
-import { sameStrokeLocalPivot } from "../../../domain/geometry/stroke-position";
 import type { InkElementV1, StrokeElementV1 } from "../../../domain/schema/public";
-import { isStoredStroke } from "../../../domain/elements/stroke-replacement-proof";
-import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
 import type { Bounds } from "../../../domain/geometry/primitives";
+import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
 import type { SvgPathPart } from "../../../domain/geometry/element-path";
+import { isStoredStroke } from "../../../domain/elements/stroke-replacement-proof";
+import { roundCanonical } from "../../../domain/geometry/primitives";
+import { sameStrokeLocalPivot } from "../../../domain/geometry/stroke-position";
 
 export function readCanonicalStrokePath(
   element: InkElementV1,
@@ -32,7 +33,9 @@ export function positionedTransform(
     return preview === null ? rotation : `${preview} ${rotation}`;
   }
   const offset = element?.kind === "stroke" ? element.offset : undefined;
-  if (offset === undefined || (offset.x === 0 && offset.y === 0)) return preview;
+  if (offset === undefined || (offset.x === 0 && offset.y === 0)) {
+    return preview;
+  }
   const position = `translate(${offset.x} ${offset.y})`;
   return preview === null ? position : `${preview} ${position}`;
 }
@@ -77,11 +80,34 @@ export function immutableLocalShape(element: StrokeElementV1): boolean {
 /** Convert a prepared world bound to the retained stroke path's local coordinates. */
 export function strokeShapeBounds(element: InkElementV1, bounds: Bounds): Bounds {
   const offset = element.kind === "stroke" ? element.offset : undefined;
-  if (offset === undefined || (offset.x === 0 && offset.y === 0)) return bounds;
+  if (offset === undefined || (offset.x === 0 && offset.y === 0)) {
+    return bounds;
+  }
   return {
     minX: bounds.minX - offset.x,
     minY: bounds.minY - offset.y,
     maxX: bounds.maxX - offset.x,
     maxY: bounds.maxY - offset.y,
   };
+}
+
+export function immutableStrokeSignature(element: InkElementV1): string | undefined {
+  if (
+    element.kind !== "stroke" ||
+    !(
+      Object.isFrozen(element.points) ||
+      (element.points instanceof Float64Array && isStoredStroke(element))
+    )
+  ) {
+    return undefined;
+  }
+  return [
+    element.tool,
+    element.style.width,
+    element.style.pressureEnabled,
+    element.style.smoothing,
+    element.rotation,
+    roundCanonical(element.pivot.x - (element.offset?.x ?? 0)),
+    roundCanonical(element.pivot.y - (element.offset?.y ?? 0)),
+  ].join(":");
 }

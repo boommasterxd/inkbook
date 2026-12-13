@@ -1,29 +1,31 @@
-import { calculateElementBounds } from "../../../../domain/geometry/public";
-import type { InkElementV1, PointV1 } from "../../../../domain/schema/public";
-import type { GesturePreview } from "../../../../editor/gestures/public";
-import { ScheduledMoveSnap } from "../../../../editor/selection/transform/scheduled-move-snap";
 import {
-  ConnectedSelectionPreviewSession,
-  moveSelectionWithSnap,
-  selectionOverlayGeometry,
-  transformSelectionOverlay,
   type ConnectedSelectionPreview,
+  ConnectedSelectionPreviewSession,
   type OrientedSelectionFrame,
   type SelectedElementGeometry,
   type SelectionFrameHistoryEffect,
   type SelectionMoveSnap,
   type SelectionOverlayGeometry,
   type SelectionPreviewTransform,
+  moveSelectionWithSnap,
+  selectionOverlayGeometry,
+  transformSelectionOverlay,
 } from "../../../../editor/selection/public";
-
-import { commitPreviewReplacement } from "./preview-replacement-commit";
+import type { InkElementV1, PointV1 } from "../../../../domain/schema/public";
 import { selectionOverlayFill, selectionOverlayPaths } from "./selection-overlay-path";
-import type { SelectionPreviewOptions } from "./selection-preview-contracts";
-import { snapMarkerPath } from "./snap-marker-path";
-import { selectionPreviewBounds } from "./selection-preview-bounds";
 import { ConnectionPreviewPreparation } from "./connection-preview-preparation";
-import { hasLinearConnectionDependencies } from "../../../../editor/selection/selection-work-budget";
+import type { GesturePreview } from "../../../../editor/gestures/public";
+
 import { LockedElementMutationError } from "../../../../domain/store/public";
+import { ScheduledMoveSnap } from "../../../../editor/selection/transform/scheduled-move-snap";
+import { SelectionPointerFrame } from "./selection-pointer-frame";
+import type { SelectionPreviewOptions } from "./selection-preview-contracts";
+import { calculateElementBounds } from "../../../../domain/geometry/public";
+import { commitPreviewReplacement } from "./preview-replacement-commit";
+import { hasLinearConnectionDependencies } from "../../../../editor/selection/selection-work-budget";
+import { renderMoveConnectedElements } from "./move-connected-presentation";
+import { selectionPreviewBounds } from "./selection-preview-bounds";
+import { snapMarkerPath } from "./snap-marker-path";
 
 export class MovePreview implements GesturePreview {
   public readonly latestBatchSampleOnly = true;
@@ -40,7 +42,7 @@ export class MovePreview implements GesturePreview {
   #current = { x: 0, y: 0 };
   #currentViewport: PointV1 | undefined;
   #finished = false;
-  #frameHandle: number | undefined;
+  readonly #pointerFrame: SelectionPointerFrame;
   #lastPointer: SelectionPreviewOptions["start"]["pointer"];
   #lastRenderedZoom: number | undefined;
   #moveSnap: SelectionMoveSnap | null = null;
@@ -52,6 +54,7 @@ export class MovePreview implements GesturePreview {
 
   public constructor(options: SelectionPreviewOptions) {
     this.#options = options;
+    this.#pointerFrame = new SelectionPointerFrame(options.frameScheduler);
     const selectedGeometry = options.selectionGeometry?.() ?? this.#readSelectedGeometry();
     const sourceSelection = options.selection();
     this.#selectedIds =
@@ -131,9 +134,14 @@ export class MovePreview implements GesturePreview {
           this.#elements,
           this.#current,
           (result) => {
-            if (!result) this.#renderSelectionOverlay(null);
-            if (result) this.#options.selectionEdgeDrag?.finish(true, previewMaximumBottom);
-            else this.#options.selectionEdgeDrag?.finish(false);
+            if (!result) {
+              this.#renderSelectionOverlay(null);
+            }
+            if (result) {
+              this.#options.selectionEdgeDrag?.finish(true, previewMaximumBottom);
+            } else {
+              this.#options.selectionEdgeDrag?.finish(false);
+            }
           },
           effect,
           this.#moveSnap,
@@ -150,7 +158,9 @@ export class MovePreview implements GesturePreview {
         committed = prepared || this.#commitSynchronous(effect);
       }
     } catch (error: unknown) {
-      if (!(error instanceof RangeError)) throw error;
+      if (!(error instanceof RangeError)) {
+        throw error;
+      }
     } finally {
       if (!prepared) {
         this.#moveLookup.cancel();
@@ -160,10 +170,13 @@ export class MovePreview implements GesturePreview {
       this.#options.renderer.clearElementPreviews?.();
       this.#options.renderer.setSnapMarkerPath?.(null);
       this.#renderSelectionOverlay(committed ? this.#translationTransform() : null);
-      if (prepared) this.#options.selectionEdgeDrag?.stop();
-      else if (committed) {
+      if (prepared) {
+        this.#options.selectionEdgeDrag?.stop();
+      } else if (committed) {
         this.#options.selectionEdgeDrag?.finish(true, this.#previewMaximumBottomValue);
-      } else this.#options.selectionEdgeDrag?.finish(false);
+      } else {
+        this.#options.selectionEdgeDrag?.finish(false);
+      }
     }
     return committed;
   }
@@ -175,7 +188,7 @@ export class MovePreview implements GesturePreview {
       if (record !== undefined && record.element.locked !== true) {
         geometry.push({
           bounds: record.bounds,
-          element: record.element as InkElementV1,
+          element: record.element,
         });
       }
     }
@@ -183,7 +196,9 @@ export class MovePreview implements GesturePreview {
   }
 
   public revert(): void {
-    if (this.#finished) return;
+    if (this.#finished) {
+      return;
+    }
     this.#discardPendingPointer();
     this.#finished = true;
     this.#moveLookup.cancel();
@@ -200,12 +215,14 @@ export class MovePreview implements GesturePreview {
     const viewport = (this.#options.pageToViewport ?? this.#options.pageToScreen)(pointer);
     this.#currentViewport = viewport;
     this.#pendingPointer = pointer;
-    this.#schedulePointerFrame();
+    this.#pointerFrame.request(this.#applyPendingPointer, undefined);
   }
 
   public updateSamples(samples: readonly SelectionPreviewOptions["start"]["pointer"][]): void {
     const latest = samples[samples.length - 1];
-    if (latest !== undefined) this.update(latest);
+    if (latest !== undefined) {
+      this.update(latest);
+    }
   }
 
   #commitSynchronous(effect: SelectionFrameHistoryEffect | undefined): boolean {
@@ -214,12 +231,15 @@ export class MovePreview implements GesturePreview {
       this.#connectedPreview.requiresPreparation ||
       hasLinearConnectionDependencies(this.#elements) ||
       this.#moveSnap?.candidate.anchor.kind === "linear-endpoint"
-    )
+    ) {
       return false;
+    }
     const plan = this.#options.store.planReplacements(this.#movedElements(), {
       protectLocked: true,
     });
-    if (plan === null) return false;
+    if (plan === null) {
+      return false;
+    }
     return commitPreviewReplacement({
       effect,
       history: this.#options.history,
@@ -238,9 +258,16 @@ export class MovePreview implements GesturePreview {
     const transform = this.#translationTransform();
     let connected: ConnectedSelectionPreview;
     try {
-      connected = this.#renderConnectedElements(transform);
+      connected = renderMoveConnectedElements(
+        this.#options.renderer,
+        this.#connectedPreview,
+        transform,
+        this.#version,
+      );
     } catch (error: unknown) {
-      if (!(error instanceof LockedElementMutationError)) throw error;
+      if (!(error instanceof LockedElementMutationError)) {
+        throw error;
+      }
       this.#current = { x: 0, y: 0 };
       this.#options.renderer.clearPreviewTransforms();
       this.#options.renderer.clearElementPreviews?.();
@@ -289,7 +316,9 @@ export class MovePreview implements GesturePreview {
   }
 
   #refreshAfterViewportChange(): void {
-    if (this.#finished || this.#currentViewport === undefined) return;
+    if (this.#finished || this.#currentViewport === undefined) {
+      return;
+    }
     const pending = this.#pendingPointer;
     const source = pending ?? this.#lastPointer;
     this.#discardPendingPointer();
@@ -305,35 +334,14 @@ export class MovePreview implements GesturePreview {
       this.#options.selectionEdgeDrag?.updatePreviewBottom(maximumBottom);
     }
     this.#options.selectionEdgeDrag?.update(this.#currentViewport);
-    if (changed) this.#options.renderer.flushPointerFeedbackFrame?.();
+    if (changed) {
+      this.#options.renderer.flushPointerFeedbackFrame?.();
+    }
   }
 
   #assertActive(): void {
-    if (this.#finished) throw new Error("A completed move preview cannot be updated.");
-  }
-
-  #renderConnectedElements(transform: SelectionPreviewTransform): ConnectedSelectionPreview {
-    if (this.#options.renderer.setElementPreviews === undefined) {
-      return { elements: [], selectedPreviewIds: new Set() };
-    }
-    try {
-      const connected = this.#connectedPreview.update(transform);
-      this.#options.renderer.setElementPreviews(connected.elements, this.#version);
-      if (connected.progressive !== undefined) {
-        this.#options.renderer.setProgressiveElementPreviews?.(
-          connected.progressive.ids,
-          connected.progressive.materialize,
-          this.#version,
-          undefined,
-          "connected",
-        );
-      }
-      return connected;
-    } catch (error: unknown) {
-      if (error instanceof LockedElementMutationError) throw error;
-      if (!(error instanceof RangeError)) throw error;
-      this.#options.renderer.setElementPreviews([], this.#version);
-      return { elements: [], selectedPreviewIds: new Set() };
+    if (this.#finished) {
+      throw new Error("A completed move preview cannot be updated.");
     }
   }
 
@@ -384,7 +392,7 @@ export class MovePreview implements GesturePreview {
   #connectedSelectionGeometry(
     elements: readonly InkElementV1[],
   ): readonly SelectedElementGeometry[] {
-    const id = this.#selectedGeometry[0]!.element.id;
+    const { id } = this.#selectedGeometry[0]!.element;
     const element = elements.find((candidate) => candidate.id === id);
     return element === undefined
       ? this.#selectedGeometry
@@ -393,8 +401,9 @@ export class MovePreview implements GesturePreview {
 
   #selectionZoom(): number {
     const configured = this.#options.zoom?.();
-    if (configured !== undefined && Number.isFinite(configured) && configured > 0)
+    if (configured !== undefined && Number.isFinite(configured) && configured > 0) {
       return configured;
+    }
     const origin = this.#options.pageToScreen({ x: 0, y: 0 });
     const unit = this.#options.pageToScreen({ x: 1, y: 0 });
     const inferred = Math.hypot(unit.x - origin.x, unit.y - origin.y);
@@ -415,14 +424,18 @@ export class MovePreview implements GesturePreview {
 
   #resolveMoveSnap(rawDelta: PointV1): SelectionMoveSnap | null {
     this.#connectionPreparation.ensure();
-    if (this.#selectedIds.size !== 1) return null;
+    if (this.#selectedIds.size !== 1) {
+      return null;
+    }
     const configured = this.#options.connectionSnapping;
     if (typeof configured === "function" ? !configured() : configured === false) {
       this.#moveLookup.cancel();
       return null;
     }
     this.#moveLookup.update(rawDelta, this.#moveSnap, this.#selectionZoom(), () => {
-      if (this.#finished) return;
+      if (this.#finished) {
+        return;
+      }
       const maximumBottom = this.#renderUpdate(this.#lastPointer, true);
       this.#options.selectionEdgeDrag?.updatePreviewBottom(maximumBottom);
       this.#options.renderer.flushPointerFeedbackFrame?.();
@@ -439,7 +452,9 @@ export class MovePreview implements GesturePreview {
 
   async #prepareSnap(rawDelta: PointV1) {
     const snap = await this.#moveLookup.settle();
-    if (snap === "cancelled") return "cancelled" as const;
+    if (snap === "cancelled") {
+      return "cancelled" as const;
+    }
     const delta = snap?.delta ?? rawDelta;
     const effect = this.#options.selectionFrames?.transition(this.#selectionFrame, {
       delta,
@@ -452,27 +467,12 @@ export class MovePreview implements GesturePreview {
     return { delta: this.#current, kind: "translate" };
   }
 
-  #schedulePointerFrame(): void {
-    const scheduler = this.#options.frameScheduler;
-    if (scheduler === undefined) {
-      this.#applyPendingPointer();
-      return;
-    }
-    if (this.#frameHandle !== undefined) return;
-    let completedSynchronously = false;
-    let handle = 0;
-    handle = scheduler.requestFrame(() => {
-      completedSynchronously = true;
-      if (this.#frameHandle === handle) this.#frameHandle = undefined;
-      this.#applyPendingPointer();
-    }, "input");
-    if (!completedSynchronously) this.#frameHandle = handle;
-  }
-
-  #applyPendingPointer(): void {
+  readonly #applyPendingPointer = (): void => {
     const pointer = this.#pendingPointer;
     const viewport = this.#currentViewport;
-    if (pointer === undefined || viewport === undefined || this.#finished) return;
+    if (pointer === undefined || viewport === undefined || this.#finished) {
+      return;
+    }
     this.#pendingPointer = undefined;
     const current = this.#projectViewportPointer(pointer, viewport);
     this.#lastPointer = current;
@@ -480,21 +480,15 @@ export class MovePreview implements GesturePreview {
     this.#options.selectionEdgeDrag?.updatePreviewBottom(maximumBottom);
     this.#options.selectionEdgeDrag?.update(viewport);
     this.#options.renderer.flushPointerFeedbackFrame?.();
-  }
+  };
 
   #flushPendingPointer(): void {
-    this.#cancelPointerFrame();
+    this.#pointerFrame.cancel();
     this.#applyPendingPointer();
   }
 
   #discardPendingPointer(): void {
-    this.#cancelPointerFrame();
+    this.#pointerFrame.cancel();
     this.#pendingPointer = undefined;
-  }
-
-  #cancelPointerFrame(): void {
-    if (this.#frameHandle === undefined) return;
-    this.#options.frameScheduler?.cancelFrame(this.#frameHandle);
-    this.#frameHandle = undefined;
   }
 }

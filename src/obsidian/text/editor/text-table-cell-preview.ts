@@ -1,10 +1,10 @@
+import { type IndexedTextPreview, indexTextPreviewSteps } from "./text-preview-index";
 import type {
   TextMarkdownBlock,
   TextMarkdownTableCell,
   TextSourceRange,
 } from "../../../domain/text/text-types";
 import type { TextStyleV2 } from "../../../domain/schema/public";
-import { indexTextPreviewSteps, type IndexedTextPreview } from "./text-preview-index";
 
 export interface TextTableCellPresentation {
   readonly style: TextStyleV2;
@@ -55,13 +55,20 @@ function* containedRanges<Value extends TextSourceRange>(
   let upper = values.length;
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
-    if (values[middle]!.start < range.start) lower = middle + 1;
-    else upper = middle;
+    if (values[middle]!.start < range.start) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
   }
   for (let index = lower; index < values.length; index += 1) {
     const value = values[index]!;
-    if (value.start >= range.end) break;
-    if (value.end <= range.end) yield value;
+    if (value.start >= range.end) {
+      break;
+    }
+    if (value.end <= range.end) {
+      yield value;
+    }
   }
 }
 

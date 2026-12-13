@@ -1,10 +1,10 @@
-import type { ArrangeAction } from "../../commands/arrange";
-import { renderBandOf, type RenderBand } from "../../commands/render-bands";
-
-import type { DeltaBuilder } from "../delta-builder";
 import type { ElementRank, ElementRecord, ImmutableInkElement } from "../types";
+import { type RenderBand, renderBandOf } from "../../commands/render-bands";
+
+import { type StoreBands, mutableBand } from "./band-snapshots";
+import type { ArrangeAction } from "../../commands/arrange";
+import type { DeltaBuilder } from "../delta-builder";
 import { arrangementRange } from "./arrangement-mutation";
-import { mutableBand, type StoreBands } from "./band-snapshots";
 
 interface OrderingState {
   readonly bands: StoreBands;
@@ -31,18 +31,26 @@ export class ElementStoreOrdering {
     let last = -1;
     for (const id of selectedIds) {
       const rank = state.ranks.get(id);
-      if (rank?.band !== band) continue;
+      if (rank?.band !== band) {
+        continue;
+      }
       first = Math.min(first, rank.rank);
       last = Math.max(last, rank.rank);
     }
-    if (last < 0) return false;
+    if (last < 0) {
+      return false;
+    }
     const [start, end] = arrangementRange(state.bands[band].length, { first, last }, action);
     const ids = state.bands[band].slice(start, end);
-    if (!arrangeIdsInPlace(ids, selectedIds, action, this.#arrangeScratch)) return false;
+    if (!arrangeIdsInPlace(ids, selectedIds, action, this.#arrangeScratch)) {
+      return false;
+    }
     const destination = mutableBand(state.bands, band);
     let changed = false;
     for (let index = start; index < end; index += 1) {
-      if (state.bands[band][index] === ids[index - start]) continue;
+      if (state.bands[band][index] === ids[index - start]) {
+        continue;
+      }
       destination[index] = ids[index - start]!;
       this.refresh(band, index, delta, true, index + 1);
       changed = true;
@@ -82,20 +90,27 @@ export class ElementStoreOrdering {
     for (let rank = start; rank < (end ?? ids.length); rank += 1) {
       const id = ids[rank]!;
       const previous = state.ranks.get(id);
-      if (previous?.rank === rank && previous.band === band) continue;
-      if (previous === undefined) state.ranks.set(id, { band, rank });
-      else {
+      if (previous?.rank === rank && previous.band === band) {
+        continue;
+      }
+      if (previous === undefined) {
+        state.ranks.set(id, { band, rank });
+      } else {
         previous.band = band;
         previous.rank = rank;
       }
       if (publishOrder) {
         const record = state.records.get(id);
-        if (record === undefined) throw new RangeError(`Unknown element ID: ${id}`);
+        if (record === undefined) {
+          throw new RangeError(`Unknown element ID: ${id}`);
+        }
         delta.addOrder(id, record);
       }
       changed = true;
     }
-    if (changed) delta.dirtyBand(band);
+    if (changed) {
+      delta.dirtyBand(band);
+    }
   }
 }
 
@@ -105,7 +120,9 @@ export function assertCompleteBandOrder(
   orderedIds: readonly string[],
   bandOf: (id: string) => RenderBand | undefined,
 ): void {
-  if (orderedIds.length !== current.length) throw new RangeError("Band order must be complete.");
+  if (orderedIds.length !== current.length) {
+    throw new RangeError("Band order must be complete.");
+  }
   const seen = new Set<string>();
   for (const id of orderedIds) {
     if (seen.has(id) || bandOf(id) !== band) {
@@ -121,7 +138,9 @@ function arrangeIdsInPlace(
   action: ArrangeAction,
   partitionScratch: string[] = [],
 ): boolean {
-  if (ids.length < 2 || selectedIds.size === 0) return false;
+  if (ids.length < 2 || selectedIds.size === 0) {
+    return false;
+  }
   switch (action) {
     case "bring-forward":
       return bringForward(ids, selectedIds);
@@ -131,6 +150,8 @@ function arrangeIdsInPlace(
       return stablePartition(ids, selectedIds, true, partitionScratch);
     case "send-to-back":
       return stablePartition(ids, selectedIds, false, partitionScratch);
+    default:
+      return false;
   }
 }
 
@@ -143,10 +164,16 @@ function bringForward(ids: string[], selectedIds: ReadonlySet<string>): boolean 
       continue;
     }
     const runStart = index;
-    while (index < ids.length && selectedIds.has(ids[index]!)) index += 1;
-    if (index >= ids.length) break;
+    while (index < ids.length && selectedIds.has(ids[index]!)) {
+      index += 1;
+    }
+    if (index >= ids.length) {
+      break;
+    }
     const next = ids[index]!;
-    for (let move = index; move > runStart; move -= 1) ids[move] = ids[move - 1]!;
+    for (let move = index; move > runStart; move -= 1) {
+      ids[move] = ids[move - 1]!;
+    }
     ids[runStart] = next;
     changed = true;
     index += 1;
@@ -163,10 +190,16 @@ function sendBackward(ids: string[], selectedIds: ReadonlySet<string>): boolean 
       continue;
     }
     const runEnd = index;
-    while (index >= 0 && selectedIds.has(ids[index]!)) index -= 1;
-    if (index < 0) break;
+    while (index >= 0 && selectedIds.has(ids[index]!)) {
+      index -= 1;
+    }
+    if (index < 0) {
+      break;
+    }
     const previous = ids[index]!;
-    for (let move = index; move < runEnd; move += 1) ids[move] = ids[move + 1]!;
+    for (let move = index; move < runEnd; move += 1) {
+      ids[move] = ids[move + 1]!;
+    }
     ids[runEnd] = previous;
     changed = true;
     index -= 1;
@@ -183,17 +216,26 @@ function stablePartition(
   selected.length = 0;
   let writeIndex = 0;
   for (const id of ids) {
-    if (selectedIds.has(id)) selected.push(id);
-    else ids[writeIndex++] = id;
+    if (selectedIds.has(id)) {
+      selected.push(id);
+    } else {
+      ids[writeIndex++] = id;
+    }
   }
-  if (selected.length === 0 || selected.length === ids.length) return false;
+  if (selected.length === 0 || selected.length === ids.length) {
+    return false;
+  }
   if (selectedLast) {
-    for (const id of selected) ids[writeIndex++] = id;
+    for (const id of selected) {
+      ids[writeIndex++] = id;
+    }
     return true;
   }
   for (let index = ids.length - selected.length - 1; index >= 0; index -= 1) {
     ids[index + selected.length] = ids[index]!;
   }
-  for (let index = 0; index < selected.length; index += 1) ids[index] = selected[index]!;
+  for (let index = 0; index < selected.length; index += 1) {
+    ids[index] = selected[index]!;
+  }
   return true;
 }

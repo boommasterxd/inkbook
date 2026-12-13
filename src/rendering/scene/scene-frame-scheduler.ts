@@ -1,5 +1,5 @@
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import type { MutableSceneInstrumentation } from "./types";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 /** Owns the single pending scene/cursor frame and rejects obsolete callbacks. */
 export class SceneFrameScheduler {
@@ -15,13 +15,19 @@ export class SceneFrameScheduler {
   ) {}
 
   public readonly schedule = (scene = true): void => {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#scenePending ||= scene;
-    if (this.#handle !== undefined) return;
+    if (this.#handle !== undefined) {
+      return;
+    }
     const generation = this.#generation;
     let handle = 0;
     handle = this.scheduler.requestFrame((time) => {
-      if (this.#handle === handle) this.#handle = undefined;
+      if (this.#handle === handle) {
+        this.#handle = undefined;
+      }
       if (this.#disposed || generation !== this.#generation) {
         this.instrumentation.staleFrames += 1;
         return;
@@ -37,7 +43,9 @@ export class SceneFrameScheduler {
 
   public replaceGeneration(): void {
     this.#generation += 1;
-    if (this.#handle !== undefined) this.scheduler.cancelFrame(this.#handle);
+    if (this.#handle !== undefined) {
+      this.scheduler.cancelFrame(this.#handle);
+    }
     this.#handle = undefined;
   }
 

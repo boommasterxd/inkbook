@@ -1,21 +1,4 @@
-import { VerifiedOutputProofs } from "./verified-output-proofs";
-import type { OutputVerificationOptions } from "./verified-output-proofs";
-import { prepareScenePaths } from "./prepare-scene-paths";
-import { RuntimeModelError } from "./runtime-model-error";
-import { prepareModelUpdate } from "./model-update-preparation";
-export { RuntimeModelError } from "./runtime-model-error";
 import * as preparedPaths from "./prepared-pressure-path-adoption";
-import { parseRuntimeInput } from "./parse-runtime-input";
-import type { SafeStaticProof } from "../../../serialization/input/safe-static-proof";
-import type { ValidatedSnapshotConsumer } from "../../../serialization/metadata/validated-snapshot-adoption";
-import type { StrokeSampleEncodingCache } from "../../../serialization/metadata/stroke-sample-encoding-cache";
-import type {
-  InkSnapshotV1,
-  SnapshotValidationDerivations,
-  StrokeSamplesV1,
-} from "../../../../domain/schema/public";
-import { resolveClipboardPayload } from "../../../clipboard/codec";
-import { planPaste, planPasteSliced, resolvePasteTarget } from "../../../clipboard/operations";
 import type {
   ClipboardCandidates,
   ClipboardResult,
@@ -25,11 +8,25 @@ import type {
   PastePlan,
   PasteRepeatState,
 } from "../../../clipboard/types";
+import type { DocumentExportRequest, ModelSyncRuntimeRequest, RuntimeSliceContext } from "../types";
 import {
-  deriveDocumentIntegrityManifestFromContentDigest,
   IncrementalDocumentSerializer,
+  deriveDocumentIntegrityManifestFromContentDigest,
 } from "../../../serialization/public";
-import type { DocumentIntegrityManifest } from "../../../serialization/metadata/document-integrity-manifest";
+import type {
+  InkSnapshotV1,
+  SnapshotValidationDerivations,
+  StrokeSamplesV1,
+} from "../../../../domain/schema/public";
+export { RuntimeModelError } from "./runtime-model-error";
+import {
+  type RuntimeInkSnapshot,
+  type RuntimeStrokeSamples,
+  copyElementsToRuntime,
+  copyParsed,
+  copySnapshotToRuntime,
+  hasRuntimeStrokeSamples,
+} from "./runtime-elements";
 import {
   completeSerializationSteps,
   consumeSerializationSteps,
@@ -40,15 +37,19 @@ import {
   encodeRuntimeSelectionWrite,
   missingClipboardSelection,
 } from "./fallback-clipboard-codec";
-import {
-  copyElementsToRuntime,
-  copyParsed,
-  copySnapshotToRuntime,
-  hasRuntimeStrokeSamples,
-  type RuntimeInkSnapshot,
-  type RuntimeStrokeSamples,
-} from "./runtime-elements";
-import type { DocumentExportRequest, ModelSyncRuntimeRequest, RuntimeSliceContext } from "../types";
+import { planPaste, planPasteSliced, resolvePasteTarget } from "../../../clipboard/operations";
+import type { DocumentIntegrityManifest } from "../../../serialization/metadata/document-integrity-manifest";
+import { ModelCachePrewarm } from "./model-cache-prewarm";
+import type { OutputVerificationOptions } from "./verified-output-proofs";
+import { RuntimeModelError } from "./runtime-model-error";
+import type { SafeStaticProof } from "../../../serialization/input/safe-static-proof";
+import type { StrokeSampleEncodingCache } from "../../../serialization/metadata/stroke-sample-encoding-cache";
+import type { ValidatedSnapshotConsumer } from "../../../serialization/metadata/validated-snapshot-adoption";
+import { VerifiedOutputProofs } from "./verified-output-proofs";
+import { parseRuntimeInput } from "./parse-runtime-input";
+import { prepareModelUpdate } from "./model-update-preparation";
+import { prepareScenePaths } from "./prepare-scene-paths";
+import { resolveClipboardPayload } from "../../../clipboard/codec";
 
 export type ModelExportResult =
   | { readonly code: string; readonly ok: false; readonly retryable: boolean }
@@ -80,17 +81,11 @@ type IncrementalModelRequest =
   | Extract<DocumentExportRequest, { type: "export-incremental" }>
   | Extract<ModelSyncRuntimeRequest, { type: "model-sync-incremental" }>;
 
-const MAX_PREWARM_BYTES = 64 * 1024 * 1024;
-const MAX_PREWARM_ELEMENTS = 20_000;
-
 export class DocumentModelRuntime {
   readonly #outputProofs = new VerifiedOutputProofs();
   #pointCopies = new WeakMap<StrokeSamplesV1, RuntimeStrokeSamples>();
   readonly #serializer = new IncrementalDocumentSerializer();
-  #prewarmedBytes = 0;
-  #prewarmedElementCount = 0;
-  #prewarmVisitedElementCount = 0;
-  #prewarmCursor = 0;
+  readonly #prewarm = new ModelCachePrewarm(this.#serializer);
   #modelRevision: number | null = null;
 
   public constructor(readonly ownsTransferredSamples = false) {}
@@ -102,9 +97,7 @@ export class DocumentModelRuntime {
   public get instrumentation() {
     return {
       ...this.#serializer.instrumentation,
-      prewarmedBytes: this.#prewarmedBytes,
-      prewarmedElements: this.#prewarmedElementCount,
-      prewarmVisitedElements: this.#prewarmVisitedElementCount,
+      ...this.#prewarm.instrumentation,
       retainedCompleteOutputBytes: 0,
     };
   }
@@ -137,9 +130,13 @@ export class DocumentModelRuntime {
           },
       safeStaticProof,
     );
-    if (!parsed.ok) throw new RuntimeModelError(parsed.error.code, false);
+    if (!parsed.ok) {
+      throw new RuntimeModelError(parsed.error.code, false);
+    }
     sliceContext?.signal.throwIfAborted();
-    if (!staged.snapshot) throw new RuntimeModelError("snapshot-invalid", false);
+    if (!staged.snapshot) {
+      throw new RuntimeModelError("snapshot-invalid", false);
+    }
     const { derivations, hash, lockedHeight, requiresCanonicalRewrite, sourceVersion } =
       parsed.value;
     const snapshot = await this.#resetValidated(
@@ -162,7 +159,9 @@ export class DocumentModelRuntime {
   public initialize(snapshot: InkSnapshotV1): void {
     this.#outputProofs.clear();
     const result = this.#serializer.resetRuntime(this.#runtimeSnapshot(snapshot), true);
-    if (!result.ok) throw new RuntimeModelError(result.error.code, false);
+    if (!result.ok) {
+      throw new RuntimeModelError(result.error.code, false);
+    }
     this.#confirmSynchronization();
   }
 
@@ -170,10 +169,7 @@ export class DocumentModelRuntime {
     this.#outputProofs.clear();
     this.#serializer.clear();
     this.#pointCopies = new WeakMap();
-    this.#prewarmedBytes = 0;
-    this.#prewarmedElementCount = 0;
-    this.#prewarmVisitedElementCount = 0;
-    this.#prewarmCursor = 0;
+    this.#prewarm.reset();
     this.#modelRevision = null;
   }
 
@@ -184,7 +180,7 @@ export class DocumentModelRuntime {
     const proofEpoch = this.#outputProofs.epoch;
     let preparation: Awaited<ReturnType<typeof prepareModelUpdate>> | undefined;
     try {
-      if (sliceContext !== undefined)
+      if (sliceContext !== undefined) {
         preparation = await prepareModelUpdate({
           serializer: this.#serializer,
           request,
@@ -192,15 +188,20 @@ export class DocumentModelRuntime {
           pointCopies: this.#pointCopies,
           ownsSamples: this.ownsTransferredSamples,
         });
+      }
       const update =
         preparation?.result ??
         (request.type === "export-full"
           ? this.#resetForExport(request.snapshot, request.modelRevision)
           : this.#applyIncremental(request));
-      if (!update.ok) return failure(update.error.code, true);
+      if (!update.ok) {
+        return failure(update.error.code, true);
+      }
       await preparedPaths.acceptPreparedPressurePaths(request, this.#serializer, sliceContext);
       const serialized = await this.#serializeRuntimeChunked(sliceContext);
-      if (!serialized.ok) return failure(serialized.error.code, true);
+      if (!serialized.ok) {
+        return failure(serialized.error.code, true);
+      }
       const integrityManifest = deriveDocumentIntegrityManifestFromContentDigest(
         serialized.value.snapshot,
         serialized.value.snapshotHash,
@@ -213,10 +214,9 @@ export class DocumentModelRuntime {
       );
       this.#modelRevision = serialized.value.snapshot.revision;
       preparation?.confirm();
-      this.#resetPrewarmState();
-      if (this.#serializer.hasCompleteFragmentCache()) {
-        this.#prewarmCursor = this.#serializer.currentElementCount();
-      }
+      this.#prewarm.reset(
+        this.#serializer.hasCompleteFragmentCache() ? this.#serializer.currentElementCount() : 0,
+      );
       return {
         hash: serialized.value.hash,
         integrityManifest,
@@ -240,7 +240,7 @@ export class DocumentModelRuntime {
     request: ModelSyncRuntimeRequest,
     context?: RuntimeSliceContext,
   ): void | Promise<void> {
-    if (context !== undefined)
+    if (context !== undefined) {
       return prepareModelUpdate({
         serializer: this.#serializer,
         request,
@@ -249,19 +249,23 @@ export class DocumentModelRuntime {
         ownsSamples: this.ownsTransferredSamples,
       }).then((preparation) => {
         try {
-          if (!preparation.result.ok)
+          if (!preparation.result.ok) {
             throw new RuntimeModelError(preparation.result.error.code, true);
+          }
           this.#confirmSynchronization();
           preparation.confirm();
         } finally {
           preparation.discard();
         }
       });
+    }
     const update =
       request.type === "model-sync-full"
         ? this.#resetForExport(request.snapshot, request.modelRevision)
         : this.#applyIncremental(request);
-    if (!update.ok) throw new RuntimeModelError(update.error.code, true);
+    if (!update.ok) {
+      throw new RuntimeModelError(update.error.code, true);
+    }
     this.#confirmSynchronization();
   }
   #confirmSynchronization(): void {
@@ -270,7 +274,7 @@ export class DocumentModelRuntime {
       throw new RuntimeModelError("snapshot-invalid", false);
     }
     this.#modelRevision = revision;
-    this.#resetPrewarmState();
+    this.#prewarm.reset();
   }
 
   public async prepareScenePaths(
@@ -295,7 +299,9 @@ export class DocumentModelRuntime {
   ): ClipboardResult<ClipboardWritePayload> {
     this.#validatedPasteState(basisRevision);
     const selected = completeSerializationSteps(this.#serializer.selectionSteps(selectedIds));
-    if (selected === null) return missingClipboardSelection();
+    if (selected === null) {
+      return missingClipboardSelection();
+    }
     const fonts = this.#serializer.currentFontResources();
     const images = this.#serializer.currentImageResources();
     return encodeRuntimeSelectionWrite(selected, selectedIds, fonts, images);
@@ -313,7 +319,9 @@ export class DocumentModelRuntime {
     );
     context.signal.throwIfAborted();
     this.#validatedPasteState(basisRevision);
-    if (selected === null) return missingClipboardSelection();
+    if (selected === null) {
+      return missingClipboardSelection();
+    }
     return encodeModelSelection(selected, context, this.#serializer);
   }
 
@@ -344,7 +352,9 @@ export class DocumentModelRuntime {
   ): ClipboardResult<PastePlan> {
     const { page, facts } = this.#validatedPasteState(basisRevision);
     const decoded = resolveClipboardPayload(candidates);
-    if (!decoded.ok) return decoded;
+    if (!decoded.ok) {
+      return decoded;
+    }
     return planPaste({
       commandTimestamp,
       createId,
@@ -366,7 +376,9 @@ export class DocumentModelRuntime {
     const decoded = await decodeClipboardChunked(candidates, options.context);
     options.context.signal.throwIfAborted();
     const { page, facts } = this.#validatedPasteState(basisRevision);
-    if (!decoded.ok) return decoded;
+    if (!decoded.ok) {
+      return decoded;
+    }
     return planPasteSliced(
       {
         commandTimestamp: options.commandTimestamp,
@@ -384,38 +396,14 @@ export class DocumentModelRuntime {
     );
   }
 
-  public async prewarmOne(context: RuntimeSliceContext): Promise<boolean> {
-    const elementCount = this.#serializer.currentElementCount();
-    if (
-      this.#serializer.currentRevision() === null ||
-      this.#serializer.currentRevision() !== this.#modelRevision ||
-      this.#prewarmCursor >= elementCount ||
-      this.#prewarmVisitedElementCount >= MAX_PREWARM_ELEMENTS ||
-      this.#prewarmedBytes >= MAX_PREWARM_BYTES
-    ) {
-      return false;
-    }
-    context.signal.throwIfAborted();
-    const index = this.#prewarmCursor;
-    this.#prewarmCursor += 1;
-    this.#prewarmVisitedElementCount += 1;
-    const cachedBytes = await this.#serializer.prewarmElementAtSliced(
-      index,
-      MAX_PREWARM_BYTES - this.#prewarmedBytes,
-      context,
-    );
-    if (cachedBytes !== null) {
-      this.#prewarmedElementCount += 1;
-      this.#prewarmedBytes += cachedBytes;
-    }
-    const pending = context.checkpoint();
-    if (pending !== undefined) await pending;
-    return this.#prewarmCursor < elementCount;
+  public prewarmOne(context: RuntimeSliceContext): Promise<boolean> {
+    return this.#prewarm.prewarmOne(this.#modelRevision, context);
   }
 
   #resetForExport(snapshot: InkSnapshotV1, modelRevision: number) {
-    if (snapshot.revision !== modelRevision)
+    if (snapshot.revision !== modelRevision) {
       throw new RuntimeModelError("revision-mismatch", false);
+    }
     // Unowned samples are privately copied; transfers and immutable Store samples may be borrowed.
     return this.#serializer.resetRuntime(this.#runtimeSnapshot(snapshot), true);
   }
@@ -451,18 +439,17 @@ export class DocumentModelRuntime {
             { adopt: () => this.#confirmSynchronization(), derivations },
             encodings,
           );
-    if (!result.ok) throw new RuntimeModelError(result.error.code, false);
+    if (!result.ok) {
+      throw new RuntimeModelError(result.error.code, false);
+    }
     const canonical = context === undefined ? this.#serializer.currentSnapshot() : result.value;
-    if (!canonical) throw new RuntimeModelError("snapshot-invalid", false);
-    if (context === undefined) this.#confirmSynchronization();
+    if (!canonical) {
+      throw new RuntimeModelError("snapshot-invalid", false);
+    }
+    if (context === undefined) {
+      this.#confirmSynchronization();
+    }
     return canonical;
-  }
-
-  #resetPrewarmState(): void {
-    this.#prewarmedBytes = 0;
-    this.#prewarmedElementCount = 0;
-    this.#prewarmVisitedElementCount = 0;
-    this.#prewarmCursor = 0;
   }
 
   #serializeRuntimeChunked(sliceContext?: RuntimeSliceContext) {
@@ -476,9 +463,9 @@ export class DocumentModelRuntime {
     });
   }
 
-  #runtimeSnapshot(snapshot: InkSnapshotV1): RuntimeInkSnapshot {
+  #runtimeSnapshot(snapshot: InkSnapshotV1): InkSnapshotV1 {
     return this.ownsTransferredSamples && hasRuntimeStrokeSamples(snapshot)
-      ? (snapshot as RuntimeInkSnapshot)
+      ? snapshot
       : copySnapshotToRuntime(snapshot, this.#pointCopies, undefined, this.ownsTransferredSamples);
   }
   #validatedPasteState(revision: number) {
@@ -487,7 +474,9 @@ export class DocumentModelRuntime {
     }
     const page = this.#serializer.currentPage();
     const facts = this.#serializer.currentAggregateFacts();
-    if (page === null || facts === null) throw new RuntimeModelError("snapshot-invalid", false);
+    if (page === null || facts === null) {
+      throw new RuntimeModelError("snapshot-invalid", false);
+    }
     return { facts, page };
   }
 }

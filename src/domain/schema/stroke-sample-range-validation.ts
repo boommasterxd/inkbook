@@ -1,11 +1,11 @@
-import type { PointV1 } from "./types";
-import type { StrokeSampleExtrema } from "./stroke-sample-extrema";
 import {
+  type ValidationContext,
   assertGeometryNumber,
   assertUnitInterval,
   fail,
-  type ValidationContext,
 } from "./validation-internals";
+import type { PointV1 } from "./types";
+import type { StrokeSampleExtrema } from "./stroke-sample-extrema";
 
 // One indivisible validation leaf; the producer controls its bounded triple range.
 export function assertStrokeSampleRange(

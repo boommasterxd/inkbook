@@ -1,10 +1,10 @@
-import { fileURLToPath } from "node:url";
-
-import { validateDocumentation } from "./ci-documentation.mjs";
 import { createExecutionSelection, selectionOutputs } from "./ci-execution-plan.mjs";
+
 import { appendRunnerCommand } from "./ci-runner-output.mjs";
-import { inspectChanges } from "./ci-selection.mjs";
 import { collectPerformanceTestPlan } from "./performance-test-runner.mjs";
+import { fileURLToPath } from "node:url";
+import { inspectChanges } from "./ci-selection.mjs";
+import { validateDocumentation } from "./ci-documentation.mjs";
 
 const checkProjectRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -41,10 +41,15 @@ try {
   if (args.length === 1 && args[0] === "--preflight") {
     await preflight(options);
   } else {
-    if (args.length) throw new Error("Unsupported CI planner arguments.");
+    if (args.length) {
+      throw new Error("Unsupported CI planner arguments.");
+    }
     const plan = await createExecutionSelection(options);
-    if (plan.mode === "docs") await validateDocumentation(checkProjectRoot);
-    else await collectPerformanceTestPlan();
+    if (plan.mode === "docs") {
+      await validateDocumentation(checkProjectRoot);
+    } else {
+      await collectPerformanceTestPlan();
+    }
     const outputs = selectionOutputs(plan);
     const selection = `${plan.reason}\n\n${plan.tests.length} selected test files.\n`;
     process.stdout.write(selection);

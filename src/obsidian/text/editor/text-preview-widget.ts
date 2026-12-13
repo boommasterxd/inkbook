@@ -1,4 +1,4 @@
-import { WidgetType, type EditorView } from "@codemirror/view";
+import { type EditorView, WidgetType } from "@codemirror/view";
 
 export const TEXT_PREVIEW_VIEWPORT_EVENT = "inkbook-text-preview-viewport";
 

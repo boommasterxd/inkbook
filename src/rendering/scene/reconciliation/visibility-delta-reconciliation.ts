@@ -1,11 +1,11 @@
-import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
-import { publicationRootCount, type PendingMutationRun } from "./visibility-publication";
-import type { DetachedSceneElementCache } from "../content/detached-element-cache";
-import { updatePreviewTransform, type MountedSceneElement } from "../content/mounted-element";
 import type { MountSlice, MountYieldReason } from "./mount-slice";
-import type { PreviewTransform } from "./scene-mount-preparation";
-import type { PendingReconciliation } from "./reconciliation-state";
+import { type MountedSceneElement, updatePreviewTransform } from "../content/mounted-element";
 import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
+import { type PendingMutationRun, publicationRootCount } from "./visibility-publication";
+import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
+import type { DetachedSceneElementCache } from "../content/detached-element-cache";
+import type { PendingReconciliation } from "./reconciliation-state";
+import type { PreviewTransform } from "./scene-mount-preparation";
 import { VisibleMountOrder } from "./visible-mount-order";
 
 /** Retains scanned empty gaps while indexing only newly published roots within them. */
@@ -14,17 +14,23 @@ export function completeDeltaPublication(
   ids: readonly string[],
   options: Pick<DeltaStageOptions, "mounted" | "store" | "instrumentation" | "detachedCache">,
 ): void {
-  const delta = pending.delta;
-  if (delta === undefined || ids.length === 0) return;
+  const { delta } = pending;
+  if (delta === undefined || ids.length === 0) {
+    return;
+  }
   for (const id of ids) {
     delta.priority?.release(id);
-    if (options.detachedCache !== undefined) continue;
+    if (options.detachedCache !== undefined) {
+      continue;
+    }
     if (delta.order !== undefined) {
       delta.order.add(id);
       continue;
     }
     const entry = options.mounted.get(id);
-    if (entry === undefined) continue;
+    if (entry === undefined) {
+      continue;
+    }
     delta.publishedOrder ??= new VisibleMountOrder(
       pending.visibility,
       options.mounted,
@@ -64,18 +70,23 @@ interface DeltaStageOptions {
 }
 
 export function invalidateDeltaSuccessor(pending: PendingReconciliation, band: RenderBand): void {
-  if (pending.delta === undefined) return;
+  if (pending.delta === undefined) {
+    return;
+  }
   delete pending.delta.successors[band];
   pending.delta.search = undefined;
 }
 
 /** Spatial preparation is repacked into ascending SVG rank within each retained gap. */
 export function orderDeltaPublication(pending: PendingReconciliation): void {
-  if (pending.delta === undefined || pending.runCount < 2) return;
+  if (pending.delta === undefined || pending.runCount < 2) {
+    return;
+  }
   const runs = pending.runs.slice(0, pending.runCount);
   runs.sort((left, right) => {
-    if (left.band !== right.band)
+    if (left.band !== right.band) {
       return RENDER_BANDS.indexOf(left.band) - RENDER_BANDS.indexOf(right.band);
+    }
     const a = left.entries[0]!;
     const b = right.entries[0]!;
     return b.rank - a.rank || b.id.localeCompare(a.id);
@@ -84,7 +95,7 @@ export function orderDeltaPublication(pending: PendingReconciliation): void {
   let previous: PendingMutationRun | undefined;
   for (const run of runs) {
     if (previous?.band === run.band && previous.successor === run.successor) {
-      previous.entries[previous.count] = run.entries[0];
+      [previous.entries[previous.count]] = run.entries;
       previous.entrants[previous.count] = true;
       previous.count += 1;
       previous.capacity = Math.max(previous.capacity, previous.count);
@@ -96,7 +107,11 @@ export function orderDeltaPublication(pending: PendingReconciliation): void {
     }
   }
   // Keep every reusable run owned once, including emptied runs beyond the live prefix.
-  for (const run of runs) if (run.count === 0) pending.runs[count++] = run;
+  for (const run of runs) {
+    if (run.count === 0) {
+      pending.runs[count++] = run;
+    }
+  }
   pending.runCount = runs.filter((run) => run.count > 0).length;
 }
 
@@ -108,17 +123,23 @@ export function stageVisibilityDelta(
   options: DeltaStageOptions,
 ): MountYieldReason | undefined {
   const delta = pending.delta!;
-  if (delta.phase === "paths") delta.phase = "deferred";
+  if (delta.phase === "paths") {
+    delta.phase = "deferred";
+  }
   if (delta.phase === "warm") {
     const reason = stageDeltaCandidates(pending, slice, previews, options);
-    if (reason !== undefined || delta.deferred.length === 0) return reason;
+    if (reason !== undefined || delta.deferred.length === 0) {
+      return reason;
+    }
     delta.ids = delta.deferred;
     delta.deferred = [];
     delta.index = 0;
     delta.phase = "deferred";
   }
   const reason = stageDeferredCandidates(pending, slice, previews, options);
-  if (reason === "paths") delta.phase = "paths";
+  if (reason === "paths") {
+    delta.phase = "paths";
+  }
   return reason;
 }
 
@@ -132,21 +153,31 @@ function stageDeferredCandidates(
   const delta = pending.delta!;
   while (delta.index < delta.ids.length) {
     const blocked = slice.blockingReason();
-    if (blocked !== undefined) return blocked;
-    if (!slice.canPublish) return "budget";
+    if (blocked !== undefined) {
+      return blocked;
+    }
+    if (!slice.canPublish) {
+      return "budget";
+    }
     const id = delta.ids[delta.index]!;
     const record = options.store.get(id);
     const mounted = options.mounted.get(id);
-    if (record !== undefined) notifyRetained(mounted, options);
+    if (record !== undefined) {
+      notifyRetained(mounted, options);
+    }
     if (record === undefined || !options.visibility.contains(id) || options.mounted.has(id)) {
       delta.index += 1;
       slice.record();
       continue;
     }
     const preparation = prepareDeferredCandidate(record, pending, slice, previews, options);
-    if (preparation !== undefined) return preparation;
+    if (preparation !== undefined) {
+      return preparation;
+    }
     const reason = stageDeltaEntry(delta.ids[delta.index]!, pending, slice, previews, options);
-    if (reason !== undefined) return reason;
+    if (reason !== undefined) {
+      return reason;
+    }
     delta.index += 1;
   }
   return undefined;
@@ -159,14 +190,24 @@ function prepareDeferredCandidate(
   previews: ReadonlyMap<string, PreviewTransform>,
   options: DeltaStageOptions,
 ): MountYieldReason | undefined {
-  if (!pending.entrants.has(record.id)) options.stage(pending, record, slice, previews);
-  if (pending.entrants.has(record.id)) return undefined;
-  if (options.waiting()) return "paths";
+  if (!pending.entrants.has(record.id)) {
+    options.stage(pending, record, slice, previews);
+  }
+  if (pending.entrants.has(record.id)) {
+    return undefined;
+  }
+  if (options.waiting()) {
+    return "paths";
+  }
   const prepared = options.prepareDeferred();
-  if (prepared === undefined) return "deadline";
+  if (prepared === undefined) {
+    return "deadline";
+  }
   const delta = pending.delta!;
   const index = prepared === record.id ? delta.index : delta.ids.indexOf(prepared, delta.index);
-  if (index < 0) throw new Error("Prepared scene path is outside the deferred target.");
+  if (index < 0) {
+    throw new Error("Prepared scene path is outside the deferred target.");
+  }
   delta.ids[index] = record.id;
   delta.ids[delta.index] = prepared;
   return undefined;
@@ -178,23 +219,35 @@ function stageDeltaCandidates(
   previews: ReadonlyMap<string, PreviewTransform>,
   options: DeltaStageOptions,
 ): MountYieldReason | undefined {
-  const delta = pending.delta;
-  if (delta === undefined) return undefined;
+  const { delta } = pending;
+  if (delta === undefined) {
+    return undefined;
+  }
   while (true) {
     const blocked = slice.blockingReason();
-    if (blocked !== undefined) return blocked;
+    if (blocked !== undefined) {
+      return blocked;
+    }
     if (delta.index === delta.ids.length) {
       const building = delta.priority?.build(slice, true);
-      if (building !== undefined) return building;
+      if (building !== undefined) {
+        return building;
+      }
       const blockedAfterBuild = slice.blockingReason();
-      if (blockedAfterBuild !== undefined) return blockedAfterBuild;
+      if (blockedAfterBuild !== undefined) {
+        return blockedAfterBuild;
+      }
       const next = delta.priority?.take();
-      if (next === undefined) return undefined;
+      if (next === undefined) {
+        return undefined;
+      }
       delta.ids.push(next);
     }
     const id = delta.ids[delta.index]!;
     const reason = stageDeltaEntry(id, pending, slice, previews, options);
-    if (reason !== undefined) return reason;
+    if (reason !== undefined) {
+      return reason;
+    }
     delta.index += 1;
   }
 }
@@ -209,7 +262,9 @@ function stageDeltaEntry(
   options.instrumentation.visibilityReconcileVisits += 1;
   const mounted = options.mounted.get(id);
   if (mounted !== undefined) {
-    if (options.visibility.contains(id)) options.onRetain?.(mounted);
+    if (options.visibility.contains(id)) {
+      options.onRetain?.(mounted);
+    }
     slice.record();
     return undefined;
   }
@@ -219,8 +274,12 @@ function stageDeltaEntry(
     return undefined;
   }
   const reason = slice.blockingReason();
-  if (reason !== undefined) return reason;
-  if (!slice.canPublish) return "budget";
+  if (reason !== undefined) {
+    return reason;
+  }
+  if (!slice.canPublish) {
+    return "budget";
+  }
   const entry = pending.entrants.get(id) ?? options.stage(pending, record, slice, previews);
   if (entry === undefined) {
     pending.delta!.deferred.push(id);
@@ -236,8 +295,12 @@ function stageDeltaEntry(
     options.instrumentation,
   );
   const successor = deltaSuccessor(pending, record, slice, options);
-  if (successor === "deadline") return "deadline";
-  if (!slice.claimPublicationNodes(publicationRootCount(entry))) return "budget";
+  if (successor === "deadline") {
+    return "deadline";
+  }
+  if (!slice.claimPublicationNodes(publicationRootCount(entry))) {
+    return "budget";
+  }
   const run = options.run(record.band, successor);
   run.entries[0] = entry;
   run.entrants[0] = true;
@@ -255,10 +318,14 @@ function deltaSuccessor(
   options: DeltaStageOptions,
 ): MountedSceneElement | "deadline" | undefined {
   const delta = pending.delta!;
-  if (options.detachedCache !== undefined) return options.detachedCache.successor(record);
-  if (delta.order !== undefined) return delta.order.successor(record.id, record.band);
+  if (options.detachedCache !== undefined) {
+    return options.detachedCache.successor(record);
+  }
+  if (delta.order !== undefined) {
+    return delta.order.successor(record.id, record.band);
+  }
   const band = pending.visibility[record.band];
-  const search = delta.search;
+  const { search } = delta;
   const low = search?.id === record.id ? search.low : successorStart(record, pending, options);
   delta.publicationPositions ??= new Map();
   delta.publicationPositions.set(record.id, low - 1);
@@ -306,12 +373,17 @@ function successorStart(
       current !== undefined &&
       (current.rank < record.rank ||
         (current.rank === record.rank && current.id.localeCompare(record.id) <= 0));
-    if (earlier) low = middle + 1;
-    else high = middle;
+    if (earlier) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
   }
   return low;
 }
 
 function notifyRetained(entry: MountedSceneElement | undefined, options: DeltaStageOptions): void {
-  if (entry !== undefined && options.visibility.contains(entry.id)) options.onRetain?.(entry);
+  if (entry !== undefined && options.visibility.contains(entry.id)) {
+    options.onRetain?.(entry);
+  }
 }

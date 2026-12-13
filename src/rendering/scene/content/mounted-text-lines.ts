@@ -1,11 +1,11 @@
-import type { Bounds } from "../../../domain/geometry/primitives";
+import { MAX_MOTION_PATHS, SVG_NAMESPACE } from "../constants";
 import type {
   TextElementV2,
   TextLayoutLineV2,
   TextRangeStyleV2,
   TextStyleV2,
 } from "../../../domain/schema/types";
-import { MAX_MOTION_PATHS, SVG_NAMESPACE } from "../constants";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import { TextLineIndex } from "./text-line-index";
 
 interface LineNode {
@@ -52,7 +52,9 @@ export class MountedTextLines {
   }
 
   public *nodes(): Generator<SVGElement> {
-    for (const line of this.#lines.values()) yield* line.nodes;
+    for (const line of this.#lines.values()) {
+      yield* line.nodes;
+    }
   }
 
   public *prepare(bounds: Bounds | undefined, previous?: MountedTextLines): Generator<void> {
@@ -64,7 +66,9 @@ export class MountedTextLines {
     }
     if (this.#index === undefined) {
       let leaf = 1;
-      while (leaf < this.element.layout.lines.length) leaf *= 2;
+      while (leaf < this.element.layout.lines.length) {
+        leaf *= 2;
+      }
       this.#indexBytes = leaf * 66 + 64;
       this.#index = yield* TextLineIndex.prepare(this.element);
     }
@@ -84,7 +88,9 @@ export class MountedTextLines {
             : yield* this.createLine(line);
         this.#lines.set(index, node);
         this.#nodeCount += node.nodes.length;
-        if (retained && node.root === retained.root) this.#nodeBytes += node.bytes;
+        if (retained && node.root === retained.root) {
+          this.#nodeBytes += node.bytes;
+        }
       }
       yield;
     }
@@ -98,14 +104,18 @@ export class MountedTextLines {
   ): void {
     if (previous) {
       for (const [index, line] of previous.#lines) {
-        if (this.#lines.get(index)?.root !== line.root) line.root.remove();
+        if (this.#lines.get(index)?.root !== line.root) {
+          line.root.remove();
+        }
       }
     }
     const lines = [...this.#lines.values()];
     let next: SVGElement | null = anchor;
     for (let index = lines.length - 1; index >= 0; index -= 1) {
-      const root = lines[index]!.root;
-      if (root.parentNode !== parent) parent.insertBefore(root, next);
+      const { root } = lines[index]!;
+      if (root.parentNode !== parent) {
+        parent.insertBefore(root, next);
+      }
       next = root;
     }
   }
@@ -139,7 +149,9 @@ export class MountedTextLines {
 }
 
 function* sameLine(left: TextLayoutLineV2, right: TextLayoutLineV2): Generator<void, boolean> {
-  if (left === right) return true;
+  if (left === right) {
+    return true;
+  }
   if (
     left.x !== right.x ||
     left.y !== right.y ||
@@ -147,8 +159,9 @@ function* sameLine(left: TextLayoutLineV2, right: TextLayoutLineV2): Generator<v
     left.height !== right.height ||
     left.baseline !== right.baseline ||
     left.runs.length !== right.runs.length
-  )
+  ) {
     return false;
+  }
   for (let index = 0; index < left.runs.length; index += 1) {
     const a = left.runs[index]!;
     const b = right.runs[index]!;
@@ -160,8 +173,9 @@ function* sameLine(left: TextLayoutLineV2, right: TextLayoutLineV2): Generator<v
       a.end !== b.end ||
       a.fontResourceId !== b.fontResourceId ||
       !stylesEqual(a.style, b.style)
-    )
+    ) {
       return false;
+    }
     yield;
   }
   return true;
@@ -171,11 +185,16 @@ function stylesEqual(
   left: TextRangeStyleV2 | undefined,
   right: TextRangeStyleV2 | undefined,
 ): boolean {
-  if (left === right) return true;
-  if (!left || !right) return false;
-  const keys = Object.keys(left) as (keyof TextRangeStyleV2)[];
-  if (keys.length !== Object.keys(right).length) return false;
-  return keys.every((key) => {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right) {
+    return false;
+  }
+  if (Object.keys(left).length !== Object.keys(right).length) {
+    return false;
+  }
+  return TEXT_STYLE_KEYS.every((key) => {
     const a = left[key];
     const b = right[key];
     return (
@@ -189,3 +208,16 @@ function stylesEqual(
     );
   });
 }
+
+const TEXT_STYLE_KEYS = [
+  "backgroundColor",
+  "backgroundOpacity",
+  "bold",
+  "color",
+  "fontFamily",
+  "fontSize",
+  "italic",
+  "opacity",
+  "strikethrough",
+  "underline",
+] as const satisfies readonly (keyof TextRangeStyleV2)[];

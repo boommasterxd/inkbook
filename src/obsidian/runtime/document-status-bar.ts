@@ -1,14 +1,14 @@
-import { bindElementLanguage } from "../../rendering/localization/element-language";
-import { Localization } from "../../domain/localization";
+import { type MotionPreference, isReducedMotion } from "../../rendering/motion/transitions";
 import type { DocumentSaveStatus } from "../../editor/session/session-port";
-import { createElement } from "react";
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
-import { setIcon } from "obsidian";
-
-import { isReducedMotion, type MotionPreference } from "../../rendering/motion/transitions";
 import { DocumentStatusBarContent } from "../../rendering/ui/document-status-bar-content";
+import { Localization } from "../../domain/localization";
 import type { WorkspaceDocumentSaveStatusSource } from "../embeds/workspace/workspace-document-status";
+import { bindElementLanguage } from "../../rendering/localization/element-language";
+import { createElement } from "react";
+
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { setIcon } from "obsidian";
 
 // Tight glyph bounds include the native two-unit stroke and rounded caps.
 const ICONS: Readonly<Record<DocumentSaveStatus, { name: string; viewBox: string }>> = {
@@ -47,7 +47,9 @@ export function mountDocumentStatusBar(
   let paletteRevision = 0;
   let renderedPaletteRevision = -1;
   const update = (): void => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     const current = source.current();
     const status = current?.status ?? "inactive";
     const label = localization.t(
@@ -65,7 +67,9 @@ export function mountDocumentStatusBar(
       reduced === renderedReduced &&
       paletteRevision === renderedPaletteRevision
     ) {
-      if (title !== renderedTitle) root.title = title;
+      if (title !== renderedTitle) {
+        root.title = title;
+      }
     } else {
       flushSync(() =>
         view.render(
@@ -96,7 +100,9 @@ export function mountDocumentStatusBar(
   const unsubscribeLanguage = localization.subscribe(update);
   update();
   const dispose = (): void => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     disposed = true;
     query?.removeEventListener("change", update);
     unsubscribe();
@@ -107,7 +113,9 @@ export function mountDocumentStatusBar(
   return {
     dispose,
     refreshColors: () => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       paletteRevision += 1;
       update();
     },

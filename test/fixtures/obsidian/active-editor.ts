@@ -1,8 +1,8 @@
-import { vi } from "vitest";
-
-import type { ElementStore } from "../../../src/domain/store/public";
-import type { CreationPreviewRenderer } from "../../../src/obsidian/embeds/active-editor/previews/creation-preview";
 import { ActiveEditorHistory } from "../../../src/obsidian/embeds/active-editor/history";
+
+import type { CreationPreviewRenderer } from "../../../src/obsidian/embeds/active-editor/previews/creation-preview";
+import type { ElementStore } from "../../../src/domain/store/public";
+import { vi } from "vitest";
 
 export function activeEditorStoreHistory(store: ElementStore): ActiveEditorHistory {
   return new ActiveEditorHistory({

@@ -1,8 +1,8 @@
-import type { PageV1 } from "../../../domain/schema/public";
-import type { InkbookSettingsV4 } from "../../../domain/settings/types";
-import type { EditorTool, InputPoint, PointerSample } from "../../../editor/input/index";
 import type { BackgroundSpacing, BackgroundType } from "../../menus/editor-menu-types";
-import type { ToolbarAction, ToolId, ShapeId, ToolbarState } from "../../../rendering/ui/index";
+import type { EditorTool, InputPoint, PointerSample } from "../../../editor/input/index";
+import type { ShapeId, ToolId, ToolbarAction, ToolbarState } from "../../../rendering/ui/index";
+import type { InkbookSettingsV4 } from "../../../domain/settings/types";
+import type { PageV1 } from "../../../domain/schema/public";
 
 const SPACING_VALUES = {
   lines: { s: 25, m: 33.333333333333336, l: 50, xl: 100 },
@@ -11,7 +11,9 @@ const SPACING_VALUES = {
 
 export function activeEditorWindow(container: HTMLElement): Window {
   const ownerWindow = container.ownerDocument.defaultView;
-  if (ownerWindow === null) throw new Error("The active editor requires an owning window.");
+  if (ownerWindow === null) {
+    throw new Error("The active editor requires an owning window.");
+  }
   return ownerWindow;
 }
 
@@ -47,8 +49,14 @@ export function sameSelectionMembers(
   left: ReadonlySet<string>,
   right: ReadonlySet<string>,
 ): boolean {
-  if (left.size !== right.size) return false;
-  for (const id of left) if (!right.has(id)) return false;
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const id of left) {
+    if (!right.has(id)) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -72,7 +80,10 @@ export function normalizePointerType(pointerType: string): PointerSample["pointe
   return pointerType === "pen" || pointerType === "touch" ? pointerType : "mouse";
 }
 
-export function pointerSampleFromEvent(point: InputPoint, event: PointerEvent): PointerSample {
+export function pointerSampleFromEvent(
+  point: InputPoint,
+  event: Pick<PointerEvent, "pointerId" | "pointerType" | "pressure">,
+): PointerSample {
   return {
     ...point,
     pointerId: event.pointerId,
@@ -90,7 +101,9 @@ export function isMacPlatform(navigator: Navigator): boolean {
 }
 
 function hasUserAgentData(navigator: Navigator): navigator is NavigatorWithUserAgentData {
-  if (!("userAgentData" in navigator)) return false;
+  if (!("userAgentData" in navigator)) {
+    return false;
+  }
   const data: unknown = navigator.userAgentData;
   return typeof data === "object" && data !== null && "platform" in data;
 }
@@ -99,11 +112,13 @@ export function backgroundState(page: PageV1): {
   readonly spacing: BackgroundSpacing | null;
   readonly type: BackgroundType;
 } {
-  if (page.background.type === "none") return { spacing: null, type: "none" };
+  if (page.background.type === "none") {
+    return { spacing: null, type: "none" };
+  }
   const currentSpacing = page.background.spacing;
   const values = page.background.type === "lines" ? SPACING_VALUES.lines : SPACING_VALUES.pattern;
-  const spacing = (Object.entries(values).find(([, value]) => value === currentSpacing)?.[0] ??
-    "m") as BackgroundSpacing;
+  const sizes: readonly BackgroundSpacing[] = ["s", "m", "l"];
+  const spacing = sizes.find((size) => values[size] === currentSpacing) ?? "m";
   return { spacing, type: page.background.type };
 }
 
@@ -118,14 +133,22 @@ function backgroundForType(
   type: BackgroundType,
   defaults: BackgroundSpacingDefaults,
 ): PageV1["background"] {
-  if (type === "none") return { type };
-  if (type === "lines") return { type, spacing: defaults.lines };
-  if (type === "dots") return { type, spacing: defaults.dots };
+  if (type === "none") {
+    return { type };
+  }
+  if (type === "lines") {
+    return { type, spacing: defaults.lines };
+  }
+  if (type === "dots") {
+    return { type, spacing: defaults.dots };
+  }
   return { type, spacing: defaults.squares };
 }
 
 export function pageWithBackgroundSpacing(page: PageV1, spacing: BackgroundSpacing): PageV1 | null {
-  if (page.background.type === "none") return null;
+  if (page.background.type === "none") {
+    return null;
+  }
   const background =
     page.background.type === "lines"
       ? { type: "lines" as const, spacing: SPACING_VALUES.lines[spacing] }
@@ -138,7 +161,9 @@ export function pageWithBackgroundType(
   type: BackgroundType,
   defaults: BackgroundSpacingDefaults,
 ): PageV1 {
-  if (page.background.type === type) return page;
+  if (page.background.type === type) {
+    return page;
+  }
   return { ...page, background: backgroundForType(type, defaults) };
 }
 

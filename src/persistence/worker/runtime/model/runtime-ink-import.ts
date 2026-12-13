@@ -1,12 +1,12 @@
-import { convertObsidianInk, ObsidianInkImportError } from "../../../import/obsidian-ink/convert";
-import type { DocumentModelRuntime } from "./document-model";
-import { RuntimeModelError } from "./runtime-model-error";
-import { assertImportInkRequest } from "../wire/ink-import-wire";
 import type {
   ImportInkRuntimeRequest,
   ImportInkRuntimeSuccess,
   RuntimeSliceContext,
 } from "../types";
+import { ObsidianInkImportError, convertObsidianInk } from "../../../import/obsidian-ink/convert";
+import type { DocumentModelRuntime } from "./document-model";
+import { RuntimeModelError } from "./runtime-model-error";
+import { assertImportInkRequest } from "../wire/ink-import-wire";
 
 export async function runImportInkRequest(
   model: DocumentModelRuntime,
@@ -35,7 +35,9 @@ export async function runImportInkRequest(
       context,
     );
     signal.throwIfAborted();
-    if (!exported.ok) throw new RuntimeModelError(exported.code, exported.retryable);
+    if (!exported.ok) {
+      throw new RuntimeModelError(exported.code, exported.retryable);
+    }
     return {
       identity: request.identity,
       exported: {
@@ -54,8 +56,9 @@ export async function runImportInkRequest(
       type: "import-ink-success",
     };
   } catch (error) {
-    if (error instanceof ObsidianInkImportError)
+    if (error instanceof ObsidianInkImportError) {
       throw new RuntimeModelError(`import-${error.code}`, false);
+    }
     throw error;
   }
 }

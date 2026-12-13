@@ -1,9 +1,9 @@
+import {
+  type PresentationAttachment,
+  presentationAttachmentKey,
+} from "../presentation/presentation-port";
 import type { DocumentSaveStatus } from "../../../editor/session/session-port";
 import type { EditableDocumentModel } from "../document-session/document-model-port";
-import {
-  presentationAttachmentKey,
-  type PresentationAttachment,
-} from "../presentation/presentation-port";
 
 export type WorkspaceDocumentSaveStatus = {
   readonly path: string;
@@ -35,22 +35,29 @@ export class WorkspaceDocumentStatus implements WorkspaceDocumentSaveStatusSourc
 
   readonly current = (): WorkspaceDocumentSaveStatus => this.#value;
   readonly subscribe = (listener: () => void): (() => void) => {
-    if (!this.#disposed) this.#listeners.add(listener);
+    if (!this.#disposed) {
+      this.#listeners.add(listener);
+    }
     return () => this.#listeners.delete(listener);
   };
 
   bind(attachment: StatusAttachment, model: SaveModel): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     if (
       this.#binding?.model === model &&
       presentationAttachmentKey(this.#binding.attachment) === presentationAttachmentKey(attachment)
-    )
+    ) {
       return;
+    }
     this.#unsubscribe?.();
     const binding = { attachment, model, pane: this.resolvePane?.(attachment.root) };
     this.#binding = binding;
     this.#unsubscribe = model.subscribeSaveStatus?.(() => {
-      if (this.#binding === binding) this.#publish();
+      if (this.#binding === binding) {
+        this.#publish();
+      }
     });
     this.#publish();
   }
@@ -59,8 +66,9 @@ export class WorkspaceDocumentStatus implements WorkspaceDocumentSaveStatusSourc
     if (
       this.#binding === undefined ||
       presentationAttachmentKey(this.#binding.attachment) !== presentationAttachmentKey(attachment)
-    )
+    ) {
       return;
+    }
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
     this.#binding = undefined;
@@ -68,13 +76,17 @@ export class WorkspaceDocumentStatus implements WorkspaceDocumentSaveStatusSourc
   }
 
   setActivePane(pane: HTMLElement | null): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#pane = pane;
     this.#publish();
   }
 
   dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
@@ -91,14 +103,19 @@ export class WorkspaceDocumentStatus implements WorkspaceDocumentSaveStatusSourc
       binding !== undefined &&
       binding.pane === undefined &&
       this.#pane?.contains(binding.attachment.root)
-    )
+    ) {
       binding.pane = this.#pane;
+    }
     const visible =
       binding !== undefined && (this.#pane === undefined || this.#pane === binding.pane);
     const value =
       visible && status !== undefined ? { path: binding.attachment.documentId, status } : null;
-    if (value?.path === this.#value?.path && value?.status === this.#value?.status) return;
+    if (value?.path === this.#value?.path && value?.status === this.#value?.status) {
+      return;
+    }
     this.#value = value;
-    for (const listener of this.#listeners) listener();
+    for (const listener of this.#listeners) {
+      listener();
+    }
   }
 }

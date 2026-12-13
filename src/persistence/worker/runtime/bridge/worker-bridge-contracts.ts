@@ -1,4 +1,3 @@
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
 import type {
   DocumentRuntimeObserver,
   DocumentRuntimeRequest,
@@ -6,6 +5,7 @@ import type {
 } from "../types";
 import type { RequestWatchdog } from "./request-timeout";
 import type { ScenePathReceiver } from "./scene-path-receiver";
+import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
 
 export interface PendingBridgeRequest {
   readonly sceneReceiver: ScenePathReceiver;

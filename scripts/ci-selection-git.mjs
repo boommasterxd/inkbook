@@ -1,7 +1,8 @@
-import { execFile, spawn } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
 import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
+import { execFile, spawn } from "node:child_process";
+import { readFile, readdir } from "node:fs/promises";
+import { compareStrings } from "./compare-strings.mjs";
+import path from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -25,14 +26,18 @@ function changedPaths(output) {
   for (let index = 0; index < tokens.length - 1;) {
     const status = tokens[index++];
     const count = /^[RC]/.test(status) ? 2 : 1;
-    if (!/^[ACDMRTUXB][0-9]*$/.test(status)) throw new Error("Invalid Git change status");
+    if (!/^[ACDMRTUXB][0-9]*$/.test(status)) {
+      throw new Error("Invalid Git change status");
+    }
     for (let entry = 0; entry < count; entry++) {
       const value = tokens[index++];
-      if (!value) throw new Error("Incomplete Git changes");
+      if (!value) {
+        throw new Error("Incomplete Git changes");
+      }
       paths.add(value);
     }
   }
-  return [...paths].sort();
+  return [...paths].toSorted(compareStrings);
 }
 
 export async function checkoutRevision(root, expected) {
@@ -47,7 +52,9 @@ export async function checkoutRevision(root, expected) {
 
 export async function inspectChanges({ root, base, head = "HEAD", merge }) {
   const checkedOut = await checkoutRevision(root, merge);
-  if (typeof base !== "string" || !base) throw new Error("Missing comparison base");
+  if (typeof base !== "string" || !base) {
+    throw new Error("Missing comparison base");
+  }
   const resolvedHead = (
     await git(root, ["rev-parse", "--verify", "--end-of-options", `${head}^{commit}`])
   ).trim();
@@ -55,16 +62,23 @@ export async function inspectChanges({ root, base, head = "HEAD", merge }) {
     await git(root, ["rev-parse", "--verify", "--end-of-options", `${base}^{commit}`])
   ).trim();
   const mergeBase = (await git(root, ["merge-base", resolvedBase, resolvedHead])).trim();
-  if (!/^[a-f0-9]{40,64}$/.test(mergeBase)) throw new Error("Missing merge base");
-  for (const revision of [resolvedBase, resolvedHead]) {
-    try {
-      await git(root, ["merge-base", "--is-ancestor", revision, checkedOut]);
-    } catch {
-      throw Object.assign(new Error("CI checkout does not contain the requested base and head."), {
-        code: "CI_REVISION_MISMATCH",
-      });
-    }
+  if (!/^[a-f0-9]{40,64}$/.test(mergeBase)) {
+    throw new Error("Missing merge base");
   }
+  await Promise.all(
+    [resolvedBase, resolvedHead].map(async (revision) => {
+      try {
+        await git(root, ["merge-base", "--is-ancestor", revision, checkedOut]);
+      } catch {
+        throw Object.assign(
+          new Error("CI checkout does not contain the requested base and head."),
+          {
+            code: "CI_REVISION_MISMATCH",
+          },
+        );
+      }
+    }),
+  );
   const output = await git(root, [
     "diff",
     "--no-ext-diff",
@@ -89,14 +103,20 @@ async function collectFiles(root, directory, files) {
   try {
     entries = await readdir(path.join(root, directory), { withFileTypes: true });
   } catch (error) {
-    if (error.code === "ENOENT") return;
+    if (error.code === "ENOENT") {
+      return;
+    }
     throw error;
   }
   for (const entry of entries) {
     const filename = path.posix.join(directory, entry.name);
-    if (entry.isSymbolicLink()) throw new Error(`Unsupported graph symlink: ${filename}`);
-    if (entry.isDirectory()) await collectFiles(root, filename, files);
-    else if (entry.isFile() && (codeFile.test(filename) || fontAsset.test(filename))) {
+    if (entry.isSymbolicLink()) {
+      throw new Error(`Unsupported graph symlink: ${filename}`);
+    }
+    if (entry.isDirectory()) {
+      // oxlint-disable-next-line no-await-in-loop -- Traverse depth first to bound pending directory reads.
+      await collectFiles(root, filename, files);
+    } else if (entry.isFile() && (codeFile.test(filename) || fontAsset.test(filename))) {
       files.push(filename);
     }
   }
@@ -107,12 +127,13 @@ export async function readHeadFiles(root) {
     .filter((entry) => entry.isFile() && codeFile.test(entry.name))
     .map((entry) => entry.name);
   for (const directory of ["src", "test", "scripts"]) {
+    // oxlint-disable-next-line no-await-in-loop -- Finish each source tree before appending the next to the inventory.
     await collectFiles(root, directory, filenames);
   }
   return new Map(
     await Promise.all(
       filenames
-        .sort()
+        .toSorted(compareStrings)
         .map(async (file) => [
           file,
           fontAsset.test(file) ? null : await readFile(path.join(root, file), "utf8"),
@@ -132,15 +153,21 @@ function readBlobs(root, ids) {
     const timeout = setNodeTimeout(() => child.kill(), 30_000);
     child.stdout.on("data", (chunk) => {
       bytes += chunk.length;
-      if (bytes > 64 * 1024 * 1024) child.kill();
-      else chunks.push(chunk);
+      if (bytes > 64 * 1024 * 1024) {
+        child.kill();
+      } else {
+        chunks.push(chunk);
+      }
     });
     child.stderr.resume();
     child.on("error", reject);
     child.on("close", (code) => {
       clearNodeTimeout(timeout);
-      if (code !== 0 || bytes > 64 * 1024 * 1024) reject(new Error("Cannot read base graph blobs"));
-      else resolve(Buffer.concat(chunks));
+      if (code !== 0 || bytes > 64 * 1024 * 1024) {
+        reject(new Error("Cannot read base graph blobs"));
+      } else {
+        resolve(Buffer.concat(chunks));
+      }
     });
     child.stdin.on("error", reject);
     child.stdin.end(ids.join("\n") + "\n");
@@ -161,14 +188,19 @@ export async function readBaseFiles(root, revision) {
         fontAsset.test(file) ||
         (codeFile.test(file) && (!file.includes("/") || /^(?:src|test|scripts)\//.test(file))),
     );
-  if (!entries.length) return new Map();
-  if (entries.some(({ metadata }) => metadata[0] === "120000" || metadata[1] !== "blob"))
+  if (!entries.length) {
+    return new Map();
+  }
+  if (entries.some(({ metadata }) => metadata[0] === "120000" || metadata[1] !== "blob")) {
     throw new Error("Unsupported base graph file");
+  }
   const files = new Map(
     entries.filter(({ file }) => fontAsset.test(file)).map(({ file }) => [file, null]),
   );
   const sources = entries.filter(({ file }) => !files.has(file));
-  if (!sources.length) return files;
+  if (!sources.length) {
+    return files;
+  }
   const output = await readBlobs(
     root,
     sources.map(({ metadata }) => metadata[2]),
@@ -185,6 +217,8 @@ export async function readBaseFiles(root, revision) {
     files.set(file, output.subarray(offset, offset + size).toString("utf8"));
     offset += size + 1;
   }
-  if (offset !== output.length) throw new Error("Incomplete base graph");
+  if (offset !== output.length) {
+    throw new Error("Incomplete base graph");
+  }
   return files;
 }

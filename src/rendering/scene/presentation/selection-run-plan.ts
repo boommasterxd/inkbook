@@ -1,7 +1,7 @@
-import type { RenderBand } from "../../../domain/commands/render-bands";
-import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
 import type { MountedSceneElement } from "../content/mounted-element";
+import type { RenderBand } from "../../../domain/commands/render-bands";
 import type { SceneStorePort } from "../types";
+import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
 
 export const PREVIEW_SNAPSHOT_PATH_LIMIT = 256;
 export interface SelectionRankRun {
@@ -33,7 +33,9 @@ export function selectionRunPlanMemoryUsage(
   plan: SelectionRunPlan | undefined,
   groupsOwnEntries = false,
 ): number {
-  if (plan === undefined) return 0;
+  if (plan === undefined) {
+    return 0;
+  }
   const references =
     plan.ids.length +
     plan.groups.length +
@@ -88,7 +90,9 @@ export class SelectionRunPlanning {
     return this.#done && this.#cursor !== undefined && !this.#cursor.advance().stale;
   }
   public step(): boolean {
-    if (this.#done) return true;
+    if (this.#done) {
+      return true;
+    }
     const next = this.#steps.next();
     if (next.done) {
       this.#done = true;
@@ -107,8 +111,9 @@ export class SelectionRunPlanning {
     this.#surfaceSnapshots = undefined;
   }
   public memoryUsage(groupsOwnEntries = false): number {
-    if (this.#result !== undefined)
+    if (this.#result !== undefined) {
       return selectionRunPlanMemoryUsage(this.#result, groupsOwnEntries);
+    }
     return (
       PLAN_METADATA_BYTES +
       this.#members.size * MEMBER_BYTES +
@@ -127,9 +132,15 @@ export class SelectionRunPlanning {
   private *readMembers(cursor: StoreOrderCursor): Generator<void, boolean> {
     while (true) {
       const next = cursor.advance();
-      if (next.stale) return false;
-      if (next.done) break;
-      if (next.id === undefined) continue;
+      if (next.stale) {
+        return false;
+      }
+      if (next.done) {
+        break;
+      }
+      if (next.id === undefined) {
+        continue;
+      }
       if (!this.selection.has(next.id)) {
         this.#unselected = true;
         yield;
@@ -177,8 +188,11 @@ export class SelectionRunPlanning {
     for (const run of groups) {
       for (const entry of run.entries) {
         const surfaces = this.surfaceCost(entry);
-        if (snapshotMembers.has(entry.id)) residualTransformSurfaces += surfaces;
-        else legacyTransformSurfaces += surfaces;
+        if (snapshotMembers.has(entry.id)) {
+          residualTransformSurfaces += surfaces;
+        } else {
+          legacyTransformSurfaces += surfaces;
+        }
         yield;
       }
     }
@@ -191,18 +205,28 @@ export class SelectionRunPlanning {
   ): Generator<void, boolean> {
     for (const id of ids) {
       const entry = this.#members.get(id)!;
-      if (!exceptions.includes(entry) && requiresSingularFill(entry)) return false;
+      if (!exceptions.includes(entry) && requiresSingularFill(entry)) {
+        return false;
+      }
       yield;
     }
     return true;
   }
   *plan(): Generator<void, SelectionRunPlan | undefined> {
-    if (this.#cursor === undefined || this.selection.size === 0) return undefined;
-    if (!(yield* this.readMembers(this.#cursor))) return undefined;
-    if (this.#invalid || this.#members.size !== this.selection.size) return undefined;
+    if (this.#cursor === undefined || this.selection.size === 0) {
+      return undefined;
+    }
+    if (!(yield* this.readMembers(this.#cursor))) {
+      return undefined;
+    }
+    if (this.#invalid || this.#members.size !== this.selection.size) {
+      return undefined;
+    }
     const largest: Partial<Record<RenderBand, SelectionRankRun>> = {};
     for (const run of this.#runs) {
-      if (run.entries.length > (largest[run.band]?.entries.length ?? 0)) largest[run.band] = run;
+      if (run.entries.length > (largest[run.band]?.entries.length ?? 0)) {
+        largest[run.band] = run;
+      }
       yield;
     }
     const groups = (this.#groups = Object.values(largest)),
@@ -217,7 +241,9 @@ export class SelectionRunPlanning {
       }
       for (const entry of run.entries) {
         paths += snapshotCost(entry);
-        if (paths > PREVIEW_SNAPSHOT_PATH_LIMIT) return undefined;
+        if (paths > PREVIEW_SNAPSHOT_PATH_LIMIT) {
+          return undefined;
+        }
         exceptions.push(entry);
         exceptionIds.push(entry.id);
         snapshots.push(entry.id);
@@ -227,7 +253,9 @@ export class SelectionRunPlanning {
     for (const run of groups) {
       for (const entry of run.entries) {
         const cost = snapshotCost(entry);
-        if (paths + cost > PREVIEW_SNAPSHOT_PATH_LIMIT) break;
+        if (paths + cost > PREVIEW_SNAPSHOT_PATH_LIMIT) {
+          break;
+        }
         snapshots.push(entry.id);
         paths += cost;
         yield;
@@ -235,15 +263,18 @@ export class SelectionRunPlanning {
     }
     // Canonical singular fills need an additional retained surface. Until its complete
     // lifetime is reserved, keep the whole cohort on the existing preview path.
-    if (!(yield* this.admitSnapshots(snapshots, exceptions))) return undefined;
+    if (!(yield* this.admitSnapshots(snapshots, exceptions))) {
+      return undefined;
+    }
     const { legacyTransformSurfaces, residualTransformSurfaces } = yield* this.measureSurfaces(
       groups,
       snapshots,
     );
     // One ink parent per band and the existing single shared trace parent.
     const sharedTransformSurfaces = groups.length + 1;
-    if (legacyTransformSurfaces <= residualTransformSurfaces + sharedTransformSurfaces)
+    if (legacyTransformSurfaces <= residualTransformSurfaces + sharedTransformSurfaces) {
       return undefined;
+    }
     return {
       selection: this.selection,
       groups,

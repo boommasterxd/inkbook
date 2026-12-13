@@ -1,12 +1,12 @@
-import { boundsIntersect, type SpatialBounds } from "./bounds";
 import type {
   CellColumnSource,
   CellRange,
   IndexedEntry,
-  SpatialColumnSource,
   SpatialBucketSource,
+  SpatialColumnSource,
 } from "./index-state";
-import { readSpatialSlot, type SpatialSlotSource } from "./slot-storage";
+import { type SpatialBounds, boundsIntersect } from "./bounds";
+import { type SpatialSlotSource, readSpatialSlot } from "./slot-storage";
 import type { SpatialQueryScratch } from "./query-scratch";
 import { shouldVisitAxisRange } from "./cell-traversal-policy";
 
@@ -32,7 +32,9 @@ export function visitOverflowEntries<Id>(
 ): void {
   for (const slot of overflowSlots) {
     const entry = readSpatialSlot(slots, slot);
-    if (entry !== undefined) scratch.visit(slot, entry.id, boundsIntersect(entry, bounds));
+    if (entry !== undefined) {
+      scratch.visit(slot, entry.id, boundsIntersect(entry, bounds));
+    }
   }
 }
 
@@ -43,7 +45,9 @@ export function maximumOverflowBottom<Id>(
   let maximum: number | undefined;
   for (const slot of overflowSlots) {
     const entry = readSpatialSlot(slots, slot);
-    if (entry !== undefined) maximum = Math.max(maximum ?? -Infinity, entry.maxY);
+    if (entry !== undefined) {
+      maximum = Math.max(maximum ?? -Infinity, entry.maxY);
+    }
   }
   return maximum;
 }
@@ -57,7 +61,9 @@ function visitCellRange<Id>(
 ): void {
   for (let cellX = range.minCellX; cellX <= range.maxCellX; cellX += 1) {
     const column = cells.get(cellX);
-    if (column === undefined) continue;
+    if (column === undefined) {
+      continue;
+    }
     visitColumn(column, slots, range, bounds, scratch);
   }
 }
@@ -70,7 +76,9 @@ function visitSparseCells<Id>(
   scratch: SpatialQueryScratch<Id>,
 ): void {
   for (const [cellX, column] of cells) {
-    if (cellX < range.minCellX || cellX > range.maxCellX) continue;
+    if (cellX < range.minCellX || cellX > range.maxCellX) {
+      continue;
+    }
     visitColumn(column, slots, range, bounds, scratch);
   }
 }
@@ -85,7 +93,9 @@ function visitColumn<Id>(
   if (shouldVisitAxisRange(range.minCellY, range.maxCellY, column.size)) {
     for (let cellY = range.minCellY; cellY <= range.maxCellY; cellY += 1) {
       const bucket = column.get(cellY);
-      if (bucket !== undefined) visitBucket(bucket, slots, bounds, scratch);
+      if (bucket !== undefined) {
+        visitBucket(bucket, slots, bounds, scratch);
+      }
     }
   } else {
     for (const [cellY, bucket] of column) {
@@ -104,6 +114,8 @@ function visitBucket<Id>(
 ): void {
   for (const slot of bucket) {
     const entry = readSpatialSlot(slots, slot);
-    if (entry !== undefined) scratch.visit(slot, entry.id, boundsIntersect(entry, bounds));
+    if (entry !== undefined) {
+      scratch.visit(slot, entry.id, boundsIntersect(entry, bounds));
+    }
   }
 }

@@ -1,18 +1,18 @@
-import type { InkElementV1, InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
-import type { CoalescedExportPlan } from "../../worker/coalesced-export";
-import type { ExportRequest } from "../../worker/protocol";
 import type {
   DocumentRuntimeResult,
   ModelSyncRuntimeRequest,
   ModelSyncRuntimeSuccess,
 } from "../../worker/runtime/public";
-import { sameOperationIdentity } from "./verification";
+import type { InkElementV1, InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
 import {
-  MAX_PREPARED_PRESSURE_HINT_BYTES,
   MAX_PREPARED_PRESSURE_HINTS,
-  preparedPressureHintBytes,
+  MAX_PREPARED_PRESSURE_HINT_BYTES,
   type PreparedPressurePathHint,
+  preparedPressureHintBytes,
 } from "../../serialization/output/prepared-pressure-hints";
+import type { CoalescedExportPlan } from "../../worker/coalesced-export";
+import type { ExportRequest } from "../../worker/protocol";
+import { sameOperationIdentity } from "./verification";
 
 export type ConcreteExportRequest = ExportRequest<InkElementV1, PageV1, InkSnapshotV1>;
 
@@ -67,12 +67,16 @@ function collectPreparedPressurePaths(
     | undefined,
   includeBaseline: boolean,
 ): readonly PreparedPressurePathHint[] {
-  if (read === undefined) return [];
+  if (read === undefined) {
+    return [];
+  }
   const changed =
     plan.type === "full" || includeBaseline
       ? null
       : new Set(plan.changedElements.map((element) => element.id));
-  if (changed?.size === 0) return [];
+  if (changed?.size === 0) {
+    return [];
+  }
   const paths: PreparedPressurePathHint[] = [];
   const candidates = read(plan.modelRevision, changed ?? undefined);
   let bytes = 0;
@@ -86,7 +90,9 @@ function collectPreparedPressurePaths(
         bytes += size;
       }
     }
-    if (visited >= MAX_PREPARED_PRESSURE_HINTS) break;
+    if (visited >= MAX_PREPARED_PRESSURE_HINTS) {
+      break;
+    }
   }
   return paths;
 }

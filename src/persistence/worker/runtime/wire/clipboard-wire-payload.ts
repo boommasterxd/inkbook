@@ -1,12 +1,12 @@
-import { copyStrokeSamplesToRuntime } from "../../../../domain/elements/public";
 import type {
   ClipboardElementBodyV1,
   ClipboardElementV1,
   InkClipboardV1,
 } from "../../../../domain/schema/public";
+import { adoptLocalStrokeArray, isNativeFloat64Array } from "../../../serialization/transfer-array";
 import { adoptTransferredStrokeSamples } from "../model/runtime-elements";
 import { assertClipboardPayloadWireLimits } from "./packed-element-wire-limits";
-import { adoptLocalStrokeArray, isNativeFloat64Array } from "../../../serialization/transfer-array";
+import { copyStrokeSamplesToRuntime } from "../../../../domain/elements/public";
 
 type ClipboardStrokeBody = Extract<ClipboardElementBodyV1, { kind: "stroke" }>;
 type PackedClipboardStroke = Omit<ClipboardStrokeBody, "points"> & {
@@ -26,7 +26,9 @@ export interface PackedClipboardPayload extends Omit<InkClipboardV1, "elements">
 export function packClipboardPayload(payload: InkClipboardV1): PackedClipboardPayload {
   const pointBuffers: Float64Array[] = [];
   const elements = payload.elements.map(({ clipId, element }) => {
-    if (element.kind !== "stroke") return { clipId, element };
+    if (element.kind !== "stroke") {
+      return { clipId, element };
+    }
     const pointsBufferIndex = pointBuffers.length;
     pointBuffers.push(copyStrokeSamplesToRuntime(element.points));
     const { points: _points, ...record } = element;
@@ -42,7 +44,9 @@ export function unpackClipboardPayload(payload: PackedClipboardPayload): InkClip
   assertClipboardPayloadWireLimits(payload.elements.length, payload.pointBuffers);
   const used = new Set<number>();
   const elements: ClipboardElementV1[] = payload.elements.map(({ clipId, element }) => {
-    if (element.kind !== "stroke") return { clipId, element };
+    if (element.kind !== "stroke") {
+      return { clipId, element };
+    }
     const index = element.pointsBufferIndex;
     if (
       !Number.isSafeInteger(index) ||

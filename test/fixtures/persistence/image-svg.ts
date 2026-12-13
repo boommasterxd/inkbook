@@ -1,6 +1,6 @@
 import type { ImageElementV3, ImageResourceV3 } from "../../../src/domain/schema/public";
-import { sha256Hex } from "../../../src/persistence/serialization/sha256";
 import { imageElement } from "../domain/images";
+import { sha256Hex } from "../../../src/persistence/serialization/sha256";
 
 export function rasterResource(): ImageResourceV3 {
   const data =

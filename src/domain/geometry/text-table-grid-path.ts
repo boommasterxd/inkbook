@@ -9,7 +9,9 @@ export function* textTableGridPathSteps(table: TextTableLayoutV2): Generator<voi
   for (const rectangle of textTableGridRectangles(table)) {
     strips.push(rectangleBackgroundPath(rectangle));
     // Preserve the serializer's existing admission points after its four outer edges.
-    if (index++ >= 4) yield;
+    if (index++ >= 4) {
+      yield;
+    }
   }
   return strips.join("");
 }

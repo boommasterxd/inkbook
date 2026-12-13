@@ -10,14 +10,21 @@ export class DocumentRecognitionSubscriptions {
     if (documentId !== undefined) {
       const existing = this.#documents.get(documentId);
       listeners = existing ?? new Set();
-      if (existing === undefined) this.#documents.set(documentId, listeners);
+      if (existing === undefined) {
+        this.#documents.set(documentId, listeners);
+      }
     }
     listeners.add(listener);
     const owned = listeners;
     return () => {
       owned.delete(listener);
-      if (documentId !== undefined && owned.size === 0 && this.#documents.get(documentId) === owned)
+      if (
+        documentId !== undefined &&
+        owned.size === 0 &&
+        this.#documents.get(documentId) === owned
+      ) {
         this.#documents.delete(documentId);
+      }
     };
   }
 
@@ -28,7 +35,9 @@ export class DocumentRecognitionSubscriptions {
 
   clear(): void {
     this.#global.clear();
-    for (const listeners of this.#documents.values()) listeners.clear();
+    for (const listeners of this.#documents.values()) {
+      listeners.clear();
+    }
     this.#documents.clear();
   }
 }
@@ -37,7 +46,9 @@ function notifyListeners(
   listeners: ReadonlySet<RecognitionListener> | undefined,
   documentId: string,
 ): void {
-  if (listeners === undefined) return;
+  if (listeners === undefined) {
+    return;
+  }
   for (const listener of listeners) {
     try {
       listener(documentId);

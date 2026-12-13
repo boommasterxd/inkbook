@@ -1,12 +1,12 @@
+import type { ActivationOutcome } from "../../../editor/session/workspace-editor-coordinator-types";
 import type { ActiveInkbookScene } from "../active-scene/active-scene";
+import type { AttachedRecoveryPanel } from "./recovery-notice";
+import type { InkbookFeedbackCode } from "../../feedback";
 import type { Localization } from "../../../domain/localization";
+import type { PersistedDocumentIdentity } from "../../../editor/session/session-port";
 import type { PresentationAttachment } from "../presentation/presentation-port";
 import type { PresentationOperationFeedbackHandle } from "../presentation/presentation-operation-feedback";
 import { showLoadRecoveryPanel } from "./recovery-notice";
-import type { AttachedRecoveryPanel } from "./recovery-notice";
-import type { InkbookFeedbackCode } from "../../feedback";
-import type { ActivationOutcome } from "../../../editor/session/workspace-editor-coordinator-types";
-import type { PersistedDocumentIdentity } from "../../../editor/session/session-port";
 
 export type WorkspaceLoadFeedbackCode = Extract<
   InkbookFeedbackCode,
@@ -40,15 +40,23 @@ export function handleWorkspaceActivationFailure(
   },
 ): void {
   options.failAutoActivation();
-  const code =
-    outcome.kind === "source-changed"
-      ? "drawing-version-changed"
-      : outcome.kind === "load-error"
-        ? "drawing-load-failed"
-        : undefined;
+  let code: WorkspaceLoadFeedbackCode | undefined;
+  if (outcome.kind === "source-changed") {
+    code = "drawing-version-changed";
+  } else {
+    if (outcome.kind === "load-error") {
+      code = "drawing-load-failed";
+    } else {
+      code = undefined;
+    }
+  }
   options.setState(code === undefined ? "locked" : "load-error");
-  if (outcome.kind === "source-changed") options.refreshPreview(outcome.actualSourceIdentity);
-  if (code !== undefined) options.showLoadError(code);
+  if (outcome.kind === "source-changed") {
+    options.refreshPreview(outcome.actualSourceIdentity);
+  }
+  if (code !== undefined) {
+    options.showLoadError(code);
+  }
 }
 
 export function showWorkspaceLoadRecovery(options: {
@@ -59,10 +67,14 @@ export function showWorkspaceLoadRecovery(options: {
   readonly mounted: WorkspaceMountedPresentation;
   readonly code: WorkspaceLoadFeedbackCode;
 }): void {
-  if (!options.isCurrent()) return;
-  const mounted = options.mounted;
+  if (!options.isCurrent()) {
+    return;
+  }
+  const { mounted } = options;
   mounted.loadError?.close();
-  if (typeof mounted.attachment.root.createDiv !== "function") return;
+  if (typeof mounted.attachment.root.createDiv !== "function") {
+    return;
+  }
   const panel = showLoadRecoveryPanel(
     mounted.attachment.root,
     {
@@ -73,7 +85,9 @@ export function showWorkspaceLoadRecovery(options: {
       retry: options.activate,
     },
     () => {
-      if (mounted.loadError === panel) mounted.loadError = undefined;
+      if (mounted.loadError === panel) {
+        mounted.loadError = undefined;
+      }
     },
     options.code,
     options.localization,

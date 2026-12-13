@@ -1,11 +1,11 @@
 import type { Keymap, Setting, SettingDefinitionGroup } from "obsidian";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-
-import type { SettingsControlKey } from "../control-values";
-import type { ObsidianHotkeyAccess } from "./obsidian-hotkey-conflicts";
-import { ShortcutSettingsView } from "./shortcut-view";
 import type { InkbookSettingsStore } from "../storage";
+
+import type { ObsidianHotkeyAccess } from "./obsidian-hotkey-conflicts";
+import type { SettingsControlKey } from "../control-values";
 import type { SettingsViewState } from "../settings-view-state";
+import { ShortcutSettingsView } from "./shortcut-view";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export function shortcutGroup(
   store: InkbookSettingsStore,

@@ -1,6 +1,7 @@
-import { createEnglishLocalization, type Translator } from "../../domain/localization";
+import { type Translator, createEnglishLocalization } from "../../domain/localization";
 import type { NativeControlFeedbackOptions } from "../menus/feedback/native-control-feedback";
 import { createSettingsValidationMotion } from "./settings-validation-motion";
+import { nativeSettingLabel } from "./settings-row";
 
 interface SettingsWriteHandlers {
   readonly error: (message: string) => void;
@@ -27,17 +28,26 @@ export class SettingsWriteFeedback {
     write: (isCurrent: () => boolean) => void | string | Promise<void | string>,
     handlers: SettingsWriteHandlers,
   ): Promise<void> {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const sequence = this.invalidate(key);
     const isCurrent = (): boolean => !this.#disposed && this.#latest.get(key) === sequence;
     handlers.error("");
     try {
       const message = await write(isCurrent);
-      if (!isCurrent()) return;
-      if (typeof message === "string" && message !== "") handlers.error(message);
-      else handlers.saved?.();
+      if (!isCurrent()) {
+        return;
+      }
+      if (typeof message === "string" && message !== "") {
+        handlers.error(message);
+      } else {
+        handlers.saved?.();
+      }
     } catch {
-      if (!isCurrent()) return;
+      if (!isCurrent()) {
+        return;
+      }
       handlers.restore();
       handlers.error(handlers.failureMessage ?? this.t("settings.saveFailure"));
     }
@@ -59,12 +69,12 @@ export function createSettingsWriteError(row: HTMLElement, options: NativeContro
   const previousDescriptions = new Map<HTMLElement, string | null>();
   return {
     associate: (control: HTMLElement): void => {
-      controls.add(
-        control.tagName === "LABEL" ? ((control as HTMLLabelElement).control ?? control) : control,
-      );
+      controls.add(nativeSettingLabel(control)?.control ?? control);
     },
     set: (message: string): void => {
-      if (message === "" && error === undefined) return;
+      if (message === "" && error === undefined) {
+        return;
+      }
       if (error === undefined) {
         error = row.createDiv({ cls: "inkbook-settings-control-error" });
         error.id = `inkbook-setting-write-error-${String(++settingsErrorSequence)}`;
@@ -82,8 +92,11 @@ export function createSettingsWriteError(row: HTMLElement, options: NativeContro
     dispose: (): void => {
       validation?.dispose();
       for (const [control, previous] of previousDescriptions) {
-        if (previous === null) control.removeAttribute("aria-describedby");
-        else control.setAttribute("aria-describedby", previous);
+        if (previous === null) {
+          control.removeAttribute("aria-describedby");
+        } else {
+          control.setAttribute("aria-describedby", previous);
+        }
       }
       error?.remove();
       controls.clear();

@@ -1,22 +1,22 @@
-import type { SvgTotals } from "./safe-svg-totals";
-export { accountPath, isBandGroup, validPressureGroup, type SvgTotals } from "./safe-svg-totals";
-import type { ImageResourceV3 } from "../../domain/schema/public";
-import {
-  parseSafeImageDefinitionsSteps,
-  parseSafeImageBandSteps,
-  hasSafeImageBand,
-} from "./safe-svg-images";
-import { hasExactAttributes, parseOpeningTag, skipWhitespace } from "./svg-tag";
-export { validatePathAttributesSteps } from "./safe-svg-paths";
 import { CANONICAL_THEME_STYLESHEET, isSupportedThemeStylesheet } from "./svg-theme";
-import { parseSafeSvgRoot, type SafeSvgRoot, type SafeSvgVersionPolicy } from "./svg-envelope-root";
-import { decodeMetadataTextSteps, measureUtf8BytesSteps } from "./safe-svg-metadata";
-import { validateFontStylesheetSteps, type SafeSvgFontFace } from "./safe-svg-fonts";
-import { parsePathGroupSteps } from "./safe-svg-bands";
+export { accountPath, isBandGroup, validPressureGroup, type SvgTotals } from "./safe-svg-totals";
 import {
   COMPACT_METADATA_ENCODING,
   type SnapshotMetadataEncoding,
 } from "../serialization/metadata/stroke-sample-codec";
+import { type SafeSvgFontFace, validateFontStylesheetSteps } from "./safe-svg-fonts";
+import { type SafeSvgRoot, type SafeSvgVersionPolicy, parseSafeSvgRoot } from "./svg-envelope-root";
+export { validatePathAttributesSteps } from "./safe-svg-paths";
+import { decodeMetadataTextSteps, measureUtf8BytesSteps } from "./safe-svg-metadata";
+import { hasExactAttributes, parseOpeningTag, skipWhitespace } from "./svg-tag";
+import {
+  hasSafeImageBand,
+  parseSafeImageBandSteps,
+  parseSafeImageDefinitionsSteps,
+} from "./safe-svg-images";
+import type { ImageResourceV3 } from "../../domain/schema/public";
+import type { SvgTotals } from "./safe-svg-totals";
+import { parsePathGroupSteps } from "./safe-svg-bands";
 const MAXIMUM_FILE_BYTES = 64 * 1024 * 1024;
 const MAXIMUM_METADATA_BYTES = 60 * 1024 * 1024;
 const DEFAULT_PATHS_PER_STEP = 128;
@@ -38,6 +38,12 @@ type SafeSvgGroupRanges = Readonly<
     readonly images?: SafeSvgGroupRange;
   }
 >;
+const SAFE_BAND_IDS = {
+  background: "inkbook-background",
+  images: "inkbook-images-band",
+  highlights: "inkbook-highlights",
+  content: "inkbook-content",
+};
 export interface SafeSvgValidationStepOptions {
   readonly deadlineExceeded?: () => boolean;
   readonly pathsPerStep?: number;
@@ -135,9 +141,13 @@ export function* validateEditableSafeSvgPreludeSteps(
 /** Decodes the sole metadata text with the same byte and entity limits as complete validation. */
 function* validateSafeSvgMetadataSteps(input: string): Generator<void, SafeSvgMetadata | null> {
   const rawMetadataBytes = yield* measureUtf8BytesSteps(input);
-  if (rawMetadataBytes > MAXIMUM_METADATA_BYTES) return null;
+  if (rawMetadataBytes > MAXIMUM_METADATA_BYTES) {
+    return null;
+  }
   const decoded = yield* decodeMetadataTextSteps(input);
-  if (decoded === null) return null;
+  if (decoded === null) {
+    return null;
+  }
   const metadataText = decoded.text;
   const metadataBytes = rawMetadataBytes - decoded.entityByteSavings;
   return metadataBytes > MAXIMUM_METADATA_BYTES ? null : { metadataBytes, metadataText };
@@ -159,15 +169,19 @@ function* validateSvgStructureSteps(
   if (isInvalidStepInput(inputBytes, pathsPerStep)) {
     return null;
   }
-  if (yield* hasUnsupportedMarkupSteps(svg)) return null;
+  if (yield* hasUnsupportedMarkupSteps(svg)) {
+    return null;
+  }
   const versionPolicy = options.versionPolicy ?? "current";
   const prefix = yield* parseSafeSvgPrefixSteps(svg, versionPolicy);
   if (prefix === null) {
     return null;
   }
   const metadata = yield* validateSafeSvgMetadataSteps(prefix.metadataText);
-  if (metadata === null) return null;
-  let cursor = prefix.cursor;
+  if (metadata === null) {
+    return null;
+  }
+  let { cursor } = prefix;
   const totals: SvgTotals = {
     commands: 0,
     groups: 0,
@@ -175,16 +189,15 @@ function* validateSvgStructureSteps(
     paths: 0,
     ...(prefix.root.version >= 2 ? { textElements: 0 } : {}),
   };
-  const groups = {} as Record<keyof SafeSvgGroupRanges, SafeSvgGroupRange>;
-  const bands = [
-    "inkbook-background",
-    ...(hasSafeImageBand(svg, prefix.root.version) ? ["inkbook-images-band"] : []),
-    "inkbook-highlights",
-    "inkbook-content",
-  ];
+  const groups: Partial<Record<keyof SafeSvgGroupRanges, SafeSvgGroupRange>> = {};
+  const bands: (keyof SafeSvgGroupRanges)[] = ["background"];
+  if (hasSafeImageBand(svg, prefix.root.version)) {
+    bands.push("images");
+  }
+  bands.push("highlights", "content");
   for (const group of bands) {
     const parsedGroup =
-      group === "inkbook-images-band"
+      group === "images"
         ? yield* parseSafeImageBandSteps(
             svg,
             cursor,
@@ -196,7 +209,7 @@ function* validateSvgStructureSteps(
             svg,
             cursor,
             {
-              id: group,
+              id: SAFE_BAND_IDS[group],
               totals,
               pathsPerStep,
               version: prefix.root.version,
@@ -206,16 +219,21 @@ function* validateSvgStructureSteps(
     if (parsedGroup === null) {
       return null;
     }
-    const key = (
-      group === "inkbook-images-band" ? "images" : group.replace("inkbook-", "")
-    ) as keyof SafeSvgGroupRanges;
-    groups[key] = parsedGroup.range;
+    groups[group] = parsedGroup.range;
     cursor = skipWhitespace(svg, parsedGroup.next);
   }
-  if (!validCompleteEnvelope(svg, cursor)) return null;
+  const { background, content, highlights, images } = groups;
+  if (
+    background === undefined ||
+    content === undefined ||
+    highlights === undefined ||
+    !validCompleteEnvelope(svg, cursor)
+  ) {
+    return null;
+  }
   return {
     ...safeResourceFields(prefix),
-    groups,
+    groups: { background, ...(images === undefined ? {} : { images }), highlights, content },
     lockedHeight: prefix.root.height,
     metadataBytes: metadata.metadataBytes,
     metadataText: metadata.metadataText,
@@ -248,8 +266,12 @@ function* hasUnsupportedMarkupSteps(svg: string): Generator<void, boolean> {
   for (let start = 0; start < svg.length; start += MARKUP_CODE_UNITS_PER_STEP) {
     const end = Math.min(start + MARKUP_CODE_UNITS_PER_STEP, svg.length);
     // One overlapping code unit keeps declarations split across slices rejectable.
-    if (/<!|<\?/u.test(svg.slice(start, end + 1))) return true;
-    if (end < svg.length) yield;
+    if (/<!|<\?/u.test(svg.slice(start, end + 1))) {
+      return true;
+    }
+    if (end < svg.length) {
+      yield;
+    }
   }
   return false;
 }
@@ -261,20 +283,30 @@ function* parseSafeSvgPrefixSteps(
   let cursor = skipWhitespace(svg, 0);
   const rootTag = parseOpeningTag(svg, cursor);
   const root = rootTag === null ? null : parseSafeSvgRoot(rootTag, versionPolicy);
-  if (rootTag === null || root === null) return null;
+  if (rootTag === null || root === null) {
+    return null;
+  }
   cursor = skipWhitespace(svg, rootTag.next);
   const style = expectTextElement(svg, cursor, "style", { id: "inkbook-theme" });
-  if (style === null || !isSupportedThemeStylesheet(style.text)) return null;
+  if (style === null || !isSupportedThemeStylesheet(style.text)) {
+    return null;
+  }
   cursor = skipWhitespace(svg, style.next);
   const fonts = yield* parseOptionalFontsSteps(svg, cursor, root.version);
-  if (fonts === null) return null;
-  cursor = fonts.cursor;
+  if (fonts === null) {
+    return null;
+  }
+  ({ cursor } = fonts);
   const images = yield* parseOptionalImageDefinitionsSteps(svg, cursor, root.version);
-  if (images === null) return null;
-  cursor = images.cursor;
+  if (images === null) {
+    return null;
+  }
+  ({ cursor } = images);
   const metadataTag = parseOpeningTag(svg, cursor);
   const metadataEncoding = metadataTag?.attributes.get("data-encoding");
-  if (metadataEncoding !== "json" && metadataEncoding !== COMPACT_METADATA_ENCODING) return null;
+  if (metadataEncoding !== "json" && metadataEncoding !== COMPACT_METADATA_ENCODING) {
+    return null;
+  }
   const metadata = expectTextElement(svg, cursor, "metadata", {
     "data-encoding": metadataEncoding,
     id: "inkbook-snapshot",
@@ -294,7 +326,9 @@ function* parseSafeSvgPrefixSteps(
 
 function completeValidation<T>(steps: Generator<void, T>): T {
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -313,8 +347,12 @@ function* parseOptionalImageDefinitionsSteps(
   cursor: number,
   version: number,
 ): Generator<void, { cursor: number; fields: Pick<SafeSvgPrefix, "imageResources"> } | null> {
-  if (!svg.startsWith('<defs id="inkbook-images"', cursor)) return { cursor, fields: {} };
-  if (version < 3) return null;
+  if (!svg.startsWith('<defs id="inkbook-images"', cursor)) {
+    return { cursor, fields: {} };
+  }
+  if (version < 3) {
+    return null;
+  }
   const images = yield* parseSafeImageDefinitionsSteps(svg, cursor);
   return images === null
     ? null
@@ -346,8 +384,9 @@ function* parseOptionalFontsSteps(
       version < 2 ||
       fonts === null ||
       !(yield* validateFontStylesheetSteps(fonts.text, (face) => parsedFaces.push(face)))
-    )
+    ) {
       return null;
+    }
     fontStylesheet = fonts.text;
     cursor = skipWhitespace(svg, fonts.next);
   }

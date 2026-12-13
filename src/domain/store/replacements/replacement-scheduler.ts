@@ -3,8 +3,12 @@ import type { StoreSliceScheduler } from "../types";
 export function yieldWhenRequested(
   scheduler: StoreSliceScheduler,
 ): 0 | "cancelled" | Promise<1 | "cancelled"> {
-  if (cancelled(scheduler)) return "cancelled";
-  if (!scheduler.shouldYield()) return 0;
+  if (cancelled(scheduler)) {
+    return "cancelled";
+  }
+  if (!scheduler.shouldYield()) {
+    return 0;
+  }
   return scheduler.yieldControl().then(() => (cancelled(scheduler) ? "cancelled" : 1));
 }
 
@@ -20,12 +24,33 @@ export class ReplacementCheckpoint {
 
   public checkpoint(): boolean | Promise<boolean> {
     const result = yieldWhenRequested(this.scheduler);
-    if (result === "cancelled") return false;
-    if (result === 0) return true;
+    if (result === "cancelled") {
+      return false;
+    }
+    if (result === 0) {
+      return true;
+    }
     return result.then((yielded) => {
-      if (yielded === "cancelled") return false;
+      if (yielded === "cancelled") {
+        return false;
+      }
       this.yields += yielded;
       return true;
     });
   }
+}
+
+export function countedIndexScheduler(scheduler: StoreSliceScheduler) {
+  let yields = 0;
+  return {
+    get yields() {
+      return yields;
+    },
+    isCancelled: () => cancelled(scheduler),
+    shouldYield: scheduler.shouldYield,
+    yieldControl: async () => {
+      yields += 1;
+      await scheduler.yieldControl();
+    },
+  };
 }

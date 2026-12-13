@@ -1,6 +1,6 @@
-import type { InkElementV1 } from "../../../domain/schema/public";
 import type { Bounds } from "../../../domain/geometry/primitives";
 import type { ElementFadeDirection } from "./element-fade-style";
+import type { InkElementV1 } from "../../../domain/schema/public";
 import type { MotionVisual } from "./motion-visual";
 
 export interface PendingElementFade {

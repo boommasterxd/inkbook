@@ -1,11 +1,11 @@
-import { SaveError } from "./save-errors";
+import { type ConfirmedSave, readConfirmedSave } from "./verified-read-back";
 import type { ExistingFilePort, PersistedOutputVerifier } from "./save-ports";
-import { readExistingFileWithinLimit } from "./bounded-file-read";
-import { exactStringEqual } from "./exact-string-equality";
-import { scanCanonicalRevisionPrefix } from "./revision-scan";
-import { readConfirmedSave, type ConfirmedSave } from "./verified-read-back";
-import type { VaultBase } from "../worker/protocol";
 import { type PreparedOutput, validatePreparedOutput } from "./validated-prepared-output";
+import { SaveError } from "./save-errors";
+import type { VaultBase } from "../worker/protocol";
+import { exactStringEqual } from "./exact-string-equality";
+import { readExistingFileWithinLimit } from "./bounded-file-read";
+import { scanCanonicalRevisionPrefix } from "./revision-scan";
 
 export type { ConfirmedSave } from "./verified-read-back";
 
@@ -37,7 +37,9 @@ export async function saveExistingFile(
   verified?: ConfirmedPreflightEvidence,
 ): Promise<ConfirmedSave> {
   const pending = revisionSource.waitForBackground?.();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   validatePreparedOutput(prepared);
   const preflight =
     verified?.preflight.content ?? (await readExistingFileWithinLimit(vault, prepared.path));

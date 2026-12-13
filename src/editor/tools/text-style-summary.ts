@@ -1,7 +1,7 @@
+import type { ColorV1, TextElementV2, TextStyleV2 } from "../../domain/schema/public";
 import { textStyleAt, textStyleSegmentsSteps } from "../../domain/text/text-style-segments";
-import type { TextElementV2, TextStyleV2, ColorV1 } from "../../domain/schema/public";
-import { effectiveTextBackground } from "../../domain/geometry/text-backgrounds";
 import type { MixedValue } from "../selection/structural-style";
+import { effectiveTextBackground } from "../../domain/geometry/text-backgrounds";
 
 export interface TextSelectionStyleSummary {
   readonly kind: "text";
@@ -14,14 +14,20 @@ export interface TextSelectionStyleSummary {
 export function summarizeTextStyle(elements: readonly TextElementV2[]): TextSelectionStyleSummary {
   const backgrounds: TextBackgroundValue[] = [];
   const effective = elements.flatMap((element) => effectiveTextStyles(element, backgrounds));
-  const style = {} as { [Key in keyof TextStyleV2]: MixedValue<TextStyleV2[Key]> };
-  for (const key of Object.keys(elements[0]!.style) as (keyof TextStyleV2)[]) {
-    const values = effective.map((entry) => entry[key]);
-    Object.assign(style, { [key]: commonTextValue(values) });
-  }
+  const commonStyle = <Key extends keyof TextStyleV2>(key: Key): MixedValue<TextStyleV2[Key]> =>
+    commonTextValue(effective.map((style) => style[key]));
   return {
     kind: "text",
-    style,
+    style: {
+      fontFamily: commonStyle("fontFamily"),
+      fontSize: commonStyle("fontSize"),
+      color: commonStyle("color"),
+      opacity: commonStyle("opacity"),
+      bold: commonStyle("bold"),
+      italic: commonStyle("italic"),
+      underline: commonStyle("underline"),
+      strikethrough: commonStyle("strikethrough"),
+    },
     alignment: commonTextValue(
       elements.flatMap((element) =>
         element.paragraphs.length === 0
@@ -35,16 +41,25 @@ export function summarizeTextStyle(elements: readonly TextElementV2[]): TextSele
 }
 
 export function commonTextValue<T>(values: readonly T[]): MixedValue<T> {
-  const first = values[0] as T;
-  return values.every((value) => {
-    if (typeof first !== "object" || first === null || typeof value !== "object" || value === null)
-      return Object.is(value, first);
-    const left = first as unknown as { type: string; value?: string };
-    const right = value as unknown as typeof left;
-    return left.type === right.type && left.value === right.value;
-  })
-    ? first
-    : "mixed";
+  const first = values[0]!;
+  return values.every((value) => equalTextValue(value, first)) ? first : "mixed";
+}
+
+export function equalTextValue(left: unknown, right: unknown): boolean {
+  if (
+    typeof left === "object" &&
+    left !== null &&
+    "type" in left &&
+    typeof right === "object" &&
+    right !== null &&
+    "type" in right
+  ) {
+    return (
+      left.type === right.type &&
+      ("value" in left ? left.value : undefined) === ("value" in right ? right.value : undefined)
+    );
+  }
+  return Object.is(left, right);
 }
 
 export type TextBackgroundValue = ReturnType<typeof effectiveTextBackground>;
@@ -58,7 +73,9 @@ export function effectiveTextStyles(
   const styles: TextStyleV2[] = [];
   for (const line of element.layout.lines) {
     for (const run of line.runs) {
-      if (!run.text.length) continue;
+      if (!run.text.length) {
+        continue;
+      }
       backgrounds?.push(effectiveTextBackground(element, run.style ?? {}));
       styles.push({
         ...element.style,
@@ -72,18 +89,25 @@ export function effectiveTextStyles(
   if (backgrounds && element.layout.math?.length) {
     const steps = textStyleSegmentsSteps(element.ranges, element.source.length);
     let step = steps.next();
-    while (!step.done) step = steps.next();
-    for (const math of element.layout.math)
+    while (!step.done) {
+      step = steps.next();
+    }
+    for (const math of element.layout.math) {
       backgrounds.push(effectiveTextBackground(element, textStyleAt(step.value, math.start)));
+    }
   }
   return styles.length ? styles : [element.style];
 }
 
 /** The font-size control edits the pre-heading size, while other controls reflect rendered glyphs. */
 function baseFontSizeSegments(element: TextElementV2) {
-  if (!element.ranges.some(({ style }) => style.fontSize !== undefined)) return [];
+  if (!element.ranges.some(({ style }) => style.fontSize !== undefined)) {
+    return [];
+  }
   const steps = textStyleSegmentsSteps(element.ranges, element.source.length);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }

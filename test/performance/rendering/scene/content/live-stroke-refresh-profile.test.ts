@@ -1,19 +1,24 @@
-import { expect, it } from "vitest";
+// @vitest-environment happy-dom
 
-import { createBuiltInSettings } from "../../../../../src/domain/settings/defaults";
-import type { GesturePreview } from "../../../../../src/editor/gestures/public";
-import { CoalescedPointerInput } from "../../../../../src/obsidian/embeds/active-editor/input/coalesced-input";
-import { CreationPreview } from "../../../../../src/obsidian/embeds/active-editor/previews/creation-preview";
-import { activeEditorStoreHistory } from "../../../../fixtures/obsidian/active-editor";
-import { fakeNode, type FakeNode, FakeScheduler } from "../../../../unit/rendering/scene/fakes";
-import { INTERACTION_REFRESH_PROFILE } from "../../../interaction-refresh-profile";
 import {
+  type CoalescedPointerEvent,
+  CoalescedPointerInput,
+  type CoalescedPointerSampleEvent,
+} from "../../../../../src/obsidian/embeds/active-editor/input/coalesced-input";
+import {
+  LIVE_STROKE_FRAME_COUNT,
+  LIVE_STROKE_SAMPLES_PER_FRAME,
   createInteractionFixture,
   createInteractionRenderer,
   createLivePressureSample,
-  LIVE_STROKE_FRAME_COUNT,
-  LIVE_STROKE_SAMPLES_PER_FRAME,
 } from "../interaction-refresh-profile-fixture";
+import { expect, it } from "vitest";
+import { CreationPreview } from "../../../../../src/obsidian/embeds/active-editor/previews/creation-preview";
+import type { GesturePreview } from "../../../../../src/editor/gestures/public";
+import { INTERACTION_REFRESH_PROFILE } from "../../../interaction-refresh-profile";
+import { SimulatedFrameScheduler } from "../simulated-frame-scheduler";
+import { activeEditorStoreHistory } from "../../../../fixtures/obsidian/active-editor";
+import { createBuiltInSettings } from "../../../../../src/domain/settings/defaults";
 
 type PreviewOptions = ConstructorParameters<typeof CreationPreview>[0];
 type InputOptions = ConstructorParameters<typeof CoalescedPointerInput>[0];
@@ -83,7 +88,7 @@ function coalescedHarness() {
   const { store } = createInteractionFixture();
   const { renderer, scheduler } = createInteractionRenderer(
     store,
-    new FakeScheduler(INTERACTION_REFRESH_PROFILE.interruptibleSliceDeadlineMs),
+    new SimulatedFrameScheduler(INTERACTION_REFRESH_PROFILE.interruptibleSliceDeadlineMs),
   );
   scheduler.runAll();
   const preview = new CreationPreview(
@@ -98,41 +103,44 @@ function coalescedHarness() {
     liveInputOptions(scheduler.workScheduler, (pointer) => routed.update(pointer)),
   );
   routed = input.wrap(preview);
-  const camera = fakeNode(renderer.svg).nodes[1]!;
-  const liveGroup = camera.nodes.find(
+  const camera = renderer.svg.children[1]!;
+  const liveGroup = Array.from(camera.children).find(
     (node) =>
-      node.attributes.get("class") === "inkbook-scene-foreground" &&
-      node.nodes[0]?.nodes[0]?.tagName === "path" &&
-      node.nodes[0]?.nodes[0]?.attributes.get("stroke") === "none",
+      node.getAttribute("class") === "inkbook-scene-foreground" &&
+      node.firstElementChild?.firstElementChild?.localName === "path" &&
+      node.firstElementChild.firstElementChild.getAttribute("stroke") === "none",
   );
-  const tail = liveGroup?.nodes[0];
-  if (tail === undefined) throw new Error("Expected a retained live pressure tail.");
+  const tail = liveGroup?.firstElementChild;
+  if (tail === undefined || tail === null) {
+    throw new Error("Expected a retained live pressure tail.");
+  }
   return { input, renderer, routed, scheduler, tail };
 }
 
-function pointerSample(index: number): PointerEvent {
+function pointerSample(index: number): CoalescedPointerSampleEvent {
   const sample = createLivePressureSample(index, INTERACTION_REFRESH_PROFILE.frameDurationMs);
   return {
+    buttons: 1,
     clientX: sample.x,
     clientY: sample.y,
     pointerId: 1,
     pointerType: "pen",
     pressure: sample.pressure,
     timeStamp: sample.time / LIVE_STROKE_SAMPLES_PER_FRAME,
-  } as PointerEvent;
+  };
 }
 
-function coalescedEvent(samples: readonly PointerEvent[]): PointerEvent {
-  return { ...samples[samples.length - 1]!, getCoalescedEvents: () => samples } as PointerEvent;
+function coalescedEvent(samples: readonly CoalescedPointerSampleEvent[]): CoalescedPointerEvent {
+  return { ...samples[samples.length - 1]!, getCoalescedEvents: () => samples };
 }
 
-function expectPressureTip(tail: FakeNode, sample: PointerEvent): void {
-  const d = tail.nodes[tail.nodes.length - 1]!.attributes.get("d")!;
+function expectPressureTip(tail: Element, sample: CoalescedPointerSampleEvent): void {
+  const d = tail.lastElementChild!.getAttribute("d")!;
   const runs = d.split("M");
   const run = `M${runs[runs.length - 1]!}`;
   let current = [0, 0];
   let tipDistance = Infinity;
-  for (const match of run.matchAll(/([MLQAlqa])([^MLQAlqaZ]*)/g)) {
+  for (const match of run.matchAll(/(?<command>[MLQAlqa])(?<coordinates>[^MLQAlqaZ]*)/g)) {
     const command = match[1]!;
     const values = match[2]!.match(/-?(?:\d*\.)?\d+/g)!.map(Number);
     const endpoint =

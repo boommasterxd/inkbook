@@ -13,7 +13,9 @@ export function simplifyStrokeCenters(
   width: number,
   pressureEnabled: boolean,
 ): Center[] {
-  if (centers.length <= 2) return centers.slice();
+  if (centers.length <= 2) {
+    return centers.slice();
+  }
   const result: Center[] = [centers[0]!];
   // Bound center plus radius displacement to one thirty-second of the nominal width.
   const tolerance = Math.min(pressureEnabled ? 0.125 : 1, width / 32);
@@ -61,8 +63,12 @@ function appendWindow(result: Center[], centers: readonly Center[], window: Wind
       pending.push([start!, selected], [selected, end!]);
     }
   }
-  for (const index of [...keep].sort((left, right) => left - right)) {
-    if (index !== window.start) result.push(filtered[index - window.start]!);
+  const ordered = [...keep];
+  ordered.sort((left, right) => left - right);
+  for (const index of ordered) {
+    if (index !== window.start) {
+      result.push(filtered[index - window.start]!);
+    }
   }
 }
 

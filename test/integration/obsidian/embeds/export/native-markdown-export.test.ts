@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 
 import { afterEach, expect, it, vi } from "vitest";
-import { createReadingViewPostProcessor } from "../../../../../src/obsidian/embeds/reading-view";
 import {
   createMarkdownExportFixture,
   exportDescriptor,
   startCurrentMarkdownExport,
 } from "../../../../fixtures/obsidian/markdown-export";
+import { createReadingViewPostProcessor } from "../../../../../src/obsidian/embeds/reading-view";
 
 afterEach(() => {
   vi.restoreAllMocks();

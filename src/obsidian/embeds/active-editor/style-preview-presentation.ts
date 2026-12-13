@@ -1,18 +1,18 @@
-import { calculateElementBoundsSteps } from "../../../domain/geometry/public";
-import type { PointV1 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import {
-  createSelectionFrameAtRotationTimeSliced,
-  selectionOverlayGeometry,
+  type HandleInteractionRenderer,
+  SelectionHandlePresentation,
+} from "./previews/handle-presentation";
+import {
   type SelectedElementGeometry,
   type SelectionFrameSession,
+  createSelectionFrameAtRotationTimeSliced,
+  selectionOverlayGeometry,
 } from "../../../editor/selection/public";
-import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
+import type { PointV1 } from "../../../domain/schema/public";
 import type { PreparedStyleReplacement } from "./prepared-style-replacement";
-import {
-  SelectionHandlePresentation,
-  type HandleInteractionRenderer,
-} from "./previews/handle-presentation";
+import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { calculateElementBoundsSteps } from "../../../domain/geometry/public";
 
 export interface StyleSliderPreviewOptions {
   readonly renderer: HandleInteractionRenderer;
@@ -53,12 +53,15 @@ export class StylePreviewPresentation {
     let maximumBottom = -Infinity;
     for (const [index, element] of prepared.replacements.entries()) {
       signal.throwIfAborted();
-      let bounds = prepared.selected[index]!.bounds;
+      let { bounds } = prepared.selected[index]!;
       if (element !== prepared.previous[index]) {
         const steps = calculateElementBoundsSteps(element);
         let step = steps.next();
         while (!step.done) {
-          if (scheduler.shouldYield()) await scheduler.yieldControl();
+          if (scheduler.shouldYield()) {
+            // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+            await scheduler.yieldControl();
+          }
           signal.throwIfAborted();
           step = steps.next();
         }
@@ -66,7 +69,10 @@ export class StylePreviewPresentation {
       }
       geometry.push({ element, bounds });
       maximumBottom = Math.max(maximumBottom, bounds.maxY);
-      if (scheduler.shouldYield()) await scheduler.yieldControl();
+      if (scheduler.shouldYield()) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+        await scheduler.yieldControl();
+      }
     }
     const previousFrame = await this.frames?.currentTimeSliced(prepared.selected, scheduler);
     const frame =
@@ -95,7 +101,9 @@ export class StylePreviewPresentation {
 
   public clear(committed: boolean): void {
     this.#handles.clearPreviews();
-    if (this.#layoutActive) this.options.layout?.finish(committed);
+    if (this.#layoutActive) {
+      this.options.layout?.finish(committed);
+    }
     this.#layoutActive = false;
   }
 }

@@ -1,13 +1,13 @@
-import type { TextStyleV2 } from "../../domain/schema/public";
-import { fontCssFamily, fontResourceCssFamily } from "../../domain/text/font-family";
 import { CssTextLineMeasurer, MAX_FONT_METRICS } from "./css-text-line-metrics";
-import { admitTextLayout, type TextLayoutPorts } from "./text-layout-types";
 import type {
   MeasuredText,
   TextFontResourceBoundaries,
   TextFontResourceResolver,
   TextMeasurer,
 } from "./text-layout-types";
+import { type TextLayoutPorts, admitTextLayout } from "./text-layout-types";
+import { fontCssFamily, fontResourceCssFamily } from "../../domain/text/font-family";
+import type { TextStyleV2 } from "../../domain/schema/public";
 
 const MAX_MEASUREMENTS = 2048;
 
@@ -36,7 +36,9 @@ export class CanvasTextMeasurer implements TextMeasurer {
     this.#lines = new CssTextLineMeasurer(ownerDocument);
     this.#canvas = ownerDocument.createElement("canvas");
     const context = this.#canvas.getContext("2d");
-    if (!context) throw new Error("Text measurement is unavailable.");
+    if (!context) {
+      throw new Error("Text measurement is unavailable.");
+    }
     this.#context = context;
   }
 
@@ -52,12 +54,16 @@ export class CanvasTextMeasurer implements TextMeasurer {
   }
 
   public measure(text: string, style: TextStyleV2, boundFontResourceId?: string): MeasuredText {
-    if (this.#disposed) throw new Error("Text measurer disposed.");
+    if (this.#disposed) {
+      throw new Error("Text measurer disposed.");
+    }
     const fontResourceId = boundFontResourceId ?? this.resolveFontResourceId(style);
     const font = measurementFont(style, fontResourceId);
     const key = `${font}\n${text}`;
     const cached = this.#cache.get(key);
-    if (cached) return cached;
+    if (cached) {
+      return cached;
+    }
     this.#context.font = font;
     const metrics = this.#context.measureText(text);
     const result = {
@@ -71,7 +77,9 @@ export class CanvasTextMeasurer implements TextMeasurer {
       },
       ...this.#lines.measure(font),
     };
-    if (this.#cache.size >= MAX_MEASUREMENTS) this.#cache.delete(this.#cache.keys().next().value!);
+    if (this.#cache.size >= MAX_MEASUREMENTS) {
+      this.#cache.delete(this.#cache.keys().next().value!);
+    }
     this.#cache.set(key, result);
     return result;
   }
@@ -83,23 +91,37 @@ export class CanvasTextMeasurer implements TextMeasurer {
     const fonts = new Set<string>();
     for (const request of requests) {
       const handoff = admitTextLayout(ports);
-      if (handoff) await handoff;
-      if (this.#disposed) throw new Error("Text measurer disposed.");
+      if (handoff) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+        await handoff;
+      }
+      if (this.#disposed) {
+        throw new Error("Text measurer disposed.");
+      }
       fonts.add(
         measurementFont(
           request.style,
           request.fontResourceId ?? this.resolveFontResourceId(request.style),
         ),
       );
-      if (fonts.size >= MAX_FONT_METRICS) break;
+      if (fonts.size >= MAX_FONT_METRICS) {
+        break;
+      }
     }
     const steps = this.#lines.prepareSteps(fonts);
     try {
       for (;;) {
         const handoff = admitTextLayout(ports);
-        if (handoff) await handoff;
-        if (this.#disposed) throw new Error("Text measurer disposed.");
-        if (steps.next().done) return;
+        if (handoff) {
+          // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+          await handoff;
+        }
+        if (this.#disposed) {
+          throw new Error("Text measurer disposed.");
+        }
+        if (steps.next().done) {
+          return;
+        }
       }
     } finally {
       steps.return(undefined);

@@ -1,5 +1,5 @@
-import { PORTABLE_PALETTE_V1 } from "../../domain/schema/public";
 import { CANONICAL_PAINT_STYLES } from "./scene-surface-styles";
+import { PORTABLE_PALETTE_V1 } from "../../domain/schema/public";
 
 /** Only canonical document paint enters the inert preview document. */
 export const STATIC_PREVIEW_STYLES = `

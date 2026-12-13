@@ -1,4 +1,4 @@
-import { applyResize, type ScrollBounds } from "../../../../editor/zoom/index";
+import { type ScrollBounds, applyResize } from "../../../../editor/zoom/index";
 
 export interface ActiveEditorResizeAnchor {
   readonly anchorViewportY: number;

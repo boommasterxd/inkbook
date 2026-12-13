@@ -16,7 +16,9 @@ export function retainValidatedSampleExtrema(samples: object, extrema: StrokeSam
 
 export function copyValidatedSampleExtrema(source: object, target: object): void {
   const extrema = extremaBySamples.get(source);
-  if (extrema !== undefined) extremaBySamples.set(target, extrema);
+  if (extrema !== undefined) {
+    extremaBySamples.set(target, extrema);
+  }
 }
 
 export function sampleOffsetWithinRange(
@@ -25,7 +27,9 @@ export function sampleOffsetWithinRange(
   maximum: number,
 ): boolean {
   const bounds = extremaBySamples.get(samples);
-  if (bounds === undefined) return false;
+  if (bounds === undefined) {
+    return false;
+  }
   const x = offset?.x ?? 0;
   const y = offset?.y ?? 0;
   return (

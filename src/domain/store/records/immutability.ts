@@ -1,10 +1,10 @@
-import { validatedSampleExtrema } from "../../schema/stroke-sample-extrema";
-import { validateRuntimeInkElementV1Steps } from "../../schema/element-validation";
+import type { ImmutableInkElement } from "../types";
 import type { InkElementV1 } from "../../schema/public";
 import { copyRuntimeElementSteps } from "../../elements/runtime-element-copy";
-
-import type { DeepReadonly, ImmutableInkElement } from "../types";
 import { isElementLockReplacement } from "./element-lock";
+
+import { validateRuntimeInkElementV1Steps } from "../../schema/element-validation";
+import { validatedSampleExtrema } from "../../schema/stroke-sample-extrema";
 
 export function* immutableElementSteps(
   element: InkElementV1,
@@ -20,7 +20,9 @@ export function* immutableElementSteps(
       step = steps.next();
     }
     const validation = step.value;
-    if (!validation.ok) throw new RangeError(`Invalid immutable element: ${validation.error.code}`);
+    if (!validation.ok) {
+      throw new RangeError(`Invalid immutable element: ${validation.error.code}`);
+    }
   }
   return yield* takeImmutableElementOwnershipSteps(clone);
 }
@@ -30,7 +32,9 @@ export function* immutableReplacementSteps(
   element: InkElementV1,
   source: ImmutableInkElement,
 ): Generator<void, ImmutableInkElement> {
-  if (isElementLockReplacement(source, element)) return element;
+  if (isElementLockReplacement(source, element)) {
+    return element;
+  }
   if (element.kind === "text" && source.kind === "text") {
     return yield* takeImmutableElementOwnershipSteps(
       yield* copyRuntimeElementSteps(element, undefined, source),
@@ -44,29 +48,44 @@ export function* immutableReplacementSteps(
 }
 
 /** The caller must relinquish every mutable alias after transferring ownership. */
-export function takeImmutableElementOwnership(element: InkElementV1): ImmutableInkElement {
-  if (Object.isFrozen(element)) return element;
-  if (element.kind === "stroke" && Array.isArray(element.points)) Object.freeze(element.points);
-  return freezeValue(element);
+export function takeImmutableElementOwnership<T extends InkElementV1>(element: T): T {
+  if (Object.isFrozen(element)) {
+    return element;
+  }
+  if (element.kind === "stroke" && Array.isArray(element.points)) {
+    Object.freeze(element.points);
+  }
+  freezeValue(element);
+  return element;
 }
 
-export function* takeImmutableElementOwnershipSteps(
-  element: InkElementV1,
-): Generator<void, ImmutableInkElement> {
-  if (element.kind !== "text") return takeImmutableElementOwnership(element);
+export function* takeImmutableElementOwnershipSteps<T extends InkElementV1>(
+  element: T,
+): Generator<void, T> {
+  if (element.kind !== "text") {
+    return takeImmutableElementOwnership(element);
+  }
   yield* freezeTextValueSteps(element, { nodes: 0 });
   return element;
 }
 
 function* freezeTextValueSteps(value: unknown, progress: { nodes: number }): Generator<void, void> {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) {
+    return;
+  }
   if (Array.isArray(value)) {
-    for (const child of value) yield* freezeTextValueSteps(child, progress);
+    for (const child of value) {
+      yield* freezeTextValueSteps(child, progress);
+    }
   } else {
-    for (const child of Object.values(value)) yield* freezeTextValueSteps(child, progress);
+    for (const child of Object.values(value)) {
+      yield* freezeTextValueSteps(child, progress);
+    }
   }
   Object.freeze(value);
-  if (++progress.nodes % 256 === 0) yield;
+  if (++progress.nodes % 256 === 0) {
+    yield;
+  }
 }
 
 export function mutableElement(element: ImmutableInkElement): InkElementV1 {
@@ -74,32 +93,31 @@ export function mutableElement(element: ImmutableInkElement): InkElementV1 {
 }
 
 export function* mutableElementSteps(element: ImmutableInkElement): Generator<void, InkElementV1> {
-  return (yield* copyRuntimeElementSteps(element)) as InkElementV1;
+  return yield* copyRuntimeElementSteps(element);
 }
 
 function drainSteps<T>(steps: Generator<void, T>): T {
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
-function freezeValue<T>(value: T): DeepReadonly<T> {
-  if (value === null || typeof value !== "object") return value as DeepReadonly<T>;
+function freezeValue(value: unknown): void {
   // Typed-array elements cannot be frozen in ECMAScript. Their immutability is
   // provided by exclusive ownership and readonly domain types instead.
-  if (value instanceof Float64Array) return value as DeepReadonly<T>;
-  if (Object.isFrozen(value)) return value as DeepReadonly<T>;
-  if (Array.isArray(value)) {
-    const arrayValue: unknown[] = value;
-    for (const child of arrayValue) {
-      if (child !== null && typeof child === "object") freezeValue(child);
-    }
-    Object.freeze(value);
-    return value as DeepReadonly<T>;
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    value instanceof Float64Array ||
+    Object.isFrozen(value)
+  ) {
+    return;
   }
-  for (const child of Object.values(value)) {
-    if (child !== null && typeof child === "object") freezeValue(child);
+  const children: readonly unknown[] = Array.isArray(value) ? value : Object.values(value);
+  for (const child of children) {
+    freezeValue(child);
   }
   Object.freeze(value);
-  return value as DeepReadonly<T>;
 }

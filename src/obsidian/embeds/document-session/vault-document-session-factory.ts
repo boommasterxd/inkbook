@@ -1,22 +1,22 @@
-import type { FileManager, Vault } from "obsidian";
-import { normalizePath, TFile, TFolder } from "obsidian";
-
-import type { SessionFactory, SessionIdentity } from "../../../editor/session/session-port";
+import { type ActiveDocumentEditorContext, VaultDocumentSession } from "./vault-document-session";
 import type { DocumentRuntimeFactories, EditableDocumentModel } from "./document-model-port";
-import { ObsidianVaultFileAdapter } from "../../vault/file-adapter";
+
+import { type ObsidianFileVault, ObsidianVaultFileAdapter } from "../../vault/file-adapter";
+import type { SessionFactory, SessionIdentity } from "../../../editor/session/session-port";
+import { TFile, TFolder, normalizePath } from "obsidian";
+import type { FileManager } from "obsidian";
 import type { VaultDocumentSessionHooks } from "./vault-document-recovery";
-import { VaultDocumentSession, type ActiveDocumentEditorContext } from "./vault-document-session";
 
 export class VaultDocumentSessionFactory implements SessionFactory {
   readonly #runtimes: DocumentRuntimeFactories;
   readonly #files: ObsidianVaultFileAdapter;
-  readonly #fileManager: FileManager;
+  readonly #fileManager: Pick<FileManager, "trashFile">;
   readonly #sessions = new Map<string, VaultDocumentSession>();
   readonly #hooks: VaultDocumentSessionHooks;
 
   constructor(
-    vault: Vault,
-    fileManager: FileManager,
+    vault: ObsidianFileVault,
+    fileManager: Pick<FileManager, "trashFile">,
     runtimes: DocumentRuntimeFactories,
     hooks: VaultDocumentSessionHooks = {},
   ) {
@@ -63,21 +63,31 @@ export class VaultDocumentSessionFactory implements SessionFactory {
   }
   async prepareStaticExport(documentId: string): Promise<void> {
     for (const session of this.#sessions.values()) {
-      if (session.getSnapshot().documentId === documentId) await session.flushForExport();
+      if (session.getSnapshot().documentId === documentId) {
+        // oxlint-disable-next-line no-await-in-loop -- Sessions for the same document must settle their writes one at a time.
+        await session.flushForExport();
+      }
     }
   }
   deferPresentationRelease(documentId: string, release: () => void, failed: () => void): void {
     const session = [...this.#sessions.values()].find(
       (candidate) => candidate.getSnapshot().documentId === documentId,
     );
-    if (session === undefined) release();
-    else session.deferPresentationRelease(release, failed);
+    if (session === undefined) {
+      release();
+    } else {
+      session.deferPresentationRelease(release, failed);
+    }
   }
   currentSaveSettlement(documentId: string): Promise<void> | undefined {
     for (const session of this.#sessions.values()) {
-      if (session.getSnapshot().documentId !== documentId) continue;
+      if (session.getSnapshot().documentId !== documentId) {
+        continue;
+      }
       const settlement = session.currentSaveSettlement;
-      if (settlement !== undefined) return settlement;
+      if (settlement !== undefined) {
+        return settlement;
+      }
     }
     return undefined;
   }
@@ -94,7 +104,9 @@ export class VaultDocumentSessionFactory implements SessionFactory {
     const sessions = [...this.#sessions.values()].filter(
       (session) => session.getSnapshot().documentId === documentId,
     );
-    if (sessions.length !== 1) return "conflict";
+    if (sessions.length !== 1) {
+      return "conflict";
+    }
     return sessions[0]!.notifyExternalChange(operation);
   }
 

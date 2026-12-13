@@ -1,16 +1,16 @@
-import type { WorkspaceEditorCoordinatorSnapshot } from "../../../editor/session/workspace-editor-coordinator-types";
-import type { ColorSchemeBroadcaster } from "../../theme/color-scheme";
 import {
-  presentationAttachmentKey,
   type PresentationAttachment,
+  presentationAttachmentKey,
 } from "../presentation/presentation-port";
-import type { ActiveInkbookScene } from "../active-scene/active-scene";
-import { prepareEditorChrome } from "../active-scene/editor-chrome-loader";
 import type { WorkspaceActivation, WorkspaceMountedPresentation } from "./workspace-load-recovery";
 import {
-  createWorkspaceActiveScene,
   type WorkspaceActiveSceneOptions,
+  createWorkspaceActiveScene,
 } from "./workspace-active-scene";
+import type { ActiveInkbookScene } from "../active-scene/active-scene";
+import type { ColorSchemeBroadcaster } from "../../theme/color-scheme";
+import type { WorkspaceEditorCoordinatorSnapshot } from "../../../editor/session/workspace-editor-coordinator-types";
+import { prepareEditorChrome } from "../active-scene/editor-chrome-loader";
 
 interface SceneMount {
   disposeScheme: (() => void) | undefined;
@@ -26,10 +26,14 @@ function observeActiveSceneReadiness(options: {
 }): Promise<void> {
   return options.scene.ready
     .then((ready) => {
-      if (ready && options.isCurrent()) options.onReady();
+      if (ready && options.isCurrent()) {
+        options.onReady();
+      }
     })
     .catch(() => {
-      if (!options.isCurrent()) return;
+      if (!options.isCurrent()) {
+        return;
+      }
       options.mounted.disposeScheme?.();
       options.mounted.disposeScheme = undefined;
       options.scene.dispose();
@@ -48,18 +52,26 @@ export async function mountWorkspaceActiveScene(
   },
 ): Promise<void> {
   await options.editorContext.model.preparePendingInput?.();
-  if (!options.isActivationCurrent()) return;
-  const mounted = options.mounted;
+  if (!options.isActivationCurrent()) {
+    return;
+  }
+  const { mounted } = options;
   const previous = mounted.scene;
   if (previous !== undefined) {
     try {
       await previous.finishLock();
     } catch (error: unknown) {
-      if (!options.isActivationCurrent()) return;
+      if (!options.isActivationCurrent()) {
+        return;
+      }
       throw error;
     }
-    if (!options.isActivationCurrent()) return;
-    if (mounted.scene !== undefined && mounted.scene !== previous) return;
+    if (!options.isActivationCurrent()) {
+      return;
+    }
+    if (mounted.scene !== undefined && mounted.scene !== previous) {
+      return;
+    }
     previous.dispose();
   }
   mounted.disposeScheme?.();
@@ -78,7 +90,7 @@ export function isCurrentPresentationActivation(
   attachment: PresentationAttachment,
   sessionId: string,
 ): boolean {
-  const current = snapshot.current;
+  const { current } = snapshot;
   return (
     !snapshot.disposed &&
     current?.phase === "active" &&
@@ -94,8 +106,9 @@ export function beginWorkspaceActivation(
   autoActivationAttempt: number | undefined,
 ): WorkspaceActivation | undefined {
   if (mounted.activation !== undefined) {
-    if (autoActivationAttempt !== undefined)
+    if (autoActivationAttempt !== undefined) {
       mounted.activation.autoActivationAttempt = autoActivationAttempt;
+    }
     return undefined;
   }
   mounted.loadError?.close();
@@ -106,7 +119,9 @@ export function beginWorkspaceActivation(
     feedback: activationFeedback(mounted, autoActivationAttempt),
     release: () => {
       preparation.release();
-      if (mounted.activation === activation) delete mounted.activation;
+      if (mounted.activation === activation) {
+        delete mounted.activation;
+      }
     },
   };
   mounted.activation = activation;
@@ -117,8 +132,12 @@ function activationFeedback(
   mounted: WorkspaceMountedPresentation,
   autoActivationAttempt: number | undefined,
 ): WorkspaceActivation["feedback"] {
-  if (mounted.savingFeedback !== undefined) return undefined;
-  if (autoActivationAttempt === undefined) return mounted.feedback.begin("opening");
+  if (mounted.savingFeedback !== undefined) {
+    return undefined;
+  }
+  if (autoActivationAttempt === undefined) {
+    return mounted.feedback.begin("opening");
+  }
   return mounted.feedback.begin("loading");
 }
 

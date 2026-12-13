@@ -1,21 +1,21 @@
+import type { InkbookDeviceSettingsV2, InkbookSettingsV4 } from "../../../domain/settings/types";
+import {
+  type PresentationAttachment,
+  presentationPreviewOptions,
+} from "../presentation/presentation-port";
+import { copyWorkspaceEmbed, deleteWorkspaceEmbed } from "./workspace-embed-actions";
+import type { ActiveDocumentEditorContext } from "../document-session/vault-document-session";
+import { ActiveInkbookScene } from "../active-scene/active-scene";
+import type { InkbookFeedbackCode } from "../../feedback";
+import type { Keymap } from "obsidian";
+
+import type { Localization } from "../../../domain/localization";
+import type { ObsidianEmbedActions } from "../../commands";
+import type { OnboardingPreferencePort } from "../../settings/onboarding-preference";
+import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
+import type { PhoneSheetNavigation } from "../../menus/panels/panel-page";
 import type { TextFontLibraryPort } from "../active-editor/text-preparation";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { Localization } from "../../../domain/localization";
-import type { PhoneSheetNavigation } from "../../menus/panels/panel-page";
-import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
-import type { Keymap } from "obsidian";
-import type { OnboardingPreferencePort } from "../../settings/onboarding-preference";
-
-import type { InkbookDeviceSettingsV2, InkbookSettingsV4 } from "../../../domain/settings/types";
-import type { InkbookFeedbackCode } from "../../feedback";
-import type { ObsidianEmbedActions } from "../../commands";
-import { ActiveInkbookScene } from "../active-scene/active-scene";
-import type { ActiveDocumentEditorContext } from "../document-session/vault-document-session";
-import { copyWorkspaceEmbed, deleteWorkspaceEmbed } from "./workspace-embed-actions";
-import {
-  presentationPreviewOptions,
-  type PresentationAttachment,
-} from "../presentation/presentation-port";
 
 export interface WorkspaceRuntimeSettings {
   readonly device: InkbookDeviceSettingsV2;
@@ -64,9 +64,9 @@ export function workspaceEditorOpenings(
 export function createWorkspaceActiveScene(
   options: WorkspaceActiveSceneOptions,
 ): ActiveInkbookScene {
-  const attachment = options.attachment;
-  let scene: ActiveInkbookScene | undefined;
-  scene = new ActiveInkbookScene({
+  const { attachment } = options;
+  const creation: { scene?: ActiveInkbookScene } = {};
+  const scene = new ActiveInkbookScene({
     localization: options.localization,
     ...(options.textFonts === undefined ? {} : { textFonts: options.textFonts }),
     backgroundSpacing: options.backgroundSpacing,
@@ -87,8 +87,10 @@ export function createWorkspaceActiveScene(
       });
     },
     onDeleteEmbed: () => {
-      const invokingScene = scene;
-      if (invokingScene === undefined) return;
+      const invokingScene = creation.scene;
+      if (invokingScene === undefined) {
+        return;
+      }
       void deleteWorkspaceEmbed({
         actions: options.embedActions,
         feedback: { show: options.showFeedback },
@@ -111,5 +113,6 @@ export function createWorkspaceActiveScene(
     startupTool: options.vaultSettings.startupTool,
     ...presentationPreviewOptions(attachment),
   });
+  creation.scene = scene;
   return scene;
 }

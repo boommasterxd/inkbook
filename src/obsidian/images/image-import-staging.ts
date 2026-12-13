@@ -1,6 +1,6 @@
+import { ImageImportError } from "./image-import-error";
 import { ImageResourceBudget } from "../../domain/images/image-resource-budget";
 import type { ImageResourceV3 } from "../../domain/schema/public";
-import { ImageImportError } from "./image-import-error";
 
 /** Keeps placements ordered and includes history-retained assets in early capacity checks. */
 export class ImageImportStaging {
@@ -21,7 +21,9 @@ export class ImageImportStaging {
   public add(resource: ImageResourceV3): void {
     const prior = this.#unique.get(resource.id);
     if (prior === undefined) {
-      if (!this.#budget.tryInclude(resource)) this.#recheck(resource);
+      if (!this.#budget.tryInclude(resource)) {
+        this.#recheck(resource);
+      }
       this.#unique.set(resource.id, resource);
     }
     this.#resources.push(prior ?? resource);
@@ -32,17 +34,25 @@ export class ImageImportStaging {
     if (current !== this.#retained) {
       this.#retained = current;
       this.#budget = this.#currentBudget();
-      if (this.#budget.tryInclude(resource)) return;
+      if (this.#budget.tryInclude(resource)) {
+        return;
+      }
     }
     throw capacityError();
   }
 
   #currentBudget(): ImageResourceBudget {
     const budget = new ImageResourceBudget();
-    for (const resource of this.#retained ?? [])
-      if (!budget.tryInclude(resource)) throw capacityError();
-    for (const resource of this.#unique.values())
-      if (!budget.tryInclude(resource)) throw capacityError();
+    for (const resource of this.#retained ?? []) {
+      if (!budget.tryInclude(resource)) {
+        throw capacityError();
+      }
+    }
+    for (const resource of this.#unique.values()) {
+      if (!budget.tryInclude(resource)) {
+        throw capacityError();
+      }
+    }
     return budget;
   }
 }

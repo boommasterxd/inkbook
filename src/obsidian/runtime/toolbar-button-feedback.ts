@@ -1,10 +1,10 @@
+import { type ChromeColors, createChromePalette } from "../../rendering/ui/chrome-palette";
 import {
   toolbarButtonFeedback,
   toolbarButtonFeedbackTransition,
 } from "../../rendering/motion/toolbar-button-feedback";
-import { bindOwnerGestures } from "../../rendering/motion/toolbar-owner-gestures";
-import { createChromePalette, type ChromeColors } from "../../rendering/ui/chrome-palette";
 import { animateOwnedElement } from "./element-motion";
+import { bindOwnerGestures } from "../../rendering/motion/toolbar-owner-gestures";
 import { observeEffectiveMotion } from "./effective-motion";
 
 interface ButtonFeedback {
@@ -22,7 +22,9 @@ export function mountToolbarButtonFeedback(container: HTMLElement, motionRoot: H
   let disposed = false;
   const buttons: ButtonFeedback[] = [];
   const render = (): void => {
-    for (const button of buttons) button.render();
+    for (const button of buttons) {
+      button.render();
+    }
   };
   const stopPreference = observeEffectiveMotion(motionRoot, undefined, (value) => {
     reduced = value;
@@ -30,8 +32,9 @@ export function mountToolbarButtonFeedback(container: HTMLElement, motionRoot: H
   });
   for (const button of container.querySelectorAll<HTMLButtonElement>("button")) {
     const surface = button.querySelector<HTMLElement>(".inkbook-toolbar-button-surface");
-    if (surface !== null)
+    if (surface !== null) {
       buttons.push(mountButtonFeedback(button, surface, () => ({ colors, reduced })));
+    }
   }
   const observer = new ownerWindow.MutationObserver(() => {
     colors = palette.read();
@@ -41,18 +44,27 @@ export function mountToolbarButtonFeedback(container: HTMLElement, motionRoot: H
     attributes: true,
     attributeFilter: ["data-inkbook-scheme"],
   });
-  for (const target of [ownerWindow.document.documentElement, ownerWindow.document.body])
+  for (const target of [ownerWindow.document.documentElement, ownerWindow.document.body]) {
     observer.observe(target, { attributes: true, attributeFilter: ["class", "style"] });
+  }
   return {
     refresh: (): void => {
-      if (!disposed) for (const button of buttons) button.refresh();
+      if (!disposed) {
+        for (const button of buttons) {
+          button.refresh();
+        }
+      }
     },
     dispose: (): void => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       disposed = true;
       observer.disconnect();
       stopPreference();
-      for (const button of buttons) button.dispose();
+      for (const button of buttons) {
+        button.dispose();
+      }
       palette.dispose();
     },
   };
@@ -66,10 +78,12 @@ function mountButtonFeedback(
   let gesture = "rest";
   let hovering = false;
   let disposed = false;
-  let disabled = button.disabled;
+  let { disabled } = button;
   let animation: ReturnType<typeof animateOwnedElement> | undefined;
   const render = (): void => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     const { colors, reduced } = read();
     const feedback = toolbarButtonFeedback(colors);
     const state = {
@@ -98,8 +112,8 @@ function mountButtonFeedback(
       button,
       disabled,
       (state) => {
-        gesture = state.gesture;
-        hovering = state.hovering;
+        ({ gesture } = state);
+        ({ hovering } = state);
         render();
       },
       true,
@@ -108,17 +122,20 @@ function mountButtonFeedback(
   return {
     render,
     refresh: () => {
-      if (disabled === button.disabled) return;
+      if (disabled === button.disabled) {
+        return;
+      }
       stopGestures?.();
-      disabled = button.disabled;
+      ({ disabled } = button);
       stopGestures = bind();
     },
     dispose: () => {
       disposed = true;
       stopGestures?.();
       animation?.cancel();
-      for (const name of ["scale", "background-color", "border-color"])
+      for (const name of ["scale", "background-color", "border-color"]) {
         surface.style.removeProperty(name);
+      }
     },
   };
 }

@@ -112,7 +112,9 @@ function glyphOffset(
           center.y + (axis === "y" ? offset : 0) - grip.y,
         ) >= clearance,
     );
-  if (clear(0)) return 0;
+  if (clear(0)) {
+    return 0;
+  }
   const lower = axis === "x" ? button.left : button.top;
   const upper = axis === "x" ? button.right : button.bottom;
   const positions =
@@ -126,7 +128,9 @@ function glyphOffset(
   for (const direction of candidates) {
     const offset =
       Math.max(lower + 1, Math.min(upper - 1, center[axis] + direction)) - center[axis];
-    if (clear(offset)) return offset;
+    if (clear(offset)) {
+      return offset;
+    }
   }
   return 0;
 }

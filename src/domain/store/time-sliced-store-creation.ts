@@ -1,20 +1,20 @@
-import { renderBandOf, type RenderBand } from "../commands/render-bands";
-import { FILE_SCHEMA_LIMITS } from "../schema/constants";
+import type { ElementRecord, EndpointReference, StoreSliceScheduler } from "./types";
 import type { ElementValidationDerivation, InkElementV1 } from "../schema/public";
-import { validateRuntimeInkElementV1Steps } from "../schema/element-validation";
-import { UniformSpatialIndex } from "../spatial/index";
-
+import { type RenderBand, renderBandOf } from "../commands/render-bands";
 import { assertResolvedConnections, connectionReferences } from "./records/connections";
-import { DocumentCapacity } from "./records/document-capacity";
 import {
   createOwnedInitialRecordSteps,
   createOwnedValidatedInitialRecord,
   createOwnedValidatedInitialRecordSteps,
 } from "./records/record-factory";
+
+import { DocumentCapacity } from "./records/document-capacity";
+import { FILE_SCHEMA_LIMITS } from "../schema/constants";
 import { MutationPreparationScheduler } from "./mutations/mutation-preparation-scheduler";
-import { prepareRuntimeElement } from "./records/runtime-element-preparation";
 import { StoreAppendBuilder } from "./store-append-builder";
-import type { ElementRecord, EndpointReference, StoreSliceScheduler } from "./types";
+import { UniformSpatialIndex } from "../spatial/index";
+import { prepareRuntimeElement } from "./records/runtime-element-preparation";
+import { validateRuntimeInkElementV1Steps } from "../schema/element-validation";
 
 const MAX_HYDRATION_RECORDS_PER_SLICE = 64;
 // This interval reduces clock reads; only the shared scheduler requests a handoff.
@@ -85,23 +85,37 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
     derivations?: readonly ElementValidationDerivation[],
   ): Promise<"accepted" | "cancelled"> {
     this.#assertOpen();
-    if (derivations !== undefined) return this.#appendValidatedRuntime(elements, derivations);
+    if (derivations !== undefined) {
+      return this.#appendValidatedRuntime(elements, derivations);
+    }
     for (let index = 0; index < elements.length; index += 1) {
-      if (this.#isCancelled()) return this.#cancel();
+      if (this.#isCancelled()) {
+        return this.#cancel();
+      }
       const preparation = this.#prepareElement(elements[index]!, ownsRuntimeElements);
+      // oxlint-disable-next-line no-await-in-loop -- Finish preparation before checking the next element against the same hydration state.
       const element = preparation instanceof Promise ? await preparation : preparation;
-      if (element === "cancelled") return this.#cancel();
-      if (this.#records.has(element.id))
+      if (element === "cancelled") {
+        return this.#cancel();
+      }
+      if (this.#records.has(element.id)) {
         throw new RangeError(`Duplicate element ID: ${element.id}`);
+      }
       const preparedRecord = this.#work.run(createOwnedInitialRecordSteps(element));
+      // oxlint-disable-next-line no-await-in-loop -- Finish building the record before inserting it and advancing hydration.
       const record = preparedRecord instanceof Promise ? await preparedRecord : preparedRecord;
-      if (record === "cancelled" || this.#isCancelled()) return this.#cancel();
+      if (record === "cancelled" || this.#isCancelled()) {
+        return this.#cancel();
+      }
       const capacityPatch = this.#capacity.prepare([], [record]);
       this.#index.insert(element.id, record.bounds);
       this.#capacity.commit(capacityPatch);
       this.#appendRecord(record);
       const continuation = yieldWhenRequested(this.#scheduler);
-      if (continuation !== 0) this.#yields += await continuation;
+      if (continuation !== 0) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        this.#yields += await continuation;
+      }
     }
     return this.#isCancelled() ? this.#cancel() : "accepted";
   }
@@ -121,7 +135,9 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
 
   *#validateOwnedElementSteps(element: InkElementV1): Generator<void | boolean, InkElementV1> {
     const validation = yield* validateRuntimeInkElementV1Steps(element, {}, 2048, 256);
-    if (!validation.ok) throw new RangeError(`Invalid runtime element: ${validation.error.code}`);
+    if (!validation.ok) {
+      throw new RangeError(`Invalid runtime element: ${validation.error.code}`);
+    }
     return element;
   }
 
@@ -134,40 +150,64 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
     let cheapRecordsSinceCheck = 0;
     for (let index = 0; index < elements.length; index += 1) {
       const element = elements[index]!;
-      if (this.#isCancelled()) return this.#cancel();
+      if (this.#isCancelled()) {
+        return this.#cancel();
+      }
       const derivation = derivations[index]!;
       const cheap = isCheapValidatedRecord(element, derivation);
       const preparation = cheap ? 0 : yieldWhenRequested(this.#scheduler);
-      if (preparation !== 0) this.#yields += await preparation;
-      if (this.#isCancelled()) return this.#cancel();
+      if (preparation !== 0) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for admission before constructing the next expensive hydration record.
+        this.#yields += await preparation;
+      }
+      if (this.#isCancelled()) {
+        return this.#cancel();
+      }
       this.#reserveValidatedId(element.id, batchIds);
       const preparedRecord = this.#prepareValidatedRecord(element, derivation);
+      // oxlint-disable-next-line no-await-in-loop -- Finish preparing this record before appending it to the pending index batch.
       const record = preparedRecord instanceof Promise ? await preparedRecord : preparedRecord;
-      if (record === "cancelled") return this.#cancel();
+      if (record === "cancelled") {
+        return this.#cancel();
+      }
       records.push(record);
       const commit =
         records.length >= MAX_HYDRATION_RECORDS_PER_SLICE || index === elements.length - 1;
-      if (commit) {
-        if (this.#isCancelled()) return this.#cancel();
-        this.#commitValidatedRecords(records);
-        records.length = 0;
+      if (commit && !this.#commitValidatedRecords(records)) {
+        return this.#cancel();
       }
       cheapRecordsSinceCheck += 1;
-      if (continueCheapRecords(cheap, commit, cheapRecordsSinceCheck)) continue;
+      if (continueCheapRecords(cheap, commit, cheapRecordsSinceCheck)) {
+        continue;
+      }
       cheapRecordsSinceCheck = 0;
       const continuation = yieldWhenRequested(this.#scheduler);
-      if (continuation !== 0) this.#yields += await continuation;
-      if (this.#isCancelled()) return this.#cancel();
+      if (continuation !== 0) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        this.#yields += await continuation;
+      }
+      if (this.#isCancelled()) {
+        return this.#cancel();
+      }
     }
-    if (this.#isCancelled()) return this.#cancel();
+    if (this.#isCancelled()) {
+      return this.#cancel();
+    }
     return "accepted";
   }
 
-  #commitValidatedRecords(records: readonly ElementRecord[]): void {
+  #commitValidatedRecords(records: ElementRecord[]): boolean {
+    if (this.#isCancelled()) {
+      return false;
+    }
     const capacityPatch = this.#capacity.prepare([], records);
     this.#index.insertMany(records.map(({ bounds, element }) => ({ bounds, id: element.id })));
     this.#capacity.commit(capacityPatch);
-    for (const record of records) this.#appendRecord(record);
+    for (const record of records) {
+      this.#appendRecord(record);
+    }
+    records.length = 0;
+    return true;
   }
 
   #prepareValidatedRecord(element: InkElementV1, derivation: ElementValidationDerivation) {
@@ -177,8 +217,9 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
   }
 
   #reserveValidatedId(id: string, batchIds: Set<string>): void {
-    if (this.#records.has(id) || batchIds.has(id))
+    if (this.#records.has(id) || batchIds.has(id)) {
       throw new RangeError(`Duplicate element ID: ${id}`);
+    }
     batchIds.add(id);
   }
 
@@ -196,20 +237,29 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
     const reverseConnections = new Map<string, EndpointReference[]>();
     const lookup = (id: string) => this.#records.get(id)?.element;
     for (const record of this.#records.values()) {
-      if (this.#isCancelled()) return this.#cancel();
+      if (this.#isCancelled()) {
+        return this.#cancel();
+      }
       assertResolvedConnections(record.element, lookup);
       for (const { reference, targetId } of connectionReferences(record.element)) {
         const references = reverseConnections.get(targetId) ?? [];
         if (references.length >= FILE_SCHEMA_LIMITS.connectedEndpointsPerTarget) {
           throw new RangeError("The per-target connected-endpoint limit was exceeded.");
         }
-        if (!reverseConnections.has(targetId)) reverseConnections.set(targetId, references);
+        if (!reverseConnections.has(targetId)) {
+          reverseConnections.set(targetId, references);
+        }
         references.push(Object.freeze(reference));
       }
       const continuation = yieldWhenRequested(this.#scheduler);
-      if (continuation !== 0) this.#yields += await continuation;
+      if (continuation !== 0) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        this.#yields += await continuation;
+      }
     }
-    if (this.#isCancelled()) return this.#cancel();
+    if (this.#isCancelled()) {
+      return this.#cancel();
+    }
     return {
       bands: this.#bands,
       capacity: this.#capacity,
@@ -228,7 +278,9 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
   }
 
   #assertOpen(): void {
-    if (this.#cancelled || this.#finished) throw new Error("The store builder is closed.");
+    if (this.#cancelled || this.#finished) {
+      throw new Error("The store builder is closed.");
+    }
   }
 
   #cancel(): "cancelled" {
@@ -248,7 +300,9 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
 }
 
 function yieldWhenRequested(scheduler: StoreSliceScheduler): 0 | Promise<1> {
-  if (!scheduler.shouldYield()) return 0;
+  if (!scheduler.shouldYield()) {
+    return 0;
+  }
   return scheduler.yieldControl().then(() => 1);
 }
 
@@ -256,7 +310,9 @@ function isCheapValidatedRecord(
   element: InkElementV1,
   derivation: ElementValidationDerivation,
 ): boolean {
-  if (element.kind === "text") return false;
+  if (element.kind === "text") {
+    return false;
+  }
   return (
     element.kind !== "stroke" ||
     (derivation.strokeSampleExtrema !== undefined && element.points instanceof Float64Array)

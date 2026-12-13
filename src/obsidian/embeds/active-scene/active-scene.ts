@@ -1,42 +1,41 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { InitialSceneReadiness, createSceneReadiness } from "./initial-scene-readiness";
 
 import type { InkbookDeviceSettingsV2, InkbookSettingsV4 } from "../../../domain/settings/types";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import type { StoreDelta } from "../../../domain/store/public";
-import { SvgSceneRenderer } from "../../../rendering/scene/index";
-import { beginEditorChromeMount, type PendingEditorChrome } from "./editor-chrome-loader";
-import type { ContextMenuAction } from "../../menus/index";
-import type { BrowserScrollElement } from "../../scrolling/index";
-import type { InkbookColorScheme } from "../../theme/color-scheme";
-import type { ActiveEditorController } from "../active-editor/controller";
-import { ActiveEditorLayout } from "../active-editor/layout/layout";
-import type { ActiveEditorViewState } from "../active-editor/navigation/navigation";
-import type { ElementSceneStore } from "../active-editor/scene-store";
-import { createActiveSceneController } from "./active-scene-controller";
-import { ActiveScenePreviewHandoff } from "./active-scene-handoff";
-import { ActiveSceneMemoryBinding } from "./active-scene-memory";
-import { ActiveScenePrewarmBinding } from "./active-scene-prewarm";
-import { ActiveSceneTimeout } from "./active-scene-timeout";
-import { attachActiveSceneInputListeners, createSceneInputHandlers } from "./active-scene-input";
-import type { ActiveSceneScrollBinding } from "./active-scene-scroll";
 import {
-  applyLockedFitLayout,
   LOCK_PRESENTATION_DURATION_MS,
-  restoreActiveLayout,
   type LockedFitTransition,
+  applyLockedFitLayout,
+  restoreActiveLayout,
 } from "./active-scene-lock";
-import { updateActiveSceneChrome } from "./active-scene-chrome";
-import { readActiveSceneLayout } from "./active-scene-viewport";
-import { readNavigationLayout } from "../active-editor/navigation/navigation-layout";
-import { createSceneReadiness, InitialSceneReadiness } from "./initial-scene-readiness";
+import { type PendingEditorChrome, beginEditorChromeMount } from "./editor-chrome-loader";
+import { applyActiveSceneDelta, createActiveSceneRenderer } from "./active-scene-renderer";
 import {
   bindSceneScrollOwner,
   createInitialSceneRuntime,
   resolveActiveScrollOwner,
 } from "./active-scene-runtime";
-import type { TransitionScrollStability } from "../presentation/transition-scroll-stability";
-import type { EditableDocumentModel } from "../document-session/vault-document-session";
+import type { ActiveEditorController } from "../active-editor/controller";
+import { ActiveEditorLayout } from "../active-editor/layout/layout";
+import type { ActiveEditorViewState } from "../active-editor/navigation/navigation";
 import type { ActiveInkbookSceneOptions } from "./active-scene-types";
+import { ActiveSceneChromeUpdates } from "./active-scene-chrome";
+import { ActiveSceneMemoryBinding } from "./active-scene-memory";
+import { ActiveScenePreviewHandoff } from "./active-scene-handoff";
+import { ActiveScenePrewarmBinding } from "./active-scene-prewarm";
+import type { ActiveSceneScrollBinding } from "./active-scene-scroll";
+import { ActiveSceneTimeout } from "./active-scene-timeout";
+import type { BrowserScrollElement } from "../../scrolling/index";
+import type { ContextMenuAction } from "../../menus/index";
+import type { EditableDocumentModel } from "../document-session/vault-document-session";
+import type { ElementSceneStore } from "../active-editor/scene-store";
+import type { InkbookColorScheme } from "../../theme/color-scheme";
+import type { StoreDelta } from "../../../domain/store/public";
+import type { SvgSceneRenderer } from "../../../rendering/scene/index";
+import type { TransitionScrollStability } from "../presentation/transition-scroll-stability";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { attachActiveSceneInputListeners } from "./active-scene-input";
+import { createActiveSceneController } from "./active-scene-controller";
+import { readNavigationLayout } from "../active-editor/navigation/navigation-layout";
 
 export { ActiveScenePreviewHandoff } from "./active-scene-handoff";
 export class ActiveInkbookScene {
@@ -62,8 +61,7 @@ export class ActiveInkbookScene {
   readonly #prewarm: ActiveScenePrewarmBinding;
   readonly #onFirstStrokeCommitted: (() => void) | undefined;
   #firstStrokeCommitted = false;
-  #chromeUpdatePending = false;
-  #committedHistory = { canUndo: false, canRedo: false };
+  readonly #chromeUpdates = new ActiveSceneChromeUpdates();
   readonly #removeViewportListeners: () => void;
   #readyForInput = false;
   #surfaceFailed = false;
@@ -86,14 +84,13 @@ export class ActiveInkbookScene {
     this.#onFirstStrokeCommitted = options.onFirstStrokeCommitted;
     const scrollOwner = options.scrollOwner?.() ?? resolveActiveScrollOwner(options.root);
     const ownerWindow = options.root.ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The active scene requires an owning window.");
-    let scrollBinding: ActiveSceneScrollBinding | undefined;
-    const initial = createInitialSceneRuntime(
-      options,
-      ownerWindow,
-      () => scrollBinding?.current() ?? scrollOwner,
-    );
-    const elements = initial.elements;
+    if (ownerWindow === null) {
+      throw new Error("The active scene requires an owning window.");
+    }
+    const scroll: { binding?: ActiveSceneScrollBinding } = {};
+    const readScrollOwner = () => scroll.binding?.current() ?? scrollOwner;
+    const initial = createInitialSceneRuntime(options, ownerWindow, readScrollOwner);
+    const { elements } = initial;
     this.#transitionScrollStability = initial.stability;
     this.#chromeHost = elements.chromeHost;
     this.#container = elements.container;
@@ -104,11 +101,14 @@ export class ActiveInkbookScene {
     this.#lockDelay = new ActiveSceneTimeout(ownerWindow);
 
     let controller: ActiveEditorController | undefined;
-    this.#renderer = this.#createRenderer(
-      options,
-      () => controller,
-      () => scrollBinding?.current() ?? scrollOwner,
-    );
+    this.#renderer = createActiveSceneRenderer(options, () => controller, readScrollOwner, {
+      container: this.#container,
+      onSurfaceFailure: () => this.#failSurface(options.onLock),
+      onResourceUsageChanged: this.#memory.evaluate,
+      onSceneCommitted: () => this.#sceneCommitted(),
+      reducedMotion: this.#previewHandoff.reducedMotion,
+      store: this.#store,
+    });
     this.#prewarm = new ActiveScenePrewarmBinding(options.root, (enabled) =>
       this.#renderer.setDocumentPrewarmEnabled(enabled),
     );
@@ -124,7 +124,7 @@ export class ActiveInkbookScene {
       store: this.#store,
       updateChrome: () => this.#updateChrome(),
     });
-    scrollBinding = bindSceneScrollOwner(
+    const scrollBinding: ActiveSceneScrollBinding = bindSceneScrollOwner(
       scrollOwner,
       ownerWindow,
       options,
@@ -132,7 +132,8 @@ export class ActiveInkbookScene {
       this.#controller,
       (owner) => this.#layout.consumeOwnZoomScroll(owner),
     );
-    this.#removeViewportListeners = () => scrollBinding?.dispose();
+    scroll.binding = scrollBinding;
+    this.#removeViewportListeners = () => scrollBinding.dispose();
     this.#controller.setEnabled(false);
     this.#chrome = beginEditorChromeMount(this.#chromeHost, this.#controller.chromeProps());
     this.#removeInputListeners = attachActiveSceneInputListeners(
@@ -140,7 +141,24 @@ export class ActiveInkbookScene {
       this.#controller,
       this.#root,
     );
-    this.#layout = new ActiveEditorLayout({
+    this.#layout = this.#createLayout(options, readScrollOwner);
+    this.#unsubscribeStore = options.model.store.subscribe((delta) =>
+      this.#applyDelta(delta, options.history.isReplaying),
+    );
+    const readiness = createSceneReadiness(
+      this.#chrome,
+      () => this.#disposed || this.#surfaceFailed,
+      () => this.#layout.chromeMounted(),
+    );
+    this.#resolveReady = readiness.resolve;
+    this.ready = readiness.ready;
+  }
+
+  #createLayout(
+    options: ActiveInkbookSceneOptions,
+    readScrollOwner: () => BrowserScrollElement,
+  ): ActiveEditorLayout {
+    return new ActiveEditorLayout({
       workScheduler: options.workScheduler,
       readHostGeometryRevision: () => options.hostZoomScroll?.geometryRevision ?? 0,
       beginScrollStability: () => this.#transitionScrollStability.begin(),
@@ -148,7 +166,9 @@ export class ActiveInkbookScene {
       container: this.#container,
       onLayout: (layout) => this.#controller.setLayout(layout),
       onReady: () => {
-        if (this.#initialSceneReadiness.markLayoutReady()) this.#renderer.invalidateLayout(true);
+        if (this.#initialSceneReadiness.markLayoutReady()) {
+          this.#renderer.invalidateLayout(true);
+        }
       },
       onResize: (update) => {
         this.#hostZoomScroll?.cancel();
@@ -161,21 +181,10 @@ export class ActiveInkbookScene {
       page: () => options.model.page,
       renderer: this.#renderer,
       readResizeAnchor: (measurement) => this.#controller.readResizeAnchor(measurement),
-      readNavigationLayout: () =>
-        readNavigationLayout(this.#container, scrollBinding?.current() ?? scrollOwner),
+      readNavigationLayout: () => readNavigationLayout(this.#container, readScrollOwner()),
       root: options.root,
       storeMaximumBottom: () => options.model.store.getMaximumBottom(),
     });
-    this.#unsubscribeStore = options.model.store.subscribe((delta) =>
-      this.#applyDelta(delta, options.history.isReplaying),
-    );
-    const readiness = createSceneReadiness(
-      this.#chrome,
-      () => this.#disposed || this.#surfaceFailed,
-      () => this.#layout.chromeMounted(),
-    );
-    this.#resolveReady = readiness.resolve;
-    this.ready = readiness.ready;
   }
 
   public disableInput(): void {
@@ -190,29 +199,38 @@ export class ActiveInkbookScene {
     this.#previewHandoff.onSceneReveal = this.#renderer.revealSurface;
     this.#previewHandoff.onReducedMotionChange = this.#updateReducedMotion;
     this.#previewHandoff.onUnlockSettled = () => {
-      if (!this.#disposed && !this.#surfaceFailed && this.#lockStartedAt === undefined)
+      if (!this.#disposed && !this.#surfaceFailed && this.#lockStartedAt === undefined) {
         releasePreview?.();
+      }
     };
   }
   public enableInput(): void {
-    if (!this.#readyForInput) return;
+    if (!this.#readyForInput) {
+      return;
+    }
     this.#cancelLockTransition();
     this.#prewarm.setEnabled(true);
     this.#layout.resume();
     this.#controller.setEnabled(true);
   }
   public restoreAfterFailedLock(): void {
-    if (this.#disposed || this.#surfaceFailed) return;
+    if (this.#disposed || this.#surfaceFailed) {
+      return;
+    }
     this.#cancelLockTransition();
     this.#prewarm.setEnabled(true);
     this.#layout.resume();
   }
   public finishLock(): Promise<void> {
-    if (this.#disposed) return Promise.resolve();
+    if (this.#disposed) {
+      return Promise.resolve();
+    }
     this.#beginLockTransition();
     if (this.#lockPromise === undefined) {
       const task = this.#finishLockTransition(this.#lockGeneration).catch((error: unknown) => {
-        if (this.#lockPromise === task) this.#lockPromise = undefined;
+        if (this.#lockPromise === task) {
+          this.#lockPromise = undefined;
+        }
         throw error;
       });
       this.#lockPromise = task;
@@ -220,7 +238,9 @@ export class ActiveInkbookScene {
     return this.#lockPromise;
   }
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#prewarm.dispose();
     this.#hostZoomScroll?.cancel();
@@ -245,7 +265,9 @@ export class ActiveInkbookScene {
     this.#editorChrome.remove();
   }
   public executeAction(action: ContextMenuAction): void {
-    if (!this.#surfaceFailed) this.#controller.executeAction(action);
+    if (!this.#surfaceFailed) {
+      this.#controller.executeAction(action);
+    }
   }
   public isActionAvailable(action: ContextMenuAction): boolean {
     return !this.#surfaceFailed && this.#controller.isActionAvailable(action);
@@ -254,7 +276,9 @@ export class ActiveInkbookScene {
     this.#controller.recordMarkdownHistory();
   }
   public getViewState(): ActiveEditorViewState | undefined {
-    if (this.#disposed) return undefined;
+    if (this.#disposed) {
+      return undefined;
+    }
     return this.#controller.getViewState();
   }
 
@@ -263,12 +287,16 @@ export class ActiveInkbookScene {
   }
 
   public setPreviewSource(source: string): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#previewReady = this.#previewHandoff.setPreviewSource(source);
   }
 
   public updateDeviceSettings(settings: InkbookDeviceSettingsV2): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#previewHandoff.updateMotion(settings.motion);
     this.#renderer.setScrollPreloadMarginPx(settings.scrollPreloadMarginPx);
     this.#root.dataset.inkbookMotion = settings.motion;
@@ -286,29 +314,15 @@ export class ActiveInkbookScene {
   };
 
   public updateDrawingPreferences(settings: InkbookSettingsV4): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#controller.updateDrawingPreferences(settings);
     this.#renderer.setSelectionHighlightsEnabled(settings.selectionHighlightsEnabled);
   }
 
   #applyDelta(delta: StoreDelta, historyReplay: boolean): void {
-    this.#renderer.applyDelta({
-      historyReplay,
-      affected: delta.changes.map((change) => ({
-        after: change.after === null ? null : (change.after.element as InkElementV1),
-        afterBounds: change.after?.bounds ?? null,
-        ...(change.after === null
-          ? {}
-          : {
-              afterGeometryVersion: change.after.geometryVersion,
-              afterPaintVersion: change.after.paintVersion,
-            }),
-        before: change.before === null ? null : (change.before.element as InkElementV1),
-        beforeBounds: change.before?.bounds ?? null,
-        domains: change.domains,
-        id: change.id,
-      })),
-    });
+    applyActiveSceneDelta(this.#renderer, delta, historyReplay);
     this.#memory.evaluate();
     this.#layout.contentChanged();
     this.#updateChrome();
@@ -323,42 +337,10 @@ export class ActiveInkbookScene {
     }
   }
 
-  #createRenderer(
-    options: ActiveInkbookSceneOptions,
-    controller: () => ActiveEditorController | undefined,
-    scrollOwner: () => BrowserScrollElement,
-  ): SvgSceneRenderer {
-    return new SvgSceneRenderer({
-      imageResource: (id) => options.model.imageResource?.(id),
-      ...(options.localization === undefined
-        ? {}
-        : { accessibleName: options.localization.t("canvas.name") }),
-      container: this.#container,
-      surfaceThemeRoot: this.#root,
-      onSurfaceFailure: () => this.#failSurface(options.onLock),
-      workScheduler: options.workScheduler,
-      deferInitialOverscan: true,
-      scrollPreloadMarginPx: options.deviceSettings.scrollPreloadMarginPx,
-      inputHandlers: createSceneInputHandlers(controller),
-      isInputActive: () => options.model.isGestureActive?.() ?? true,
-      waitForBackground: () => options.model.waitForBackground?.(),
-      layout: {
-        readViewport: () => {
-          const snapshot = readActiveSceneLayout(this.#container, scrollOwner(), this.#root);
-          controller()?.adoptSceneLayout(snapshot.cursorLayout);
-          return snapshot.viewport;
-        },
-      },
-      page: options.model.page,
-      onResourceUsageChanged: this.#memory.evaluate,
-      onSceneCommitted: () => this.#sceneCommitted(),
-      reducedMotion: this.#previewHandoff.reducedMotion,
-      store: this.#store,
-    });
-  }
-
   #failSurface(onLock: () => void): void {
-    if (this.#disposed || this.#surfaceFailed) return;
+    if (this.#disposed || this.#surfaceFailed) {
+      return;
+    }
     this.#surfaceFailed = true;
     this.#prewarm.setEnabled(false);
     this.#readyForInput = false;
@@ -368,10 +350,14 @@ export class ActiveInkbookScene {
     onLock();
   }
   #beginLockTransition(): void {
-    if (this.#disposed || this.#surfaceFailed || this.#lockStartedAt !== undefined) return;
+    if (this.#disposed || this.#surfaceFailed || this.#lockStartedAt !== undefined) {
+      return;
+    }
     this.#prewarm.setEnabled(false);
     const ownerWindow = this.#root.ownerDocument.defaultView;
-    if (ownerWindow === null) return;
+    if (ownerWindow === null) {
+      return;
+    }
     this.#lockStartedAt = ownerWindow.performance.now();
     this.#lockGeneration += 1;
     this.#preLockBlockSize =
@@ -393,7 +379,9 @@ export class ActiveInkbookScene {
   }
 
   #cancelLockTransition(): void {
-    if (this.#lockStartedAt === undefined) return;
+    if (this.#lockStartedAt === undefined) {
+      return;
+    }
     this.#previewHandoff.restoreActiveSpacing();
     const transition = this.#lockLayoutTransition;
     transition?.cancel();
@@ -422,7 +410,9 @@ export class ActiveInkbookScene {
 
   async #finishLockTransition(generation: number): Promise<void> {
     const ownerWindow = this.#root.ownerDocument.defaultView;
-    if (ownerWindow === null) return;
+    if (ownerWindow === null) {
+      return;
+    }
     const transition = this.#lockLayoutTransition;
     try {
       const elapsed = ownerWindow.performance.now() - (this.#lockStartedAt ?? 0);
@@ -432,9 +422,13 @@ export class ActiveInkbookScene {
       if (remaining > 0) {
         await this.#lockDelay.wait(remaining);
       }
-      if (this.#disposed || generation !== this.#lockGeneration) return;
+      if (this.#disposed || generation !== this.#lockGeneration) {
+        return;
+      }
       await Promise.all([this.#previewReady, this.#previewHandoff.ensurePreviewReady()]);
-      if (this.#disposed || generation !== this.#lockGeneration) return;
+      if (this.#disposed || generation !== this.#lockGeneration) {
+        return;
+      }
       await new Promise<void>((resolve) => {
         this.#previewHandoff.handoffToPreview(this.#editorChrome, resolve, () => {
           transition?.finish();
@@ -442,16 +436,22 @@ export class ActiveInkbookScene {
       });
     } finally {
       transition?.releaseViewportStability();
-      if (this.#lockLayoutTransition === transition) this.#lockLayoutTransition = undefined;
+      if (this.#lockLayoutTransition === transition) {
+        this.#lockLayoutTransition = undefined;
+      }
       await this.#transitionScrollStability.waitForSettlement();
     }
   }
 
   #completePreviewHandoff(): void {
-    if (this.#disposed || this.#surfaceFailed) return;
+    if (this.#disposed || this.#surfaceFailed) {
+      return;
+    }
     this.#previewHandoff.ready(
       () => {
-        if (this.#disposed || this.#surfaceFailed) return;
+        if (this.#disposed || this.#surfaceFailed) {
+          return;
+        }
         this.#readyForInput = true;
         this.#controller.setEnabled(true);
         this.#renderer.inputSurface.focus({ preventScroll: true });
@@ -463,36 +463,28 @@ export class ActiveInkbookScene {
   }
 
   #updateChrome(): void {
-    if (this.#disposed) return;
-    this.#chromeUpdatePending = this.#renderer.hasPendingSceneCommit;
-    if (this.#chrome === undefined) return;
-    const props = this.#controller.chromeProps();
-    const state = props.toolbarState;
-    // New history actions wait for committed content; feedback and disabling never do.
-    if (!this.#chromeUpdatePending)
-      this.#committedHistory = { canUndo: state.canUndo, canRedo: state.canRedo };
-    const history = {
-      canUndo: state.canUndo && this.#committedHistory.canUndo,
-      canRedo: state.canRedo && this.#committedHistory.canRedo,
-    };
-    updateActiveSceneChrome(
+    if (this.#disposed) {
+      return;
+    }
+    this.#chromeUpdates.update(
       this.#chrome,
-      { chromeProps: () => ({ ...props, toolbarState: { ...state, ...history } }) },
+      this.#controller,
       this.#layout,
+      this.#renderer.hasPendingSceneCommit,
     );
   }
 
-  #flushPendingChromeUpdate(): void {
-    if (!this.#chromeUpdatePending) return;
-    this.#updateChrome();
-  }
-
   #sceneCommitted(): void {
-    if (this.#surfaceFailed) return;
+    if (this.#surfaceFailed) {
+      return;
+    }
     this.#memory.evaluate();
     this.#layout.sceneCommitted();
-    this.#flushPendingChromeUpdate();
-    if (!this.#renderer.hasPendingSceneCommit && this.#initialSceneReadiness.markSceneCommitted())
+    if (this.#chromeUpdates.pending) {
+      this.#updateChrome();
+    }
+    if (!this.#renderer.hasPendingSceneCommit && this.#initialSceneReadiness.markSceneCommitted()) {
       this.#completePreviewHandoff();
+    }
   }
 }

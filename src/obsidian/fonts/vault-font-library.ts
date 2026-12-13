@@ -1,22 +1,23 @@
-import { normalizePath, type Component, type Vault } from "obsidian";
-import type { FontLibraryEntryV2 } from "../../domain/settings";
-import type { FontResourceV2 } from "../../domain/schema/types";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { FONT_LIMITS } from "../../persistence/fonts/font-container";
-import { createFontResource, type FontDescriptor } from "../../persistence/fonts/font-resources";
-import { assertAvailableFamilyFace, resolveImportedFontFamily } from "./font-library-families";
+import { type Component, type Vault, normalizePath } from "obsidian";
+import { type FontDescriptor, createFontResource } from "../../persistence/fonts/font-resources";
 import {
   FontImportError,
   FontImportStaging,
-  sameFontBytes,
   type PreparedLibraryFontFace,
+  sameFontBytes,
 } from "./font-import-staging";
-import { planFontImport, type FontImportSelection } from "./font-import-plan";
-import { loadNativeFontPreview, type NativeFontPreviewOptions } from "./native-font-preview";
+import { type FontImportSelection, planFontImport } from "./font-import-plan";
+import { type NativeFontPreviewOptions, loadNativeFontPreview } from "./native-font-preview";
+import { assertAvailableFamilyFace, resolveImportedFontFamily } from "./font-library-families";
+import { FONT_LIMITS } from "../../persistence/fonts/font-container";
+import type { FontLibraryEntryV2 } from "../../domain/settings";
+import type { FontResourceV2 } from "../../domain/schema/types";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 export { FontImportError, type PreparedLibraryFontFace } from "./font-import-staging";
 
 export type LibraryFontFace = FontLibraryEntryV2;
+type LibraryFaceCopy = { -readonly [Key in keyof LibraryFontFace]: LibraryFontFace[Key] };
 
 export interface FontLibraryMetadata {
   read(): readonly LibraryFontFace[];
@@ -33,6 +34,10 @@ export interface VaultFontLibraryOptions {
 }
 
 const FOLDER = "Inkbook Fonts";
+
+function copyLibraryFace(face: LibraryFontFace): LibraryFaceCopy {
+  return { ...face };
+}
 
 /** Stores local vault binaries; settings retain only a bounded face index. */
 export class VaultFontLibrary {
@@ -51,11 +56,16 @@ export class VaultFontLibrary {
   }
 
   public list(): readonly LibraryFontFace[] {
+    return this.#copyFaces();
+  }
+
+  #copyFaces(): LibraryFaceCopy[] {
     this.#assertLive();
     const faces = this.#options.metadata.read();
-    if (faces.length > FONT_LIMITS.libraryFaces)
+    if (faces.length > FONT_LIMITS.libraryFaces) {
       throw new RangeError("Font library exceeds limit.");
-    return faces.map((face) => ({ ...face }));
+    }
+    return faces.map(copyLibraryFace);
   }
 
   public import(
@@ -64,9 +74,12 @@ export class VaultFontLibrary {
     displayName: string,
     useMetadata = false,
   ): Promise<LibraryFontFace> {
-    if (bytes.length > FONT_LIMITS.fileBytes)
+    if (bytes.length > FONT_LIMITS.fileBytes) {
       return Promise.reject(new RangeError("Font exceeds limit."));
-    if (this.#importPending) return Promise.reject(new Error("A font import is already pending."));
+    }
+    if (this.#importPending) {
+      return Promise.reject(new Error("A font import is already pending."));
+    }
     this.#importPending = true;
     let prepared: PreparedLibraryFontFace | undefined;
     const preparation = this.#staging.prepare(
@@ -79,7 +92,7 @@ export class VaultFontLibrary {
       .then((result) => {
         prepared = result;
         return this.#serialize(async () => {
-          const resource = result.resource;
+          const { resource } = result;
           const owned = this.#staging.bytes(result);
           this.#assertLive();
           const faces = this.list();
@@ -87,14 +100,18 @@ export class VaultFontLibrary {
           const existing = faces.find((face) => face.id === resource.id);
           if (existing !== undefined) {
             await this.#ensureBinary(existing.path, owned);
-            if (existing.family === family) return existing;
+            if (existing.family === family) {
+              return existing;
+            }
             return this.#assignFace(existing, family, faces);
           }
-          if (faces.length >= FONT_LIMITS.libraryFaces)
+          if (faces.length >= FONT_LIMITS.libraryFaces) {
             throw new RangeError("Font library is full.");
+          }
           const actualName = useMetadata ? result.familyName : displayName;
-          if (actualName.trim().length === 0 || actualName.length > 128)
+          if (actualName.trim().length === 0 || actualName.length > 128) {
             throw new RangeError("Invalid font display name.");
+          }
           const extension = resource.mimeType.slice(5);
           const path = normalizePath(`${FOLDER}/${resource.id}.${extension}`);
           const face: LibraryFontFace = {
@@ -115,7 +132,9 @@ export class VaultFontLibrary {
         });
       })
       .finally(() => {
-        if (prepared !== undefined) this.#staging.release(prepared);
+        if (prepared !== undefined) {
+          this.#staging.release(prepared);
+        }
         this.#importPending = false;
       });
   }
@@ -131,7 +150,10 @@ export class VaultFontLibrary {
     const scheduler = this.#scheduler();
     for (const face of draft?.values() ?? []) {
       const owned = this.#staging.bytes(face, signal);
-      if (bytes.length !== owned.length) continue;
+      if (bytes.length !== owned.length) {
+        continue;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Stop at the first matching draft with only one active comparison.
       const equal = await sameFontBytes(bytes, owned, () =>
         scheduler.checkpoint(signal, "background"),
       );
@@ -155,7 +177,9 @@ export class VaultFontLibrary {
 
   public async previewPrepared(face: PreparedLibraryFontFace, options: NativeFontPreviewOptions) {
     const pending = options.scheduler.checkpoint(options.signal, "background");
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      await pending;
+    }
     const owned = this.#staging.bytes(face, options.signal);
     // The preview's window may outlive this draft. Never lend it the commit's writable buffer.
     return loadNativeFontPreview(face.resource, options, owned.slice());
@@ -167,24 +191,34 @@ export class VaultFontLibrary {
     selection: FontImportSelection,
     signal?: AbortSignal,
   ): Promise<readonly LibraryFontFace[]> {
-    if (prepared.length > FONT_LIMITS.libraryFaces)
+    if (prepared.length > FONT_LIMITS.libraryFaces) {
       return Promise.reject(new FontImportError("invalid-prepared", "Too many prepared fonts."));
+    }
     const batch = [...prepared];
     const target = { ...selection };
     return this.#serialize(async () => {
-      for (const item of batch) this.#staging.bytes(item, signal);
+      for (const item of batch) {
+        this.#staging.bytes(item, signal);
+      }
       const imported = planFontImport(batch, this.list(), target);
       for (const face of imported) {
         const item = batch.find((candidate) => candidate.id === face.id)!;
+        // oxlint-disable-next-line no-await-in-loop -- Vault writes share folder creation and must finish in order before publishing metadata.
         await this.#ensureBinary(face.path, this.#staging.bytes(item, signal), signal);
         this.#assertLive();
       }
-      for (const item of batch) this.#staging.bytes(item, signal);
+      for (const item of batch) {
+        this.#staging.bytes(item, signal);
+      }
       const faces = this.list();
       const current = planFontImport(batch, faces, target);
       const additions = current.filter((face) => !faces.some((item) => item.id === face.id));
-      if (additions.length > 0) await this.#options.metadata.write([...faces, ...additions]);
-      for (const item of batch) this.#staging.release(item);
+      if (additions.length > 0) {
+        await this.#options.metadata.write([...faces, ...additions]);
+      }
+      for (const item of batch) {
+        this.#staging.release(item);
+      }
       return current;
     });
   }
@@ -196,16 +230,21 @@ export class VaultFontLibrary {
   public renameFamily(family: string, displayName: string): Promise<void> {
     return this.#serialize(async () => {
       const name = displayName.trim();
-      if (name.length === 0 || name.length > 128)
+      if (name.length === 0 || name.length > 128) {
         throw new FontImportError("invalid-name", "Invalid font display name.");
-      const faces = this.list();
+      }
+      const faces = this.#copyFaces();
       const matching = faces.filter((face) => face.family === family);
-      if (matching.length === 0)
+      if (matching.length === 0) {
         throw new FontImportError("unavailable-family", "The selected font family is unavailable.");
-      if (matching.every((face) => face.displayName === name)) return;
-      await this.#options.metadata.write(
-        faces.map((face) => (face.family === family ? { ...face, displayName: name } : face)),
-      );
+      }
+      if (matching.every((face) => face.displayName === name)) {
+        return;
+      }
+      for (const face of matching) {
+        face.displayName = name;
+      }
+      await this.#options.metadata.write(faces);
     });
   }
 
@@ -228,18 +267,25 @@ export class VaultFontLibrary {
     scheduler?: WorkScheduler,
   ): Promise<FontResourceV2> {
     this.#assertLive();
-    if (!this.list().some((candidate) => candidate.id === face.id && candidate.path === face.path))
+    if (
+      !this.list().some((candidate) => candidate.id === face.id && candidate.path === face.path)
+    ) {
       throw new RangeError("Font is not in the library.");
-    if (!new RegExp(`^${FOLDER}/[a-f0-9]{64}\\.(ttf|otf|woff|woff2)$`).test(face.path))
+    }
+    if (!new RegExp(`^${FOLDER}/[a-f0-9]{64}\\.(ttf|otf|woff|woff2)$`).test(face.path)) {
       throw new RangeError("Invalid font path.");
+    }
     const file = this.#options.vault.getFileByPath(face.path);
-    if (file === null || file.stat.size > FONT_LIMITS.fileBytes)
+    if (file === null || file.stat.size > FONT_LIMITS.fileBytes) {
       throw new RangeError("Font file unavailable or too large.");
+    }
     const bytes = new Uint8Array(await this.#options.vault.readBinary(file));
     signal?.throwIfAborted();
     const resource = await createFontResource(bytes, face, scheduler ?? this.#scheduler(), signal);
     this.#assertLive();
-    if (resource.id !== face.id) throw new RangeError("Font file content changed.");
+    if (resource.id !== face.id) {
+      throw new RangeError("Font file content changed.");
+    }
     return resource;
   }
 
@@ -259,7 +305,9 @@ export class VaultFontLibrary {
     signal?.throwIfAborted();
     this.#assertLive();
     const { vault } = this.#options;
-    if (vault.getAbstractFileByPath(FOLDER) === null) await vault.createFolder(FOLDER);
+    if (vault.getAbstractFileByPath(FOLDER) === null) {
+      await vault.createFolder(FOLDER);
+    }
     signal?.throwIfAborted();
     this.#assertLive();
     const existing = vault.getFileByPath(path);
@@ -267,8 +315,9 @@ export class VaultFontLibrary {
       await vault.createBinary(path, bytes.buffer);
       return;
     }
-    if (existing.stat.size !== bytes.length)
+    if (existing.stat.size !== bytes.length) {
       throw new RangeError("Font library content collision.");
+    }
     const actual = new Uint8Array(await vault.readBinary(existing));
     const equal = await sameFontBytes(actual, bytes, () => {
       signal?.throwIfAborted();
@@ -277,7 +326,9 @@ export class VaultFontLibrary {
     });
     signal?.throwIfAborted();
     this.#assertLive();
-    if (!equal) throw new RangeError("Font library content collision.");
+    if (!equal) {
+      throw new RangeError("Font library content collision.");
+    }
   }
 
   #serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -290,12 +341,14 @@ export class VaultFontLibrary {
   }
 
   #scheduler(): WorkScheduler {
-    const scheduler = this.#options.scheduler;
+    const { scheduler } = this.#options;
     return typeof scheduler === "function" ? scheduler() : scheduler;
   }
 
   #assertLive(): void {
-    if (this.#disposed) throw new Error("Font library disposed.");
+    if (this.#disposed) {
+      throw new Error("Font library disposed.");
+    }
   }
 }
 

@@ -41,14 +41,18 @@ export function pressureCapsuleSegmentMargin(
   const x = end.x - start.x;
   const y = end.y - start.y;
   const lengthSquared = x * x + y * y;
-  if (lengthSquared === 0) return minimum(data, 0, 1);
+  if (lengthSquared === 0) {
+    return minimum(data, 0, 1);
+  }
   const projection = -(data.x * x + data.y * y) / lengthSquared;
   const velocity = (data.dx * x + data.dy * y) / lengthSquared;
   const times = [0, 1];
   if (velocity !== 0) {
     for (const boundary of [0, 1]) {
       const time = (boundary - projection) / velocity;
-      if (time > 0 && time < 1) times.push(time);
+      if (time > 0 && time < 1) {
+        times.push(time);
+      }
     }
   }
   times.sort((left, right) => left - right);
@@ -57,7 +61,16 @@ export function pressureCapsuleSegmentMargin(
     const from = times[index - 1]!;
     const to = times[index]!;
     const middle = projection + velocity * ((from + to) / 2);
-    const offset = middle <= 0 ? 0 : middle >= 1 ? 1 : projection;
+    let offset;
+    if (middle <= 0) {
+      offset = 0;
+    } else {
+      if (middle >= 1) {
+        offset = 1;
+      } else {
+        offset = projection;
+      }
+    }
     const slope = middle > 0 && middle < 1 ? velocity : 0;
     result = Math.min(
       result,
@@ -83,7 +96,9 @@ function minimum(data: DistanceQuadratic, from: number, to: number): number {
   if (quadratic > 0) {
     const stationary =
       (data.x * data.dx + data.y * data.dy + data.radius * data.radiusDelta) / quadratic;
-    if (stationary > from && stationary < to) result = Math.min(result, value(data, stationary));
+    if (stationary > from && stationary < to) {
+      result = Math.min(result, value(data, stationary));
+    }
   }
   return result;
 }

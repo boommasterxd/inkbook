@@ -1,10 +1,10 @@
 import type { InkElementV1 } from "../../domain/schema/public";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import type { PreviewTransform } from "./reconciliation/scene-visibility-reconciler";
 import { SCENE_PUBLICATION_ROOTS_PER_FRAME } from "./constants";
 import type { SceneContentRenderer } from "./content-renderer";
 import type { ScenePublicationBudget } from "./reconciliation/mount-slice";
-import type { PreviewTransform } from "./reconciliation/scene-visibility-reconciler";
 import type { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 /** Retires obsolete DOM first; otherwise alternates the first remaining frame slice. */
 export class SceneContentScheduler {
@@ -71,12 +71,13 @@ export class SceneContentScheduler {
   }
   private publication(deadline: number): ScenePublicationBudget {
     const admissionId = this.scheduler.admissionId?.();
-    if (this.#publication?.deadline !== deadline || this.#publication.admissionId !== admissionId)
+    if (this.#publication?.deadline !== deadline || this.#publication.admissionId !== admissionId) {
       this.#publication = {
         deadline,
         admissionId,
         budget: { remainingRoots: SCENE_PUBLICATION_ROOTS_PER_FRAME },
       };
+    }
     return this.#publication.budget;
   }
 }

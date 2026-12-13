@@ -2,29 +2,29 @@ import {
   MAX_TEXT_LAYOUT_ITEMS,
   MAX_TEXT_SOURCE_LENGTH,
 } from "../../domain/schema/text-validation-primitives";
-import { canonicalizeGeometryNumber } from "../../domain/schema/canonical";
-import { textContentWidth } from "../../domain/geometry/text-padding";
 import { TEXT_LINE_HEIGHT, textTableFollowingGap } from "../../domain/text/text-layout-style";
-import { blockTextStyle, textLayoutAtoms } from "./text-layout-atoms";
-import { textBlockBaseStyle } from "../../domain/text/text-layout-style";
-import { TextLineBuilder } from "./text-line-builder";
-import { collectTextGlyphStruts } from "./text-layout-strut";
-import { layoutTextTable } from "./text-table-layout";
-import type { TextMarkdownBlock } from "../../domain/text/text-types";
 import type {
   TextLayoutLineV2,
   TextLayoutV2,
   TextMathLayoutV2,
-  TextTableLayoutV2,
   TextStyleV2,
+  TextTableLayoutV2,
 } from "../../domain/schema/public";
 import {
-  admitTextLayout,
   type TextLayoutPorts,
   type TextLayoutRequest,
   type TextLayoutResult,
   type TextLineStrut,
+  admitTextLayout,
 } from "./text-layout-types";
+import { blockTextStyle, textLayoutAtoms } from "./text-layout-atoms";
+import { TextLineBuilder } from "./text-line-builder";
+import type { TextMarkdownBlock } from "../../domain/text/text-types";
+import { canonicalizeGeometryNumber } from "../../domain/schema/canonical";
+import { collectTextGlyphStruts } from "./text-layout-strut";
+import { layoutTextTable } from "./text-table-layout";
+import { textBlockBaseStyle } from "../../domain/text/text-layout-style";
+import { textContentWidth } from "../../domain/geometry/text-padding";
 
 /** Position changes reuse this field-local artifact; only text, fonts, style or width require layout. */
 export async function layoutTextMarkdown(
@@ -33,25 +33,28 @@ export async function layoutTextMarkdown(
 ): Promise<TextLayoutResult> {
   const padding = request.padding ?? 0;
   const width = textContentWidth(request.width, padding);
-  if (request.document.source.length > MAX_TEXT_SOURCE_LENGTH)
+  if (request.document.source.length > MAX_TEXT_SOURCE_LENGTH) {
     throw new Error("Text exceeds the supported source size.");
-  const result: TextLayoutResult = {
-    layout: {
-      version: 1,
-      lines: [],
-      math: [],
-      ...(request.padding === undefined ? {} : { padding }),
-    },
-    height: 0,
+  }
+  const layout: TextLayoutDraft = {
+    version: 1,
+    lines: [],
+    math: [],
+    ...(request.padding === undefined ? {} : { padding }),
   };
   const struts = await collectTextGlyphStruts(request.document, ports);
   const baseFontResourceId = struts.first?.fontResourceId ?? request.baseFontResourceId;
-  if (baseFontResourceId !== undefined) result.layout.baseFontResourceId = baseFontResourceId;
+  if (baseFontResourceId !== undefined) {
+    layout.baseFontResourceId = baseFontResourceId;
+  }
   let top = padding;
   const capacity = { items: 0, pathCharacters: 0 };
   for (const block of request.document.blocks) {
     const handoff = admitTextLayout(ports);
-    if (handoff) await handoff;
+    if (handoff) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+      await handoff;
+    }
     const style = blockTextStyle(
       block,
       textBlockBaseStyle(request.style, block.kind === "heading"),
@@ -60,19 +63,22 @@ export async function layoutTextMarkdown(
       style,
       ...(baseFontResourceId === undefined ? {} : { fontResourceId: baseFontResourceId }),
     };
+    // oxlint-disable-next-line no-await-in-loop -- The next block starts at this block's measured bottom.
     const content = await layoutBlock(
       block,
       { width, top, style, strut },
       ports,
       request.document.source,
     );
-    appendPreparedBlock(result.layout, content, padding, capacity);
+    appendPreparedBlock(layout, content, padding, capacity);
     top = nextBlockTop(content, request.style.fontSize, block.end < request.document.source.length);
   }
   const handoff = admitTextLayout(ports);
-  if (handoff) await handoff;
+  if (handoff) {
+    await handoff;
+  }
   return {
-    layout: result.layout,
+    layout,
     height: canonicalizeGeometryNumber(
       (top > padding ? top - padding : request.style.fontSize * TEXT_LINE_HEIGHT) + padding * 2,
     ),
@@ -87,8 +93,14 @@ interface PreparedTextBlock {
   readonly strutFontResourceId?: string;
 }
 
+interface TextLayoutDraft extends TextLayoutV2 {
+  lines: TextLayoutLineV2[];
+  math: TextMathLayoutV2[];
+  tables?: TextTableLayoutV2[];
+}
+
 function appendPreparedBlock(
-  layout: TextLayoutV2,
+  layout: TextLayoutDraft,
   content: PreparedTextBlock,
   padding: number,
   capacity: { items: number; pathCharacters: number },
@@ -98,8 +110,9 @@ function appendPreparedBlock(
     (layout.tables ??= []).push(content.table);
     capacity.items += content.table.rowHeights.length + content.table.columns + 1;
   }
-  if (layout.baseFontResourceId === undefined && content.strutFontResourceId !== undefined)
+  if (layout.baseFontResourceId === undefined && content.strutFontResourceId !== undefined) {
     layout.baseFontResourceId = content.strutFontResourceId;
+  }
   for (const line of content.lines) {
     capacity.items += line.runs.length + 1;
     line.x = canonicalizeGeometryNumber(line.x + padding);
@@ -107,12 +120,15 @@ function appendPreparedBlock(
   for (const math of content.math) {
     math.x = canonicalizeGeometryNumber(math.x + padding);
     capacity.items += math.paths.length + 1;
-    for (const path of math.paths) capacity.pathCharacters += path.d.length;
+    for (const path of math.paths) {
+      capacity.pathCharacters += path.d.length;
+    }
   }
-  if (capacity.items > MAX_TEXT_LAYOUT_ITEMS || capacity.pathCharacters > 2_000_000)
+  if (capacity.items > MAX_TEXT_LAYOUT_ITEMS || capacity.pathCharacters > 2_000_000) {
     throw new Error("Text layout exceeds the supported geometry size.");
+  }
   layout.lines.push(...content.lines);
-  layout.math!.push(...content.math);
+  layout.math.push(...content.math);
 }
 
 function nextBlockTop(content: PreparedTextBlock, fontSize: number, hasFollowing: boolean): number {
@@ -145,9 +161,12 @@ async function layoutBlock(
   );
   for await (const atom of textLayoutAtoms(block, ports, request.width, source)) {
     const pending = builder.append(atom);
-    if (pending) await pending;
-    if (builder.lines.length > MAX_TEXT_LAYOUT_ITEMS)
+    if (pending) {
+      await pending;
+    }
+    if (builder.lines.length > MAX_TEXT_LAYOUT_ITEMS) {
       throw new Error("Text layout exceeds the supported item count.");
+    }
   }
   return {
     lines: builder.lines,

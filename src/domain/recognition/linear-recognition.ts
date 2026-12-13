@@ -10,13 +10,19 @@ import type { RecognizedLinear } from "./recognition-types";
 import { hasSmoothArcProfile } from "./smooth-arc-profile";
 
 export function recognizeLinear(points: readonly PointV1[], zoom = 1): RecognizedLinear | null {
-  if (points.length < 3) return null;
+  if (points.length < 3) {
+    return null;
+  }
   const start = points[0]!;
   const end = points[points.length - 1]!;
   const chord = pointDistance(start, end);
-  if (chord * zoom < 12) return null;
+  if (chord * zoom < 12) {
+    return null;
+  }
   const length = pathLength(points);
-  if (length > chord * 2.5) return null;
+  if (length > chord * 2.5) {
+    return null;
+  }
   const times = pathTimes(points, length);
   const weights = times.map(
     (_, index) => times[Math.min(times.length - 1, index + 1)]! - times[Math.max(0, index - 1)]!,
@@ -31,20 +37,30 @@ export function recognizeLinear(points: readonly PointV1[], zoom = 1): Recognize
     lineError.max < Math.max(2 / zoom, chord * 0.06) &&
     lineError.rms < Math.max(1 / zoom, chord * 0.04)
   ) {
-    if (hasShallowPathDetail(points, times, chord, zoom, !withinJitter)) return null;
+    if (hasShallowPathDetail(points, times, chord, zoom, !withinJitter)) {
+      return null;
+    }
     return linearResult(start, end, null);
   }
-  if (hasSharpCorner(points, chord)) return null;
+  if (hasSharpCorner(points, chord)) {
+    return null;
+  }
   const fitTimes = [...times];
   const control = fitControl(points, fitTimes, weights);
-  if (control === null) return null;
+  if (control === null) {
+    return null;
+  }
   const controlDistance = pointSegmentDistance(control, start, end);
-  if (controlDistance > chord * 2) return null;
+  if (controlDistance > chord * 2) {
+    return null;
+  }
   const curveError = curveErrors(points, control, times, fitTimes, weights, {
     zoom,
     allowHoldJitter: withinJitter,
   });
-  if (curveError === null) return null;
+  if (curveError === null) {
+    return null;
+  }
   const exactFit =
     curveError.rms <= Math.max(0.8 / zoom, chord * 0.015) &&
     curveError.max <= Math.max(2 / zoom, chord * 0.04);
@@ -54,7 +70,9 @@ export function recognizeLinear(points: readonly PointV1[], zoom = 1): Recognize
     (curveError.rms <= Math.min(length * 0.035, chord * 0.065) &&
       curveError.max <= Math.min(length * 0.065, chord * 0.12) &&
       hasSmoothArcProfile(points, times));
-  if (!accepted) return null;
+  if (!accepted) {
+    return null;
+  }
   return linearResult(start, end, controlDistance <= 2 / zoom ? null : control);
 }
 
@@ -77,20 +95,33 @@ function hasShallowPathDetail(
   let after = 1;
   for (let index = 1; index < points.length - 1; index += 1) {
     const point = points[index]!;
-    if (isEndpointJitter(point, times[index]!, start, end, endpointJitter)) continue;
+    if (isEndpointJitter(point, times[index]!, start, end, endpointJitter)) {
+      continue;
+    }
     const progress = (point.x - start.x) * dx + (point.y - start.y) * dy;
-    if (furthest - progress > tolerance) return true;
+    if (furthest - progress > tolerance) {
+      return true;
+    }
     furthest = Math.max(furthest, progress);
-    if (!checkCorners) continue;
+    if (!checkCorners) {
+      continue;
+    }
     // Arclength support keeps a retained corner visible despite dense adjacent samples.
-    while (before < index - 1 && times[before + 1]! < times[index]! - 0.04) before += 1;
-    while (after < points.length - 1 && times[after]! < times[index]! + 0.04) after += 1;
+    while (before < index - 1 && times[before + 1]! < times[index]! - 0.04) {
+      before += 1;
+    }
+    while (after < points.length - 1 && times[after]! < times[index]! + 0.04) {
+      after += 1;
+    }
     const a = points[before]!;
     const c = points[after]!;
     const lengths = pointDistance(a, point) * pointDistance(point, c);
-    if (lengths === 0) continue;
-    if (((point.x - a.x) * (c.x - point.x) + (point.y - a.y) * (c.y - point.y)) / lengths < 0.5)
+    if (lengths === 0) {
+      continue;
+    }
+    if (((point.x - a.x) * (c.x - point.x) + (point.y - a.y) * (c.y - point.y)) / lengths < 0.5) {
       return true;
+    }
   }
   return furthest - chord > tolerance;
 }
@@ -141,8 +172,9 @@ function curveErrors(
         } else if (
           (projected.x - furthest.x) ** 2 + (projected.y - furthest.y) ** 2 >
           tolerance ** 2
-        )
+        ) {
           backtracking = true;
+        }
       }
       return pointDistance(point, projected);
     },
@@ -170,7 +202,9 @@ function fitControl(
       y += weights[index]! * weight * (points[index]!.y - (1 - t) ** 2 * start.y - t ** 2 * end.y);
       divisor += weights[index]! * weight ** 2;
     }
-    if (divisor < 1e-8) return null;
+    if (divisor < 1e-8) {
+      return null;
+    }
     control = { x: x / divisor, y: y / divisor };
     for (let index = 1; index < points.length - 1; index += 1) {
       times[index] = nearestCurveTime(points[index]!, start, control, end, times[index]!);
@@ -202,7 +236,9 @@ function refineControl(
       const dx = (1 - t) * (control.x - start.x) + t * (end.x - control.x);
       const dy = (1 - t) * (control.y - start.y) + t * (end.y - control.y);
       const length = Math.hypot(dx, dy);
-      if (length < 1e-8) continue;
+      if (length < 1e-8) {
+        continue;
+      }
       const nx = -dy / length;
       const ny = dx / length;
       const weight = 2 * (1 - t) * t;
@@ -214,7 +250,9 @@ function refineControl(
       ey += weights[index]! * weight * ny * error;
     }
     const determinant = xx * yy - xy ** 2;
-    if (determinant < 1e-9) break;
+    if (determinant < 1e-9) {
+      break;
+    }
     control = {
       x: control.x - (ex * yy - ey * xy) / determinant,
       y: control.y - (ey * xx - ex * xy) / determinant,
@@ -238,7 +276,9 @@ function nearestCurveTime(
     const dx = 2 * ((1 - t) * (control.x - start.x) + t * (end.x - control.x));
     const dy = 2 * ((1 - t) * (control.y - start.y) + t * (end.y - control.y));
     const denominator = dx ** 2 + dy ** 2 + (p.x - point.x) * ddx + (p.y - point.y) * ddy;
-    if (Math.abs(denominator) < 1e-8) break;
+    if (Math.abs(denominator) < 1e-8) {
+      break;
+    }
     t = Math.max(0, Math.min(1, t - ((p.x - point.x) * dx + (p.y - point.y) * dy) / denominator));
   }
   return t;
@@ -250,8 +290,12 @@ function hasSharpCorner(points: readonly PointV1[], chord: number): boolean {
     const b = points[index]!;
     const c = points[index + 1]!;
     const lengths = pointDistance(a, b) * pointDistance(b, c);
-    if (lengths < chord ** 2 * 0.000025) continue;
-    if (((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / lengths < 0.5) return true;
+    if (lengths < chord ** 2 * 0.000025) {
+      continue;
+    }
+    if (((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / lengths < 0.5) {
+      return true;
+    }
   }
   return false;
 }
@@ -278,8 +322,9 @@ function errors(
 
 function pathTimes(points: readonly PointV1[], length: number): number[] {
   const times = [0];
-  for (let index = 1; index < points.length; index += 1)
+  for (let index = 1; index < points.length; index += 1) {
     times.push(times[index - 1]! + pointDistance(points[index - 1]!, points[index]!) / length);
+  }
   return times;
 }
 
@@ -298,7 +343,8 @@ function linearResult(start: PointV1, end: PointV1, bend: PointV1 | null): Recog
 
 export function pathLength(points: readonly PointV1[]): number {
   let length = 0;
-  for (let index = 1; index < points.length; index += 1)
+  for (let index = 1; index < points.length; index += 1) {
     length += pointDistance(points[index - 1]!, points[index]!);
+  }
   return length;
 }

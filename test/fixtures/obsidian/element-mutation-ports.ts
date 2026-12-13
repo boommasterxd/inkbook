@@ -1,5 +1,5 @@
-import type { ElementStore } from "../../../src/domain/store/public";
 import type { EditableDocumentModel } from "../../../src/obsidian/embeds/document-session/vault-document-session";
+import type { ElementStore } from "../../../src/domain/store/public";
 import type { TransformSliceScheduler } from "../../../src/editor/selection/transform/transforms";
 
 export function elementMutationPorts(
@@ -33,7 +33,9 @@ export function elementMutationPorts(
       }),
     commitPreparedElementMutation: (token) => {
       const result = store.commitPreparedElementMutation(token);
-      if (result.status === "committed") committed();
+      if (result.status === "committed") {
+        committed();
+      }
       return result.transition;
     },
     prepareElementMutation: (mutation, cancellation) => {

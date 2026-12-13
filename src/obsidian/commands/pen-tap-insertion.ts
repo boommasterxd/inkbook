@@ -50,9 +50,12 @@ export class PenTapInsertionController {
   begin(sample: PenTapPointerSample, target: PenTapTarget): boolean {
     this.#pending = undefined;
     this.#completed = undefined;
-    if (!this.#isEnabled() || target.insideInkWidget || !isRegularPenTip(sample)) return false;
-    if (!this.#insertion.canInsertAtLine(target.editor, target.sourcePath, target.line))
+    if (!this.#isEnabled() || target.insideInkWidget || !isRegularPenTip(sample)) {
       return false;
+    }
+    if (!this.#insertion.canInsertAtLine(target.editor, target.sourcePath, target.line)) {
+      return false;
+    }
     this.#pending = { sample, target };
     return true;
   }
@@ -69,7 +72,9 @@ export class PenTapInsertionController {
   consumeClick(sample: PenTapPointerSample): boolean {
     const completed = this.#completed;
     this.#completed = undefined;
-    if (completed === undefined) return false;
+    if (completed === undefined) {
+      return false;
+    }
     const elapsed = sample.timeStamp - completed.timeStamp;
     return (
       sample.pointerType === "pen" &&
@@ -83,7 +88,9 @@ export class PenTapInsertionController {
   complete(sample: PenTapPointerSample): boolean {
     const pending = this.#pending;
     this.#pending = undefined;
-    if (pending === undefined || pending.sample.pointerId !== sample.pointerId) return false;
+    if (pending === undefined || pending.sample.pointerId !== sample.pointerId) {
+      return false;
+    }
     if (
       !this.#isEnabled() ||
       sample.pointerType !== "pen" ||
@@ -97,13 +104,21 @@ export class PenTapInsertionController {
       sample.clientX - pending.sample.clientX,
       sample.clientY - pending.sample.clientY,
     );
-    if (duration < 0 || duration > 500 || movement > 10) return false;
+    if (duration < 0 || duration > 500 || movement > 10) {
+      return false;
+    }
     const { editor, sourcePath, line, context } = pending.target;
-    if (context.file?.path !== sourcePath) return false;
-    if (!this.#insertion.canInsertAtLine(editor, sourcePath, line)) return false;
+    if (context.file?.path !== sourcePath) {
+      return false;
+    }
+    if (!this.#insertion.canInsertAtLine(editor, sourcePath, line)) {
+      return false;
+    }
     editor.setCursor({ line, ch: 0 });
     const inserted = this.#command.editorCheckCallback(false, editor, context);
-    if (inserted) this.#completed = sample;
+    if (inserted) {
+      this.#completed = sample;
+    }
     return inserted;
   }
 }

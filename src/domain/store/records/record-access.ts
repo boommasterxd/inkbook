@@ -5,6 +5,8 @@ export function requireElementRecord(
   id: string,
 ): ElementRecord {
   const record = records.get(id);
-  if (record === undefined) throw new RangeError(`Unknown element ID: ${id}`);
+  if (record === undefined) {
+    throw new RangeError(`Unknown element ID: ${id}`);
+  }
   return record;
 }

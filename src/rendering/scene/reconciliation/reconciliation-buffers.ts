@@ -1,11 +1,13 @@
-import type { MountedSceneElement } from "../content/mounted-element";
-import type { MutableSceneInstrumentation } from "../types";
-import type { PendingMutationRun } from "./visibility-publication";
 import type {
   PendingReconciliation,
   ReconciliationCursor,
   SceneVisibilityReconcilerOptions,
 } from "./reconciliation-state";
+import type { MountedSceneElement } from "../content/mounted-element";
+import type { MutableSceneInstrumentation } from "../types";
+import type { PendingMutationRun } from "./visibility-publication";
+import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import type { VisibilityResult } from "../visibility/visibility-types";
 import { growVisibilityCapacity } from "../visibility/visibility-markers";
 
 export function reconciliationMemoryUsage(
@@ -18,7 +20,9 @@ export function reconciliationMemoryUsage(
 ): number {
   const retainedBytes =
     retained.preparationBytes + (retained.publishedEntrants + retained.deferredExits) * 8;
-  if (pending === undefined) return retainedBytes;
+  if (pending === undefined) {
+    return retainedBytes;
+  }
   return (
     retainedBytes +
     (pending.delta?.priority?.memoryUsage() ?? 0) +
@@ -31,8 +35,10 @@ export function reconciliationMemoryUsage(
 }
 
 export function finishReconciliationRun(pending: PendingReconciliation): void {
-  const run = pending.cursor.run;
-  if (run === undefined) return;
+  const { run } = pending.cursor;
+  if (run === undefined) {
+    return;
+  }
   pending.cursor.successor = run.entries[run.count - 1] ?? pending.cursor.successor;
   pending.runCount += 1;
   pending.cursor.run = undefined;
@@ -51,7 +57,9 @@ export function prepareReconciliationRun(
   cursor: Pick<ReconciliationCursor, "band" | "successor">,
   instrumentation: MutableSceneInstrumentation,
 ): PendingMutationRun {
-  if (pending === undefined) throw new Error("Cannot stage a visibility run without pending work.");
+  if (pending === undefined) {
+    throw new Error("Cannot stage a visibility run without pending work.");
+  }
   let run = pending.runs[pending.runCount];
   if (run === undefined) {
     run = {
@@ -81,8 +89,9 @@ export function markPartialReconciliationExit(
 ): void {
   const id = pending?.exitIds[pending.exitIndex];
   const partial = id === undefined ? undefined : options.mounted.get(id);
-  if (partial !== undefined && partial.detachedPathCount > 0)
+  if (partial !== undefined && partial.detachedPathCount > 0) {
     options.orderDirty[partial.band].add(partial.id);
+  }
 }
 
 export function resetReconciliationBuffers(state: {
@@ -96,14 +105,60 @@ export function resetReconciliationBuffers(state: {
   readonly exitCursor?: Pick<PendingReconciliation, "exitIndex"> | undefined;
 }): void {
   const consumedExits = state.exitCursor?.exitIndex ?? 0;
-  if (!state.preservePending) state.entrants.clear();
-  if (!state.preserveExits) state.exitIds.length = 0;
-  else if (consumedExits > 0) state.exitIds.splice(0, consumedExits);
-  if (!state.preservePending) state.publishedEntrantIds.length = 0;
+  if (!state.preservePending) {
+    state.entrants.clear();
+  }
+  if (!state.preserveExits) {
+    state.exitIds.length = 0;
+  } else if (consumedExits > 0) {
+    state.exitIds.splice(0, consumedExits);
+  }
+  if (!state.preservePending) {
+    state.publishedEntrantIds.length = 0;
+  }
   state.newlyMountedIds.length = 0;
   for (const run of state.runs) {
-    for (let index = 0; index < run.count; index += 1) run.entries[index] = undefined;
+    for (let index = 0; index < run.count; index += 1) {
+      run.entries[index] = undefined;
+    }
     run.count = 0;
     run.successor = undefined;
   }
+}
+
+export function observeRetainedOrder(
+  pending: PendingReconciliation,
+  entry: MountedSceneElement,
+): void {
+  if (!pending.retainedOrderPreserved || pending.order.observe(entry, pending.cursor.band)) {
+    return;
+  }
+  if (pending.progressive) {
+    finishReconciliationRun(pending);
+  }
+  pending.retainedOrderPreserved = false;
+}
+
+export function addReconciliationMutation(
+  pending: PendingReconciliation,
+  entry: MountedSceneElement,
+  entrant: boolean,
+  instrumentation: MutableSceneInstrumentation,
+): void {
+  const { cursor } = pending;
+  cursor.run ??= prepareReconciliationRun(pending, cursor, instrumentation);
+  const { run } = cursor;
+  run.capacity = recordReconciliationGrowth(run.capacity, run.count + 1, instrumentation);
+  run.entries[run.count] = entry;
+  run.entrants[run.count] = entrant;
+  run.count += 1;
+}
+
+export function createReconciliationCursor(visibility: VisibilityResult): ReconciliationCursor {
+  return {
+    band: RENDER_BANDS[0],
+    index: visibility[RENDER_BANDS[0]].count - 1,
+    run: undefined,
+    successor: undefined,
+  };
 }

@@ -1,5 +1,5 @@
-import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
 import type { MountSlice, MountYieldReason } from "./mount-slice";
+import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
 import type { MountedSceneElement } from "../content/mounted-element";
 import type { MutableSceneInstrumentation } from "../types";
 import type { VisibilityResult } from "../visibility/visibility-state";
@@ -58,15 +58,21 @@ export class VisibleMountOrder {
       const visible = this.visibility[band];
       while (order.index < visible.count) {
         const reason = slice.blockingReason();
-        if (reason !== undefined) return reason;
+        if (reason !== undefined) {
+          return reason;
+        }
         const index = order.index++;
         const id = visible.ids[index];
         this.instrumentation.visibilityReconcileVisits += 1;
         slice.record();
-        if (id === undefined) continue;
+        if (id === undefined) {
+          continue;
+        }
         order.positions.set(id, index);
         const entry = this.mounted.get(id);
-        if (entry === undefined) continue;
+        if (entry === undefined) {
+          continue;
+        }
         const previous = this.#previous[band];
         this.#requiresOrderReview ||=
           entry.band !== band ||
@@ -74,7 +80,9 @@ export class VisibleMountOrder {
           entry.committedOrderEpoch !== this.epoch ||
           (previous !== undefined && previous.committedRank >= entry.committedRank);
         this.#previous[band] = entry;
-        if (entry.detachedPathCount === 0) this.addPosition(order, index);
+        if (entry.detachedPathCount === 0) {
+          this.addPosition(order, index);
+        }
       }
     }
     return undefined;
@@ -82,16 +90,22 @@ export class VisibleMountOrder {
 
   public add(id: string): void {
     const entry = this.mounted.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     const order = this.#bands[entry.band];
     const index = order.positions.get(id);
-    if (index !== undefined) this.addPosition(order, index);
+    if (index !== undefined) {
+      this.addPosition(order, index);
+    }
   }
 
   public successor(id: string, band: RenderBand): MountedSceneElement | undefined {
     const order = this.#bands[band];
     const position = order.positions.get(id);
-    if (position === undefined) return undefined;
+    if (position === undefined) {
+      return undefined;
+    }
     return this.successorAfter(position, band);
   }
 
@@ -103,20 +117,25 @@ export class VisibleMountOrder {
     const order = this.#bands[band];
     const before = this.prefix(order.tree, position + 1);
     const total = this.prefix(order.tree, order.tree.length - 1);
-    if (before >= total) return undefined;
+    if (before >= total) {
+      return undefined;
+    }
     const index = this.positionFor(order.tree, before + 1);
     const successor = this.visibility[band].ids[index];
     return successor === undefined ? undefined : this.mounted.get(successor);
   }
 
   private addPosition(order: BandOrder, position: number): void {
-    for (let index = position + 1; index < order.tree.length; index += index & -index)
+    for (let index = position + 1; index < order.tree.length; index += index & -index) {
       order.tree[index] = order.tree[index]! + 1;
+    }
   }
 
   private prefix(tree: Uint32Array, end: number): number {
     let count = 0;
-    for (let index = end; index > 0; index -= index & -index) count += tree[index]!;
+    for (let index = end; index > 0; index -= index & -index) {
+      count += tree[index]!;
+    }
     return count;
   }
 

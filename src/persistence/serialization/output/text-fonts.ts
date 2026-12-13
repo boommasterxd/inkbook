@@ -4,11 +4,11 @@ import {
   validateFontDescriptor,
   validateFontResourceSteps,
 } from "../../fonts/font-resources";
-import { usedFontResourcesSteps } from "../../fonts/used-font-resources";
+import type { DocumentCodecResult } from "../types";
 import { assertFontResourcesSteps } from "../../../domain/schema/font-resource-validation";
 import { codecFailure } from "../codec-failure";
-import type { DocumentCodecResult } from "../types";
 import { fontResourceCssFamily } from "../../../domain/text/font-family";
+import { usedFontResourcesSteps } from "../../fonts/used-font-resources";
 
 export function usedFontResources(
   elements: readonly InkElementV1[],
@@ -16,14 +16,18 @@ export function usedFontResources(
 ): FontResourceV2[] {
   const steps = usedFontResourcesSteps(elements, resources);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
 export function snapshotTextResources(snapshot: InkSnapshotV1): {
   fontResources?: FontResourceV2[];
 } {
-  if (snapshot.version === 1) return {};
+  if (snapshot.version === 1) {
+    return {};
+  }
   const resources = usedFontResources(snapshot.elements, snapshot.fontResources ?? []);
   return resources.length === 0 ? {} : { fontResources: resources.map(canonicalFontResource) };
 }
@@ -66,8 +70,9 @@ export function* fontStylesheetFragments(
       ? fontCssFamily(resource.family)
       : fontResourceCssFamily(resource.id);
     yield `@font-face{font-family:"${family}";font-style:${resource.style};font-weight:${weight};src:url("data:${resource.mimeType};base64,`;
-    for (let start = 0; start < resource.data.length; start += 64 * 1024)
+    for (let start = 0; start < resource.data.length; start += 64 * 1024) {
       yield resource.data.slice(start, start + 64 * 1024);
+    }
     yield `") format("${formats[resource.mimeType]}")}`;
   }
 }
@@ -79,7 +84,9 @@ export function* matchesFontStylesheetSteps(
 ): Generator<void, boolean> {
   let offset = 0;
   for (const fragment of fontStylesheetFragments(resources, legacyFamilyAliases)) {
-    if (!input.startsWith(fragment, offset)) return false;
+    if (!input.startsWith(fragment, offset)) {
+      return false;
+    }
     offset += fragment.length;
     yield;
   }
@@ -93,7 +100,9 @@ export function fontStylesheetMarkup(resources: readonly FontResourceV2[]): stri
 export function* fontStylesheetMarkupFragments(
   resources: readonly FontResourceV2[],
 ): Iterable<string> {
-  if (resources.length === 0) return;
+  if (resources.length === 0) {
+    return;
+  }
   yield '<style id="inkbook-fonts">';
   yield* fontStylesheetFragments(resources);
   yield "</style>";
@@ -121,7 +130,9 @@ export function* prepareDeltaFontResourcesSteps(
   proposed: readonly FontResourceV2[] | undefined,
   signal?: AbortSignal,
 ): Generator<void, DocumentCodecResult<FontResourceV2[]>> {
-  if (proposed === undefined) return { ok: true, value: current };
+  if (proposed === undefined) {
+    return { ok: true, value: current };
+  }
   try {
     yield* assertFontResourcesSteps(proposed, "$.fontResources");
     for (const resource of proposed) {
@@ -131,8 +142,11 @@ export function* prepareDeltaFontResourcesSteps(
           previous.data === resource.data &&
           previous.mimeType === resource.mimeType,
       );
-      if (known) validateFontDescriptor(resource);
-      else yield* validateFontResourceSteps(resource, signal);
+      if (known) {
+        validateFontDescriptor(resource);
+      } else {
+        yield* validateFontResourceSteps(resource, signal);
+      }
     }
     return { ok: true, value: proposed.map(canonicalFontResource) };
   } catch {

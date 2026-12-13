@@ -1,15 +1,14 @@
-import { type Editor } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
-
 import {
-  EmptyLineInsertionController,
   type CompletedEmptyLineInsertion,
+  EmptyLineInsertionController,
   type EmptyLineInsertionNotifications,
 } from "../../../../src/obsidian/commands";
-import { guardedRead } from "../../../fixtures/obsidian/embed-paste";
-import { ownedFileRead } from "../../../fixtures/obsidian/owned-file";
+import { describe, expect, it, vi } from "vitest";
 
 import { FakeEditor } from "./insertion-command-fixture";
+import { guardedRead } from "../../../fixtures/obsidian/embed-paste";
+
+import { ownedFileRead } from "../../../fixtures/obsidian/owned-file";
 
 function createHarness(editor: FakeEditor) {
   const insertions: CompletedEmptyLineInsertion[] = [];
@@ -40,7 +39,7 @@ function createHarness(editor: FakeEditor) {
   return {
     controller,
     create,
-    editor: editor as unknown as Editor,
+    editor,
     failed,
     fakeEditor: editor,
     insertions,
@@ -61,7 +60,9 @@ function createFailedInsertionHarness(options: FailedInsertionHarnessOptions) {
   const failed = vi.fn();
   const inserted = vi.fn();
   const trash = vi.fn(async (_path: string) => {
-    if (options.trashError !== undefined) throw options.trashError;
+    if (options.trashError !== undefined) {
+      throw options.trashError;
+    }
   });
   const controller = new EmptyLineInsertionController({
     documents: { prepare: options.prepare, verifyCreated: options.verifyCreated },
@@ -75,7 +76,7 @@ function createFailedInsertionHarness(options: FailedInsertionHarnessOptions) {
   });
   return {
     controller,
-    editor: fakeEditor as unknown as Editor,
+    editor: fakeEditor,
     failed,
     fakeEditor,
     inserted,

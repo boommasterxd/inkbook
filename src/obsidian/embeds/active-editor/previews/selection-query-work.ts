@@ -31,7 +31,9 @@ export class SelectionQueryWork {
   }
 
   public start(): boolean {
-    if (this.#started || this.#finished) return this.#changed;
+    if (this.#started || this.#finished) {
+      return this.#changed;
+    }
     this.#started = true;
     if (this.#options.selectionSignal?.aborted === true) {
       this.cancel();
@@ -44,9 +46,13 @@ export class SelectionQueryWork {
   }
 
   public readonly cancel = (): void => {
-    if (this.#finished) return;
+    if (this.#finished) {
+      return;
+    }
     this.#finished = true;
-    if (this.#frame !== undefined) this.#options.workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#options.workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
@@ -65,28 +71,44 @@ export class SelectionQueryWork {
 
   #runSlice(admitted: boolean): void {
     this.#frame = undefined;
-    if (this.#finished) return;
-    if (this.#selectionChanged()) return this.cancel();
+    if (this.#finished) {
+      return;
+    }
+    if (this.#selectionChanged()) {
+      return this.cancel();
+    }
     const scheduler = this.#options.workScheduler;
-    if (!admitted && scheduler.shouldYield()) return this.#scheduleFrame();
+    if (!admitted && scheduler.shouldYield()) {
+      return this.#scheduleFrame();
+    }
     let remaining = WORK_UNITS_PER_SELECTION_CHECK;
     while (true) {
       const result = this.#steps.next();
-      if (this.#finished) return;
+      if (this.#finished) {
+        return;
+      }
       if (result.done) {
         this.cancel();
-        if (this.#selectionChanged()) return;
+        if (this.#selectionChanged()) {
+          return;
+        }
         this.#changed = !sameMembers(result.value, this.#selection);
-        if (this.#changed) this.#options.setSelection(result.value);
+        if (this.#changed) {
+          this.#options.setSelection(result.value);
+        }
         return;
       }
       // Keep large predicates within the existing batch charge and maximum 63-unit overrun.
       remaining -= Math.min(result.value ?? GEOMETRY_BATCH_WORK_UNITS, GEOMETRY_BATCH_WORK_UNITS);
       if (remaining <= 0) {
-        if (this.#selectionChanged()) return this.cancel();
+        if (this.#selectionChanged()) {
+          return this.cancel();
+        }
         remaining = WORK_UNITS_PER_SELECTION_CHECK;
       }
-      if (scheduler.shouldYield()) return this.#scheduleFrame();
+      if (scheduler.shouldYield()) {
+        return this.#scheduleFrame();
+      }
     }
   }
 

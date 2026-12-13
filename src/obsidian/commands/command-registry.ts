@@ -1,12 +1,12 @@
-import { Localization, type Translator } from "../../domain/localization";
-import type { Command, Menu, Editor, MarkdownFileInfo, MarkdownView } from "obsidian";
-
-import type { InkbookCommandAction } from "./command-ports";
+import type { Command, Editor, MarkdownFileInfo, MarkdownView, Menu } from "obsidian";
 import type {
   CommandRegistrationPort,
   ContextualCommandRuntimePort,
   EditorInsertionCommandPort,
 } from "./command-ports";
+
+import { Localization, type Translator } from "../../domain/localization";
+import type { InkbookCommandAction } from "./command-ports";
 
 interface ContextualCommandDefinition {
   readonly action: InkbookCommandAction;
@@ -37,8 +37,12 @@ function contextualCommand(
     name: t(definition.name),
     icon: definition.icon,
     checkCallback: (checking) => {
-      if (!runtime.isAvailable(definition.action)) return false;
-      if (!checking) runtime.execute(definition.action);
+      if (!runtime.isAvailable(definition.action)) {
+        return false;
+      }
+      if (!checking) {
+        runtime.execute(definition.action);
+      }
       return true;
     },
   };
@@ -62,7 +66,9 @@ function insertionCommand(
     icon: "signature",
     editorCheckCallback: (checking, editor, context) => {
       const sourcePath = context.file?.path;
-      if (sourcePath === undefined) return false;
+      if (sourcePath === undefined) {
+        return false;
+      }
       return checking
         ? insertion.canInsert(editor, sourcePath)
         : insertion.request(editor, sourcePath);
@@ -88,7 +94,9 @@ export function registerInkbookCommands(
     registerLocalizedCommand(host, command, () => localization.t("host.command.insert")),
   );
   const unsubscribe = localization.subscribe(() => {
-    for (const update of registrations) update();
+    for (const update of registrations) {
+      update();
+    }
   });
   host.register?.(unsubscribe);
   return command;
@@ -101,7 +109,9 @@ export function addInsertionContextMenuItem(
   context: MarkdownView | MarkdownFileInfo,
   targetLine?: number,
 ): void {
-  if (targetLine === undefined && !command.editorCheckCallback(true, editor, context)) return;
+  if (targetLine === undefined && !command.editorCheckCallback(true, editor, context)) {
+    return;
+  }
   const line = targetLine ?? editor.getCursor().line;
   const sourcePath = context.file?.path;
   menu.addItem((item) => {
@@ -109,7 +119,9 @@ export function addInsertionContextMenuItem(
       .setTitle(command.name)
       .setIcon(command.icon ?? "signature")
       .onClick(() => {
-        if (context.file?.path !== sourcePath) return;
+        if (context.file?.path !== sourcePath) {
+          return;
+        }
         editor.setCursor({ line, ch: 0 });
         command.editorCheckCallback(false, editor, context);
       });

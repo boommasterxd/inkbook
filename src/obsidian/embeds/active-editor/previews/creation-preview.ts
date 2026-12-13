@@ -1,32 +1,32 @@
-import type {
-  EndpointConnectionV1,
-  InkElementV1,
-  PointV1,
-  StrokeStyleV1,
-} from "../../../../domain/schema/public";
-import type { ToolDefaultsV1 } from "../../../../domain/settings/types";
-import type { GesturePreview, GesturePreviewStart } from "../../../../editor/gestures/public";
-import { resolvePointAngleSnap } from "../../../../editor/selection/public";
-import { type SnapCandidate } from "../../../../editor/snapping/snap-candidate";
-import { LiveStrokeBuilder, type LiveStrokeCommit } from "../../../../editor/tools/live-stroke";
-import { createDragElement, createFreehandElement } from "../../../../editor/tools/public";
-import type { LivePathState } from "../../../../rendering/scene/index";
-
 import type { CoalescedCreationSample, CoalescedFrameSampleMode } from "../input/coalesced-input";
-import type { ActiveEditorHistory, RefinableElementCreate } from "../history";
-import type { EditableDocumentModel } from "../../document-session/document-model-port";
-import type { ElementRecord } from "../../../../domain/store/types";
-import { selectionSnapGuidePath, snapMarkerPath } from "./snap-marker-path";
-import { CreationSnapping, type CreationSnapPorts } from "./creation-snapping";
 import {
   type CreationHoldRecognition,
   connectRecognizedElement,
   createCreationHold,
   creationHoldSnapEndpoints,
 } from "./creation-hold-recognition";
-import { creationLivePath } from "./creation-path";
-import { inputPressure, strokeStyle } from "./creation-stroke-input";
 import type { CreationPreviewOptions, CreationPreviewRenderer } from "./creation-preview-types";
+import { type CreationSnapPorts, CreationSnapping } from "./creation-snapping";
+import type { GesturePreview, GesturePreviewStart } from "../../../../editor/gestures/public";
+import type { InkElementV1, PointV1, StrokeStyleV1 } from "../../../../domain/schema/public";
+import { LiveStrokeBuilder, type LiveStrokeCommit } from "../../../../editor/tools/live-stroke";
+import {
+  commitPendingCreationSnap,
+  isFreehand,
+  resolveCreationAngleSnap,
+  snapConnection,
+  supportsAngleSnapping,
+  supportsConnections,
+} from "./creation-snap-refinement";
+import { createDragElement, createFreehandElement } from "../../../../editor/tools/public";
+import { inputPressure, strokeStyle } from "./creation-stroke-input";
+import { selectionSnapGuidePath, snapMarkerPath } from "./snap-marker-path";
+import type { ActiveEditorHistory } from "../history";
+import type { EditableDocumentModel } from "../../document-session/document-model-port";
+import type { LivePathState } from "../../../../rendering/scene/index";
+import { type SnapCandidate } from "../../../../editor/snapping/snap-candidate";
+import type { ToolDefaultsV1 } from "../../../../domain/settings/types";
+import { creationLivePath } from "./creation-path";
 export type { CreationPreviewOptions, CreationPreviewRenderer } from "./creation-preview-types";
 export type { CreationSnapPorts } from "./creation-snapping";
 
@@ -83,10 +83,14 @@ export class CreationPreview implements GesturePreview {
           ...options.snap,
           targets: {
             get: (id, bounds) => {
-              if (id === options.identity.id) return null;
+              if (id === options.identity.id) {
+                return null;
+              }
               if (this.#refinementFence !== undefined) {
                 const version = this.#model?.store.get(id)?.geometryVersion;
-                if (version === undefined || version >= this.#refinementFence) return null;
+                if (version === undefined || version >= this.#refinementFence) {
+                  return null;
+                }
               }
               return options.snap!.targets.get(id, bounds);
             },
@@ -126,9 +130,13 @@ export class CreationPreview implements GesturePreview {
       () => this.#stroke!.samples,
       () => !this.#finished && this.#isCurrent(),
       (element) => {
-        if (this.#finished) return;
+        if (this.#finished) {
+          return;
+        }
         this.#recognized = element;
-        if (element === null) this.#holdStartPreview = false;
+        if (element === null) {
+          this.#holdStartPreview = false;
+        }
         this.#updateSnapCandidates(false, true);
       },
     );
@@ -144,7 +152,9 @@ export class CreationPreview implements GesturePreview {
     }
     if (this.#stroke === null || this.#recognized !== null) {
       this.#updateSnapCandidates(this.#stroke === null);
-    } else this.#snapping?.cancel();
+    } else {
+      this.#snapping?.cancel();
+    }
     if (this.#snapping?.pending) {
       return this.#commitPendingSnap();
     }
@@ -158,7 +168,9 @@ export class CreationPreview implements GesturePreview {
   }
 
   #commitNow(): boolean {
-    if (this.#cancelled || !this.#isCurrent()) return false;
+    if (this.#cancelled || !this.#isCurrent()) {
+      return false;
+    }
     const recognized = this.#recognized;
     const element = this.#commitElement();
     this.#finished = true;
@@ -166,21 +178,34 @@ export class CreationPreview implements GesturePreview {
     this.#renderer.setSnapMarkerPath(null);
     this.#renderer.suppressMotionForNextDelta([element.id]);
     const retainPath = this.#start.tool === "straight-highlighter" || recognized !== null;
-    if (recognized !== null) this.#renderer.setLivePath(this.#elementPath(element));
-    if (this.#stroke === null && !retainPath) this.#renderer.setLivePath(null);
+    if (recognized !== null) {
+      this.#renderer.setLivePath(this.#elementPath(element));
+    }
+    if (this.#stroke === null && !retainPath) {
+      this.#renderer.setLivePath(null);
+    }
     try {
       const committed = this.#history.create([element]);
-      if (this.#stroke !== null && committed && recognized === null)
+      if (this.#stroke !== null && committed && recognized === null) {
         this.#renderer.commitLiveStroke(element.id, this.#strokeCommit);
-      else if (this.#stroke !== null) this.#renderer.clearLiveStroke();
+      } else if (this.#stroke !== null) {
+        this.#renderer.clearLiveStroke();
+      }
       if (retainPath) {
-        if (committed) this.#renderer.commitLivePath(element.id);
-        else this.#renderer.setLivePath(null);
+        if (committed) {
+          this.#renderer.commitLivePath(element.id);
+        } else {
+          this.#renderer.setLivePath(null);
+        }
       }
       return committed;
     } catch (error) {
-      if (retainPath) this.#renderer.setLivePath(null);
-      if (this.#stroke !== null) this.#renderer.clearLiveStroke();
+      if (retainPath) {
+        this.#renderer.setLivePath(null);
+      }
+      if (this.#stroke !== null) {
+        this.#renderer.clearLiveStroke();
+      }
       throw error;
     }
   }
@@ -189,11 +214,15 @@ export class CreationPreview implements GesturePreview {
     this.#snapping?.cancel();
     this.#hold?.dispose();
     this.#cancelled = true;
-    if (this.#finished) return;
+    if (this.#finished) {
+      return;
+    }
     this.#finished = true;
     this.#renderer.setSnapMarkerPath(null);
     this.#renderer.setLivePath(null);
-    if (this.#stroke !== null) this.#renderer.clearLiveStroke();
+    if (this.#stroke !== null) {
+      this.#renderer.clearLiveStroke();
+    }
   }
 
   public update(pointer: GesturePreviewStart["pointer"]): void {
@@ -208,10 +237,13 @@ export class CreationPreview implements GesturePreview {
   public updateSamples(samples: readonly CoalescedCreationSample[]): void {
     this.#assertActive();
     const current = samples[samples.length - 1];
-    if (current === undefined) return;
+    if (current === undefined) {
+      return;
+    }
     this.#current = current;
-    if (this.#stroke === null) this.#sampleTime = Math.max(this.#sampleTime, current.time);
-    else {
+    if (this.#stroke === null) {
+      this.#sampleTime = Math.max(this.#sampleTime, current.time);
+    } else {
       const exhausted = this.#stroke.capacityExhausted;
       this.#stroke.appendBatch(
         samples.map((sample) => ({
@@ -222,8 +254,12 @@ export class CreationPreview implements GesturePreview {
         })),
       );
       this.#sampleTime = Math.max(this.#sampleTime, current.time);
-      if (exhausted) return;
-      if (this.#stroke.capacityExhausted) this.#onStrokeCapacityReached?.();
+      if (exhausted) {
+        return;
+      }
+      if (this.#stroke.capacityExhausted) {
+        this.#onStrokeCapacityReached?.();
+      }
     }
     this.#updateSnapCandidates();
     this.#render();
@@ -240,14 +276,19 @@ export class CreationPreview implements GesturePreview {
   }
 
   #assertActive(): void {
-    if (this.#finished) throw new Error("A completed creation preview cannot be updated.");
+    if (this.#finished) {
+      throw new Error("A completed creation preview cannot be updated.");
+    }
   }
 
   #commitElement(): InkElementV1 {
-    if (this.#recognized !== null)
+    if (this.#recognized !== null) {
       return connectRecognizedElement(this.#recognized, [this.#startSnap, this.#endSnap]);
+    }
     if (isFreehand(this.#start.tool)) {
-      if (this.#stroke === null) throw new Error("Freehand creation requires a live stroke.");
+      if (this.#stroke === null) {
+        throw new Error("Freehand creation requires a live stroke.");
+      }
       const commit = this.#stroke.finish();
       this.#strokeCommit = commit;
       return createFreehandElement(
@@ -292,7 +333,7 @@ export class CreationPreview implements GesturePreview {
   }
 
   #createDragElement(): InkElementV1 {
-    const tool = this.#start.tool;
+    const { tool } = this.#start;
     if (isFreehand(tool) || tool === "select" || tool === "eraser" || tool === "text") {
       throw new TypeError(`${tool} is not a drag creation tool.`);
     }
@@ -314,15 +355,13 @@ export class CreationPreview implements GesturePreview {
     if (this.#endSnap !== null || !supportsAngleSnapping(tool)) {
       return this.#endSnap?.point ?? this.#current;
     }
-    if (!this.#snapFeatureEnabled("angles")) return this.#current;
-    const result = resolvePointAngleSnap({
-      origin: start,
-      point: this.#current,
-      snapPixels: 5,
-      stepDegrees: 90,
-      zoom: this.#snap?.zoom ?? 1,
-    });
-    if (result.snapped) this.#endAngleSnap = result.point;
+    if (!this.#snapFeatureEnabled("angles")) {
+      return this.#current;
+    }
+    const result = resolveCreationAngleSnap(start, this.#current, this.#snap?.zoom ?? 1);
+    if (result.snapped) {
+      this.#endAngleSnap = result.point;
+    }
     return result.point;
   }
 
@@ -362,8 +401,9 @@ export class CreationPreview implements GesturePreview {
       !candidateChanged &&
       enabled === this.#connectionsEnabled &&
       !this.#snapping?.needsRevalidation
-    )
+    ) {
       return;
+    }
     this.#connectionsEnabled = enabled;
     const hold =
       this.#hold === undefined
@@ -381,7 +421,9 @@ export class CreationPreview implements GesturePreview {
       hold,
     );
     this.#readSnapCandidates();
-    if (this.#hold !== undefined && !this.#finished) this.#renderHold();
+    if (this.#hold !== undefined && !this.#finished) {
+      this.#renderHold();
+    }
   }
 
   #readSnapCandidates(): void {
@@ -390,10 +432,15 @@ export class CreationPreview implements GesturePreview {
   }
 
   #snapReady(): void {
-    if (this.#finished) return;
+    if (this.#finished) {
+      return;
+    }
     this.#readSnapCandidates();
-    if (this.#stroke === null) this.#render();
-    else this.#renderHold();
+    if (this.#stroke === null) {
+      this.#render();
+    } else {
+      this.#renderHold();
+    }
   }
 
   #commitPendingSnap(): boolean {
@@ -403,73 +450,34 @@ export class CreationPreview implements GesturePreview {
     this.#renderer.setSnapMarkerPath(null);
     this.#renderer.setLivePath(this.#elementPath(element));
     this.#renderer.suppressMotionForNextDelta([element.id]);
-    let retained: RefinableElementCreate | null;
-    try {
-      retained = this.#history.createRefinable(element, () => {
+    const pending = commitPendingCreationSnap(element, {
+      history: this.#history,
+      model: this.#model,
+      signal: this.#refinementSignal,
+      cancel: () => {
         this.#cancelled = true;
         this.#snapping?.cancel();
-      });
-    } catch (error) {
-      this.#snapping?.cancel();
-      this.#renderer.setLivePath(null);
-      if (this.#stroke !== null) this.#renderer.clearLiveStroke();
-      throw error;
-    }
-    if (retained === null) {
-      this.#snapping?.cancel();
-      this.#renderer.setLivePath(null);
-      if (this.#stroke !== null) this.#renderer.clearLiveStroke();
-      return false;
-    }
-    this.#renderer.commitLivePath(element.id);
-    if (this.#stroke !== null) this.#renderer.clearLiveStroke();
-    const original = this.#model?.store.get(element.id);
-    if (original === undefined) {
-      retained.finish();
-      this.#snapping?.cancel();
-      this.#completion = Promise.resolve(false);
-    } else {
-      this.#refinementFence = original.geometryVersion;
-      this.#updateSnapCandidates(true);
-      this.#completion = this.#refineSnap(retained, original);
-    }
-    return true;
-  }
-
-  async #refineSnap(retained: RefinableElementCreate, original: ElementRecord): Promise<boolean> {
-    const model = this.#model!;
-    const release = model.beginInteractiveOperation?.();
-    const signal = this.#refinementSignal;
-    const abort = () => {
-      this.#cancelled = true;
-      this.#snapping?.cancel();
-    };
-    signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted) abort();
-    const cancelled = () =>
-      this.#cancelled ||
-      !this.#isCurrent() ||
-      model.store.get(original.element.id) !== original ||
-      !model.store.beginDependents(original.element.id).next().done;
-    try {
-      if (cancelled() || !(await this.#snapping!.settle())) return false;
-      this.#startSnap = this.#snapping!.start;
-      this.#endSnap = this.#snapping!.end;
-      const element = this.#commitElement();
-      if (cancelled() || !retained.canRefine(element)) return false;
-      const prepared = await model.prepareElementReplacement([element], { isCancelled: cancelled });
-      if (prepared.token === null || cancelled() || !retained.canRefine(element)) return false;
-      const status = model.commitPreparedElementReplacement(prepared.token);
-      if (status !== "committed" && status !== "noop") return false;
-      return retained.acceptRefinement(element);
-    } catch {
-      return false;
-    } finally {
-      signal?.removeEventListener("abort", abort);
-      retained.finish();
-      this.#snapping?.cancel();
-      release?.();
-    }
+      },
+      cancelLookup: () => this.#snapping?.cancel(),
+      clearStroke: () => {
+        if (this.#stroke !== null) {
+          this.#renderer.clearLiveStroke();
+        }
+      },
+      isCurrent: () => !this.#cancelled && this.#isCurrent(),
+      renderer: this.#renderer,
+      updateLookup: (geometryVersion) => {
+        this.#refinementFence = geometryVersion;
+        this.#updateSnapCandidates(true);
+      },
+      settle: () => this.#snapping!.settle(),
+      refinedElement: () => {
+        this.#readSnapCandidates();
+        return this.#commitElement();
+      },
+    });
+    this.#completion = pending.completion;
+    return pending.committed;
   }
 
   #snapFeatureEnabled(feature: "angles" | "connections"): boolean {
@@ -481,20 +489,4 @@ export class CreationPreview implements GesturePreview {
     this.#sampleTime = this.#now?.() ?? this.#sampleTime + 1;
     return this.#sampleTime;
   }
-}
-
-function snapConnection(candidate: SnapCandidate | null): EndpointConnectionV1 | null {
-  return candidate === null ? null : { anchor: candidate.anchor, targetId: candidate.targetId };
-}
-
-function supportsConnections(tool: GesturePreviewStart["tool"]): tool is "arrow" | "line" {
-  return tool === "line" || tool === "arrow";
-}
-
-function supportsAngleSnapping(tool: GesturePreviewStart["tool"]): boolean {
-  return supportsConnections(tool) || tool === "straight-highlighter";
-}
-
-function isFreehand(tool: GesturePreviewStart["tool"]): tool is "draw" | "highlighter" {
-  return tool === "draw" || tool === "highlighter";
 }

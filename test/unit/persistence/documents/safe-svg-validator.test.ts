@@ -1,13 +1,13 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { MAXIMUM_PATH_BYTES, exhaustValidation } from "../../../fixtures/persistence/safe-svg";
 
-import type { InkSnapshotV1 } from "../../../../src/domain/schema/public";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   validateSafeSvg,
   validateSafeSvgSteps,
 } from "../../../../src/persistence/documents/safe-svg-validator";
-import { serializeSvgEnvelope } from "../../../../src/persistence/documents/svg-envelope";
+import type { InkSnapshotV1 } from "../../../../src/domain/schema/public";
 import { MAXIMUM_TOTAL_PATH_DATA_BYTES } from "../../../../src/persistence/documents/svg-output-limits";
-import { exhaustValidation, MAXIMUM_PATH_BYTES } from "../../../fixtures/persistence/safe-svg";
+import { serializeSvgEnvelope } from "../../../../src/persistence/documents/svg-envelope";
 
 const PLAIN_PATH = '<path d="M 0 0" fill="none"/>';
 

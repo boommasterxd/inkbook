@@ -1,8 +1,7 @@
-import { expect, it, vi } from "vitest";
 import {
-  DocumentWorkerRuntime,
   type DocumentRuntimePort,
   type DocumentRuntimeRequest,
+  DocumentWorkerRuntime,
 } from "../../../../../src/persistence/worker/runtime/public";
 import {
   createReadOnlyVaultSession,
@@ -10,6 +9,7 @@ import {
   operation,
   rectangle,
 } from "./vault-session-fixtures";
+import { expect, it, vi } from "vitest";
 
 function createRestartHarness() {
   const requests: DocumentRuntimeRequest[][] = [];
@@ -24,8 +24,9 @@ function createRestartHarness() {
     const executor = {
       execute: vi.fn<DocumentRuntimePort["execute"]>((request, observer) => {
         currentRequests.push(request);
-        if (failures.has(workerEpoch) && request.type === "clipboard-encode")
+        if (failures.has(workerEpoch) && request.type === "clipboard-encode") {
           return Promise.reject(new Error("worker crashed"));
+        }
         return core.execute(request, observer);
       }),
       setLiveInputActive: vi.fn(),
@@ -47,7 +48,7 @@ it("resynchronizes the authoritative dirty Store while preserving history and sc
     await fixture.session.unlock(operation());
     const context = fixture.session.editorContext!;
     const { model, history } = context;
-    const store = model.store;
+    const { store } = model;
     const scenePaths = model.prepareScenePaths;
     expect(history.create([rectangle()])).toBe(true);
     model.setGestureActive(true);

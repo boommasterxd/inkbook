@@ -1,5 +1,11 @@
-import { type Translator, type MessageKey } from "../../../domain/localization";
+import type { MessageKey, Translator } from "../../../domain/localization";
 import type { CoachStep } from "./onboarding-coach";
+
+type TourStepId = MessageKey extends infer Key
+  ? Key extends `editor.tour.${infer Id}.title`
+    ? Id
+    : never
+  : never;
 
 export function createOnboardingSteps(t: Translator): readonly CoachStep[] {
   return [
@@ -26,11 +32,12 @@ export function createOnboardingSteps(t: Translator): readonly CoachStep[] {
 
 function step(
   t: Translator,
-  id: string,
+  id: TourStepId,
   action: CoachStep["action"],
   flags: Pick<CoachStep, "optional" | "previewContext">,
 ): CoachStep {
-  const text = (part: string) => t(`editor.tour.${id}.${part}` as MessageKey);
+  const text = (part: "title" | "line-1" | "line-2" | "description") =>
+    t(`editor.tour.${id}.${part}`);
   return {
     action,
     ...flags,

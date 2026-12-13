@@ -1,11 +1,11 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
 import type { SettingDefinitionGroup, SettingDefinitionRender } from "obsidian";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
 
+import { resetAction, toggle } from "./definition-helpers";
 import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
 import type { SettingsControlKey } from "../control-values";
-import { renderSettingsControlContent } from "../settings-control-content";
 import { createSettingsVisualControlRow } from "../settings-row";
-import { resetAction, toggle } from "./definition-helpers";
+import { renderSettingsControlContent } from "../settings-control-content";
 
 interface HoldToShapeValues extends NativeControlFeedbackOptions {
   readonly t?: Translator;

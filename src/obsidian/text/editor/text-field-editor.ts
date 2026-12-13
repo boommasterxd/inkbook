@@ -1,40 +1,49 @@
 import { EditorState, type Extension } from "@codemirror/state";
-import { standardKeymap } from "@codemirror/commands";
-import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
+import { EditorView, type ViewUpdate, keymap } from "@codemirror/view";
 import {
-  MAX_TEXT_SOURCE_LENGTH,
+  type TextEditorBackgroundLayer,
+  createTextFieldBackground,
+} from "./text-editor-background";
+import { TextEditorGeometry, type TextHeightMeasured } from "./text-editor-geometry";
+import {
   type TextElementV2,
   type TextRangeStyleV2,
   type TextStyleV2,
 } from "../../../domain/schema/public";
-import { validateTextStyleValue } from "../../../domain/settings/text-style-values";
-import { formatTextMarkdownStyle } from "../../../domain/text/text-mark-formatting";
-import {
-  applyTextParagraphAlignment,
-  applyTextStyleRange,
-} from "../../../domain/text/text-source-edits";
 import type {
   TextMarkdownMark,
   TextSourceRange,
   TextSourceState,
 } from "../../../domain/text/text-types";
-import { textStyleKey } from "../../../editor/tools/style-change-validation";
-import type { TextFieldEditorOptions } from "./text-field-editor-types";
-import { TextEditorScroll } from "./text-editor-scroll";
+import {
+  applyTextParagraphAlignment,
+  applyTextStyleRange,
+} from "../../../domain/text/text-source-edits";
 import { focusTextEditorAt, focusTextEditorSelection } from "./text-editor-focus";
-import { TextEditorBackgroundLayer } from "./text-editor-background";
+import {
+  isTextParagraphAlignment,
+  validateTextStyleValue,
+} from "../../../domain/settings/text-style-values";
+import {
+  isolateTextEditorEvents,
+  limitTextEditorSource,
+  replaceTextTableSelection,
+} from "./text-editor-events";
+import { mapTextFontBoundaries, textFontSourceRange } from "./text-font-fragments";
 import { textFieldTheme, textStyleCss } from "./text-field-theme";
-import { TextPreviewGeometry } from "./text-preview-geometry";
-import { mountTextControlStyles } from "./text-editor-styles";
-import { TextPreviewController } from "./text-preview-controller";
-import { TextSourceController } from "./text-source-controller";
-import { textLineBoundaries } from "./text-line-boundaries";
 import { TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
-import { textFontSourceRange } from "./text-font-fragments";
+import { TextEditorScroll } from "./text-editor-scroll";
+import type { TextFieldEditorOptions } from "./text-field-editor-types";
+import { TextPreviewController } from "./text-preview-controller";
+import { TextPreviewGeometry } from "./text-preview-geometry";
+import { TextSourceController } from "./text-source-controller";
 import { TextTableEditor } from "./text-table-editor";
+import { formatTextMarkdownStyle } from "../../../domain/text/text-mark-formatting";
+import { mountTextControlStyles } from "./text-editor-styles";
+import { standardKeymap } from "@codemirror/commands";
+import { textLineBoundaries } from "./text-line-boundaries";
+import { textStyleKey } from "../../../editor/tools/style-change-validation";
 import { textTableCellSelection } from "./text-table-mode";
-import { isolateTextEditorEvents, replaceTextTableSelection } from "./text-editor-events";
-import { TextEditorGeometry, type TextHeightMeasured } from "./text-editor-geometry";
 
 export type { TextFieldEditorOptions } from "./text-field-editor-types";
 
@@ -118,12 +127,7 @@ export class TextFieldEditor {
             spellcheck: "true",
           }),
           EditorView.updateListener.of((update) => this.#updated(update)),
-          EditorState.transactionFilter.of((transaction) => {
-            if (!transaction.docChanged || transaction.newDoc.length <= MAX_TEXT_SOURCE_LENGTH)
-              return transaction;
-            options.onError?.(new RangeError("Text source capacity exceeded."));
-            return [];
-          }),
+          limitTextEditorSource(options.onError),
           this.#tables.arrowBindings(),
           this.#inputBindings(),
           this.#scroll.extension,
@@ -153,7 +157,12 @@ export class TextFieldEditor {
     this.#sourceController.normalizeLineEndings(options.element.source);
     this.#preview.attach(this.view);
     this.#scroll.attach(this.view);
-    this.#background = this.#createBackground();
+    this.#background = createTextFieldBackground(
+      this.view,
+      () => this.#element,
+      () => this.#preview.parsed?.source === this.#source.source && !this.#sourceController.pending,
+      this.#options.onError,
+    );
   }
 
   #createPreviewGeometry(): TextPreviewGeometry {
@@ -166,26 +175,6 @@ export class TextFieldEditor {
       fontBoundaries: (start, end) => this.#fontBoundaries(start, end),
       invalidateBackground: () => this.#background?.invalidate(),
     });
-  }
-
-  #createBackground(): TextEditorBackgroundLayer {
-    return new TextEditorBackgroundLayer(
-      this.view,
-      () => ({
-        color: this.#element.backgroundColor,
-        opacity: this.#element.backgroundOpacity,
-        width: this.#element.width,
-        height: this.#element.height,
-        fontSize: this.#element.style.fontSize,
-        ready:
-          this.#preview.parsed?.source === this.#source.source &&
-          !this.#sourceController.pending &&
-          !this.view.contentDOM.querySelector(
-            ".inkbook-text-math-widget[aria-busy],.inkbook-text-table-widget[aria-busy]",
-          ),
-      }),
-      this.#options.onError,
-    );
   }
 
   #inputBindings(): Extension {
@@ -241,14 +230,21 @@ export class TextFieldEditor {
     position?: number | { readonly x: number; readonly y: number },
     reveal = true,
   ): void {
-    if (!this.#disposed) focusTextEditorAt(this.view, this.#tables, position, reveal);
+    if (!this.#disposed) {
+      focusTextEditorAt(this.view, this.#tables, position, reveal);
+    }
   }
   public focusSelectionPreserved(): void {
-    if (!this.#disposed) focusTextEditorSelection(this.view, this.#tables);
+    if (!this.#disposed) {
+      focusTextEditorSelection(this.view, this.#tables);
+    }
   }
   public requestCaretReveal(): void {
-    if (this.#tables.inputEditor) this.#tables.inputEditor.requestCaretReveal();
-    else this.#scroll.reveal();
+    if (this.#tables.inputEditor) {
+      this.#tables.inputEditor.requestCaretReveal();
+    } else {
+      this.#scroll.reveal();
+    }
   }
 
   public requestViewportMeasure(): void {
@@ -263,7 +259,9 @@ export class TextFieldEditor {
   }
 
   #changeStyle(change: () => boolean): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed) {
+      return false;
+    }
     try {
       return change();
     } catch (error) {
@@ -274,19 +272,19 @@ export class TextFieldEditor {
 
   #applyStyle(controlId: string, value: unknown): boolean {
     const key = controlId.startsWith("text-") ? textStyleKey(controlId) : controlId;
-    if (value === undefined && (key === "bold" || key === "italic"))
+    if (value === undefined && (key === "bold" || key === "italic")) {
       return this.#applyMarkdownStyle(key);
-    if (!validateTextStyleValue(key, value)) return false;
-    if (key === "bold" || key === "italic" || key === "strikethrough")
-      return this.#applyMarkdownStyle(key, value as boolean);
+    }
+    if (!validateTextStyleValue(key, value)) {
+      return false;
+    }
+    if (key === "bold" || key === "italic" || key === "strikethrough") {
+      return typeof value === "boolean" && this.#applyMarkdownStyle(key, value);
+    }
     this.#sourceController.flush();
     const selection = { start: this.selectionStart, end: this.selectionEnd };
-    if (key === "alignment") {
-      this.#source = applyTextParagraphAlignment(
-        this.#source,
-        selection,
-        value as "left" | "center" | "right" | "justify",
-      );
+    if (key === "alignment" && isTextParagraphAlignment(value)) {
+      this.#source = applyTextParagraphAlignment(this.#source, selection, value);
     } else if (
       key in this.#element.style ||
       key === "backgroundColor" ||
@@ -298,7 +296,9 @@ export class TextFieldEditor {
         return true;
       }
       this.#source = applyTextStyleRange(this.#source, selection, patch);
-    } else return false;
+    } else {
+      return false;
+    }
     this.#sourceController.publishStyle();
     this.#tables.refresh();
     this.#preview.invalidate(true);
@@ -315,36 +315,46 @@ export class TextFieldEditor {
       { mark, desired, base: this.#element.style },
       this.#preview.parsed,
     );
-    if (result.stateBeforeChanges !== previous)
+    if (result.stateBeforeChanges !== previous) {
       this.#sourceController.replace(result.stateBeforeChanges, true);
+    }
     if (selection.start === selection.end) {
       this.#pendingStyle = { ...this.#pendingStyle };
-      if (result.typingOverride === undefined) delete this.#pendingStyle[mark];
-      else this.#pendingStyle[mark] = result.typingOverride;
+      if (result.typingOverride === undefined) {
+        delete this.#pendingStyle[mark];
+      } else {
+        this.#pendingStyle[mark] = result.typingOverride;
+      }
       this.#pendingMarks = { ...this.#pendingMarks, [mark]: result.markActive };
     }
     this.#formatting = true;
     try {
       this.view.dispatch({
-        changes: [...result.changes]
-          .reverse()
-          .map((change) => ({ from: change.start, to: change.end, insert: change.insert })),
+        changes: result.changes.map((_, index, changes) => {
+          const change = changes[changes.length - 1 - index]!;
+          return { from: change.start, to: change.end, insert: change.insert };
+        }),
         selection: { anchor: result.selection.start, head: result.selection.end },
         annotations: textTableCellSelection.of(this.#tables.inputEditor !== undefined),
       });
     } finally {
       this.#formatting = false;
     }
-    if (!result.changes.length && result.stateBeforeChanges !== previous)
+    if (!result.changes.length && result.stateBeforeChanges !== previous) {
       this.#sourceController.publishStyle();
+    }
     return true;
   }
   public updateElement(element: TextElementV2): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#geometry.update(element);
   }
   public setGeometrySuspended(suspended: boolean): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#scroll.suspendGeometry(suspended);
     this.#tables.inputEditor?.setGeometrySuspended(suspended);
     this.#tables.suspendGeometry(suspended);
@@ -398,17 +408,21 @@ export class TextFieldEditor {
       this.#pendingStyle = {};
       this.#pendingMarks = {};
     }
-    if (update.selectionSet)
+    if (update.selectionSet) {
       this.#options.onSelectionChange?.(this.selectionStart, this.selectionEnd);
+    }
     this.#scroll.update(update);
     if (
       update.docChanged ||
       update.selectionSet ||
       update.geometryChanged ||
       update.viewportChanged
-    )
+    ) {
       this.#background?.invalidate();
-    if (update.viewportChanged && !this.#sourceController.pending) this.#preview.invalidate(false);
+    }
+    if (update.viewportChanged && !this.#sourceController.pending) {
+      this.#preview.invalidate(false);
+    }
   }
 
   #updateBaseStyle(): void {
@@ -441,18 +455,7 @@ export class TextFieldEditor {
   #fontBoundaries(start: number, end: number): readonly number[] {
     const original = this.#originalRange({ start, end });
     const boundaries = this.#options.fontResourceBoundaries?.(original.start, original.end) ?? [];
-    const normalization = this.#sourceController.normalization;
-    if (!normalization) return boundaries;
-    const result: number[] = [];
-    let previous = start;
-    for (const boundary of boundaries) {
-      const mapped = normalization.mapPos(boundary, 1);
-      if (mapped > previous && mapped < end) {
-        result.push(mapped);
-        previous = mapped;
-      }
-    }
-    return result;
+    return mapTextFontBoundaries(boundaries, start, end, this.#sourceController.normalization);
   }
 
   public async flushChanges(): Promise<void> {
@@ -462,7 +465,9 @@ export class TextFieldEditor {
   #finish(): void {
     void this.flushChanges()
       .then(() => {
-        if (!this.#disposed) this.#options.onFinish();
+        if (!this.#disposed) {
+          this.#options.onFinish();
+        }
       })
       .catch((error: unknown) => this.#options.onError?.(error));
   }
@@ -478,7 +483,9 @@ export class TextFieldEditor {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#geometry.dispose();
     this.#releaseStyles();

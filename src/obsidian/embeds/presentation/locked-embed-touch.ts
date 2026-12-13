@@ -1,7 +1,8 @@
-import { Component } from "obsidian";
-
 import { EMPTY_TOUCH_THRESHOLD_PX, LONG_PRESS_DELAY_MS } from "../../../editor/input/input-types";
+
 import { ActiveEditorLongPressScheduler } from "../active-editor/input/long-press";
+import { Component } from "obsidian";
+import { containsEventTarget } from "../embed-dom";
 
 interface TouchOrigin {
   readonly pointerId: number;
@@ -26,9 +27,11 @@ export class LockedEmbedTouch extends Component {
   public constructor(options: LockedEmbedTouchOptions) {
     super();
     this.#options = options;
-    const ownerDocument = options.preview.ownerDocument;
+    const { ownerDocument } = options.preview;
     const ownerWindow = ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The locked embed has no owning window.");
+    if (ownerWindow === null) {
+      throw new Error("The locked embed has no owning window.");
+    }
     this.#scheduler = new ActiveEditorLongPressScheduler(ownerWindow);
     this.register(() => this.#scheduler.dispose());
     this.register(() => this.cancel());
@@ -39,7 +42,9 @@ export class LockedEmbedTouch extends Component {
 
   public cancel(): void {
     const origin = this.#origin;
-    if (origin === undefined) return;
+    if (origin === undefined) {
+      return;
+    }
     this.#finish();
     this.#suppressClick = true;
   }
@@ -60,18 +65,19 @@ export class LockedEmbedTouch extends Component {
     }
     if (
       !this.#options.available() ||
-      event.isPrimary === false ||
-      event.target === null ||
-      !("nodeType" in event.target) ||
-      !this.#options.preview.contains(event.target as Node)
-    )
+      !event.isPrimary ||
+      !containsEventTarget(this.#options.preview, event.target)
+    ) {
       return;
+    }
     this.#suppressClick = false;
     const origin = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
     this.#origin = origin;
     this.#listenForGesture();
     this.#scheduler.schedule(event.pointerId, LONG_PRESS_DELAY_MS, () => {
-      if (this.#origin !== origin || !this.#options.available()) return;
+      if (this.#origin !== origin || !this.#options.available()) {
+        return;
+      }
       this.#suppressClick = true;
       this.#options.open(origin);
     });
@@ -80,13 +86,15 @@ export class LockedEmbedTouch extends Component {
   #listenForGesture(): void {
     this.#gesture?.unload();
     const gesture = new Component();
-    const ownerDocument = this.#options.preview.ownerDocument;
+    const { ownerDocument } = this.#options.preview;
     const ownerWindow = ownerDocument.defaultView;
     gesture.registerDomEvent(
       ownerDocument,
       "pointerdown",
       (event) => {
-        if (event.pointerId !== this.#origin?.pointerId) this.cancel();
+        if (event.pointerId !== this.#origin?.pointerId) {
+          this.cancel();
+        }
       },
       true,
     );
@@ -96,13 +104,17 @@ export class LockedEmbedTouch extends Component {
     gesture.registerDomEvent(ownerDocument, "pointerup", (event) => this.#end(event));
     gesture.registerDomEvent(ownerDocument, "pointercancel", () => this.cancel());
     gesture.registerDomEvent(ownerDocument, "scroll", () => this.cancel(), true);
-    if (ownerWindow !== null) gesture.registerDomEvent(ownerWindow, "blur", () => this.cancel());
+    if (ownerWindow !== null) {
+      gesture.registerDomEvent(ownerWindow, "blur", () => this.cancel());
+    }
     gesture.load();
     this.#gesture = gesture;
   }
 
   #finish(): void {
-    if (this.#origin !== undefined) this.#scheduler.cancel(this.#origin.pointerId);
+    if (this.#origin !== undefined) {
+      this.#scheduler.cancel(this.#origin.pointerId);
+    }
     this.#origin = undefined;
     this.#gesture?.unload();
     this.#gesture = undefined;
@@ -110,18 +122,25 @@ export class LockedEmbedTouch extends Component {
 
   #move(event: PointerEvent): void {
     const origin = this.#origin;
-    if (origin === undefined || origin.pointerId !== event.pointerId) return;
-    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > EMPTY_TOUCH_THRESHOLD_PX)
+    if (origin === undefined || origin.pointerId !== event.pointerId) {
+      return;
+    }
+    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > EMPTY_TOUCH_THRESHOLD_PX) {
       this.cancel();
+    }
   }
 
   #end(event: PointerEvent): void {
-    if (this.#origin?.pointerId !== event.pointerId) return;
+    if (this.#origin?.pointerId !== event.pointerId) {
+      return;
+    }
     this.#finish();
   }
 
   #click(event: MouseEvent): void {
-    if (!this.#suppressClick || event.detail === 0) return;
+    if (!this.#suppressClick || event.detail === 0) {
+      return;
+    }
     this.#suppressClick = false;
     event.preventDefault();
     event.stopImmediatePropagation();

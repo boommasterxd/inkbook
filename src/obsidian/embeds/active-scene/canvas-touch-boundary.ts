@@ -1,3 +1,4 @@
+import { containsEventTarget } from "../embed-dom";
 import { dismissMenuForCanvasTouch } from "../../menus/menu-pointer-dismissal";
 
 interface CanvasTouchBoundaryOptions {
@@ -30,7 +31,9 @@ export class CanvasTouchBoundary {
 
   public constructor(surface: HTMLElement, options: CanvasTouchBoundaryOptions) {
     const ownerWindow = surface.ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The touch boundary requires an owning window.");
+    if (ownerWindow === null) {
+      throw new Error("The touch boundary requires an owning window.");
+    }
     this.#options = options;
     this.#ownerDocument = surface.ownerDocument;
     this.#ownerWindow = ownerWindow;
@@ -68,7 +71,9 @@ export class CanvasTouchBoundary {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#ownerWindow.removeEventListener("pointerdown", this.#handlePointerStart, true);
     this.#ownerWindow.removeEventListener("pointermove", this.#handlePointerMove, true);
@@ -80,7 +85,9 @@ export class CanvasTouchBoundary {
     this.#ownerWindow.removeEventListener("touchmove", this.#handleTouchEvent, true);
     this.#ownerWindow.removeEventListener("pointerup", this.#handlePointerTerminal, true);
     this.#ownerWindow.removeEventListener("pointercancel", this.#handlePointerTerminal, true);
-    for (const timer of this.#terminalRecoveries.values()) this.#ownerWindow.clearTimeout(timer);
+    for (const timer of this.#terminalRecoveries.values()) {
+      this.#ownerWindow.clearTimeout(timer);
+    }
     this.#terminalRecoveries.clear();
     this.#activePenPointers.clear();
     this.#penHovering = false;
@@ -90,7 +97,9 @@ export class CanvasTouchBoundary {
   }
 
   readonly #handlePointerStart = (event: PointerEvent): void => {
-    if (!this.#isSurfaceEvent(event)) return;
+    if (!this.#isSurfaceEvent(event)) {
+      return;
+    }
     if (event.pointerType === "pen") {
       this.#activePenPointers.add(event.pointerId);
       this.#syncPenInputPresence();
@@ -98,9 +107,13 @@ export class CanvasTouchBoundary {
       this.#options.onPenPointerStart(event);
       return;
     }
-    if (event.pointerType !== "touch") return;
+    if (event.pointerType !== "touch") {
+      return;
+    }
     this.#releaseStalePenHover(event);
-    if (event.isPrimary) this.#options.onPrimaryTouchStart();
+    if (event.isPrimary) {
+      this.#options.onPrimaryTouchStart();
+    }
     if (dismissMenuForCanvasTouch(this.#ownerDocument, event)) {
       stopHostPropagation(event);
       return;
@@ -111,67 +124,93 @@ export class CanvasTouchBoundary {
 
   readonly #handlePointerMove = (event: PointerEvent): void => {
     if (event.pointerType === "pen") {
-      if (!this.#isSurfaceEvent(event) && !this.#activePenPointers.has(event.pointerId)) return;
+      if (!this.#isSurfaceEvent(event) && !this.#activePenPointers.has(event.pointerId)) {
+        return;
+      }
       blockPenPointerEvent(event);
       this.#options.onPenPointerMove(event);
       return;
     }
-    if (!this.#isSurfaceEvent(event)) return;
-    if (event.pointerType !== "touch") return;
+    if (!this.#isSurfaceEvent(event)) {
+      return;
+    }
+    if (event.pointerType !== "touch") {
+      return;
+    }
     this.#options.onTouchPointerMove(event);
     stopHostPropagation(event);
   };
 
-  readonly #handlePointerUp = (event: PointerEvent): void => {
-    if (event.pointerType !== "pen") return;
-    if (!this.#isSurfaceEvent(event) && !this.#activePenPointers.has(event.pointerId)) return;
+  readonly #handlePointerUp = (event: PointerEvent): void => this.#finishPen(event, false);
+  readonly #handlePointerCancel = (event: PointerEvent): void => this.#finishPen(event, true);
+  #finishPen(event: PointerEvent, cancelled: boolean): void {
+    if (event.pointerType !== "pen") {
+      return;
+    }
+    if (!this.#isSurfaceEvent(event) && !this.#activePenPointers.has(event.pointerId)) {
+      return;
+    }
     blockPenPointerEvent(event);
-    this.#options.onPenPointerUp(event);
+    if (cancelled) {
+      this.#options.onPenPointerCancel(event);
+    } else {
+      this.#options.onPenPointerUp(event);
+    }
     this.#activePenPointers.delete(event.pointerId);
     this.#penHovering = false;
     this.#syncPenInputPresence();
-  };
-
-  readonly #handlePointerCancel = (event: PointerEvent): void => {
-    if (event.pointerType !== "pen") return;
-    if (!this.#isSurfaceEvent(event) && !this.#activePenPointers.has(event.pointerId)) return;
-    blockPenPointerEvent(event);
-    this.#options.onPenPointerCancel(event);
-    this.#activePenPointers.delete(event.pointerId);
-    this.#penHovering = false;
-    this.#syncPenInputPresence();
-  };
+  }
 
   readonly #handleTouchEvent = (event: TouchEvent): void => {
-    if (!this.#isSurfaceEvent(event)) return;
-    if (!this.#penInputPresent && !this.#options.shouldBlockTouchEvent()) return;
-    if (event.cancelable) event.preventDefault();
+    if (!this.#isSurfaceEvent(event)) {
+      return;
+    }
+    if (!this.#penInputPresent && !this.#options.shouldBlockTouchEvent()) {
+      return;
+    }
+    if (event.cancelable) {
+      event.preventDefault();
+    }
     stopHostPropagation(event);
   };
 
   readonly #handlePointerOver = (event: PointerEvent): void => {
-    if (!this.#isSurfaceEvent(event)) return;
+    if (!this.#isSurfaceEvent(event)) {
+      return;
+    }
     this.#releaseStalePenHover(event);
-    if (event.pointerType !== "pen") return;
+    if (event.pointerType !== "pen") {
+      return;
+    }
     this.#penHovering = true;
     this.#syncPenInputPresence();
   };
 
   readonly #handlePointerOut = (event: PointerEvent): void => {
-    if (event.pointerType !== "pen" || !this.#isSurfaceEvent(event)) return;
-    if (this.#contains(event.relatedTarget)) return;
+    if (event.pointerType !== "pen" || !this.#isSurfaceEvent(event)) {
+      return;
+    }
+    if (this.#contains(event.relatedTarget)) {
+      return;
+    }
     this.#penHovering = false;
     this.#syncPenInputPresence();
   };
 
   readonly #handlePointerTerminal = (event: PointerEvent): void => {
-    if (event.pointerType !== "touch") return;
-    const pointerId = event.pointerId;
+    if (event.pointerType !== "touch") {
+      return;
+    }
+    const { pointerId } = event;
     const previous = this.#terminalRecoveries.get(pointerId);
-    if (previous !== undefined) this.#ownerWindow.clearTimeout(previous);
+    if (previous !== undefined) {
+      this.#ownerWindow.clearTimeout(previous);
+    }
     const timer = this.#ownerWindow.setTimeout(() => {
       this.#terminalRecoveries.delete(pointerId);
-      if (!this.#disposed) this.#options.onTouchTerminal(pointerId);
+      if (!this.#disposed) {
+        this.#options.onTouchTerminal(pointerId);
+      }
     }, 0);
     this.#terminalRecoveries.set(pointerId, timer);
   };
@@ -182,14 +221,17 @@ export class CanvasTouchBoundary {
   };
 
   readonly #handleVisibilityChange = (): void => {
-    if (this.#ownerDocument.visibilityState !== "hidden") return;
+    if (this.#ownerDocument.visibilityState !== "hidden") {
+      return;
+    }
     this.#clearPenInputPresence();
     this.#options.onTouchInterrupted();
   };
 
   #releaseStalePenHover(event: PointerEvent): void {
-    if (event.pointerType !== "touch" || !event.isPrimary || this.#activePenPointers.size > 0)
+    if (event.pointerType !== "touch" || !event.isPrimary || this.#activePenPointers.size > 0) {
       return;
+    }
     // Some pen drivers omit pointerout when switching directly from pen to touch.
     this.#penHovering = false;
     this.#syncPenInputPresence();
@@ -202,12 +244,7 @@ export class CanvasTouchBoundary {
   }
 
   #contains(target: EventTarget | null): boolean {
-    return (
-      target !== null &&
-      target !== undefined &&
-      "nodeType" in target &&
-      this.#surface.contains(target as Node)
-    );
+    return containsEventTarget(this.#surface, target);
   }
 
   #isSurfaceEvent(event: Event): boolean {
@@ -216,7 +253,9 @@ export class CanvasTouchBoundary {
 
   #syncPenInputPresence(): void {
     const present = this.#penHovering || this.#activePenPointers.size > 0;
-    if (present === this.#penInputPresent) return;
+    if (present === this.#penInputPresent) {
+      return;
+    }
     this.#penInputPresent = present;
     this.#surface.toggleAttribute("data-inkbook-pen-input", present);
   }
@@ -228,6 +267,8 @@ function stopHostPropagation(event: Event): void {
 }
 
 function blockPenPointerEvent(event: PointerEvent): void {
-  if (event.cancelable) event.preventDefault();
+  if (event.cancelable) {
+    event.preventDefault();
+  }
   stopHostPropagation(event);
 }

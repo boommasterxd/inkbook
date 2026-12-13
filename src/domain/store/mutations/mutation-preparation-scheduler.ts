@@ -9,7 +9,9 @@ export class MutationPreparationScheduler {
   /** Returns synchronously while work can continue; otherwise the caller must await resume(). */
   public checkpoint(): boolean {
     this.#pending = false;
-    if (this.scheduler.isCancelled?.() ?? false) return false;
+    if (this.scheduler.isCancelled?.() ?? false) {
+      return false;
+    }
     if (this.scheduler.shouldYield()) {
       this.#pending = true;
       return false;
@@ -18,7 +20,9 @@ export class MutationPreparationScheduler {
   }
 
   public async resume(): Promise<boolean> {
-    if (!this.#pending) return false;
+    if (!this.#pending) {
+      return false;
+    }
     this.#pending = false;
     await this.scheduler.yieldControl();
     return !(this.scheduler.isCancelled?.() ?? false);
@@ -31,16 +35,25 @@ export class MutationPreparationScheduler {
         return this.#pending ? this.#runAfterYield(steps) : "cancelled";
       }
       const step = steps.next();
-      if (step.done) return step.value;
+      if (step.done) {
+        return step.value;
+      }
     }
   }
 
   async #runAfterYield<T>(steps: Generator<void | boolean, T>): Promise<T | "cancelled"> {
-    if (!(await this.resume())) return "cancelled";
+    if (!(await this.resume())) {
+      return "cancelled";
+    }
     while (true) {
       const step = steps.next();
-      if (step.done) return step.value;
-      if (!(this.checkpoint() || (await this.resume()))) return "cancelled";
+      if (step.done) {
+        return step.value;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- This consumes the current admission before advancing the same generator.
+      if (!(this.checkpoint() || (await this.resume()))) {
+        return "cancelled";
+      }
     }
   }
 }

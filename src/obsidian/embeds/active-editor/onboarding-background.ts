@@ -20,7 +20,9 @@ export class OnboardingBackground {
 
   public prepare(minimum: number, onReady: () => void): void {
     this.#cancel();
-    if (this.#port === undefined || minimum === 0) return onReady();
+    if (this.#port === undefined || minimum === 0) {
+      return onReady();
+    }
     this.#setMinimum(Math.max(minimum, this.#minimum));
     this.#waitForPaint(onReady);
   }
@@ -35,21 +37,31 @@ export class OnboardingBackground {
   }
 
   #setMinimum(minimum: number): void {
-    if (minimum === this.#minimum) return;
+    if (minimum === this.#minimum) {
+      return;
+    }
     this.#minimum = minimum;
     this.#port?.setMinimumBlockSize(minimum);
   }
 
   #waitForPaint(onReady: () => void, generation = this.#generation): void {
     this.#frame = this.#scheduler.requestFrame(() => {
-      if (generation !== this.#generation) return;
+      if (generation !== this.#generation) {
+        return;
+      }
       this.#frame = undefined;
       const proof = this.#port?.readCommitProof();
-      if (proof === undefined) return this.#waitForPaint(onReady, generation);
+      if (proof === undefined) {
+        return this.#waitForPaint(onReady, generation);
+      }
       this.#frame = this.#scheduler.requestFrame(() => {
-        if (generation !== this.#generation) return;
+        if (generation !== this.#generation) {
+          return;
+        }
         this.#frame = undefined;
-        if (proof !== this.#port?.readCommitProof()) return this.#waitForPaint(onReady, generation);
+        if (proof !== this.#port?.readCommitProof()) {
+          return this.#waitForPaint(onReady, generation);
+        }
         onReady();
       });
     });
@@ -57,7 +69,9 @@ export class OnboardingBackground {
 
   #cancel(): void {
     this.#generation += 1;
-    if (this.#frame !== undefined) this.#scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
   }
 }

@@ -1,13 +1,13 @@
-import type { RefreshRatePreferenceV2 } from "../../domain/settings";
-
 import {
-  conservativeRefreshRate,
   DEFAULT_REFRESH_RATE,
-  fixedRefreshRate,
-  refreshRateProfile,
   type FixedRefreshRate,
   type RefreshRateProfile,
+  conservativeRefreshRate,
+  fixedRefreshRate,
+  refreshRateProfile,
 } from "./refresh-rate-profile";
+
+import type { RefreshRatePreferenceV2 } from "../../domain/settings";
 
 const REQUIRED_INTERVALS = 18;
 const MAXIMUM_SAMPLE_FRAMES = 48;
@@ -51,20 +51,28 @@ export class WindowRefreshRateProfiles {
       this.#states.set(ownerWindow, state);
     }
     state.references += 1;
-    if (this.#preference === "auto") this.#start(ownerWindow, state);
+    if (this.#preference === "auto") {
+      this.#start(ownerWindow, state);
+    }
     let released = false;
     return () => {
-      if (released) return;
+      if (released) {
+        return;
+      }
       released = true;
       state.references -= 1;
-      if (state.references > 0) return;
+      if (state.references > 0) {
+        return;
+      }
       this.#removeState(ownerWindow, state);
     };
   }
 
   public profile(ownerWindow: Window): RefreshRateProfile {
     const fixed = fixedRefreshRate(this.#preference);
-    if (fixed !== undefined) return refreshRateProfile(fixed);
+    if (fixed !== undefined) {
+      return refreshRateProfile(fixed);
+    }
     const detected =
       this.#states.get(ownerWindow)?.detectedRate ??
       this.#detectedRates.get(ownerWindow) ??
@@ -74,7 +82,9 @@ export class WindowRefreshRateProfiles {
 
   public status(ownerWindow: Window | undefined): RefreshRateProfileStatus {
     const fixed = fixedRefreshRate(this.#preference);
-    if (fixed !== undefined) return { kind: "fixed", refreshRate: fixed };
+    if (fixed !== undefined) {
+      return { kind: "fixed", refreshRate: fixed };
+    }
     const detected =
       ownerWindow === undefined
         ? undefined
@@ -85,19 +95,25 @@ export class WindowRefreshRateProfiles {
   }
 
   public setPreference(preference: RefreshRatePreferenceV2): void {
-    if (preference === this.#preference) return;
+    if (preference === this.#preference) {
+      return;
+    }
     this.#preference = preference;
     this.#detectedRates = new WeakMap();
     for (const [ownerWindow, state] of this.#states) {
       this.#cancel(ownerWindow, state);
       state.detectedRate = undefined;
-      if (preference === "auto") this.#start(ownerWindow, state);
+      if (preference === "auto") {
+        this.#start(ownerWindow, state);
+      }
       this.#profileChanged(ownerWindow);
     }
   }
 
   public dispose(): void {
-    for (const [ownerWindow, state] of this.#states) this.#removeState(ownerWindow, state);
+    for (const [ownerWindow, state] of this.#states) {
+      this.#removeState(ownerWindow, state);
+    }
     this.#states.clear();
     this.#detectedRates = new WeakMap();
   }
@@ -141,10 +157,14 @@ export class WindowRefreshRateProfiles {
     state.sampleFrames = 0;
     const requestNext = (): void => {
       const frame = ownerWindow.requestAnimationFrame(sample);
-      if (state.detectedRate === undefined) state.frame = frame;
+      if (state.detectedRate === undefined) {
+        state.frame = frame;
+      }
     };
     const sample = (timestamp: number): void => {
-      if (this.#preference !== "auto" || state.references === 0) return;
+      if (this.#preference !== "auto" || state.references === 0) {
+        return;
+      }
       state.frame = undefined;
       state.sampleFrames += 1;
       if (state.lastTimestamp !== undefined) {
@@ -169,7 +189,9 @@ export class WindowRefreshRateProfiles {
   }
 
   #cancel(ownerWindow: Window, state: WindowRefreshState): void {
-    if (state.frame !== undefined) ownerWindow.cancelAnimationFrame(state.frame);
+    if (state.frame !== undefined) {
+      ownerWindow.cancelAnimationFrame(state.frame);
+    }
     state.frame = undefined;
     state.intervals = [];
     state.lastTimestamp = undefined;
@@ -184,15 +206,16 @@ export class WindowRefreshRateProfiles {
 }
 
 export function detectRefreshRate(intervals: readonly number[]): FixedRefreshRate {
-  const valid = intervals
-    .filter(
-      (interval) =>
-        Number.isFinite(interval) &&
-        interval >= MINIMUM_INTERVAL_MS &&
-        interval <= MAXIMUM_INTERVAL_MS,
-    )
-    .sort((left, right) => left - right);
-  if (valid.length === 0) return DEFAULT_REFRESH_RATE;
+  const valid = intervals.filter(
+    (interval) =>
+      Number.isFinite(interval) &&
+      interval >= MINIMUM_INTERVAL_MS &&
+      interval <= MAXIMUM_INTERVAL_MS,
+  );
+  valid.sort((left, right) => left - right);
+  if (valid.length === 0) {
+    return DEFAULT_REFRESH_RATE;
+  }
   const representative = valid[Math.floor((valid.length - 1) * 0.25)] ?? valid[0] ?? 0;
   return conservativeRefreshRate(1_000 / representative);
 }

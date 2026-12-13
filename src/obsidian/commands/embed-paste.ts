@@ -1,17 +1,17 @@
-import type { Editor, EditorPosition } from "obsidian";
-
-import {
-  findMarkdownInkbookEmbeds,
-  markdownInkbookEmbedDisplayText,
-  type MarkdownInkbookEmbed,
-} from "../embeds/markdown-embed";
-import type { MetadataGuardedFileRead } from "../../persistence/saving/save-ports";
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
 import type {
   CreatedVaultFile,
   CreatedVaultFileRead,
   TrackedCreatedVaultFile,
 } from "../vault/file-adapter";
+
+import type { Editor, EditorPosition } from "obsidian";
+import {
+  type MarkdownInkbookEmbed,
+  findMarkdownInkbookEmbeds,
+  markdownInkbookEmbedDisplayText,
+} from "../embeds/markdown-embed";
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
+import type { MetadataGuardedFileRead } from "../../persistence/saving/save-ports";
 
 export type EmbedPasteChoice = "duplicate" | "reference";
 
@@ -85,7 +85,7 @@ interface CapturedEditorTarget {
 
 function exactEmbed(text: string): MarkdownInkbookEmbed | null {
   const embeds = findMarkdownInkbookEmbeds(text);
-  const embed = embeds[0];
+  const [embed] = embeds;
   return embeds.length === 1 && embed?.from === 0 && embed.to === text.length ? embed : null;
 }
 
@@ -109,7 +109,9 @@ function replaceIfCurrent(
   target: CapturedEditorTarget,
   replacement: string,
 ): boolean {
-  if (!targetIsCurrent(editor, target)) return false;
+  if (!targetIsCurrent(editor, target)) {
+    return false;
+  }
   editor.replaceRange(replacement, target.from, target.to);
   return true;
 }
@@ -149,7 +151,9 @@ export class EmbedPasteController {
       return { kind: "ignored" };
     }
 
-    if (this.#pending || this.#isAborted()) return { kind: "cancelled" };
+    if (this.#pending || this.#isAborted()) {
+      return { kind: "cancelled" };
+    }
     this.#pending = true;
     try {
       return await this.#paste(request, embed);
@@ -167,7 +171,9 @@ export class EmbedPasteController {
       embed.linkpath,
       request.sourcePath,
     );
-    if (sourceFile === null) return this.#insertOriginal(request, target);
+    if (sourceFile === null) {
+      return this.#insertOriginal(request, target);
+    }
 
     let sourceRead: MetadataGuardedFileRead;
     try {
@@ -175,9 +181,12 @@ export class EmbedPasteController {
         sourceFile.path,
         FILE_SCHEMA_LIMITS.totalInputBytes,
       );
-      if (this.#isAborted()) return { kind: "cancelled" };
-      if (sourceRead.identity.path !== sourceFile.path)
+      if (this.#isAborted()) {
+        return { kind: "cancelled" };
+      }
+      if (sourceRead.identity.path !== sourceFile.path) {
         return this.#insertOriginal(request, target);
+      }
       if (
         this.#dependencies.confirmedOutput?.matchesConfirmedOutput(sourceRead) !== true &&
         !(await this.#dependencies.validation.validate(sourceRead.content))
@@ -188,10 +197,16 @@ export class EmbedPasteController {
       return this.#insertOriginal(request, target);
     }
 
-    if (this.#isAborted()) return { kind: "cancelled" };
+    if (this.#isAborted()) {
+      return { kind: "cancelled" };
+    }
     const choice = await this.#dependencies.choices.choose();
-    if (choice === null || this.#isAborted()) return { kind: "cancelled" };
-    if (!targetIsCurrent(request.editor, target)) return { cleanup: "not-needed", kind: "stale" };
+    if (choice === null || this.#isAborted()) {
+      return { kind: "cancelled" };
+    }
+    if (!targetIsCurrent(request.editor, target)) {
+      return { cleanup: "not-needed", kind: "stale" };
+    }
     if (choice === "reference") {
       return replaceIfCurrent(request.editor, target, request.clipboardText)
         ? { kind: "inserted", mode: "reference" }
@@ -214,8 +229,12 @@ export class EmbedPasteController {
     let created: TrackedCreatedVaultFile | undefined;
     try {
       const duplicatePath = await this.#dependencies.placement.preparePath(request.sourcePath);
-      if (this.#isAborted()) return { kind: "cancelled" };
-      if (!targetIsCurrent(request.editor, target)) return { cleanup: "not-needed", kind: "stale" };
+      if (this.#isAborted()) {
+        return { kind: "cancelled" };
+      }
+      if (!targetIsCurrent(request.editor, target)) {
+        return { cleanup: "not-needed", kind: "stale" };
+      }
       const { readBack: createdRead } = await this.#dependencies.documents.createOwnedAndReadBack(
         duplicatePath,
         sourceContent,
@@ -224,12 +243,18 @@ export class EmbedPasteController {
           created = file;
         },
       );
-      if (created === undefined) throw new Error("The duplicate has no creation ownership.");
-      if (this.#isAborted()) return await this.#discardStale(created);
+      if (created === undefined) {
+        throw new Error("The duplicate has no creation ownership.");
+      }
+      if (this.#isAborted()) {
+        return await this.#discardStale(created);
+      }
       if (createdRead.identity.path !== duplicatePath || createdRead.content !== sourceContent) {
         throw new Error("The created duplicate did not pass read-back validation.");
       }
-      if (this.#isAborted()) return await this.#discardStale(created);
+      if (this.#isAborted()) {
+        return await this.#discardStale(created);
+      }
       const markdown = this.#dependencies.links.generateEmbed(
         duplicatePath,
         request.sourcePath,
@@ -243,7 +268,9 @@ export class EmbedPasteController {
       if (created !== undefined && this.#isAborted()) {
         return await this.#discardStale(created);
       }
-      if (created !== undefined) await this.#trashCreated(created);
+      if (created !== undefined) {
+        await this.#trashCreated(created);
+      }
       return { error, kind: "failed" };
     } finally {
       created?.release();
@@ -259,7 +286,9 @@ export class EmbedPasteController {
   }
 
   #insertOriginal(request: EmbedPasteRequest, target: CapturedEditorTarget): EmbedPasteOutcome {
-    if (this.#isAborted()) return { kind: "cancelled" };
+    if (this.#isAborted()) {
+      return { kind: "cancelled" };
+    }
     return replaceIfCurrent(request.editor, target, request.clipboardText)
       ? { kind: "inserted", mode: "original" }
       : { cleanup: "not-needed", kind: "stale" };

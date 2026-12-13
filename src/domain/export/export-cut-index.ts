@@ -28,7 +28,9 @@ export class ExportCutIndex {
 
   public static *prepare(events: readonly CutEvent[]): Generator<void, ExportCutIndex> {
     let base = 1;
-    while (base < events.length) base *= 2;
+    while (base < events.length) {
+      base *= 2;
+    }
     const tree: number[] = [];
     for (let start = 0; start < base; start += EXPORT_CUT_PREPARATION_CHUNK_SIZE) {
       const end = Math.min(base, start + EXPORT_CUT_PREPARATION_CHUNK_SIZE);
@@ -49,7 +51,9 @@ export class ExportCutIndex {
 
   public choose(lower: number, limit: number, start: number, clearance = 0): CutChoice {
     let first = this.#lowerBound(lower);
-    if (this.events[first]?.y === start) first += 1;
+    if (this.events[first]?.y === start) {
+      first += 1;
+    }
     // Only the lower boundary can lose its cheaper left side when clearance moves the cut.
     const lowerChoice =
       clearance > 0 && this.events[first]?.y === lower
@@ -57,14 +61,27 @@ export class ExportCutIndex {
         : undefined;
     const beyond = this.#lowerBound(limit);
     const exact = beyond < this.events.length && this.events[beyond]!.y === limit;
-    const limitCrossings = exact
-      ? this.events[beyond]!.at
-      : beyond === 0
-        ? 0
-        : this.events[beyond - 1]!.after;
+    let limitCrossings;
+    if (exact) {
+      limitCrossings = this.events[beyond]!.at;
+    } else {
+      if (beyond === 0) {
+        limitCrossings = 0;
+      } else {
+        limitCrossings = this.events[beyond - 1]!.after;
+      }
+    }
     const best = this.#rangeMinimum(first, beyond);
-    const boundary =
-      best >= 0 && this.events[best]!.at < limitCrossings ? best : exact ? beyond : -1;
+    let boundary;
+    if (best >= 0 && this.events[best]!.at < limitCrossings) {
+      boundary = best;
+    } else {
+      if (exact) {
+        boundary = beyond;
+      } else {
+        boundary = -1;
+      }
+    }
     const choice =
       boundary < 0
         ? { y: limit, crossings: limitCrossings }
@@ -74,7 +91,9 @@ export class ExportCutIndex {
 
   #interiorCut(index: number, lower: number, limit: number, clearance: number): CutChoice {
     const event = this.events[index]!;
-    if (clearance <= 0) return { y: event.y, crossings: event.at };
+    if (clearance <= 0) {
+      return { y: event.y, crossings: event.at };
+    }
     const previous = this.events[index - 1];
     if ((previous?.after ?? 0) <= event.after && event.y > lower) {
       const available = event.y - Math.max(lower, previous?.y ?? lower);
@@ -94,8 +113,11 @@ export class ExportCutIndex {
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
       this.#queryVisits += 1;
-      if (this.events[middle]!.y < y) low = middle + 1;
-      else high = middle;
+      if (this.events[middle]!.y < y) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
     }
     return low;
   }
@@ -121,8 +143,12 @@ export class ExportCutIndex {
 }
 
 function better(events: readonly CutEvent[], left: number, right: number): number {
-  if (left < 0) return right;
-  if (right < 0) return left;
+  if (left < 0) {
+    return right;
+  }
+  if (right < 0) {
+    return left;
+  }
   const difference = events[left]!.at - events[right]!.at;
   return difference < 0 || (difference === 0 && left > right) ? left : right;
 }

@@ -1,7 +1,3 @@
-import { SceneLivePathCommits } from "./content/live-path-commits";
-import { SceneToolCursorWriter, type SceneToolCursorFrameReader } from "./tool-cursor";
-import type { PageV1 } from "../../domain/schema/public";
-import type { SceneBackgroundCache } from "./content/background-cache";
 import {
   type AppliedLivePath,
   emptyAppliedLivePath,
@@ -11,16 +7,20 @@ import {
   writeOverlay,
   writeScheme,
 } from "./frame-writes";
-import type { SceneDom } from "./scene-dom";
-import type { SceneElementPreviews } from "./presentation/scene-element-previews";
-import type { SceneMotionController } from "./presentation/scene-motion-controller";
-import type { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
 import type {
   DocumentScheme,
   LivePathState,
   MutableSceneInstrumentation,
   SceneCamera,
 } from "./types";
+import { type SceneToolCursorFrameReader, SceneToolCursorWriter } from "./tool-cursor";
+import type { PageV1 } from "../../domain/schema/public";
+import type { SceneBackgroundCache } from "./content/background-cache";
+import type { SceneDom } from "./scene-dom";
+import type { SceneElementPreviews } from "./presentation/scene-element-previews";
+import { SceneLivePathCommits } from "./content/live-path-commits";
+import type { SceneMotionController } from "./presentation/scene-motion-controller";
+import type { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
 
 export class SceneFrameWriter {
   public readonly livePathCommits: SceneLivePathCommits;
@@ -87,7 +87,9 @@ export class SceneFrameWriter {
   }
 
   public moveToolCursor(x: number, y: number): void {
-    if (!this.#cursorLayoutDirty) this.toolCursor.move(x, y);
+    if (!this.#cursorLayoutDirty) {
+      this.toolCursor.move(x, y);
+    }
   }
 
   public invalidateCursorLayout(): void {
@@ -102,10 +104,16 @@ export class SceneFrameWriter {
 
   public readToolCursor(refreshLayout = false): void {
     this.#dom.readSurface();
-    if (refreshLayout) this.invalidateCursorLayout();
-    if (!this.#cursorLayoutDirty && !this.#cursorReadPending) return;
+    if (refreshLayout) {
+      this.invalidateCursorLayout();
+    }
+    if (!this.#cursorLayoutDirty && !this.#cursorReadPending) {
+      return;
+    }
     const frame = this.#cursorReader?.(this.#cursorLayoutDirty);
-    if (frame === undefined) return;
+    if (frame === undefined) {
+      return;
+    }
     this.#cursorLayoutDirty = false;
     this.#cursorReadPending = false;
     this.toolCursor.set(frame.cursor);
@@ -157,7 +165,9 @@ export class SceneFrameWriter {
 
   public setOverlayPath(path: string | null): boolean {
     const next = path ?? "";
-    if (next === this.#overlayPath) return false;
+    if (next === this.#overlayPath) {
+      return false;
+    }
     this.#overlayPath = next;
     this.#overlayDirty = true;
     return true;
@@ -173,14 +183,18 @@ export class SceneFrameWriter {
   }
 
   public setSnapPath(path: string | null): void {
-    if ((path ?? "") === this.#snapPath) return;
+    if ((path ?? "") === this.#snapPath) {
+      return;
+    }
     this.#snapPath = path ?? "";
     this.#pendingSnapPath = path;
   }
 
   public setLockedSelectionPath(path: string | null): void {
     const next = path ?? "";
-    if (next === this.#lockedSelectionPath) return;
+    if (next === this.#lockedSelectionPath) {
+      return;
+    }
     this.#lockedSelectionPath = next;
     this.#pendingLockedSelectionPath = next;
   }

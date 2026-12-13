@@ -1,18 +1,22 @@
 import {
-  EmbeddedModuleLoader,
-  sanitizeOwnedModuleUrl,
-  rejectedModuleLease,
   type EmbeddedModuleImporter,
+  EmbeddedModuleLoader,
+  rejectedModuleLease,
+  sanitizeOwnedModuleUrl,
 } from "../../runtime/embedded-module-loader";
-import type { InkbookEditorChromeProps } from "../../../rendering/ui/editor-chrome";
 import { EDITOR_CHROME_GZIP } from "../../../rendering/ui/editor-chrome-source";
+import type { InkbookEditorChromeProps } from "../../../rendering/ui/editor-chrome";
 import type { MountedEditorChrome } from "../../../rendering/ui/mount-editor-chrome";
+
+type ValidatedEditorChromeMount = Omit<MountedEditorChrome, "ready"> & {
+  readonly ready: Promise<unknown>;
+};
 
 interface EditorChromeModule {
   readonly mountEditorChrome: (
     container: HTMLElement,
     initialProps: InkbookEditorChromeProps,
-  ) => MountedEditorChrome;
+  ) => ValidatedEditorChromeMount;
 }
 
 export interface PendingEditorChrome {
@@ -65,18 +69,22 @@ export function beginEditorChromeMount(
       : rejectedModuleLease<EditorChromeModule>(initialError);
   let active = true;
   let latestProps = initialProps;
-  let mounted: MountedEditorChrome | undefined;
+  let mounted: ValidatedEditorChromeMount | undefined;
   const ready = lease.module.then(
     async (module) => {
       lease.release();
-      if (!active) return false;
+      if (!active) {
+        return false;
+      }
       mounted = module.mountEditorChrome(container, latestProps);
       const committed = await mounted.ready;
-      return active && committed;
+      return active && committed === true;
     },
     (error: unknown) => {
       lease.release();
-      if (!active) return false;
+      if (!active) {
+        return false;
+      }
       throw error;
     },
   );
@@ -84,13 +92,17 @@ export function beginEditorChromeMount(
   return {
     ready,
     unmount: () => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
       active = false;
       lease.release();
       mounted?.unmount();
     },
     update: (props) => {
-      if (!active) throw new Error("Cannot update an unmounted Inkbook editor chrome");
+      if (!active) {
+        throw new Error("Cannot update an unmounted Inkbook editor chrome");
+      }
       assertOwnerDocument(container, props.ownerDocument);
       latestProps = props;
       mounted?.update(props);
@@ -107,7 +119,44 @@ function requireEditorChromeModule(value: unknown): EditorChromeModule {
   ) {
     throw new Error("The embedded editor chrome module is invalid.");
   }
-  return value as EditorChromeModule;
+  const { mountEditorChrome } = value;
+  return {
+    mountEditorChrome: (container, props) => {
+      const mounted: unknown = mountEditorChrome.call(value, container, props);
+      return requireMountedEditorChrome(mounted, container.ownerDocument.defaultView);
+    },
+  };
+}
+
+function requireMountedEditorChrome(
+  value: unknown,
+  ownerWindow: Document["defaultView"],
+): ValidatedEditorChromeMount {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("ready" in value) ||
+    !(
+      value.ready instanceof Promise ||
+      (ownerWindow !== null && value.ready instanceof ownerWindow.Promise)
+    ) ||
+    !("update" in value) ||
+    typeof value.update !== "function" ||
+    !("unmount" in value) ||
+    typeof value.unmount !== "function"
+  ) {
+    throw new Error("The embedded editor chrome returned an invalid mount.");
+  }
+  const { ready, update, unmount } = value;
+  return {
+    ready,
+    update: (props) => {
+      update.call(value, props);
+    },
+    unmount: () => {
+      unmount.call(value);
+    },
+  };
 }
 
 function assertOwnerDocument(container: HTMLElement, ownerDocument: Document): void {

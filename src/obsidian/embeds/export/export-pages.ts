@@ -1,13 +1,14 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { presentation } from "../../../domain/localization/locales/en/presentation";
-import { PORTABLE_PALETTE_V1 } from "../../../domain/schema/public";
-import { applyColorScheme, type InkbookColorScheme } from "../../theme/color-scheme";
-import type { StaticExportFragment } from "../../../persistence/export/static-export-fragments";
 import {
+  type ExportFragmentTree,
   exportFragmentReferences,
   retainExportFragments,
-  type ExportFragmentTree,
 } from "./export-fragment-tree";
+import { type InkbookColorScheme, applyColorScheme } from "../../theme/color-scheme";
+import { PORTABLE_PALETTE_V1 } from "../../../domain/schema/public";
+import type { StaticExportFragment } from "../../../persistence/export/static-export-fragments";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { isElementNode } from "../embed-dom";
+import { presentation } from "../../../domain/localization/locales/en/presentation";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 let nextDrawing = 0;
@@ -30,10 +31,10 @@ export interface ExportPageOptions {
 }
 
 /** Retain geometry once; subsequent pages and occurrences reference the same drawing. */
-export function retainExportDrawing(svg: SVGSVGElement): ExportDrawing {
+function retainExportDrawing(svg: SVGSVGElement): { drawing: ExportDrawing; group: SVGGElement } {
   const viewBox = (svg.getAttribute("viewBox") ?? "").split(/\s+/u).map(Number);
-  const width = viewBox[2];
-  const height = viewBox[3];
+  const [, , width] = viewBox;
+  const [, , , height] = viewBox;
   if (
     width === undefined ||
     height === undefined ||
@@ -41,8 +42,9 @@ export function retainExportDrawing(svg: SVGSVGElement): ExportDrawing {
     !Number.isFinite(height) ||
     width <= 0 ||
     height <= 0
-  )
+  ) {
     throw new Error("The Inkbook export has no valid page dimensions.");
+  }
   const id = `inkbook-export-drawing-${++nextDrawing}`;
   const group = svg.ownerDocument.createElementNS(SVG_NAMESPACE, "g");
   group.setAttribute("id", id);
@@ -51,9 +53,9 @@ export function retainExportDrawing(svg: SVGSVGElement): ExportDrawing {
   while (svg.firstChild !== null) {
     const child = svg.firstChild;
     // Font and local geometry resources belong to the whole retained graphic, not a band.
-    const resource =
-      child.nodeType === 1 && ["style", "defs"].includes((child as Element).localName);
-    if (child.nodeType === 1 && (child as Element).localName === "style") hasFonts = true;
+    const tag = isElementNode(child) ? child.localName : undefined;
+    const resource = tag === "style" || tag === "defs";
+    hasFonts ||= tag === "style";
     (resource ? definitions : group).append(child);
   }
   definitions.append(group);
@@ -64,7 +66,7 @@ export function retainExportDrawing(svg: SVGSVGElement): ExportDrawing {
   svg.setAttribute("aria-hidden", "true");
   svg.removeAttribute("role");
   svg.removeAttribute("aria-label");
-  return { id, width, height, ...(hasFonts ? { hasFonts } : {}) };
+  return { drawing: { id, width, height, ...(hasFonts ? { hasFonts } : {}) }, group };
 }
 
 /** Build export-only reference groups once, before any synchronous print callback. */
@@ -73,9 +75,10 @@ export async function prepareExportDrawing(
   fragments: readonly StaticExportFragment[] | undefined,
   options: { readonly scheduler: WorkScheduler; readonly signal: AbortSignal },
 ): Promise<ExportDrawing> {
-  const drawing = retainExportDrawing(svg);
-  const group = svg.firstElementChild?.lastElementChild as SVGGElement;
-  if (fragments === undefined) return drawing;
+  const { drawing, group } = retainExportDrawing(svg);
+  if (fragments === undefined) {
+    return drawing;
+  }
   const trees = await retainExportFragments(group, fragments, options);
   return trees === undefined ? drawing : { ...drawing, fragments: trees };
 }
@@ -93,7 +96,9 @@ export async function createExportPages(
   },
 ): Promise<HTMLElement> {
   const pending = options.scheduler.checkpoint(options.signal, "background");
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   options.signal.throwIfAborted();
   return createExportPage(document, drawing, options);
 }
@@ -112,8 +117,9 @@ export function createExportPage(
   container.dataset.inkbookState = "locked";
   container.dataset.inkbookRangeStart = String(start);
   container.dataset.inkbookRangeEnd = String(end);
-  if (options.width !== undefined)
+  if (options.width !== undefined) {
     container.style.setProperty("--inkbook-embed-inline-size", `${String(options.width)}px`);
+  }
   applyColorScheme(container, options.colorScheme ?? "light");
   const shell = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
   shell.className = "inkbook-locked-preview";
@@ -135,7 +141,9 @@ export function createExportPage(
   page.setAttribute("focusable", "false");
   page.setAttribute("preserveAspectRatio", "xMidYMin meet");
   media.append(page);
-  if (options.deferGraphic !== true) activateExportPage(container, drawing);
+  if (options.deferGraphic !== true) {
+    activateExportPage(container, drawing);
+  }
   return container;
 }
 
@@ -146,11 +154,14 @@ export function activateExportPage(
   referencePadding = 0,
 ): void {
   const page = container.querySelector<SVGSVGElement>(".inkbook-export-page");
-  if (page === null || page.firstChild !== null) return;
+  if (page === null || page.firstChild !== null) {
+    return;
+  }
   const start = Number(container.dataset.inkbookRangeStart);
   const end = Number(container.dataset.inkbookRangeEnd);
-  if (start === 0)
+  if (start === 0) {
     appendExportText(page, drawing.width, end - start, container.dataset.inkbookScheme === "dark");
+  }
   const references =
     drawing.fragments === undefined || (start === 0 && end === drawing.height)
       ? [drawing.id]

@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
-
 import { ElementStore, LockedElementMutationError } from "../../../../src/domain/store/public";
-import { connectedLine, IDS, rectangle } from "./fixtures";
+
+import { IDS, connectedLine, rectangle } from "./fixtures";
+import { expect, it } from "vitest";
 
 const scheduler = {
   shouldYield: () => false,

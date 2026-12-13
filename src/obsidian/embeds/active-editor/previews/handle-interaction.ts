@@ -1,46 +1,38 @@
-import type { InkElementV1, TextElementV2 } from "../../../../domain/schema/public";
-import type { SnappingSettingsV1 } from "../../../../domain/settings/types";
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
-import type { ToolSystemCursor } from "../../../../editor/input/tool-cursor";
-import type { PointerSample } from "../../../../editor/input/index";
+import { type ActiveHandleGesture, commitHandlePreview } from "./handle-preview-commit";
 import {
   ConnectedSelectionPreviewSession,
   HitTestScratch,
-  selectionOverlayGeometry,
-  type SelectionOverlayGeometry,
-  SelectionFrameSession,
-  SelectionHandleSession,
-  type SelectedElementGeometry,
   type OrientedSelectionFrame,
-  type SelectionHandlePreview,
+  type SelectedElementGeometry,
+  SelectionFrameSession,
   type SelectionHandle,
+  type SelectionHandlePreview,
+  SelectionHandleSession,
+  type SelectionOverlayGeometry,
+  selectionOverlayGeometry,
 } from "../../../../editor/selection/public";
-import type { EditableDocumentModel } from "../../document-session/vault-document-session";
+import type { InkElementV1, TextElementV2 } from "../../../../domain/schema/public";
+import { SelectionHandlePresentation, strokeOutlineFrame } from "./handle-presentation";
 import {
-  selectionCursorAt,
   preferredSelectionHandle,
+  selectionCursorAt,
   selectionCursorHandle,
   selectionHandleCursor,
 } from "./selection-cursor";
-import type { ActiveEditorHistory } from "../history";
-import type { PreparedElementHistory } from "../prepared-element-history";
-import type { ElementSceneStore } from "../scene-store";
-import { selectionHandleAction } from "./selection-handle-action";
-import { activeSnapFeatures } from "./snapping-settings";
-import { commitHandlePreview, type ActiveHandleGesture } from "./handle-preview-commit";
-import { SelectionScalePreviewPlan } from "./selection-scale-preview";
-import { SelectionHandlePresentation, type HandleInteractionRenderer } from "./handle-presentation";
-import { ConnectionPreviewPreparation } from "./connection-preview-preparation";
-import type { SelectionPreviewFrameScheduler } from "./selection-preview-contracts";
-import { subscribeSelectionHandleRefresh } from "./selection-handle-refresh";
 import type { ActiveEditorHandleInteractionOptions } from "./handle-interaction-contracts";
-import { TextEditingFrame } from "./text-editing-frame";
-import { lockedSelectionOutline } from "./locked-selection-outline";
+import { ConnectionPreviewPreparation } from "./connection-preview-preparation";
+import type { PointerSample } from "../../../../editor/input/index";
 import { SelectionGeometryCache } from "./selection-geometry-cache";
+import { SelectionPointerFrame } from "./selection-pointer-frame";
+import { SelectionScalePreviewPlan } from "./selection-scale-preview";
+import { TextEditingFrame } from "./text-editing-frame";
+import type { ToolSystemCursor } from "../../../../editor/input/tool-cursor";
+import { activeSnapFeatures } from "./snapping-settings";
 import { connectedHandlePreview } from "./connected-handle-preview";
+import { lockedSelectionOutline } from "./locked-selection-outline";
+import { selectionHandleAction } from "./selection-handle-action";
+import { subscribeSelectionHandleRefresh } from "./selection-handle-refresh";
 export type { ActiveEditorHandleInteractionOptions } from "./handle-interaction-contracts";
-export type { HandleInteractionRenderer } from "./handle-presentation";
-export type HandleFrameScheduler = SelectionPreviewFrameScheduler;
 interface PendingHandleSample {
   readonly pointer: PointerSample;
   readonly snappingInverted: boolean;
@@ -48,22 +40,9 @@ interface PendingHandleSample {
 }
 export class ActiveEditorHandleInteraction {
   readonly #editingFrame = new TextEditingFrame();
-  readonly #frameScheduler: HandleFrameScheduler;
-  readonly #history: ActiveEditorHistory;
-  readonly #layout: ActiveEditorHandleInteractionOptions["layout"];
-  readonly #model: EditableDocumentModel;
+  readonly #pointerFrame: SelectionPointerFrame;
   readonly #presentation: SelectionHandlePresentation;
-  readonly #pageToScreen: ActiveEditorHandleInteractionOptions["pageToScreen"];
-  readonly #preparedHistory: PreparedElementHistory;
-  readonly #renderer: HandleInteractionRenderer;
-  readonly #sceneStore: ElementSceneStore;
   readonly #selectionFrames: SelectionFrameSession;
-  readonly #selection: () => ReadonlySet<string>;
-  readonly #snapping: () => SnappingSettingsV1 | undefined;
-  readonly #zoom: () => number;
-  readonly #workScheduler: WorkScheduler | undefined;
-  readonly #reflowText: ActiveEditorHandleInteractionOptions["reflowText"];
-  readonly #onGestureSettled: (() => void) | undefined;
   #connectionPreparation: ConnectionPreviewPreparation | undefined;
   #lastSample: PendingHandleSample | undefined;
   readonly #unsubscribeStore: () => void;
@@ -80,32 +59,18 @@ export class ActiveEditorHandleInteraction {
   #cursorLinear: InkElementV1 | undefined;
   readonly #cursorLinearHit = new HitTestScratch();
   #active: ActiveHandleGesture | undefined;
-  #frameHandle: number | undefined;
   #pendingSample: PendingHandleSample | undefined;
   #previewMaximumBottom: number | undefined;
   #disposed = false;
-  public constructor(options: ActiveEditorHandleInteractionOptions) {
-    this.#frameScheduler = options.frameScheduler;
-    this.#history = options.history;
-    this.#layout = options.layout;
-    this.#model = options.model;
-    this.#preparedHistory = options.preparedHistory;
-    this.#renderer = options.renderer;
-    this.#pageToScreen = options.pageToScreen;
+  public constructor(private readonly options: ActiveEditorHandleInteractionOptions) {
+    this.#pointerFrame = new SelectionPointerFrame(options.frameScheduler);
     this.#presentation = new SelectionHandlePresentation(
       options.renderer,
       options.pageToScreen,
       options.zoom,
       (selected) => this.#editingFrame.preview(selected),
     );
-    this.#sceneStore = options.sceneStore;
     this.#selectionFrames = options.selectionFrames ?? new SelectionFrameSession();
-    this.#selection = options.selection;
-    this.#snapping = options.snapping ?? (() => undefined);
-    this.#zoom = options.zoom;
-    this.#workScheduler = options.workScheduler;
-    this.#reflowText = options.reflowText;
-    this.#onGestureSettled = options.onGestureSettled;
     this.#unsubscribeStore = subscribeSelectionHandleRefresh(
       options,
       () => {
@@ -120,12 +85,19 @@ export class ActiveEditorHandleInteraction {
     return this.#active?.pointerId;
   }
   public setTextEditingHeight(id: string, height: number | undefined, basis?: TextElementV2): void {
-    if (this.#disposed || !this.#editingFrame.set(id, height, basis)) return;
-    if (this.#active) this.#renderActivePreview(this.#active, this.#active.session.preview);
-    else this.renderSelection();
+    if (this.#disposed || !this.#editingFrame.set(id, height, basis)) {
+      return;
+    }
+    if (this.#active) {
+      this.#renderActivePreview(this.#active, this.#active.session.preview);
+    } else {
+      this.renderSelection();
+    }
   }
   public setKeyboardFocus(index: number | null): void {
-    if (this.#presentation.keyboardFocus === index) return;
+    if (this.#presentation.keyboardFocus === index) {
+      return;
+    }
     this.#presentation.keyboardFocus = index;
     this.renderSelection();
   }
@@ -133,9 +105,11 @@ export class ActiveEditorHandleInteraction {
     return this.#active?.pointerType;
   }
   public cursorAt(pointer: PointerSample, visualOnly?: boolean): ToolSystemCursor | undefined {
-    if (this.#active !== undefined) return this.#active.cursor;
+    if (this.#active !== undefined) {
+      return this.#active.cursor;
+    }
     return selectionCursorAt(this.#cursorGeometry, pointer, {
-      zoom: this.#zoom(),
+      zoom: this.options.zoom(),
       rotation: this.#cursorRotation,
       linear: this.#cursorLinear,
       hit: this.#cursorLinearHit,
@@ -145,10 +119,12 @@ export class ActiveEditorHandleInteraction {
   }
   public cancel(pointerId?: number): boolean {
     const active = this.#active;
-    if (!active || (pointerId !== undefined && active.pointerId !== pointerId)) return false;
+    if (!active || (pointerId !== undefined && active.pointerId !== pointerId)) {
+      return false;
+    }
     this.#discardPendingSample();
     active.session.cancel();
-    this.#layout?.finish(false);
+    this.options.layout?.finish(false);
     this.#finish();
     return true;
   }
@@ -170,24 +146,29 @@ export class ActiveEditorHandleInteraction {
     snappingInverted = false,
     preferredHandle?: SelectionHandle,
   ): boolean {
-    if (this.#active !== undefined) return false;
+    if (this.#active !== undefined) {
+      return false;
+    }
+    const { layout, model, reflowText, sceneStore, workScheduler, zoom } = this.options;
     const selected = this.selectionGeometry();
     const frame = this.#editingFrame.resolve(selected, this.#selectionFrames);
     this.#cacheCursorGeometry(selected, frame);
     const handles = this.#cursorGeometry?.handles ?? [];
     const handle = preferredHandle
       ? preferredSelectionHandle(handles, preferredHandle)
-      : selectionCursorHandle(this.#cursorGeometry, pointer, this.#zoom(), selected);
-    if (handle === null) return false;
+      : selectionCursorHandle(this.#cursorGeometry, pointer, zoom(), selected);
+    if (handle === null) {
+      return false;
+    }
     const elements = selected.map(({ element }) => element);
-    const selectedIds = new Set(elements.map(({ id }) => id));
+    const ids = elements.map(({ id }) => id);
+    const selectedIds = new Set(ids);
     const action = selectionHandleAction(handle, selected, frame);
-    const configuredSnapping = this.#snapping();
+    const configuredSnapping = this.options.snapping?.();
     const snapping =
       configuredSnapping === undefined ? undefined : structuredClone(configuredSnapping);
-    const ids = elements.map(({ id }) => id);
     const connectedPreview = new ConnectedSelectionPreviewSession(
-      this.#model.store,
+      model.store,
       action.kind === "table-header" || action.kind === "table-column" ? [] : elements,
       selectedIds,
     );
@@ -213,42 +194,45 @@ export class ActiveEditorHandleInteraction {
       session: new SelectionHandleSession({
         onPreviewReady: (preview) => {
           const active = this.#active;
-          if (active?.session.preview === preview) this.#renderActivePreview(active, preview);
+          if (active?.session.preview === preview) {
+            this.#renderActivePreview(active, preview);
+          }
         },
         action,
         elements,
-        planner: this.#model.store,
+        planner: model.store,
         requiresConnectionPreparation: () => connectedPreview.requiresPreparation,
         preparedFrame: frame,
         snap: {
-          ...(this.#workScheduler === undefined ? {} : { scheduler: this.#workScheduler }),
-          canConnect: (sourceId, targetId) => this.#sceneStore.canConnect(sourceId, targetId),
+          ...(workScheduler === undefined ? {} : { scheduler: workScheduler }),
+          canConnect: (sourceId, targetId) => sceneStore.canConnect(sourceId, targetId),
           features: activeSnapFeatures(snapping, snappingInverted),
           pointerType: pointer.pointerType,
-          spatial: this.#sceneStore,
+          spatial: sceneStore,
           targets: {
-            get: (id, bounds) => this.#sceneStore.getSnapTarget(id, bounds),
+            get: (id, bounds) => sceneStore.getSnapTarget(id, bounds),
           },
-          zoom: this.#zoom(),
+          zoom: zoom(),
         },
         startPointer: handle.point,
         uniformScale,
-        ...(this.#reflowText === undefined ? {} : { reflowText: this.#reflowText }),
+        ...(reflowText === undefined ? {} : { reflowText }),
       }),
     };
-    this.#model.setGestureActive(true);
+    model.setGestureActive(true);
     this.#previewMaximumBottom = undefined;
-    this.#layout?.begin();
+    layout?.begin();
     const refreshConnections = () => {
       const sample = this.#lastSample;
-      if (sample !== undefined && this.#active?.connectedPreview === connectedPreview)
+      if (sample !== undefined && this.#active?.connectedPreview === connectedPreview) {
         this.pointerMove(sample.pointer, sample.uniformScale, sample.snappingInverted);
+      }
     };
     this.#connectionPreparation = new ConnectionPreviewPreparation(
       {
-        store: this.#model.store,
-        sceneStore: this.#sceneStore,
-        ...(this.#workScheduler === undefined ? {} : { scheduler: this.#workScheduler }),
+        store: model.store,
+        sceneStore: sceneStore,
+        ...(workScheduler === undefined ? {} : { scheduler: workScheduler }),
       },
       elements.length === 1 ? elements[0] : undefined,
       refreshConnections,
@@ -260,7 +244,13 @@ export class ActiveEditorHandleInteraction {
     const selected = this.selectionGeometry();
     const frame = this.#editingFrame.resolve(selected, this.#selectionFrames);
     this.#cacheCursorGeometry(selected, frame);
-    return selectionCursorHandle(this.#cursorGeometry, pointer, this.#zoom(), selected, visualOnly);
+    return selectionCursorHandle(
+      this.#cursorGeometry,
+      pointer,
+      this.options.zoom(),
+      selected,
+      visualOnly,
+    );
   }
   public pointerMove(
     pointer: PointerSample,
@@ -268,16 +258,20 @@ export class ActiveEditorHandleInteraction {
     snappingInverted = false,
   ): boolean {
     const active = this.#active;
-    if (active === undefined || active.pointerId !== pointer.pointerId) return false;
+    if (active === undefined || active.pointerId !== pointer.pointerId) {
+      return false;
+    }
     this.#pendingSample = { pointer, snappingInverted, uniformScale };
     this.#lastSample = this.#pendingSample;
     this.#connectionPreparation?.ensure();
-    this.#schedulePointerFrame(active);
+    this.#pointerFrame.request(this.#applyIfActive, active);
     return true;
   }
   #applyPendingSample(active: ActiveHandleGesture): void {
     const sample = this.#pendingSample;
-    if (sample === undefined || this.#active !== active) return;
+    if (sample === undefined || this.#active !== active) {
+      return;
+    }
     this.#pendingSample = undefined;
     const { pointer, snappingInverted, uniformScale } = sample;
     const preview = active.session.update(
@@ -306,7 +300,7 @@ export class ActiveEditorHandleInteraction {
     }
     const scale = active.scalePreview.resolve(preview);
     if (preview.transform?.kind !== "scale" && connected.progressive === undefined) {
-      this.#renderer.clearProgressiveElementPreviews?.();
+      this.options.renderer.clearProgressiveElementPreviews?.();
     }
     this.#presentation.renderTransform(
       active.scalePreview.transformIds(preview, active.connectedTransformIds),
@@ -327,31 +321,35 @@ export class ActiveEditorHandleInteraction {
           : undefined,
       );
     }
-    this.#renderer.flushPointerFeedbackFrame();
+    this.options.renderer.flushPointerFeedbackFrame();
   }
   public pointerUp(pointerId: number): boolean {
     const active = this.#active;
-    if (active === undefined || active.pointerId !== pointerId) return false;
+    if (active === undefined || active.pointerId !== pointerId) {
+      return false;
+    }
     let prepared = false;
     let releaseConnectedPreview: (() => void) | undefined;
     let layoutFinished = false;
     const finishLayout = (committed: boolean, maximumBottom?: number) => {
-      if (layoutFinished) return;
+      if (layoutFinished) {
+        return;
+      }
       layoutFinished = true;
-      this.#layout?.finish(committed, maximumBottom);
+      this.options.layout?.finish(committed, maximumBottom);
     };
     try {
-      this.#cancelPointerFrame();
+      this.#pointerFrame.cancel();
       this.#applyPendingSample(active);
       releaseConnectedPreview = this.#connectionPreparation?.retainPreview();
       this.#connectionPreparation = undefined;
       prepared = commitHandlePreview(
         {
           active,
-          history: this.#history,
+          history: this.options.history,
           layout: { finish: finishLayout },
-          preparedHistory: this.#preparedHistory,
-          renderer: this.#renderer,
+          preparedHistory: this.options.preparedHistory,
+          renderer: this.options.renderer,
           selectionFrames: this.#selectionFrames,
           previewMaximumBottom: this.#previewMaximumBottom,
         },
@@ -359,8 +357,10 @@ export class ActiveEditorHandleInteraction {
           try {
             releaseConnectedPreview?.();
           } finally {
-            if (!this.#disposed) this.renderCameraSelection();
-            this.#onGestureSettled?.();
+            if (!this.#disposed) {
+              this.renderCameraSelection();
+            }
+            this.options.onGestureSettled?.();
           }
         },
       );
@@ -369,52 +369,48 @@ export class ActiveEditorHandleInteraction {
       finishLayout(false);
       throw error;
     } finally {
-      if (!prepared) releaseConnectedPreview?.();
+      if (!prepared) {
+        releaseConnectedPreview?.();
+      }
       this.#finish(prepared);
     }
   }
   public renderSelection(): void {
-    if (this.#active !== undefined) return;
+    if (this.#active !== undefined) {
+      return;
+    }
     const selected = this.selectionGeometry();
     const ids = this.#geometry.editableIds;
     if (ids !== this.#publishedSelection && (ids.size > 0 || this.#publishedSelection?.size)) {
-      this.#renderer.setSelectedElements?.(ids);
+      this.options.renderer.setSelectedElements?.(ids);
       this.#publishedSelection = ids;
     }
     const frame = this.#editingFrame.resolve(selected, this.#selectionFrames);
     this.#cacheCursorGeometry(selected, frame);
-    this.#renderedSelection = this.#selection();
+    this.#renderedSelection = this.options.selection();
     this.#renderedSelectionSize = this.#renderedSelection.size;
-    this.#renderedRevision = this.#model.revision;
+    this.#renderedRevision = this.options.model.revision;
     this.#renderedGeometry = selected;
-    this.#renderedZoom = this.#zoom();
-    const outline = this.#cursorGeometry?.outline;
-    this.#renderedFrame =
-      frame ??
-      (selected.length === 1 &&
-      selected[0]!.element.kind === "stroke" &&
-      outline?.kind === "polygon"
-        ? {
-            points: outline.points as OrientedSelectionFrame["points"],
-            rotation: selected[0]!.element.rotation,
-          }
-        : null);
+    this.#renderedZoom = this.options.zoom();
+    this.#renderedFrame = frame ?? strokeOutlineFrame(selected, this.#cursorGeometry?.outline);
     this.#presentation.renderGeometry(selected, this.#cursorGeometry);
     this.#renderLockedSelection();
   }
   public renderCameraSelection(): void {
-    if (this.#active !== undefined) return;
+    if (this.#active !== undefined) {
+      return;
+    }
     if (
-      this.#renderedRevision !== this.#model.revision ||
-      this.#renderedSelectionSize !== this.#selection().size ||
-      this.#renderedSelection !== this.#selection()
+      this.#renderedRevision !== this.options.model.revision ||
+      this.#renderedSelectionSize !== this.options.selection().size ||
+      this.#renderedSelection !== this.options.selection()
     ) {
       this.renderSelection();
       return;
     }
-    if (this.#renderedZoom !== this.#zoom()) {
+    if (this.#renderedZoom !== this.options.zoom()) {
       this.#cacheCursorGeometry(this.#renderedGeometry, this.#renderedFrame);
-      this.#renderedZoom = this.#zoom();
+      this.#renderedZoom = this.options.zoom();
     }
     this.#presentation.renderGeometry(this.#renderedGeometry, this.#cursorGeometry);
     this.#renderLockedSelection();
@@ -423,7 +419,7 @@ export class ActiveEditorHandleInteraction {
     selected: readonly SelectedElementGeometry[],
     frame: OrientedSelectionFrame | null,
   ): void {
-    this.#cursorGeometry = selectionOverlayGeometry(selected, this.#zoom(), null, frame);
+    this.#cursorGeometry = selectionOverlayGeometry(selected, this.options.zoom(), null, frame);
     this.#cursorLinear =
       this.#cursorGeometry?.outline.kind === "linear" ? selected[0]?.element : undefined;
     this.#cursorRotation =
@@ -438,41 +434,38 @@ export class ActiveEditorHandleInteraction {
     this.#discardPendingSample();
     this.#active = undefined;
     this.#previewMaximumBottom = undefined;
-    this.#model.setGestureActive(false);
+    this.options.model.setGestureActive(false);
     this.#presentation.clearPreviews();
-    if (!retainOverlay) this.renderCameraSelection();
-    if (!retainOverlay) this.#onGestureSettled?.();
+    if (!retainOverlay) {
+      this.renderCameraSelection();
+      this.options.onGestureSettled?.();
+    }
   }
-  #schedulePointerFrame(active: ActiveHandleGesture): void {
-    if (this.#frameHandle !== undefined) return;
-    let completedSynchronously = false;
-    let handle = 0;
-    handle = this.#frameScheduler.requestFrame(() => {
-      completedSynchronously = true;
-      if (this.#frameHandle === handle) this.#frameHandle = undefined;
-      if (this.#active === active) this.#applyPendingSample(active);
-    }, "input");
-    if (!completedSynchronously) this.#frameHandle = handle;
-  }
+  readonly #applyIfActive = (active: ActiveHandleGesture): void => {
+    if (this.#active === active) {
+      this.#applyPendingSample(active);
+    }
+  };
   #discardPendingSample(): void {
-    this.#cancelPointerFrame();
+    this.#pointerFrame.cancel();
     this.#pendingSample = undefined;
   }
-  #cancelPointerFrame(): void {
-    if (this.#frameHandle === undefined) return;
-    this.#frameScheduler.cancelFrame(this.#frameHandle);
-    this.#frameHandle = undefined;
-  }
   #updatePreviewBottom(maximumBottom: number | undefined): void {
-    if (maximumBottom === undefined) return;
+    if (maximumBottom === undefined) {
+      return;
+    }
     this.#previewMaximumBottom = Math.max(
       this.#previewMaximumBottom ?? maximumBottom,
       maximumBottom,
     );
-    this.#layout?.updateBottom(this.#previewMaximumBottom);
+    this.options.layout?.updateBottom(this.#previewMaximumBottom);
   }
   public selectionGeometry(): readonly SelectedElementGeometry[] {
-    return this.#geometry.read(this.#sceneStore, this.#selection(), this.#model.revision);
+    return this.#geometry.read(
+      this.options.sceneStore,
+      this.options.selection(),
+      this.options.model.revision,
+    );
   }
 
   public editableSelection(): ReadonlySet<string> {
@@ -481,8 +474,8 @@ export class ActiveEditorHandleInteraction {
   }
 
   #renderLockedSelection(): void {
-    this.#renderer.setLockedSelectionOverlayPath?.(
-      lockedSelectionOutline(this.#geometry.lockedBounds, this.#pageToScreen),
+    this.options.renderer.setLockedSelectionOverlayPath?.(
+      lockedSelectionOutline(this.#geometry.lockedBounds, this.options.pageToScreen),
     );
   }
 }

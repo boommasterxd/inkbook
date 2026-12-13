@@ -1,5 +1,5 @@
-import type { InkSnapshotV1 } from "../../../domain/schema/public";
 import type { DocumentRuntimeResult, ModelSyncRuntimeRequest } from "../../worker/runtime/public";
+import type { InkSnapshotV1 } from "../../../domain/schema/public";
 import { sameOperationIdentity } from "./verification";
 
 /** A missing or mismatched incremental baseline permits one complete Store resync. */
@@ -11,9 +11,13 @@ export async function executeAutosaveModelSynchronization(options: {
 }): Promise<DocumentRuntimeResult> {
   const { request } = options;
   const result = await options.execute(request);
-  if (!allowsFullRetry(request, result) || !options.current(request)) return result;
+  if (!allowsFullRetry(request, result) || !options.current(request)) {
+    return result;
+  }
   const snapshot = options.snapshot();
-  if (snapshot.revision !== request.modelRevision || !options.current(request)) return result;
+  if (snapshot.revision !== request.modelRevision || !options.current(request)) {
+    return result;
+  }
   return options.execute({
     type: "model-sync-full",
     identity: request.identity,

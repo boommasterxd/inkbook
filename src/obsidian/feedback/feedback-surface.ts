@@ -1,13 +1,13 @@
-import { bindElementLanguage } from "../../rendering/localization/element-language";
-import { Localization, type Translator } from "../../domain/localization";
-import { setIcon } from "obsidian";
-
 import {
-  feedbackContent,
   type InkbookFeedbackCode,
   type InkbookFeedbackContent,
   type InkbookFeedbackSeverity,
+  feedbackContent,
 } from "./feedback-catalog";
+import { Localization, type Translator } from "../../domain/localization";
+import { bindElementLanguage } from "../../rendering/localization/element-language";
+
+import { setIcon } from "obsidian";
 
 const STATUS_ICONS: Readonly<Record<InkbookFeedbackSeverity, string>> = {
   error: "circle-alert",
@@ -49,6 +49,10 @@ const ACTIONS: Readonly<Record<InkbookFeedbackActionId, InkbookFeedbackActionPre
   "undo-insertion": { icon: "undo-2", label: "host.action.undo-insertion" },
 };
 
+function isFeedbackAction(value: string | undefined): value is InkbookFeedbackActionId {
+  return value !== undefined && Object.prototype.hasOwnProperty.call(ACTIONS, value);
+}
+
 export interface InkbookFeedbackAction {
   readonly id: InkbookFeedbackActionId;
   readonly run: () => boolean | Promise<boolean | void> | void;
@@ -77,7 +81,9 @@ export function createFeedbackSurface(
   title.textContent = content.title;
   const detail =
     content.detail === undefined ? undefined : copy.createDiv({ cls: "inkbook-feedback-detail" });
-  if (detail !== undefined) detail.textContent = content.detail ?? "";
+  if (detail !== undefined) {
+    detail.textContent = content.detail ?? "";
+  }
   const actionGroup = element.createDiv({ cls: "inkbook-feedback-actions" });
   return {
     actionGroup,
@@ -85,7 +91,9 @@ export function createFeedbackSurface(
     title,
     refresh: (next) => {
       title.textContent = next.title;
-      if (detail !== undefined) detail.textContent = next.detail ?? "";
+      if (detail !== undefined) {
+        detail.textContent = next.detail ?? "";
+      }
     },
   };
 }
@@ -102,7 +110,9 @@ export function createFeedbackIconButton(
   button.type = "button";
   button.dataset.inkbookFeedbackAction = actionId;
   refreshFeedbackIconButton(button, actionId, t);
-  if (action.tone !== undefined) button.dataset.inkbookFeedbackTone = action.tone;
+  if (action.tone !== undefined) {
+    button.dataset.inkbookFeedbackTone = action.tone;
+  }
   const icon = button.createSpan({ cls: "inkbook-feedback-action-icon" });
   icon.setAttribute("aria-hidden", "true");
   setIcon(icon, action.icon);
@@ -113,7 +123,9 @@ export function setFeedbackPending(element: HTMLElement, pending: boolean): void
   const buttons = element.getElementsByTagName("button");
   for (let index = 0; index < buttons.length; index += 1) {
     const button = buttons.item(index);
-    if (button !== null) button.disabled = pending;
+    if (button !== null) {
+      button.disabled = pending;
+    }
   }
 }
 
@@ -138,9 +150,13 @@ export function bindFeedbackLocalization(
     const buttons = surface.actionGroup.getElementsByTagName("button");
     for (let index = 0; index < buttons.length; index += 1) {
       const button = buttons.item(index);
-      if (button === null) continue;
-      const action = button.dataset.inkbookFeedbackAction as InkbookFeedbackActionId;
-      refreshFeedbackIconButton(button, action, localization.t);
+      if (button === null) {
+        continue;
+      }
+      const action = button.dataset.inkbookFeedbackAction;
+      if (isFeedbackAction(action)) {
+        refreshFeedbackIconButton(button, action, localization.t);
+      }
     }
   });
   return () => {

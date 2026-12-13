@@ -1,10 +1,10 @@
-import type { StyleControl } from "./editor-menu-types";
-import { controlLabel } from "./localized-style-labels";
 import {
+  type MenuLocalizationOptions,
   menuTranslator,
   updateMenuText,
-  type MenuLocalizationOptions,
 } from "./localized-menu-text";
+import type { StyleControl } from "./editor-menu-types";
+import { controlLabel } from "./localized-style-labels";
 import { menuDomWindow } from "./menu-dom";
 
 type ToggleControl = Extract<StyleControl, { kind: "toggle" }>;
@@ -58,11 +58,12 @@ export function createStyleToggleButtons(
     icon.setAttribute("aria-hidden", "true");
     options.renderIcon(icon, control.id.slice("text-".length));
     const description = options.controlDescriptions?.[control.id];
-    if (description !== undefined)
+    if (description !== undefined) {
       cell.createSpan({
         cls: "inkbook-menu-control-description inkbook-menu-visually-hidden",
         text: description,
       });
+    }
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();

@@ -1,7 +1,7 @@
 import type { DocumentHashPort } from "../sha256";
-import type { ValidatedSnapshotConsumer } from "../metadata/validated-snapshot-adoption";
 import type { SafeStaticProof } from "./safe-static-proof";
 import type { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
+import type { ValidatedSnapshotConsumer } from "../metadata/validated-snapshot-adoption";
 
 export type ChunkedInputCheckpoint = () => Promise<void> | undefined;
 

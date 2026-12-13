@@ -12,13 +12,15 @@ export function createTextEditingVisibility(
   let visible = true;
   let editing = false;
   let painted = false;
-  let height = text.element.height;
+  let { height } = text.element;
   let basis = text.element;
   let publishedHeight: number | undefined;
   let publishedBasis: TextElementV2 | undefined;
   const publishHeight = () => {
     const next = painted ? height : undefined;
-    if (next === publishedHeight && (next === undefined || basis === publishedBasis)) return;
+    if (next === publishedHeight && (next === undefined || basis === publishedBasis)) {
+      return;
+    }
     publishedHeight = next;
     publishedBasis = basis;
     onContentHeightChanged?.(next, basis);
@@ -36,31 +38,41 @@ export function createTextEditingVisibility(
       }
     }
     const nextPainted = editing && visible;
-    if (painted === nextPainted) return;
+    if (painted === nextPainted) {
+      return;
+    }
     painted = nextPainted;
     node.setAttribute("visibility", painted ? "visible" : "hidden");
     publishHeight();
   };
   return {
     updateHeight: (next: number, nativeBasis = basis) => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       height = next;
       basis = nativeBasis;
       publishHeight();
     },
     setReady: () => {
-      if (disposed || ready) return;
+      if (disposed || ready) {
+        return;
+      }
       ready = true;
       node.setAttribute("data-inkbook-text-editor-ready", "");
       sync();
     },
     setVisibility: (next: boolean) => {
-      if (disposed || visible === next) return;
+      if (disposed || visible === next) {
+        return;
+      }
       visible = next;
       sync();
     },
     setSuspended: (next: boolean) => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       node.setAttribute("pointer-events", next ? "none" : "auto");
     },
     dispose: () => {

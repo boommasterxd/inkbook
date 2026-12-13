@@ -1,25 +1,25 @@
-import type { StyleChoiceOption, StyleControl } from "../../menus/editor-menu-types";
-import type { Translator } from "../../../domain/localization";
-import type { Keymap, Setting, SettingDefinitionRender } from "obsidian";
-
+import type {
+  FontChoiceDropdownOptions,
+  FontOptionPreviewPort,
+} from "../../menus/font-choice-dropdown";
 import type {
   InkbookDeviceSettingsV2,
   StartupToolV1,
   ToolDefaultsV1,
 } from "../../../domain/settings";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { isReducedMotion } from "../../../rendering/motion/transitions";
-import { createToolStyleControls } from "../../menus/tool-style-controls";
+import type { Keymap, Setting, SettingDefinitionRender } from "obsidian";
+
+import type { StyleChoiceOption, StyleControl } from "../../menus/editor-menu-types";
+import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
 import type { SettingsControlKey } from "../control-values";
-import { prepareSettingsControlContent } from "../settings-control-content";
-import { createSettingsDisclosure } from "../settings-disclosure";
 import { SettingsPanelMotion } from "../settings-panel-motion";
 import { SettingsViewState } from "../settings-view-state";
-import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
-import type {
-  FontOptionPreviewPort,
-  FontChoiceDropdownOptions,
-} from "../../menus/font-choice-dropdown";
+import type { Translator } from "../../../domain/localization";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { createSettingsDisclosure } from "../settings-disclosure";
+import { createToolStyleControls } from "../../menus/tool-style-controls";
+import { isReducedMotion } from "../../../rendering/motion/transitions";
+import { prepareSettingsControlContent } from "../settings-control-content";
 
 export interface ToolSectionSpec {
   readonly controlDescriptions: Readonly<Record<string, string>>;
@@ -82,14 +82,18 @@ function renderToolSection(
     title: spec.name,
     prepareContent: () => controls.prepare(panelContent),
   });
-  if (initiallyExpanded) controls.activate(panelContent);
+  if (initiallyExpanded) {
+    controls.activate(panelContent);
+  }
   const panelMotion = new SettingsPanelMotion(panel, values.getMotion, values.observeMotion);
   const toggle = (): void => {
     const expanded = trigger.getAttribute("aria-expanded") !== "true";
     if (expanded) {
       controls.activate(panelContent);
       viewState.expandedSections.add(stateKey);
-    } else viewState.expandedSections.delete(stateKey);
+    } else {
+      viewState.expandedSections.delete(stateKey);
+    }
     trigger.setAttribute("aria-expanded", String(expanded));
     setExpanded(
       expanded,
@@ -122,9 +126,13 @@ function createDeferredToolControls(
   let disposed = false;
   let previews: ReturnType<NonNullable<ToolSectionValues["createFontPreviews"]>> | undefined;
   const prepare = (container: HTMLElement, current = toolSectionControls(spec, values)): void => {
-    if (disposed || active) return;
+    if (disposed || active) {
+      return;
+    }
     const identity = JSON.stringify(current);
-    if (preparedValues === identity) return;
+    if (preparedValues === identity) {
+      return;
+    }
     prepared?.dispose();
     controlsRoot?.remove();
     controlsRoot = container.createDiv({ cls: "inkbook-settings-tool-controls" });
@@ -151,16 +159,22 @@ function createDeferredToolControls(
   };
   return {
     prepare: (container: HTMLElement): void => {
-      if (!disposed && !active && prepared === undefined) prepare(container);
+      if (!disposed && !active && prepared === undefined) {
+        prepare(container);
+      }
     },
     activate: (container: HTMLElement): void => {
-      if (disposed || active) return;
+      if (disposed || active) {
+        return;
+      }
       prepare(container);
       active = true;
       prepared?.activate();
     },
     dispose: (): void => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       disposed = true;
       prepared?.dispose();
       previews?.dispose();

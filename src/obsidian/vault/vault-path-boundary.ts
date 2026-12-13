@@ -1,8 +1,8 @@
-import type { TFile } from "obsidian";
+import { type PathNormalizer, normalizeSourcePath, normalizeVaultPath } from "./boundary";
 
-import type { ValidatedVaultPath } from "../../persistence/documents/vault-path";
-import { normalizeSourcePath, normalizeVaultPath, type PathNormalizer } from "./boundary";
 import type { ObsidianVaultFileAdapter } from "./file-adapter";
+import type { TFile } from "obsidian";
+import type { ValidatedVaultPath } from "../../persistence/documents/vault-path";
 
 export class ObsidianVaultPathBoundary {
   readonly #files: ObsidianVaultFileAdapter;

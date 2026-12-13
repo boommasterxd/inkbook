@@ -1,7 +1,7 @@
-import { scanCanonicalRevisionPrefix } from "./revision-scan";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
-
 import { SaveError } from "./save-errors";
+
+import { scanCanonicalRevisionPrefix } from "./revision-scan";
 
 export interface PreparedOutput {
   readonly output: string;
@@ -21,6 +21,7 @@ export function validatePreparedOutput(prepared: PreparedOutput): void {
         prepared.totalBytes < prepared.output.length ||
         prepared.totalBytes > FILE_SCHEMA_LIMITS.totalInputBytes)) ||
     scanCanonicalRevisionPrefix(prepared.output) !== prepared.revision
-  )
+  ) {
     throw new SaveError("read-back-mismatch");
+  }
 }

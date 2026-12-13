@@ -1,12 +1,12 @@
-import type { Text } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { TextMarkdownBlock } from "../../../domain/text/text-types";
 import type { TextTableRenderResult, TextTableRowRange } from "./text-field-editor-types";
+import type { EditorView } from "@codemirror/view";
+import { TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
+import type { Text } from "@codemirror/state";
+import type { TextMarkdownBlock } from "../../../domain/text/text-types";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { runTextEditorWork } from "./text-editor-work";
 import { textTableSemanticsSteps } from "./text-table-semantics";
 import { visibleTextTableRows } from "./text-table-visible-rows";
-import { TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
 
 interface TextTableViewportOptions {
   readonly view: EditorView;
@@ -37,12 +37,15 @@ export async function prepareTextTableViewport(
   let offsets: readonly number[] = [];
   let table: HTMLTableElement | undefined;
   const { result, scheduler, signal, node, view, source, block, label, width } = options;
-  if (result.rowHeights.length !== block.table?.rows.length)
+  if (result.rowHeights.length !== block.table?.rows.length) {
     throw new TypeError("Table row geometry does not match its source.");
+  }
   const offsetsWork = runTextEditorWork(rowOffsetsSteps(result), scheduler, signal, (value) => {
     offsets = value;
   });
-  if (offsetsWork) await offsetsWork;
+  if (offsetsWork) {
+    await offsetsWork;
+  }
   signal.throwIfAborted();
   const range = visibleTextTableRows(view, node, width, offsets);
   const focused = options.focusedRow?.();
@@ -64,7 +67,9 @@ export async function prepareTextTableViewport(
       table = value;
     },
   );
-  if (semanticsWork) await semanticsWork;
+  if (semanticsWork) {
+    await semanticsWork;
+  }
   await result.renderRows?.(range, signal);
   signal.throwIfAborted();
   return { offsets, range, table: table!, focused };
@@ -90,8 +95,9 @@ export class TextTableViewport {
 
   public async start(prepared?: PreparedTextTableViewport): Promise<void> {
     const { signal, result, node, view } = this.options;
-    if (result.rowHeights.length !== this.options.block.table?.rows.length)
+    if (result.rowHeights.length !== this.options.block.table?.rows.length) {
       throw new TypeError("Table row geometry does not match its source.");
+    }
     this.#started = true;
     signal.addEventListener(
       "abort",
@@ -117,19 +123,27 @@ export class TextTableViewport {
       node.style.height = `${prepared.offsets[prepared.offsets.length - 1] ?? 0}px`;
       node.append(prepared.table);
       this.#measure();
-    } else await this.#prepareGeometry();
+    } else {
+      await this.#prepareGeometry();
+    }
   }
 
   public refresh(): void {
-    if (!this.#started || this.options.signal.aborted) return;
+    if (!this.#started || this.options.signal.aborted) {
+      return;
+    }
     if (this.#geometryVersion !== this.options.result.geometryVersion) {
       this.#render.abort();
       void this.#prepareGeometry().catch((error: unknown) => {
-        if (!this.options.signal.aborted) this.options.onError?.(error);
+        if (!this.options.signal.aborted) {
+          this.options.onError?.(error);
+        }
       });
       return;
     }
-    if (this.#preparingGeometry) return;
+    if (this.#preparingGeometry) {
+      return;
+    }
     this.#range = undefined;
     this.#measure();
   }
@@ -139,7 +153,9 @@ export class TextTableViewport {
     const geometry = new AbortController();
     this.#geometry = geometry;
     const { scheduler, result, node, signal } = this.options;
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      return;
+    }
     this.#preparingGeometry = true;
     this.#geometryVersion = result.geometryVersion;
     await runTextEditorWork(rowOffsetsSteps(result), scheduler, geometry.signal, (offsets) => {
@@ -155,7 +171,9 @@ export class TextTableViewport {
 
   #measure(): void {
     const { view, node, width, signal } = this.options;
-    if (signal.aborted || this.#preparingGeometry) return;
+    if (signal.aborted || this.#preparingGeometry) {
+      return;
+    }
     view.requestMeasure({
       key: this,
       read: () =>
@@ -163,7 +181,9 @@ export class TextTableViewport {
           ? undefined
           : visibleTextTableRows(view, node, width, this.#offsets),
       write: (range) => {
-        if (range && !signal.aborted) this.#refresh(range);
+        if (range && !signal.aborted) {
+          this.#refresh(range);
+        }
       },
     });
   }
@@ -174,8 +194,9 @@ export class TextTableViewport {
     const focused =
       active && node.contains(active) ? active.getAttribute("data-inkbook-table-row") : null;
     const row = this.options.focusedRow?.() ?? (focused === null ? undefined : Number(focused));
-    if (this.#range?.from === range.from && this.#range.to === range.to && row === this.#focused)
+    if (this.#range?.from === range.from && this.#range.to === range.to && row === this.#focused) {
       return;
+    }
     this.#range = range;
     this.#focused = row;
     this.#render.abort();
@@ -210,17 +231,22 @@ export class TextTableViewport {
         table = prepared;
       },
     );
-    if (signal.aborted || !table) return;
+    if (signal.aborted || !table) {
+      return;
+    }
     await result.renderRows?.(range, signal);
-    if (signal.aborted || this.options.signal.aborted) return;
+    if (signal.aborted || this.options.signal.aborted) {
+      return;
+    }
     const focusedSource = node.ownerDocument.activeElement?.getAttribute("data-inkbook-source");
     this.#table?.remove();
     this.#table = table;
     node.append(table);
-    if (focusedSource)
+    if (focusedSource) {
       table
         .querySelector<HTMLElement>(`button[data-inkbook-source="${focusedSource}"]`)
         ?.focus({ preventScroll: true });
+    }
     this.options.settled();
     view.requestMeasure();
   }
@@ -230,7 +256,9 @@ function* rowOffsetsSteps(result: TextTableRenderResult): Generator<void, readon
   const offsets = [0];
   for (let index = 0; index < result.rowHeights.length; index += 1) {
     const height = result.rowHeight?.(index) ?? result.rowHeights[index]!;
-    if (!Number.isFinite(height) || height < 0) throw new TypeError("Invalid table row height.");
+    if (!Number.isFinite(height) || height < 0) {
+      throw new TypeError("Invalid table row height.");
+    }
     offsets.push(offsets[offsets.length - 1]! + height);
     yield;
   }

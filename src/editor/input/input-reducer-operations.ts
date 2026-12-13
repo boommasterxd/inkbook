@@ -1,11 +1,11 @@
 import {
-  LONG_PRESS_DELAY_MS,
   type EditorTool,
   type InputEffect,
   type InputInteraction,
   type InputPoint,
   type InputReduction,
   type InputState,
+  LONG_PRESS_DELAY_MS,
   type PinchInteraction,
   type PointerDownAction,
   type PointerMoveAction,
@@ -105,6 +105,8 @@ export function previewKind(
     case "select-pending":
     case "secondary-pending":
       return undefined;
+    default:
+      return undefined;
   }
 }
 
@@ -168,7 +170,9 @@ export function usesTemporaryEraser(action: PointerDownAction): boolean {
 }
 
 export function penRole(action: PointerDownAction): "normal" | "eraser" | "side-button" {
-  if (action.pointerType === "pen") return action.penRole ?? "normal";
+  if (action.pointerType === "pen") {
+    return action.penRole ?? "normal";
+  }
   return action.pointerType === "mouse" && action.penRole === "eraser" ? "eraser" : "normal";
 }
 

@@ -7,17 +7,23 @@ export class InteractiveWorkPriority {
   #resume: (() => void) | undefined;
 
   public begin(): () => void {
-    if (this.#disposed) return () => undefined;
+    if (this.#disposed) {
+      return () => undefined;
+    }
     this.#depth += 1;
     this.#pending ??= new Promise((resolve) => {
       this.#resume = resolve;
     });
     let released = false;
     return () => {
-      if (released || this.#disposed) return;
+      if (released || this.#disposed) {
+        return;
+      }
       released = true;
       this.#depth -= 1;
-      if (this.#depth === 0) this.#release();
+      if (this.#depth === 0) {
+        this.#release();
+      }
     };
   }
 
@@ -34,7 +40,9 @@ export class InteractiveWorkPriority {
   }
 
   public setInputActive(active: boolean, source: "gesture" | "navigation" = "gesture"): boolean {
-    if (this.#disposed || this.#inputReleases.has(source) === active) return false;
+    if (this.#disposed || this.#inputReleases.has(source) === active) {
+      return false;
+    }
     if (active) {
       this.#inputReleases.set(source, this.begin());
     } else {

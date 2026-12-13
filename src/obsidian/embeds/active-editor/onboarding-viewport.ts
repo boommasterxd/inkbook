@@ -1,6 +1,6 @@
-import { browserScrollMetrics, type BrowserScrollElement } from "../../scrolling/index";
-import { EditorChromeViewport } from "./layout/editor-chrome-viewport";
+import { type BrowserScrollElement, browserScrollMetrics } from "../../scrolling/index";
 import { ONBOARDING_COMPACT_HEIGHT, type OnboardingBounds } from "./onboarding-layout";
+import { EditorChromeViewport } from "./layout/editor-chrome-viewport";
 
 export class OnboardingViewport {
   readonly #root: HTMLElement;
@@ -33,7 +33,9 @@ export class OnboardingViewport {
     const required = Math.min(300, Math.max(0, viewport.height - clearance));
     const visible =
       Math.min(bounds.bottom, viewport.top + viewport.height) - Math.max(bounds.top, desiredTop);
-    if (visible >= required && bounds.top >= desiredTop) return false;
+    if (visible >= required && bounds.top >= desiredTop) {
+      return false;
+    }
     const owner = this.#scrollOwner?.();
     if (owner === undefined) {
       paper.scrollIntoView({ block: "start", inline: "nearest" });
@@ -47,7 +49,9 @@ export class OnboardingViewport {
         previous + bounds.top - desiredTop,
       ),
     );
-    if (Math.abs(previous - next) < 1) return false;
+    if (Math.abs(previous - next) < 1) {
+      return false;
+    }
     browserScrollMetrics.setScrollTop(owner, next);
     return Math.abs(browserScrollMetrics.getScrollTop(owner) - previous) >= 1;
   }

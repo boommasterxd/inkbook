@@ -1,13 +1,13 @@
-import { Localization } from "../../../../domain/localization";
-import type { ElementStore } from "../../../../domain/store/public";
-import type { PointV1 } from "../../../../domain/schema/public";
-import type { ActiveEditorNavigation } from "../navigation/navigation";
 import {
   KeyboardHandleInteraction,
-  keyboardHandleName,
   type KeyboardHandleOptions,
+  keyboardHandleName,
 } from "../previews/keyboard-handle-interaction";
+import type { ActiveEditorNavigation } from "../navigation/navigation";
 import { CanvasKeyboardStatus } from "./canvas-keyboard-status";
+import type { ElementStore } from "../../../../domain/store/public";
+import { Localization } from "../../../../domain/localization";
+import type { PointV1 } from "../../../../domain/schema/public";
 import { RENDER_BANDS } from "../../../../domain/commands/render-bands";
 
 export interface CanvasKeyboardSelectionOptions extends Omit<KeyboardHandleOptions, "settled"> {
@@ -44,12 +44,13 @@ export class CanvasKeyboardSelection {
         settled: () => undefined,
       });
     this.#releaseSettled = this.#geometry.subscribeSettled((committed) => {
-      if (!this.#disposed && this.#editing)
+      if (!this.#disposed && this.#editing) {
         this.#announce(
           committed
             ? this.#localization.t("canvas.updated")
             : this.#localization.t("canvas.edit_failed"),
         );
+      }
     });
     this.#surface.addEventListener("pointerdown", this.#pointer, true);
     this.#surface.addEventListener("blur", this.#blur);
@@ -64,20 +65,27 @@ export class CanvasKeyboardSelection {
       event.ctrlKey ||
       event.metaKey ||
       event.altKey
-    )
+    ) {
       return false;
+    }
     if (event.key === "Tab") {
       this.cancel();
       return false;
     }
-    if (event.key === "Escape") return this.cancel();
-    if (!this.#options.enabled()) return false;
+    if (event.key === "Escape") {
+      return this.cancel();
+    }
+    if (!this.#options.enabled()) {
+      return false;
+    }
     return this.#editKey(event) || this.#navigationKey(event);
   }
 
   #editKey(event: KeyboardEvent): boolean {
     if (event.key === "Enter") {
-      if (event.repeat || this.#options.selection().size === 0) return this.#editing;
+      if (event.repeat || this.#options.selection().size === 0) {
+        return this.#editing;
+      }
       if (!this.#editing && this.#options.handles.selectionGeometry().length === 0) {
         this.#status.announce(this.#localization.t("canvas.selection_locked"));
         return true;
@@ -91,20 +99,26 @@ export class CanvasKeyboardSelection {
       );
       return true;
     }
-    if (!this.#editing) return false;
+    if (!this.#editing) {
+      return false;
+    }
     if (event.key === "PageDown" || event.key === "PageUp") {
       const direction = event.key === "PageDown" ? 1 : -1;
       this.#cycleHandle(direction);
       return true;
     }
     const delta = arrowDelta(event.key, event.shiftKey ? 10 : 1);
-    if (delta === null) return false;
+    if (delta === null) {
+      return false;
+    }
     this.#geometry.step(this.#handle, delta);
     return true;
   }
 
   #navigationKey(event: KeyboardEvent): boolean {
-    if (this.#editing) return false;
+    if (this.#editing) {
+      return false;
+    }
     if (event.key === "PageDown" || event.key === "PageUp") {
       this.#navigate(event.key === "PageDown" ? 1 : -1, event.shiftKey);
       return true;
@@ -121,13 +135,16 @@ export class CanvasKeyboardSelection {
     this.#editing = false;
     this.#handle = -1;
     this.#geometry.cancel();
-    if (editing && !this.#disposed)
+    if (editing && !this.#disposed) {
       this.#status.announce(this.#localization.t("canvas.editing_closed"));
+    }
     return editing;
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.cancel();
     this.#releaseSettled();
@@ -141,7 +158,9 @@ export class CanvasKeyboardSelection {
     this.cancel();
   };
   readonly #blur = (): void => {
-    if (!this.#geometry.pending) this.cancel();
+    if (!this.#geometry.pending) {
+      this.cancel();
+    }
   };
   readonly #pendingExit = (event: KeyboardEvent): void => {
     if (
@@ -150,13 +169,21 @@ export class CanvasKeyboardSelection {
       event.metaKey ||
       event.altKey ||
       event.isComposing
-    )
+    ) {
       return;
+    }
     const document = this.#surface.ownerDocument;
     const active = document.activeElement;
-    if (active !== this.#surface && active !== document.body && active !== document.documentElement)
+    if (
+      active !== this.#surface &&
+      active !== document.body &&
+      active !== document.documentElement
+    ) {
       return;
-    if (event.key !== "Escape" && event.key !== "Tab") return;
+    }
+    if (event.key !== "Escape" && event.key !== "Tab") {
+      return;
+    }
     this.cancel();
     if (event.key === "Escape") {
       event.preventDefault();
@@ -171,10 +198,21 @@ export class CanvasKeyboardSelection {
         ? this.#selectedId
         : selection.values().next().value;
     const rank = id === undefined ? undefined : this.#store.getRank(id);
-    let current = rank === undefined ? (direction > 0 ? -1 : this.#store.size) : rank.rank;
+    let current;
+    if (rank === undefined) {
+      if (direction > 0) {
+        current = -1;
+      } else {
+        current = this.#store.size;
+      }
+    } else {
+      current = rank.rank;
+    }
     if (rank !== undefined) {
       for (const band of RENDER_BANDS) {
-        if (band === rank.band) break;
+        if (band === rank.band) {
+          break;
+        }
         current += this.#store.bandSize(band);
       }
     }
@@ -220,7 +258,9 @@ export class CanvasKeyboardSelection {
   }
 
   #announce(prefix = ""): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#geometry.focus(this.#editing ? this.#handle : null);
     const name = this.#editing
       ? keyboardHandleName(this.#geometry.choices()[this.#handle], this.#localization.t)

@@ -1,22 +1,12 @@
-import type { ArrangeAction } from "../../../domain/commands/arrange";
-import type { DocumentSaveStatus } from "../../../editor/session/session-port";
-import type { RenderBand } from "../../../domain/commands/render-bands";
-import type {
-  FontResourceV2,
-  ImageResourceV3,
-  InkElementV1,
-  InkSnapshotV1,
-} from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type {
   AppliedElementMutation,
   ElementMutation,
+  ElementReplacementHistoryData,
+  ElementStore,
   PreparedElementMutation,
   PreparedElementMutationResult,
-  ElementStore,
   PreparedElementReplacement,
   PreparedElementReplacementResult,
-  ElementReplacementHistoryData,
   StoreSliceScheduler,
 } from "../../../domain/store/public";
 import type {
@@ -26,9 +16,19 @@ import type {
   PastePlan,
   PasteRepeatState,
 } from "../../../persistence/clipboard/public";
+import type {
+  FontResourceV2,
+  ImageResourceV3,
+  InkElementV1,
+  InkSnapshotV1,
+} from "../../../domain/schema/public";
+import type { ArrangeAction } from "../../../domain/commands/arrange";
 import type { AutosaveClock } from "../../../persistence/saving/autosave/public";
-import type { PreparedImageResources } from "./session-image-resources";
 import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
+import type { DocumentSaveStatus } from "../../../editor/session/session-port";
+import type { PreparedImageResources } from "./session-image-resources";
+import type { RenderBand } from "../../../domain/commands/render-bands";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export interface DocumentRuntimeFactories {
   workScheduler(documentId: string): WorkScheduler;
@@ -67,15 +67,15 @@ export interface EditableDocumentModel {
   waitForBackground?(): Promise<void> | undefined;
   isGestureActive?(): boolean;
   readonly mutationAvailability: DocumentMutationAvailability;
-  readonly fontResources?: readonly FontResourceV2[];
-  readonly imageResources?: readonly ImageResourceV3[];
+  readonly fontResources?: readonly FontResourceV2[] | undefined;
+  readonly imageResources?: readonly ImageResourceV3[] | undefined;
   imageResource?(id: string): ImageResourceV3 | undefined;
   addImageResources?(resources: readonly ImageResourceV3[]): Promise<void>;
   prepareImageResources?(
     resources: readonly ImageResourceV3[],
     cancellation: { isCancelled(): boolean },
   ): Promise<PreparedImageResources | null>;
-  readonly formatVersion?: InkSnapshotV1["version"];
+  readonly formatVersion?: InkSnapshotV1["version"] | undefined;
   ensureFontResources?(resources: readonly FontResourceV2[]): void | Promise<void>;
   readonly page: InkSnapshotV1["page"];
   readonly revision: number;

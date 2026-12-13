@@ -1,16 +1,16 @@
-import type { InkbookDeviceSettingsV2 } from "../../../domain/settings/types";
-import type { Localization } from "../../../domain/localization";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { AttachmentIdentity } from "../../../editor/session/session-state";
-
 import {
-  presentationAttachmentKey,
   type PresentationAttachment,
+  presentationAttachmentKey,
 } from "../presentation/presentation-port";
 import {
   PresentationOperationFeedback,
   type PresentationOperationFeedbackHandle,
 } from "../presentation/presentation-operation-feedback";
+import type { AttachmentIdentity } from "../../../editor/session/session-state";
+import type { InkbookDeviceSettingsV2 } from "../../../domain/settings/types";
+
+import type { Localization } from "../../../domain/localization";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { WorkspaceMountedPresentation } from "./workspace-load-recovery";
 
 export function createWorkspacePresentationStateSetter(
@@ -21,10 +21,15 @@ export function createWorkspacePresentationStateSetter(
   feedback?: PresentationOperationFeedbackHandle,
 ) => void {
   return (attachment, state, feedback) => {
-    if (state === "active") feedback?.finish();
-    else feedback?.finish("immediate");
+    if (state === "active") {
+      feedback?.finish();
+    } else {
+      feedback?.finish("immediate");
+    }
     const mounted = presentations.get(presentationAttachmentKey(attachment));
-    if (mounted !== undefined) mounted.attachment.root.dataset.inkbookState = state;
+    if (mounted !== undefined) {
+      mounted.attachment.root.dataset.inkbookState = state;
+    }
   };
 }
 
@@ -70,7 +75,9 @@ export function disposeWorkspaceMountedPresentations(
   retainScenes = false,
 ): void {
   for (const mounted of presentations) {
-    if (retainScenes && mounted.scene !== undefined) continue;
+    if (retainScenes && mounted.scene !== undefined) {
+      continue;
+    }
     mounted.disposeScheme?.();
     mounted.activation?.release();
     mounted.feedback.dispose();
@@ -80,6 +87,17 @@ export function disposeWorkspaceMountedPresentations(
     mounted.scene = undefined;
     mounted.attachment.root.dataset.inkbookState = "locked";
   }
+}
+
+export function clearWorkspacePresentationFeedback(mounted: WorkspaceMountedPresentation): void {
+  mounted.disposeScheme?.();
+  mounted.disposeScheme = undefined;
+  mounted.feedback.finish();
+  mounted.savingFeedback = undefined;
+  mounted.recovery?.close();
+  mounted.recovery = undefined;
+  mounted.loadError?.close();
+  mounted.loadError = undefined;
 }
 
 /** Keep the last painted scene until a connected presentation can show its safe preview. */
@@ -92,11 +110,13 @@ export function releaseWorkspaceScene(
     readonly onFailure: () => void;
   },
 ): void {
-  const scene = mounted.scene;
-  const activation = mounted.activation;
+  const { scene } = mounted;
+  const { activation } = mounted;
   const current = () => mounted.scene === scene && mounted.activation === activation;
   const finish = () => {
-    if (!current()) return;
+    if (!current()) {
+      return;
+    }
     scene?.dispose();
     mounted.scene = undefined;
     options.onLocked();
@@ -108,11 +128,15 @@ export function releaseWorkspaceScene(
     }
     scene.disableInput();
     void scene.finishLock().then(finish, () => {
-      if (current()) options.onFailure();
+      if (current()) {
+        options.onFailure();
+      }
     });
   };
   if (options.prepareRelease !== undefined) {
     scene?.disableInput();
     options.prepareRelease(release, options.onFailure);
-  } else release();
+  } else {
+    release();
+  }
 }

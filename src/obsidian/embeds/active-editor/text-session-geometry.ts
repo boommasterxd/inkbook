@@ -1,18 +1,18 @@
-import type { TextElementV2 } from "../../../domain/schema/public";
-import type { ElementStore } from "../../../domain/store/public";
-import type { SvgSceneRenderer } from "../../../rendering/scene/index";
 import type {
   TextEditingCallbacks,
   TextEditingSurface,
 } from "../../../rendering/scene/text-editing-surface";
-import type { TextFieldEditor } from "../../text/editor/text-field-editor";
-import type { ActiveTextPreparation } from "./text-preparation";
-import { expandLegacyTextPaddingSteps } from "../../../domain/geometry/text-padding";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { EditableDocumentModel } from "../document-session/document-model-port";
 import type { ActiveEditorHistory } from "./history";
-import { commitTextReplacement } from "./text-session-history";
+import type { ActiveTextPreparation } from "./text-preparation";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
+import type { ElementStore } from "../../../domain/store/public";
+import type { SvgSceneRenderer } from "../../../rendering/scene/index";
+import type { TextElementV2 } from "../../../domain/schema/public";
+import type { TextFieldEditor } from "../../text/editor/text-field-editor";
 import type { TextReflowOptions } from "../../../editor/selection/transform/text-reflow-session";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { commitTextReplacement } from "./text-session-history";
+import { expandLegacyTextPaddingSteps } from "../../../domain/geometry/text-padding";
 
 export interface TextSessionEditOptions {
   readonly preserveLayout?: boolean;
@@ -32,33 +32,43 @@ export async function prepareTextEditingElement(
   },
 ): Promise<TextElementV2 | undefined> {
   const previous = options.model.store.get(id)?.element;
-  if (previous?.kind !== "text") return undefined;
-  let element = previous as TextElementV2;
+  if (previous?.kind !== "text") {
+    return undefined;
+  }
+  let element: TextElementV2 = previous;
   if (!options.preserveLayout) {
     const steps = expandLegacyTextPaddingSteps(element);
     let step = steps.next();
     while (!step.done) {
       const pending = options.scheduler.checkpoint(options.signal, "input");
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
       options.signal.throwIfAborted();
       step = steps.next();
     }
     element = step.value;
   }
   await options.preparation.open(element, options.signal);
-  if (!options.preserveLayout)
+  if (!options.preserveLayout) {
     element = await options.preparation.repairWhitespaceLayout(element, options.signal);
-  if (options.signal.aborted || options.model.store.get(id)?.element !== previous) return undefined;
+  }
+  if (options.signal.aborted || options.model.store.get(id)?.element !== previous) {
+    return undefined;
+  }
   if (
     element !== previous &&
     !(await commitTextReplacement(options.model, options.history, element, options.signal, () => {
       options.renderer.suppressMotionForNextDelta([id]);
       return true;
     }))
-  )
+  ) {
     return undefined;
+  }
   options.preparation.adopt(element);
-  return options.model.store.get(id)?.element as TextElementV2 | undefined;
+  const updated = options.model.store.get(id)?.element;
+  return updated?.kind === "text" ? updated : undefined;
 }
 
 interface TextGeometryContext {
@@ -99,22 +109,31 @@ export class TextSessionGeometry {
   }
 
   public hostLayoutChanged(height: number): void {
-    if (this.#disposed || height === this.#hostHeight) return;
+    if (this.#disposed || height === this.#hostHeight) {
+      return;
+    }
     this.#hostHeight = height;
     const resume = this.#options.current()?.input.hostLayoutChanged(height);
-    if (!resume) return;
-    if (this.#options.reconcileHostLayout) this.#options.reconcileHostLayout(resume);
-    else resume();
+    if (!resume) {
+      return;
+    }
+    if (this.#options.reconcileHostLayout) {
+      this.#options.reconcileHostLayout(resume);
+    } else {
+      resume();
+    }
   }
 
   public primeHostLayout(): void {
-    if (this.#hostHeight !== undefined)
+    if (this.#hostHeight !== undefined) {
       this.#options.current()?.input.hostLayoutChanged(this.#hostHeight);
+    }
   }
 
   public readonly published = (element: TextElementV2): void => {
-    if (this.#disposed || !this.#suspended || this.#options.current()?.element.id !== element.id)
+    if (this.#disposed || !this.#suspended || this.#options.current()?.element.id !== element.id) {
       return;
+    }
     this.#options.update(element, true);
   };
 
@@ -137,11 +156,19 @@ export class TextSessionGeometry {
   }
 
   public suspend(): Promise<boolean> {
-    if (this.#disposed) return Promise.resolve(false);
-    if (this.#suspending) return this.#suspending;
-    if (this.#suspended) return Promise.resolve(true);
+    if (this.#disposed) {
+      return Promise.resolve(false);
+    }
+    if (this.#suspending) {
+      return this.#suspending;
+    }
+    if (this.#suspended) {
+      return Promise.resolve(true);
+    }
     const context = this.#options.current();
-    if (!context) return Promise.resolve(false);
+    if (!context) {
+      return Promise.resolve(false);
+    }
     const abort = new AbortController();
     this.#abort = abort;
     this.#settlement = new Promise<void>((resolve) => {
@@ -149,23 +176,31 @@ export class TextSessionGeometry {
     });
     const operation = this.#guard(this.#suspend(context, abort.signal), abort.signal).then(
       (result) => {
-        if (!result && this.#abort === abort) this.#end();
+        if (!result && this.#abort === abort) {
+          this.#end();
+        }
         return result;
       },
     );
     this.#suspending = operation;
     void operation.then(() => {
-      if (this.#suspending === operation) this.#suspending = undefined;
+      if (this.#suspending === operation) {
+        this.#suspending = undefined;
+      }
     });
     return operation;
   }
 
   public resume(): Promise<boolean> {
-    if (this.#resuming) return this.#resuming;
+    if (this.#resuming) {
+      return this.#resuming;
+    }
     const operation = this.#resumeAfterSuspend();
     this.#resuming = operation;
     void operation.then(() => {
-      if (this.#resuming === operation) this.#resuming = undefined;
+      if (this.#resuming === operation) {
+        this.#resuming = undefined;
+      }
     });
     return operation;
   }
@@ -184,9 +219,13 @@ export class TextSessionGeometry {
   }
 
   async #suspend(context: TextGeometryContext, signal: AbortSignal): Promise<boolean> {
-    if (!(await this.#options.flush()) || !this.#current(context, signal)) return false;
+    if (!(await this.#options.flush()) || !this.#current(context, signal)) {
+      return false;
+    }
     await this.#options.renderer.waitForTextElement(context.element.id, signal);
-    if (!this.#current(context, signal)) return false;
+    if (!this.#current(context, signal)) {
+      return false;
+    }
     context.surface.setSuspended(true);
     context.input.setGeometrySuspended(true);
     this.#suspended = true;
@@ -194,39 +233,55 @@ export class TextSessionGeometry {
   }
 
   async #resumeAfterSuspend(): Promise<boolean> {
-    if (this.#suspending && !(await this.#suspending)) return false;
-    if (this.#disposed) return false;
+    if (this.#suspending && !(await this.#suspending)) {
+      return false;
+    }
+    if (this.#disposed) {
+      return false;
+    }
     const context = this.#options.current();
     if (!context) {
       this.#end();
       return false;
     }
-    if (!this.#suspended || !this.#abort) return true;
+    if (!this.#suspended || !this.#abort) {
+      return true;
+    }
     const abort = this.#abort;
     try {
       return await this.#guard(this.#resume(context, abort.signal), abort.signal);
     } finally {
-      if (this.#abort === abort) this.#end();
+      if (this.#abort === abort) {
+        this.#end();
+      }
     }
   }
 
   async #resume(context: TextGeometryContext, signal: AbortSignal): Promise<boolean> {
     const element = this.#read(context.element.id);
-    if (!element || !this.#current(context, signal)) return false;
+    if (!element || !this.#current(context, signal)) {
+      return false;
+    }
     try {
       await context.preparation.open(element, signal);
     } catch (error) {
       // Keep subsequent typing on authoritative geometry even when fonts cannot be reopened.
       const current = this.#read(element.id);
-      if (current && this.#current(context, signal)) this.#options.update(current);
+      if (current && this.#current(context, signal)) {
+        this.#options.update(current);
+      }
       throw error;
     }
-    if (!this.#current(context, signal) || this.#read(element.id) !== element) return false;
+    if (!this.#current(context, signal) || this.#read(element.id) !== element) {
+      return false;
+    }
     context.preparation.adopt(element);
     await context.surface.prepareDocument?.();
     signal.throwIfAborted();
     await context.input.prepareGeometry(element, signal, context.preparation.document(element));
-    if (!this.#current(context, signal) || this.#read(element.id) !== element) return false;
+    if (!this.#current(context, signal) || this.#read(element.id) !== element) {
+      return false;
+    }
     this.#options.update(element);
     await Promise.all([
       this.#options.renderer.waitForTextElement(element.id, signal),
@@ -237,7 +292,7 @@ export class TextSessionGeometry {
 
   #read(id: string): TextElementV2 | undefined {
     const element = this.#options.store.get(id)?.element;
-    return element?.kind === "text" ? (element as TextElementV2) : undefined;
+    return element?.kind === "text" ? element : undefined;
   }
 
   #current(context: TextGeometryContext, signal: AbortSignal): boolean {
@@ -253,7 +308,9 @@ export class TextSessionGeometry {
         context.surface.setSuspended(false);
         context.input.setGeometrySuspended(false);
         context.input.requestViewportMeasure();
-        if (!this.#disposed) context.input.focusSelectionPreserved();
+        if (!this.#disposed) {
+          context.input.focusSelectionPreserved();
+        }
       }
     }
     this.#suspended = false;
@@ -268,11 +325,15 @@ export class TextSessionGeometry {
       signal.addEventListener("abort", abort, { once: true });
       void operation
         .then(resolve, (error: unknown) => {
-          if (!this.#disposed && !signal.aborted) this.#options.onError(error);
+          if (!this.#disposed && !signal.aborted) {
+            this.#options.onError(error);
+          }
           resolve(false);
         })
         .finally(() => signal.removeEventListener("abort", abort));
-      if (signal.aborted) resolve(false);
+      if (signal.aborted) {
+        resolve(false);
+      }
     });
   }
 }

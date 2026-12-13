@@ -1,38 +1,38 @@
-import { derivePageExtent } from "../../../domain/geometry/public";
-import {
-  validateInkPageV1,
-  MAX_DERIVED_HEIGHT,
-  type FontResourceV2,
-  type ImageResourceV3,
-  type InkElementV1,
-  type InkSnapshotV1,
-} from "../../../domain/schema/public";
-import type { AutosaveCoordinator } from "../../../persistence/saving/autosave/public";
-import { createAutosaveSession } from "../../../persistence/saving/autosave/session-coordinator";
 import type {
   AutosaveSessionBaseOptions,
   ConfirmedPersistence,
 } from "../../../persistence/saving/autosave/types";
-import type { ExistingFilePort } from "../../../persistence/saving/save-ports";
-import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
-import { preparedPressurePathHint } from "../../../persistence/serialization/output/prepared-pressure-hints";
-import type { SessionIdentity } from "../../../editor/session/session-port";
-import type { InteractiveWorkPriority } from "../../../editor/session/interactive-work-priority";
+import type { DocumentRuntimeFactories, EditableDocumentModel } from "./document-model-port";
 import type {
-  ElementStore,
   ElementReplacementHistoryData,
+  ElementStore,
   PreparedElementReplacement,
   PreparedElementReplacementResult,
   StoreDelta,
   StoreSliceScheduler,
 } from "../../../domain/store/public";
-import { prepareVaultStoreDelta } from "./vault-document-model-delta";
-
-import type { DocumentRuntimeFactories, EditableDocumentModel } from "./document-model-port";
-import { attachEditableDocumentState } from "./editable-document-state";
+import {
+  type FontResourceV2,
+  type ImageResourceV3,
+  type InkElementV1,
+  type InkSnapshotV1,
+  MAX_DERIVED_HEIGHT,
+  validateInkPageV1,
+} from "../../../domain/schema/public";
+import type { AutosaveCoordinator } from "../../../persistence/saving/autosave/public";
+import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
+import type { ExistingFilePort } from "../../../persistence/saving/save-ports";
+import type { InteractiveWorkPriority } from "../../../editor/session/interactive-work-priority";
+import { RENDER_BANDS } from "../../../domain/commands/render-bands";
 import { SessionClipboardCoordinator } from "./session-clipboard";
+import type { SessionIdentity } from "../../../editor/session/session-port";
 import { SessionScenePaths } from "./session-scene-paths";
 import type { VaultDocumentPersistedEvent } from "./vault-document-recovery";
+import { attachEditableDocumentState } from "./editable-document-state";
+import { createAutosaveSession } from "../../../persistence/saving/autosave/session-coordinator";
+import { derivePageExtent } from "../../../domain/geometry/public";
+import { prepareVaultStoreDelta } from "./vault-document-model-delta";
+import { preparedPressurePathHint } from "../../../persistence/serialization/output/prepared-pressure-hints";
 
 type EditableActions = Parameters<typeof attachEditableDocumentState>[0];
 type EditableState = Parameters<typeof attachEditableDocumentState>[1];
@@ -103,17 +103,17 @@ export function createVaultAutosaveSession(
       if (revision === options.currentRevision()) {
         for (const { record, parts } of options.store.preparedPressurePaths(changedIds)) {
           const hint = preparedPressurePathHint(record, parts, revision);
-          if (hint !== undefined) yield hint;
+          if (hint !== undefined) {
+            yield hint;
+          }
         }
       }
     },
     integritySnapshot: () => ({
       format: "inkbook",
       ...snapshotHeader(),
-      elements: ["image", "highlight", "content"].flatMap((band) =>
-        options.store
-          .materializeBandOrder(band as "image" | "highlight" | "content")
-          .map((id) => options.store.get(id)!.element as InkElementV1),
+      elements: RENDER_BANDS.flatMap((band) =>
+        options.store.materializeBandOrder(band).map((id) => options.store.get(id)!.element),
       ),
     }),
     snapshot: () => options.store.materializeSnapshot(snapshotHeader()),
@@ -167,9 +167,14 @@ export function createVaultInputActivityActions(
   executor: () => DocumentRuntimePort | undefined,
 ): Pick<EditableActions, "setGestureActive" | "setNavigationActive"> {
   const update = (active: boolean, source: "gesture" | "navigation"): void => {
-    if (!priority.setInputActive(active, source)) return;
-    if (source === "navigation") executor()?.setNavigationActive?.(active);
-    else executor()?.setLiveInputActive?.(active);
+    if (!priority.setInputActive(active, source)) {
+      return;
+    }
+    if (source === "navigation") {
+      executor()?.setNavigationActive?.(active);
+    } else {
+      executor()?.setLiveInputActive?.(active);
+    }
   };
   return {
     setGestureActive: (active) => update(active, "gesture"),
@@ -184,7 +189,9 @@ export function createConfirmedPersistenceObserver(options: {
   readonly persisted: ((event: VaultDocumentPersistedEvent) => void) | undefined;
 }): (persistence: ConfirmedPersistence) => void {
   return ({ outputHash, revision, readBack }) => {
-    if (!options.active()) return;
+    if (!options.active()) {
+      return;
+    }
     options.persisted?.({
       documentId: options.documentId,
       lockedAspectRatio: options.lockedAspectRatio(),
@@ -202,7 +209,9 @@ export function prepareVaultElementMutation(options: {
   readonly scheduler: (isCancelled: () => boolean) => StoreSliceScheduler;
   readonly store: ElementStore;
 }): ReturnType<EditableDocumentModel["prepareElementMutation"]> {
-  if (!options.active) return Promise.resolve({ status: "cancelled", token: null });
+  if (!options.active) {
+    return Promise.resolve({ status: "cancelled", token: null });
+  }
   if (
     options.cancellation.replaySource === "retained" &&
     options.cancellation.replay !== undefined
@@ -230,7 +239,9 @@ export async function prepareVaultElementRemoval(options: {
   readonly scheduler: (isCancelled: () => boolean) => StoreSliceScheduler;
   readonly store: ElementStore;
 }): ReturnType<EditableDocumentModel["prepareElementRemoval"]> {
-  if (!options.active) return { status: "cancelled", token: null };
+  if (!options.active) {
+    return { status: "cancelled", token: null };
+  }
   const scheduler = options.scheduler(() => options.cancellation.isCancelled());
   return options.store.prepareElementRemoval(options.ids, {
     ...scheduler,
@@ -328,11 +339,15 @@ export function commitVaultElementReplacement(options: {
   readonly store: ElementStore | undefined;
   readonly token: PreparedElementReplacement;
 }): "cancelled" | "committed" | "noop" {
-  if (options.store === undefined || !options.active) return "cancelled";
+  if (options.store === undefined || !options.active) {
+    return "cancelled";
+  }
   const result = options.store.commitPreparedElementReplacement(options.token);
   if (result.delta !== null) {
     options.recordDelta(result.delta);
-    if (result.history !== null) options.capture?.(result.history);
+    if (result.history !== null) {
+      options.capture?.(result.history);
+    }
   }
   return result.status;
 }
@@ -343,13 +358,15 @@ export function recordVaultStoreDelta(options: {
   readonly delta: StoreDelta;
   readonly revision: number;
 }): void {
-  if (options.autosave === undefined) return;
+  if (options.autosave === undefined) {
+    return;
+  }
   options.autosave.recordCommit({
     ...prepareVaultStoreDelta(options.delta),
     ...(options.imageResources === undefined ? {} : { imageResources: options.imageResources }),
-    dirtyBands: (
-      Object.keys(options.delta.dirtyBands) as Array<"image" | "content" | "highlight">
-    ).filter((band) => options.delta.dirtyBands[band]),
+    dirtyBands: Object.entries(options.delta.dirtyBands).flatMap(([band, dirty]) =>
+      dirty && (band === "image" || band === "highlight" || band === "content") ? [band] : [],
+    ),
     modelRevision: options.revision,
   });
 }
@@ -364,9 +381,13 @@ export function commitVaultPage(options: {
   readonly revision: number;
   readonly store: ElementStore | undefined;
 }): void {
-  if (options.store === undefined || options.autosave === undefined) return;
+  if (options.store === undefined || options.autosave === undefined) {
+    return;
+  }
   const revision = options.revision + 1;
-  if (!Number.isSafeInteger(revision) || revision < 0) throw new RangeError("Invalid revision.");
+  if (!Number.isSafeInteger(revision) || revision < 0) {
+    throw new RangeError("Invalid revision.");
+  }
   const validation = validateInkPageV1(options.page);
   if (!validation.ok) {
     throw new RangeError(
@@ -380,19 +401,23 @@ export function commitVaultPage(options: {
 }
 
 export function requireVaultPage(page: InkSnapshotV1["page"] | undefined): InkSnapshotV1["page"] {
-  if (page === undefined) throw new Error("The document page is unavailable.");
+  if (page === undefined) {
+    throw new Error("The document page is unavailable.");
+  }
   return page;
 }
 
 function validatePageExtent(store: ElementStore, page: InkSnapshotV1["page"]): void {
   const indexedBottom = store.size === 0 ? null : store.getMaximumBottom();
-  if (indexedBottom !== undefined && pageExtentFits(page, indexedBottom)) return;
+  if (indexedBottom !== undefined && pageExtentFits(page, indexedBottom)) {
+    return;
+  }
 
   // The index can retain an overestimate after its bounded cleanup of stale entries.
   let bottom: number | null = null;
   const order = store.beginOrder();
   for (let step = order.advance(); step.id !== undefined; step = order.advance()) {
-    const maxY = store.get(step.id)!.bounds.maxY;
+    const { maxY } = store.get(step.id)!.bounds;
     bottom = bottom === null ? maxY : Math.max(bottom, maxY);
   }
   if (!pageExtentFits(page, bottom)) {

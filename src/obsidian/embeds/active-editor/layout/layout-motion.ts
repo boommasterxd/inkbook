@@ -39,7 +39,9 @@ export class ActiveEditorMotion {
   public update(preference: ActiveEditorMotionPreference): void {
     const wasReduced = this.reduced;
     this.#preference = preference;
-    if (!wasReduced && this.reduced) this.#onReduced();
+    if (!wasReduced && this.reduced) {
+      this.#onReduced();
+    }
   }
 
   readonly #handleSystemChange = (): void => {

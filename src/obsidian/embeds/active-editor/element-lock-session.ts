@@ -1,8 +1,8 @@
+import { type ActiveEditorHistory, captureElementReplacementHistory } from "./history";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
 import type { InkElementV1 } from "../../../domain/schema/public";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { withElementLock } from "../../../domain/store/public";
-import type { EditableDocumentModel } from "../document-session/document-model-port";
-import { captureElementReplacementHistory, type ActiveEditorHistory } from "./history";
 
 export interface ElementLockSessionOptions {
   readonly model: EditableDocumentModel;
@@ -43,15 +43,21 @@ export class ElementLockSession {
   public get selectionState(): { readonly unlocked: number; readonly locked: number } {
     const { model, currentSelection } = this.#options;
     const selection = currentSelection();
-    if (this.#summary?.revision === model.revision && this.#summary.selection === selection)
+    if (this.#summary?.revision === model.revision && this.#summary.selection === selection) {
       return this.#summary.state;
+    }
     let unlocked = 0;
     let locked = 0;
     for (const id of selection) {
       const element = model.store.get(id)?.element;
-      if (element === undefined) continue;
-      if (element.locked === true) locked += 1;
-      else unlocked += 1;
+      if (element === undefined) {
+        continue;
+      }
+      if (element.locked === true) {
+        locked += 1;
+      } else {
+        unlocked += 1;
+      }
     }
     this.#summary = { revision: model.revision, selection, state: { unlocked, locked } };
     return this.#summary.state;
@@ -67,34 +73,50 @@ export class ElementLockSession {
     const selection = this.#options.currentSelection();
     void this.#run(async (isCancelled) => {
       const { model, history, currentSelection } = this.#options;
-      if (currentSelection() !== selection) return;
+      if (currentSelection() !== selection) {
+        return;
+      }
       const previous: InkElementV1[] = [];
       const replacements: InkElementV1[] = [];
       for (const id of selection) {
         const wait = this.#options.workScheduler.checkpoint(this.#abort.signal, "frame");
-        if (wait !== undefined) await wait;
-        if (isCancelled()) return;
+        if (wait !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await wait;
+        }
+        if (isCancelled()) {
+          return;
+        }
         const element = model.store.get(id)?.element;
-        if (element === undefined || (element.locked === true) === locked) continue;
-        previous.push(element as InkElementV1);
+        if (element === undefined || (element.locked === true) === locked) {
+          continue;
+        }
+        previous.push(element);
         replacements.push(withElementLock(element, locked));
       }
-      if (replacements.length === 0 || isCancelled() || currentSelection() !== selection) return;
+      if (replacements.length === 0 || isCancelled() || currentSelection() !== selection) {
+        return;
+      }
       const captured = captureElementReplacementHistory(previous, replacements);
       const cancelled = () => isCancelled() || currentSelection() !== selection;
       const prepared = await model.prepareElementReplacement(replacements, {
         isCancelled: cancelled,
         protectLocked: false,
       });
-      if (prepared.status !== "prepared" || prepared.token === null || cancelled()) return;
-      if (model.commitPreparedElementReplacement(prepared.token, captured.capture) !== "committed")
+      if (prepared.status !== "prepared" || prepared.token === null || cancelled()) {
         return;
+      }
+      if (
+        model.commitPreparedElementReplacement(prepared.token, captured.capture) !== "committed"
+      ) {
+        return;
+      }
       history.registerApplied({
         get payloadBytes() {
           return captured.payloadBytes;
         },
-        undo: () => this.#replay(captured.previous as readonly InkElementV1[]),
-        redo: () => this.#replay(captured.replacements as readonly InkElementV1[]),
+        undo: () => this.#replay(captured.previous),
+        redo: () => this.#replay(captured.replacements),
       });
       this.#options.onStateChanged();
     });
@@ -108,15 +130,24 @@ export class ElementLockSession {
       try {
         while (!isCancelled()) {
           const wait = this.#options.workScheduler.checkpoint(this.#abort.signal, "frame");
-          if (wait !== undefined) await wait;
-          if (isCancelled()) return;
+          if (wait !== undefined) {
+            // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+            await wait;
+          }
+          if (isCancelled()) {
+            return;
+          }
           const step = cursor.advance();
-          if (step.stale) return;
+          if (step.stale) {
+            return;
+          }
           if (step.done) {
             setSelection(selection);
             return;
           }
-          if (model.store.get(step.id!)?.element.locked === true) selection.add(step.id!);
+          if (model.store.get(step.id!)?.element.locked === true) {
+            selection.add(step.id!);
+          }
         }
       } finally {
         cursor.cancel();
@@ -126,7 +157,7 @@ export class ElementLockSession {
 
   async #replay(elements: readonly InkElementV1[]): Promise<boolean> {
     const { model, history } = this.#options;
-    const revision = model.revision;
+    const { revision } = model;
     const isCancelled = () => history.isDisposed || model.revision !== revision;
     const prepared = await model.prepareElementReplacement(elements, {
       isCancelled,
@@ -142,13 +173,18 @@ export class ElementLockSession {
 
   async #run(operation: (isCancelled: () => boolean) => Promise<void>): Promise<void> {
     const options = this.#options;
-    if (this.#pending || this.#disposed || !options.isEnabled() || options.history.isTraversing)
+    if (this.#pending || this.#disposed || !options.isEnabled() || options.history.isTraversing) {
       return;
+    }
     this.#pending = true;
     try {
-      if (options.finishText !== undefined && !(await options.finishText())) return;
-      if (this.#disposed || !options.isAttached() || options.history.isTraversing) return;
-      const revision = options.model.revision;
+      if (options.finishText !== undefined && !(await options.finishText())) {
+        return;
+      }
+      if (this.#disposed || !options.isAttached() || options.history.isTraversing) {
+        return;
+      }
+      const { revision } = options.model;
       const isCancelled = () =>
         this.#disposed ||
         !options.isAttached() ||
@@ -162,10 +198,14 @@ export class ElementLockSession {
         release?.();
       }
     } catch {
-      if (!this.#disposed && options.isAttached()) options.onFailed();
+      if (!this.#disposed && options.isAttached()) {
+        options.onFailed();
+      }
     } finally {
       this.#pending = false;
-      if (!this.#disposed) options.onPendingChanged(false);
+      if (!this.#disposed) {
+        options.onPendingChanged(false);
+      }
     }
   }
 }

@@ -1,18 +1,22 @@
-import { visitLocalAnchorPoints, type AnchorTargetView } from "./anchors";
-import { tableWidth } from "./creation";
+import { type AnchorTargetView, visitLocalAnchorPoints } from "./anchors";
 import {
+  type Bounds,
   boundsContainPoint,
   canonicalPoint,
   rotatePointClockwise,
-  type Bounds,
 } from "./primitives";
+import { tableWidth } from "./creation";
 
 /** Rejects anchor-free queries without allocating semantic-anchor identifiers or cached DTOs. */
 export function mayHaveAnchorInBounds(target: AnchorTargetView, bounds: Bounds): boolean {
   const localBounds = localQueryBounds(target, bounds);
-  if (queryInsideBox(target, localBounds)) return false;
+  if (queryInsideBox(target, localBounds)) {
+    return false;
+  }
   return visitLocalAnchorPoints(target, (point) => {
-    if (!boundsContainPoint(localBounds, point)) return false;
+    if (!boundsContainPoint(localBounds, point)) {
+      return false;
+    }
     return boundsContainPoint(
       bounds,
       canonicalPoint(rotatePointClockwise(point, target.pivot, target.rotation)),
@@ -48,8 +52,9 @@ function queryInsideBox(target: AnchorTargetView, bounds: Bounds): boolean {
     target.kind !== "table" &&
     target.kind !== "ellipse" &&
     target.kind !== "text"
-  )
+  ) {
     return false;
+  }
   const width = target.kind === "table" ? tableWidth(target) : target.width;
   return (
     bounds.minX > target.x &&

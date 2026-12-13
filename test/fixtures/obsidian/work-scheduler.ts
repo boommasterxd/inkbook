@@ -29,7 +29,9 @@ export function workSchedulerFromFrames(
     new Promise((resolve, reject) => {
       const abortError =
         signal?.reason instanceof Error ? signal.reason : new Error("Frame work aborted.");
-      if (signal?.aborted) return reject(abortError);
+      if (signal?.aborted) {
+        return reject(abortError);
+      }
       const onAbort = (): void => {
         cancelFrame(handle);
         reject(abortError);

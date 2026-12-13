@@ -3,7 +3,7 @@ import { TextMathSyntaxError } from "../../rendering/text/text-math-syntax-error
 
 // Grammar errors from the enabled base, AMS and newcommand packages only.
 // Capacity limits, MathML attribute policy and unknown engine failures stay fatal.
-const SYNTAX_ERRORS: readonly string[] = [
+const SYNTAX_ERRORS: ReadonlySet<string> = new Set([
   "MissingArgFor",
   "ExtraCloseMissingOpen",
   "MissingCloseBrace",
@@ -56,10 +56,11 @@ const SYNTAX_ERRORS: readonly string[] = [
   "MultlineRowsOneCol",
   "XalignOverflow",
   "MismatchUseDef",
-];
+]);
 
 export function throwTexRenderError(error: unknown): never {
-  if (error instanceof TexError && SYNTAX_ERRORS.includes(error.id))
+  if (error instanceof TexError && SYNTAX_ERRORS.has(error.id)) {
     throw new TextMathSyntaxError(error.id);
+  }
   throw error;
 }

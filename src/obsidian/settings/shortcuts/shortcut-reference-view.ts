@@ -1,13 +1,13 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
-import type { ObsidianHotkeyAccess } from "./obsidian-hotkey-conflicts";
-import { createSettingsRow } from "../settings-row";
 import {
+  type FixedShortcutReferenceEntry,
   fixedShortcutReference,
   gestureModifierReference,
   obsidianCommandReference,
-  type FixedShortcutReferenceEntry,
 } from "./shortcut-catalog";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
 import { obsidianHotkeyParts, renderReadOnlyShortcutBinding } from "./shortcut-key-display";
+import type { ObsidianHotkeyAccess } from "./obsidian-hotkey-conflicts";
+import { createSettingsRow } from "../settings-row";
 
 export class ShortcutReferenceView {
   readonly #hostHotkeys: ObsidianHotkeyAccess;
@@ -51,11 +51,15 @@ export class ShortcutReferenceView {
       const identity = JSON.stringify(
         commands.map(({ commandId }) => bindings.get(commandId) ?? []),
       );
-      if (identity === previousBindings) return;
+      if (identity === previousBindings) {
+        return;
+      }
       previousBindings = identity;
       for (const [index, command] of commands.entries()) {
         const display = displays[index];
-        if (display === undefined) continue;
+        if (display === undefined) {
+          continue;
+        }
         display.replaceChildren();
         renderReadOnlyShortcutBinding(
           display,
@@ -78,7 +82,9 @@ export class ShortcutReferenceView {
     ariaPrefix: string,
   ): void {
     const list = container.createDiv({ cls: "inkbook-shortcut-reference-list" });
-    for (const entry of entries) renderReadOnlyShortcut(list, entry, ariaPrefix, this.t);
+    for (const entry of entries) {
+      renderReadOnlyShortcut(list, entry, ariaPrefix, this.t);
+    }
   }
 }
 

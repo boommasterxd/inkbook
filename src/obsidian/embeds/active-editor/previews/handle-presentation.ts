@@ -1,24 +1,24 @@
-import { selectionPreviewMatrix } from "../../../../editor/selection/transform/selection-preview-matrix";
-import type { ProgressivePreviewPurpose } from "../../../../rendering/scene/presentation/connected-preview-cohort";
-import { calculateElementBounds, normalizeRotation } from "../../../../domain/geometry/public";
-import type { InkElementV1, PointV1, TextElementV2 } from "../../../../domain/schema/public";
-import type { ProgressivePreviewTransform } from "../../../../rendering/scene/presentation/progressive-element-preview";
-import type { PreviewBoundsTransform } from "../../../../rendering/scene/types";
 import {
-  createSelectionFrameAtRotation,
-  selectionOverlayGeometry,
+  type ConnectedSelectionPreview,
   type OrientedSelectionFrame,
   type SelectedElementGeometry,
   type SelectionHandlePreview,
-  type ConnectedSelectionPreview,
   type SelectionOutline,
   type SelectionOverlayGeometry,
   type SelectionPreviewTransform,
+  createSelectionFrameAtRotation,
+  selectionOverlayGeometry,
 } from "../../../../editor/selection/public";
-
+import type { InkElementV1, PointV1, TextElementV2 } from "../../../../domain/schema/public";
+import { calculateElementBounds, normalizeRotation } from "../../../../domain/geometry/public";
 import { selectionOverlayFill, selectionOverlayPaths } from "./selection-overlay-path";
-import { selectionSnapGuidePath } from "./snap-marker-path";
+import type { PreviewBoundsTransform } from "../../../../rendering/scene/types";
+import type { ProgressivePreviewPurpose } from "../../../../rendering/scene/presentation/connected-preview-cohort";
+import type { ProgressivePreviewTransform } from "../../../../rendering/scene/presentation/progressive-element-preview";
+
 import { selectionPreviewBounds } from "./selection-preview-bounds";
+import { selectionPreviewMatrix } from "../../../../editor/selection/transform/selection-preview-matrix";
+import { selectionSnapGuidePath } from "./snap-marker-path";
 
 export interface HandleInteractionRenderer {
   setSelectedElements?(ids: ReadonlySet<string>): void;
@@ -111,8 +111,11 @@ export class SelectionHandlePresentation {
       geometry,
     );
     const args = [paths.outline, selectionOverlayFill(selected), paths.handles] as const;
-    if (retainedTextFeedback) this.#renderer.setSelectionOverlayPath(...args, true);
-    else this.#renderer.setSelectionOverlayPath(...args);
+    if (retainedTextFeedback) {
+      this.#renderer.setSelectionOverlayPath(...args, true);
+    } else {
+      this.#renderer.setSelectionOverlayPath(...args);
+    }
     this.#renderer.setSnapMarkerPath(
       snap === null ? null : selectionSnapGuidePath(snap, this.#pageToScreen),
     );
@@ -136,23 +139,31 @@ export class SelectionHandlePresentation {
       connected.selectedPreviewIds.size > 0
         ? exact
         : [];
-    const exactFrame =
-      preview.transform?.kind === "scale" && preview.previewFrame !== null
-        ? preview.previewFrame
-        : exactOverlay.length > 1
-          ? createSelectionFrameAtRotation(
-              exactOverlay.map(({ element }) => element),
-              previewFrameRotation(context.frame, preview.transform),
-            )
-          : null;
-    const basePreviewElements =
-      preview.transform === null || preview.textScaleBasis !== undefined
-        ? uniquePreviewElements(preview.exactElements, connected.elements)
-        : preview.exactPreviewTruncated
-          ? connected.elements
-          : preview.exactElements.filter(
-              ({ id }) => !context.selectedIds.has(id) || connected.selectedPreviewIds.has(id),
-            );
+    let exactFrame;
+    if (preview.transform?.kind === "scale" && preview.previewFrame !== null) {
+      exactFrame = preview.previewFrame;
+    } else {
+      if (exactOverlay.length > 1) {
+        exactFrame = createSelectionFrameAtRotation(
+          exactOverlay.map(({ element }) => element),
+          previewFrameRotation(context.frame, preview.transform),
+        );
+      } else {
+        exactFrame = null;
+      }
+    }
+    let basePreviewElements;
+    if (preview.transform === null || preview.textScaleBasis !== undefined) {
+      basePreviewElements = uniquePreviewElements(preview.exactElements, connected.elements);
+    } else {
+      if (preview.exactPreviewTruncated) {
+        basePreviewElements = connected.elements;
+      } else {
+        basePreviewElements = preview.exactElements.filter(
+          ({ id }) => !context.selectedIds.has(id) || connected.selectedPreviewIds.has(id),
+        );
+      }
+    }
     this.#version += 1;
     this.#renderer.setElementPreviews(
       uniquePreviewElements(basePreviewElements, scaleElements),
@@ -230,17 +241,15 @@ export class SelectionHandlePresentation {
     textBasis?: TextElementV2,
   ): void {
     this.#version += 1;
+    const transformBounds = transform === null ? undefined : selectionPreviewBounds(transform);
     this.#renderer.setPreviewTransform(
       ids,
       transformString(transform),
       this.#version,
       transform?.kind === "scale" ? "preserve" : "scale",
-      transform === null
-        ? undefined
-        : textBasis === undefined
-          ? selectionPreviewBounds(transform)
-          : (_bounds, padding) =>
-              selectionPreviewBounds(transform)(calculateElementBounds(textBasis), padding),
+      textBasis === undefined || transformBounds === undefined
+        ? transformBounds
+        : (_bounds, padding) => transformBounds(calculateElementBounds(textBasis), padding),
       textBasis === undefined
         ? selectionPreviewMatrix(transform)
         : {
@@ -257,6 +266,18 @@ export class SelectionHandlePresentation {
           },
     );
   }
+}
+
+export function strokeOutlineFrame(
+  selected: readonly SelectedElementGeometry[],
+  outline: SelectionOverlayGeometry["outline"] | undefined,
+): OrientedSelectionFrame | null {
+  const element = selected.length === 1 ? selected[0]?.element : undefined;
+  if (element?.kind !== "stroke" || outline?.kind !== "polygon" || outline.points.length !== 4) {
+    return null;
+  }
+  const [first, second, third, fourth] = outline.points;
+  return { points: [first!, second!, third!, fourth!], rotation: element.rotation };
 }
 
 function previewOverlayTransform(
@@ -284,14 +305,18 @@ function previewMaximumBottom(
   outline: SelectionOutline | null,
 ): number | undefined {
   let maximum = Number.NEGATIVE_INFINITY;
-  for (const { bounds } of exact) maximum = Math.max(maximum, bounds.maxY);
+  for (const { bounds } of exact) {
+    maximum = Math.max(maximum, bounds.maxY);
+  }
   for (const element of connected) {
     maximum = Math.max(maximum, calculateElementBounds(element).maxY);
   }
   if (outline?.kind === "linear") {
     maximum = Math.max(maximum, outline.start.y, outline.end.y, outline.bend?.y ?? maximum);
   } else if (outline !== null) {
-    for (const point of outline.points) maximum = Math.max(maximum, point.y);
+    for (const point of outline.points) {
+      maximum = Math.max(maximum, point.y);
+    }
   }
   return Number.isFinite(maximum) ? maximum : undefined;
 }
@@ -300,14 +325,20 @@ function uniquePreviewElements(
   base: readonly InkElementV1[],
   scale: readonly InkElementV1[],
 ): readonly InkElementV1[] {
-  if (scale.length === 0) return base;
-  if (base.length === 0) return scale;
+  if (scale.length === 0) {
+    return base;
+  }
+  if (base.length === 0) {
+    return scale;
+  }
   const scaleIds = new Set(scale.map(({ id }) => id));
   return [...base.filter(({ id }) => !scaleIds.has(id)), ...scale];
 }
 
 function transformString(transform: SelectionPreviewTransform | null): string | null {
-  if (transform === null) return null;
+  if (transform === null) {
+    return null;
+  }
   if (transform.kind === "translate") {
     return `translate(${String(transform.delta.x)} ${String(transform.delta.y)})`;
   }

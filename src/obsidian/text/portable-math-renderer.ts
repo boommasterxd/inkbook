@@ -1,29 +1,29 @@
-import { assertTextMathInput, MAX_FORMULA_LENGTH, textMathSource } from "./math-input";
-import { liteAdaptor } from "@mathjax/src/js/adaptors/liteAdaptor.js";
-import type { LiteElement } from "@mathjax/src/js/adaptors/lite/Element.js";
-import { HTMLHandler } from "@mathjax/src/js/handlers/html/HTMLHandler.js";
-import { TeX } from "@mathjax/src/js/input/tex.js";
-import { SVG } from "@mathjax/src/js/output/svg.js";
 import "@mathjax/src/js/input/tex/base/BaseConfiguration.js";
 import "@mathjax/src/js/input/tex/ams/AmsConfiguration.js";
 import "@mathjax/src/js/input/tex/newcommand/NewcommandConfiguration.js";
 import "@mathjax/src/js/input/tex/boldsymbol/BoldsymbolConfiguration.js";
-import { OfflineMathFont } from "./math-font-data";
-import { throwTexRenderError } from "./tex-syntax-error";
-
 import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { MAX_FORMULA_LENGTH, assertTextMathInput, textMathSource } from "./math-input";
 import {
   MAX_TEXT_LAYOUT_ITEMS,
   MAX_TEXT_SOURCE_LENGTH,
 } from "../../domain/schema/text-validation-primitives";
-import { normalizeMathSvg, type MathSvgTree } from "../../rendering/text/svg-math-normalizer";
-import { fitTextMathGeometry } from "../../rendering/text/math-geometry-fit";
+import { type MathSvgTree, normalizeMathSvg } from "../../rendering/text/svg-math-normalizer";
 import {
-  assertTextLayoutActive,
   type ResolvedTextMath,
   type TextMathResolver,
   type TextMathStyle,
+  assertTextLayoutActive,
 } from "../../rendering/text/text-layout-types";
+import { HTMLHandler } from "@mathjax/src/js/handlers/html/HTMLHandler.js";
+import { LiteElement } from "@mathjax/src/js/adaptors/lite/Element.js";
+import { OfflineMathFont } from "./math-font-data";
+
+import { SVG } from "@mathjax/src/js/output/svg.js";
+import { TeX } from "@mathjax/src/js/input/tex.js";
+import { fitTextMathGeometry } from "../../rendering/text/math-geometry-fit";
+import { liteAdaptor } from "@mathjax/src/js/adaptors/liteAdaptor.js";
+import { throwTexRenderError } from "./tex-syntax-error";
 
 const MAX_CACHE_PATH_CHARACTERS = 2_000_000;
 // A supported field fits in full. Each key adds at most 64 characters for two
@@ -63,7 +63,9 @@ export class PortableMathRenderer implements TextMathResolver {
     options?: TextMathStyle,
   ): Promise<ResolvedTextMath> {
     assertTextLayoutActive(signal);
-    if (this.#disposed) throw new Error("Math renderer disposed.");
+    if (this.#disposed) {
+      throw new Error("Math renderer disposed.");
+    }
     assertTextMathInput(latex, fontSize, availableWidth);
     const key = `${fontSize}:${display ? "display" : "inline"}:${availableWidth ?? "natural"}:${options?.bold ? "bold" : "normal"}:${latex}`;
     const cached = this.#cache.get(key);
@@ -75,25 +77,33 @@ export class PortableMathRenderer implements TextMathResolver {
     if (availableWidth !== undefined) {
       const natural = await this.resolve(latex, display, fontSize, signal, undefined, options);
       assertTextLayoutActive(signal);
-      if (this.#disposed) throw new Error("Math renderer disposed.");
+      if (this.#disposed) {
+        throw new Error("Math renderer disposed.");
+      }
       // A fitting expression has no container-dependent line breaks. Retain only
       // its natural key instead of one identical path payload per resize width.
-      if (natural.width <= availableWidth) return natural;
+      if (natural.width <= availableWidth) {
+        return natural;
+      }
     }
     const cancellation = linkedCancellation(this.#lifetime.signal, signal);
     const handoff = this.#scheduler.checkpoint(cancellation, "frame");
-    if (handoff) await handoff;
+    if (handoff) {
+      await handoff;
+    }
     assertTextLayoutActive(cancellation);
     const { document, tex, output } = this.#createDocument(availableWidth, display);
     try {
-      const node = (await document.convertPromise(textMathSource(latex, options), {
+      const node: unknown = await document.convertPromise(textMathSource(latex, options), {
         display: display || availableWidth !== undefined,
         em: fontSize,
         ex: fontSize * this.#font.params.x_height,
         containerWidth: availableWidth === undefined ? 100_000 : Math.max(1, availableWidth),
-      })) as LiteElement;
-      const svg = this.#adaptor.tags(node, "svg")[0];
-      if (!svg) throw new Error("Math SVG generation failed.");
+      });
+      const svg = node instanceof LiteElement ? this.#adaptor.tags(node, "svg")[0] : undefined;
+      if (!svg) {
+        throw new Error("Math SVG generation failed.");
+      }
       const natural = await normalizeMathSvg(
         svg,
         this.#tree(),
@@ -113,7 +123,9 @@ export class PortableMathRenderer implements TextMathResolver {
       return value;
     } finally {
       document.clear();
-      if (output.adaptor) output.reset();
+      if (output.adaptor) {
+        output.reset();
+      }
       tex.reset();
     }
   }
@@ -174,18 +186,29 @@ export class PortableMathRenderer implements TextMathResolver {
 
   #attribute(node: LiteElement, name: string): string | null {
     const attribute: unknown = this.#adaptor.getAttribute(node, name);
-    if (typeof attribute === "string" || typeof attribute === "number") return String(attribute);
+    if (typeof attribute === "string" || typeof attribute === "number") {
+      return String(attribute);
+    }
     if (
       !this.#adaptor.hasAttribute(node, "data-line") &&
       !this.#adaptor.hasAttribute(node, "data-frame")
-    )
+    ) {
       return null;
+    }
     // MathJax 4.1's SvgMtable.styles gives these rules a 70-unit solid stroke.
     // Materialize that local library style before removing the SVG stylesheet.
-    if (name === "stroke-width") return this.#attribute(node, "stroke-thickness") ?? "70";
-    if (name === "fill") return "none";
-    if (name === "stroke-dasharray" && this.#adaptor.hasClass(node, "mjx-dashed")) return "140";
-    if (name === "stroke-dasharray" && this.#adaptor.hasClass(node, "mjx-dotted")) return "0,140";
+    if (name === "stroke-width") {
+      return this.#attribute(node, "stroke-thickness") ?? "70";
+    }
+    if (name === "fill") {
+      return "none";
+    }
+    if (name === "stroke-dasharray" && this.#adaptor.hasClass(node, "mjx-dashed")) {
+      return "140";
+    }
+    if (name === "stroke-dasharray" && this.#adaptor.hasClass(node, "mjx-dotted")) {
+      return "0,140";
+    }
     return null;
   }
 
@@ -197,8 +220,12 @@ export class PortableMathRenderer implements TextMathResolver {
       items: value.paths.length + 1,
     };
     this.#remove(key);
-    if (!this.#fits(entry, true)) return;
-    while (this.#cache.size && !this.#fits(entry)) this.#remove(this.#cache.keys().next().value!);
+    if (!this.#fits(entry, true)) {
+      return;
+    }
+    while (this.#cache.size && !this.#fits(entry)) {
+      this.#remove(this.#cache.keys().next().value!);
+    }
     this.#cache.set(key, entry);
     this.#pathCharacters += entry.pathCharacters;
     this.#keyCharacters += entry.keyCharacters;
@@ -215,7 +242,9 @@ export class PortableMathRenderer implements TextMathResolver {
 
   #remove(key: string): void {
     const entry = this.#cache.get(key);
-    if (!entry) return;
+    if (!entry) {
+      return;
+    }
     this.#pathCharacters -= entry.pathCharacters;
     this.#keyCharacters -= entry.keyCharacters;
     this.#items -= entry.items;

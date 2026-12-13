@@ -1,11 +1,11 @@
-import { assertSafeCounter } from "./identity";
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
+import type { DocumentRevision, ElementId, RenderBand } from "./protocol";
 import type {
   ElementValidationDerivation,
   FontResourceV2,
   ImageResourceV3,
 } from "../../domain/schema/public";
-import type { DocumentRevision, ElementId, RenderBand } from "./protocol";
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
+import { assertSafeCounter } from "./identity";
 
 export interface ExportDelta<TElement, TPage> {
   readonly changedElementDerivations?: readonly ElementValidationDerivation[];
@@ -56,10 +56,9 @@ export class CoalescedExportTarget<TElement, TPage> {
   readonly #removedIds = new Set<ElementId>();
   readonly #dirtyBands = new Set<RenderBand>();
   #modelRevision: DocumentRevision;
-  #latestPage: TPage | undefined;
+  #pageUpdate: Pick<ExportDelta<TElement, TPage>, "page"> = {};
   #latestFontResources: readonly FontResourceV2[] | undefined;
   #latestImageResources: readonly ImageResourceV3[] | undefined;
-  #hasPage = false;
   #requiresFullSnapshot = false;
 
   public constructor(
@@ -103,8 +102,7 @@ export class CoalescedExportTarget<TElement, TPage> {
       this.#dirtyBands.add(band);
     }
     if ("page" in delta) {
-      this.#latestPage = delta.page;
-      this.#hasPage = true;
+      this.#pageUpdate = { page: delta.page };
     }
     if (delta.imageResources !== undefined) {
       this.#latestImageResources = Object.freeze(
@@ -119,7 +117,7 @@ export class CoalescedExportTarget<TElement, TPage> {
             ...(font.weightRange === undefined
               ? {}
               : {
-                  weightRange: Object.freeze([...font.weightRange]) as unknown as [number, number],
+                  weightRange: Object.freeze([...font.weightRange] as const),
                 }),
           }),
         ),
@@ -138,10 +136,9 @@ export class CoalescedExportTarget<TElement, TPage> {
     this.#changedElementDerivations.clear();
     this.#removedIds.clear();
     this.#dirtyBands.clear();
-    this.#latestPage = undefined;
+    this.#pageUpdate = {};
     this.#latestFontResources = undefined;
     this.#latestImageResources = undefined;
-    this.#hasPage = false;
   }
 
   public materialize<TSnapshot>(
@@ -170,7 +167,7 @@ export class CoalescedExportTarget<TElement, TPage> {
       ...(this.#changedElementDerivations.size === 0
         ? {}
         : { changedElementDerivations: [...this.#changedElementDerivations.values()] }),
-      ...(this.#hasPage ? { page: this.#latestPage as TPage } : {}),
+      ...this.#pageUpdate,
       ...(this.#latestImageResources === undefined
         ? {}
         : { imageResources: this.#latestImageResources }),
@@ -204,8 +201,11 @@ export class CoalescedExportTarget<TElement, TPage> {
       this.#removedIds.delete(id);
       this.#changedElements.set(id, element);
       const derivation = derivationsById.get(id);
-      if (derivation === undefined) this.#changedElementDerivations.delete(id);
-      else this.#changedElementDerivations.set(id, derivation);
+      if (derivation === undefined) {
+        this.#changedElementDerivations.delete(id);
+      } else {
+        this.#changedElementDerivations.set(id, derivation);
+      }
     }
   }
 

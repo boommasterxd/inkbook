@@ -1,20 +1,16 @@
-import { resolve } from "node:path";
+import { assertFullPerformanceEnvironment } from "./performance-test-runner.mjs";
 import { fileURLToPath } from "node:url";
 
-import { assertFullPerformanceEnvironment } from "./performance-test-runner.mjs";
+import { resolve } from "node:path";
 
 export const checkProjectRoot = fileURLToPath(new URL("..", import.meta.url));
 
 const nodeTask = (entry, ...args) => ({ entry, args });
+const compiler = fileURLToPath(
+  new URL("./bin/tsc", import.meta.resolve("typescript/package.json")),
+);
 const tasks = {
-  architecture: nodeTask(
-    fileURLToPath(
-      new URL("../../bin/dependency-cruiser.mjs", import.meta.resolve("dependency-cruiser")),
-    ),
-    "--config",
-    ".dependency-cruiser.mjs",
-    "src",
-  ),
+  architecture: nodeTask("scripts/verify-architecture.mjs"),
   audit: { npm: true, args: ["audit", "--omit=dev", "--audit-level=high"] },
   build: nodeTask("scripts/build.mjs"),
   "dead-code": nodeTask("scripts/run-dead-code-checks.mjs"),
@@ -27,7 +23,11 @@ const tasks = {
     "--check",
     ".",
   ),
-  lint: nodeTask("node_modules/eslint/bin/eslint.js", ".", "--max-warnings", "0"),
+  lint: nodeTask(
+    fileURLToPath(new URL("./bin/oxlint", import.meta.resolve("oxlint/package.json"))),
+    ".",
+    "--type-aware",
+  ),
   "lint:layout": nodeTask("scripts/verify-source-layout.mjs"),
   "lint:styles": nodeTask("node_modules/stylelint/bin/stylelint.mjs", "src/**/*.css"),
   "package:verify": nodeTask("scripts/verify-package.mjs"),
@@ -43,26 +43,11 @@ const tasks = {
   "test:integration": nodeTask("node_modules/vitest/vitest.mjs", "run", "test/integration"),
   "test:performance": nodeTask("scripts/run-performance-tests.mjs"),
   "test:unit": nodeTask("node_modules/vitest/vitest.mjs", "run", "test/unit"),
-  "typecheck:runtime": nodeTask(
-    "node_modules/typescript/bin/tsc",
-    "--noEmit",
-    "-p",
-    "tsconfig.json",
-  ),
-  "typecheck:test": nodeTask(
-    "node_modules/typescript/bin/tsc",
-    "--noEmit",
-    "-p",
-    "test/tsconfig.json",
-  ),
-  "typecheck:worker": nodeTask(
-    "node_modules/typescript/bin/tsc",
-    "--noEmit",
-    "-p",
-    "tsconfig.worker.json",
-  ),
+  "typecheck:runtime": nodeTask(compiler, "--noEmit", "-p", "tsconfig.json"),
+  "typecheck:test": nodeTask(compiler, "--noEmit", "-p", "test/tsconfig.json"),
+  "typecheck:worker": nodeTask(compiler, "--noEmit", "-p", "tsconfig.worker.json"),
   "typecheck:cache-lifecycle": nodeTask(
-    "node_modules/typescript/bin/tsc",
+    compiler,
     "--project",
     "scripts/cache-lifecycle/tsconfig.json",
   ),
@@ -96,7 +81,9 @@ export function createCheckCommandPlan(
   extraArgs = [],
   npmEntry = process.env["npm_execpath"],
 ) {
-  if (["ci", "benchmark", "test:performance"].includes(name)) assertFullPerformanceEnvironment();
+  if (["ci", "benchmark", "test:performance"].includes(name)) {
+    assertFullPerformanceEnvironment();
+  }
   const group = Object.hasOwn(groups, name) ? groups[name] : undefined;
   if (group !== undefined) {
     if (extraArgs.length > 0 && group.length > 1) {
@@ -105,9 +92,12 @@ export function createCheckCommandPlan(
     return group.flatMap((member) => createCheckCommandPlan(member, extraArgs, npmEntry));
   }
   const task = Object.hasOwn(tasks, name) ? tasks[name] : undefined;
-  if (task === undefined) throw new Error(`Unknown check: ${name}`);
-  if (task.npm && (npmEntry === undefined || npmEntry === null))
+  if (task === undefined) {
+    throw new Error(`Unknown check: ${name}`);
+  }
+  if (task.npm && (npmEntry === undefined || npmEntry === null)) {
     throw new Error("Run npm checks through npm run.");
+  }
   return [
     {
       label: name,

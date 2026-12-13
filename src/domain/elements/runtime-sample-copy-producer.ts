@@ -1,16 +1,16 @@
 import {
-  allocateSampleCopy,
-  assertSampleCopyInput,
-  assertSampleArrayKeysSteps,
-  copySampleRange,
-  createSampleCopyProof,
   DEFAULT_SAMPLE_COPY_STEP,
-  finishSampleCopyProof,
   type SampleBuffer,
   type SampleSource,
+  allocateSampleCopy,
+  assertSampleArrayKeysSteps,
+  assertSampleCopyInput,
+  copySampleRange,
+  createSampleCopyProof,
+  finishSampleCopyProof,
 } from "./runtime-sample-copy";
 
-const capturedJsonSamples = new WeakSet<object>();
+const capturedJsonSamples = new WeakSet();
 
 /** Only this producer registers frozen, dense finite numeric JSON sample arrays. */
 export function isCapturedJsonSampleArray(points: object): boolean {
@@ -24,19 +24,28 @@ function copyCapturedJsonSampleRange(
   start: number,
   end: number,
 ): void {
-  for (let index = start; index < end; index += 1) target[index] = source[index]!;
+  for (let index = start; index < end; index += 1) {
+    target[index] = source[index]!;
+  }
 }
 
 export function copyImmutableJsonSampleSteps(points: SampleSource): Generator<void, number[]> {
   const length = assertSampleCopyInput(points, DEFAULT_SAMPLE_COPY_STEP);
-  return produceSampleBufferSteps(
-    points,
-    length,
-    DEFAULT_SAMPLE_COPY_STEP * 3,
-    "immutable-json",
-  ) as Generator<void, number[]>;
+  return produceSampleBufferSteps(points, length, DEFAULT_SAMPLE_COPY_STEP * 3, "immutable-json");
 }
 
+export function copySampleBufferSteps(
+  points: SampleSource,
+  length: number,
+  valuesPerStep: number,
+  representation: "runtime",
+): Generator<void, Float64Array>;
+export function copySampleBufferSteps(
+  points: SampleSource,
+  length: number,
+  valuesPerStep: number,
+  representation: "runtime" | "json",
+): Generator<void, SampleBuffer>;
 export function copySampleBufferSteps(
   points: SampleSource,
   length: number,
@@ -53,6 +62,18 @@ export function copySampleBufferSteps(
   return produceSampleBufferSteps(points, length, valuesPerStep, representation);
 }
 
+function produceSampleBufferSteps(
+  points: SampleSource,
+  length: number,
+  valuesPerStep: number,
+  representation: "immutable-json",
+): Generator<void, number[]>;
+function produceSampleBufferSteps(
+  points: SampleSource,
+  length: number,
+  valuesPerStep: number,
+  representation: "runtime" | "json",
+): Generator<void, SampleBuffer>;
 function* produceSampleBufferSteps(
   points: SampleSource,
   length: number,
@@ -64,15 +85,22 @@ function* produceSampleBufferSteps(
   const captured = capturedJsonSamples.has(points);
   for (let start = 0; start < length; start += valuesPerStep) {
     const end = Math.min(length, start + valuesPerStep);
-    if (captured) copyCapturedJsonSampleRange(points, candidate, start, end);
-    else copySampleRange(points, candidate, start, end, proof);
+    if (captured) {
+      copyCapturedJsonSampleRange(points, candidate, start, end);
+    } else {
+      copySampleRange(points, candidate, start, end, proof);
+    }
     yield;
   }
-  if (!captured) yield* assertSampleArrayKeysSteps(points, valuesPerStep);
+  if (!captured) {
+    yield* assertSampleArrayKeysSteps(points, valuesPerStep);
+  }
   finishSampleCopyProof(proof);
   if (representation === "immutable-json") {
     Object.freeze(candidate);
-    if (proof.finite) capturedJsonSamples.add(candidate);
+    if (proof.finite) {
+      capturedJsonSamples.add(candidate);
+    }
   }
   return candidate;
 }

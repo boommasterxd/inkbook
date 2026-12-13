@@ -1,24 +1,24 @@
 import type { FontResourceV2 } from "../../domain/schema/types";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { createFontResource } from "./font-resources";
-import { decodePackagedFontBinary } from "./packaged-font-binary";
-import inter400normal from "./assets/inter-400-normal.woff2?inline";
-import inter400italic from "./assets/inter-400-italic.woff2?inline";
-import inter700normal from "./assets/inter-700-normal.woff2?inline";
-import inter700italic from "./assets/inter-700-italic.woff2?inline";
-import interLicense from "./assets/inter-OFL.txt?raw";
-import sourceserif400normal from "./assets/source-serif-400-normal.woff2?inline";
-import sourceserif400italic from "./assets/source-serif-400-italic.woff2?inline";
-import sourceserif700normal from "./assets/source-serif-700-normal.woff2?inline";
-import sourceserif700italic from "./assets/source-serif-700-italic.woff2?inline";
-import sourceserifLicense from "./assets/source-serif-OFL.txt?raw";
-import jetbrainsmono400normal from "./assets/jetbrains-mono-400-normal.woff2?inline";
-import jetbrainsmono400italic from "./assets/jetbrains-mono-400-italic.woff2?inline";
-import jetbrainsmono700normal from "./assets/jetbrains-mono-700-normal.woff2?inline";
-import jetbrainsmono700italic from "./assets/jetbrains-mono-700-italic.woff2?inline";
-import jetbrainsmonoLicense from "./assets/jetbrains-mono-OFL.txt?raw";
 import caveat from "./assets/caveat-variable.ttf?inline";
 import caveatLicense from "./assets/caveat-OFL.txt?raw";
+import { createFontResource } from "./font-resources";
+import { decodePackagedFontBinary } from "./packaged-font-binary";
+import inter400italic from "./assets/inter-400-italic.woff2?inline";
+import inter400normal from "./assets/inter-400-normal.woff2?inline";
+import inter700italic from "./assets/inter-700-italic.woff2?inline";
+import inter700normal from "./assets/inter-700-normal.woff2?inline";
+import interLicense from "./assets/inter-OFL.txt?raw";
+import jetbrainsmono400italic from "./assets/jetbrains-mono-400-italic.woff2?inline";
+import jetbrainsmono400normal from "./assets/jetbrains-mono-400-normal.woff2?inline";
+import jetbrainsmono700italic from "./assets/jetbrains-mono-700-italic.woff2?inline";
+import jetbrainsmono700normal from "./assets/jetbrains-mono-700-normal.woff2?inline";
+import jetbrainsmonoLicense from "./assets/jetbrains-mono-OFL.txt?raw";
+import sourceserif400italic from "./assets/source-serif-400-italic.woff2?inline";
+import sourceserif400normal from "./assets/source-serif-400-normal.woff2?inline";
+import sourceserif700italic from "./assets/source-serif-700-italic.woff2?inline";
+import sourceserif700normal from "./assets/source-serif-700-normal.woff2?inline";
+import sourceserifLicense from "./assets/source-serif-OFL.txt?raw";
 
 export const BUILTIN_FONT_FAMILIES = ["inter", "source-serif", "caveat", "jetbrains-mono"] as const;
 
@@ -145,7 +145,9 @@ export async function loadBuiltinFont(
         (candidate.family === "caveat" && weight >= 400 && weight <= 700)) &&
       candidate.style === (family === "caveat" ? "normal" : style),
   );
-  if (face === undefined) throw new RangeError("Unknown built-in font face.");
+  if (face === undefined) {
+    throw new RangeError("Unknown built-in font face.");
+  }
   const bytes = await decodePackagedFontBinary(face.data, scheduler, signal);
   return createFontResource(
     bytes,

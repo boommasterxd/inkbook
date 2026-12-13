@@ -1,13 +1,13 @@
+import { type BottomHeapEntry, bottomHeapEntry, heapifyBottomAt } from "./max-bottom-heap";
 import type { IndexedEntry, SpatialReplacement } from "./index-state";
-import { bottomHeapEntry, heapifyBottomAt, type BottomHeapEntry } from "./max-bottom-heap";
 import {
-  stageSpatialMutationTimeSliced,
-  spatialMutationCheckpoint,
   MAX_ATOMIC_MUTATION_WORK,
   type MutationPorts,
   type PreparedSpatialMutation,
   type StagedSpatialInsertion,
   type StagedSpatialMutation,
+  spatialMutationCheckpoint,
+  stageSpatialMutationTimeSliced,
 } from "./mutation-preparation";
 import type { SpatialReplacementPreparationScheduler } from "./replacement-preparation";
 
@@ -50,22 +50,27 @@ export async function prepareSpatialMutationTimeSliced<Id, Shadow>(
     stage === "cancelled" ||
     scheduler.isCancelled?.() ||
     generation !== ports.mutation.generation()
-  )
+  ) {
     return "cancelled";
+  }
   if (stage.atomicWork <= MAX_ATOMIC_MUTATION_WORK) {
-    const commit = ports.mutation.commit;
+    const { commit } = ports.mutation;
     return stage.commitWith(() => commit(stage.removed, stage.inserted));
   }
   if (stage.inserted.length === 0 && stage.removedIds.size < ports.entries.size) {
     return ports.prepareRemoval(stage, scheduler, generation);
   }
   const prepared = await buildShadow(stage, ports, scheduler, generation);
-  if (prepared === "cancelled") return prepared;
+  if (prepared === "cancelled") {
+    return prepared;
+  }
   const admission = shadowCheckpoint(scheduler, ports.mutation.generation, generation);
-  if (admission === false || (admission !== true && !(await admission))) return "cancelled";
+  if (admission === false || (admission !== true && !(await admission))) {
+    return "cancelled";
+  }
   let pendingShadow: Shadow | undefined = prepared.shadow;
   let pendingExtentHeap: BottomHeapEntry<Id>[] | undefined = prepared.extentHeap;
-  const adoptShadow = ports.adoptShadow;
+  const { adoptShadow } = ports;
   return stage.commitWith(() => {
     const ready = pendingShadow!;
     const extentHeap = pendingExtentHeap!;
@@ -89,21 +94,34 @@ async function buildShadow<Id, Shadow>(
     stage.removedIds.size === ports.entries.size ? [] : ports.entries.values();
   for (const entry of retainedEntries) {
     const admission = shadowCheckpoint(scheduler, ports.mutation.generation, generation);
-    if (admission === false || (admission !== true && !(await admission))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+    if (admission === false || (admission !== true && !(await admission))) {
+      return "cancelled";
+    }
     if (!stage.removedIds.has(entry.id)) {
       const retained = ports.appendRetained(shadow, entry);
-      if (!retained.overflow) extentHeap.push(bottomHeapEntry(retained));
+      if (!retained.overflow) {
+        extentHeap.push(bottomHeapEntry(retained));
+      }
     }
   }
   for (const insertion of stage.inserted) {
     const admission = shadowCheckpoint(scheduler, ports.mutation.generation, generation);
-    if (admission === false || (admission !== true && !(await admission))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+    if (admission === false || (admission !== true && !(await admission))) {
+      return "cancelled";
+    }
     const inserted = ports.appendInserted(shadow, insertion);
-    if (!inserted.overflow) extentHeap.push(bottomHeapEntry(inserted));
+    if (!inserted.overflow) {
+      extentHeap.push(bottomHeapEntry(inserted));
+    }
   }
   for (let index = Math.floor(extentHeap.length / 2) - 1; index >= 0; index -= 1) {
     const admission = shadowCheckpoint(scheduler, ports.mutation.generation, generation);
-    if (admission === false || (admission !== true && !(await admission))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+    if (admission === false || (admission !== true && !(await admission))) {
+      return "cancelled";
+    }
     heapifyBottomAt(extentHeap, index);
   }
   return { shadow, extentHeap };
@@ -115,7 +133,11 @@ function shadowCheckpoint(
   generation: number,
 ): boolean | Promise<boolean> {
   const admission = spatialMutationCheckpoint(scheduler);
-  if (admission === false) return false;
-  if (admission === true) return generation === currentGeneration();
+  if (admission === false) {
+    return false;
+  }
+  if (admission === true) {
+    return generation === currentGeneration();
+  }
   return admission.then((allowed) => allowed && generation === currentGeneration());
 }

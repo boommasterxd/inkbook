@@ -1,6 +1,6 @@
-import type { TFolder, Vault } from "obsidian";
+import { type PathNormalizer, VaultBoundaryError, normalizeVaultPath } from "./boundary";
 
-import { normalizeVaultPath, VaultBoundaryError, type PathNormalizer } from "./boundary";
+import type { TFolder, Vault } from "obsidian";
 
 type FolderConstructor = abstract new (...arguments_: never[]) => TFolder;
 
@@ -18,7 +18,9 @@ export class ObsidianVaultFolderAdapter {
   async createFolder(path: string): Promise<void> {
     const normalized = normalizeVaultPath(path, this.#normalizePath);
     const existing = this.#vault.getFolderByPath(normalized);
-    if (existing instanceof this.#folderClass) return;
+    if (existing instanceof this.#folderClass) {
+      return;
+    }
     if (this.#vault.getAbstractFileByPath(normalized) !== null) {
       throw new VaultBoundaryError("unexpected-host-result");
     }

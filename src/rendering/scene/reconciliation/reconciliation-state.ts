@@ -1,19 +1,19 @@
-import type { RenderBand } from "../../../domain/commands/render-bands";
-import type { Bounds } from "../../../domain/geometry/primitives";
-import type { TextElementV2 } from "../../../domain/schema/types";
-import type { MountedSceneElement } from "../content/mounted-element";
-import type { SceneDom } from "../scene-dom";
-import type { ScenePathCache } from "../content/path-cache";
 import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
 import type { PendingMutationRun, RetainedDomOrder } from "./visibility-publication";
 import type { SceneVisibilityState, VisibilityResult } from "../visibility/visibility-state";
-import type { SceneEntrantPriority } from "../visibility/scene-entrant-priority";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import type { DetachedSceneElementCache } from "../content/detached-element-cache";
+import type { MountedSceneElement } from "../content/mounted-element";
+import type { RenderBand } from "../../../domain/commands/render-bands";
+import type { SceneDom } from "../scene-dom";
+import type { SceneEntrantPriority } from "../visibility/scene-entrant-priority";
+import type { ScenePathCache } from "../content/path-cache";
+import type { SceneRootPlacement } from "./root-placement";
+import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
+import type { TextElementV2 } from "../../../domain/schema/types";
+import type { VisibilityExitReadiness } from "./visibility-exit-readiness";
 import type { VisibleMountOrder } from "./visible-mount-order";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
-import type { VisibilityExitReadiness } from "./visibility-exit-readiness";
-import type { SceneRootPlacement } from "./root-placement";
 
 export interface ScenePreparationOptions {
   readonly textViewport?: (element: TextElementV2) => Bounds | undefined;

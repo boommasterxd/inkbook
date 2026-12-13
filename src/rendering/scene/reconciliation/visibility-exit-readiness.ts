@@ -35,10 +35,12 @@ class ExitHeap {
   }
 
   public remove(entry: IndexedExit): void {
-    const index = entry.index;
+    const { index } = entry;
     const last = this.#entries.pop();
     entry.index = -1;
-    if (last === undefined || last === entry) return;
+    if (last === undefined || last === entry) {
+      return;
+    }
     this.#entries[index] = last;
     last.index = index;
     this.down(this.up(index));
@@ -68,7 +70,9 @@ class ExitHeap {
     let index = initial;
     while (index > 0) {
       const parent = (index - 1) >>> 1;
-      if (!this.precedes(this.#entries[index]!, this.#entries[parent]!)) break;
+      if (!this.precedes(this.#entries[index]!, this.#entries[parent]!)) {
+        break;
+      }
       this.swap(index, parent);
       index = parent;
     }
@@ -84,7 +88,9 @@ class ExitHeap {
         right < this.#entries.length && this.precedes(this.#entries[right]!, this.#entries[left]!)
           ? right
           : left;
-      if (!this.precedes(this.#entries[child]!, this.#entries[index]!)) break;
+      if (!this.precedes(this.#entries[child]!, this.#entries[index]!)) {
+        break;
+      }
       this.swap(index, child);
       index = child;
     }
@@ -125,7 +131,9 @@ export class VisibilityExitReadiness {
 
   public update(id: string, finish: number): void {
     const entry = this.#entries.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     this.instrumentation.exitReadinessVisits += 1;
     (entry.waiting ? this.#waiting : this.#ready).remove(entry);
     entry.finish = finish;
@@ -134,7 +142,9 @@ export class VisibilityExitReadiness {
 
   public consume(id: string): void {
     const entry = this.#entries.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     (entry.waiting ? this.#waiting : this.#ready).remove(entry);
     this.#entries.delete(id);
   }
@@ -146,14 +156,24 @@ export class VisibilityExitReadiness {
     readonly isExit: (id: string) => boolean;
   }): boolean {
     const head = this.pending.exitIds[this.pending.exitIndex];
-    if (head === undefined) return true;
-    if ((this.mounted.get(head)?.detachedPathCount ?? 0) > 0) return true;
+    if (head === undefined) {
+      return true;
+    }
+    if ((this.mounted.get(head)?.detachedPathCount ?? 0) > 0) {
+      return true;
+    }
     const scanIndex = this.#scanIndex;
-    if (!this.classify(frame)) return false;
-    if (scanIndex !== this.#scanIndex && frame.now() >= frame.deadline) return false;
+    if (!this.classify(frame)) {
+      return false;
+    }
+    if (scanIndex !== this.#scanIndex && frame.now() >= frame.deadline) {
+      return false;
+    }
     let promoted = false;
     while (this.#waiting.first !== undefined && this.#waiting.first.finish <= frame.now()) {
-      if (promoted && frame.now() >= frame.deadline) return false;
+      if (promoted && frame.now() >= frame.deadline) {
+        return false;
+      }
       promoted = true;
       const entry = this.#waiting.first;
       this.#revision += 1;
@@ -161,14 +181,20 @@ export class VisibilityExitReadiness {
       this.#waiting.remove(entry);
       this.#ready.add(entry);
     }
-    if (promoted && frame.now() >= frame.deadline) return false;
+    if (promoted && frame.now() >= frame.deadline) {
+      return false;
+    }
     const next = this.#ready.first;
     this.instrumentation.exitReadinessVisits += 1;
-    if (next === undefined) return false;
+    if (next === undefined) {
+      return false;
+    }
     const displaced = this.#entries.get(head);
     this.pending.exitIds[this.pending.exitIndex] = next.id;
     this.pending.exitIds[next.position] = head;
-    if (displaced !== undefined) displaced.position = next.position;
+    if (displaced !== undefined) {
+      displaced.position = next.position;
+    }
     next.position = this.pending.exitIndex;
     return true;
   }
@@ -186,10 +212,14 @@ export class VisibilityExitReadiness {
   }): boolean {
     let classified = false;
     while (this.#scanIndex < this.pending.exitIds.length) {
-      if (classified && frame.now() >= frame.deadline) return false;
+      if (classified && frame.now() >= frame.deadline) {
+        return false;
+      }
       classified = true;
       const position = this.#scanIndex++;
-      if (position < this.pending.exitIndex) continue;
+      if (position < this.pending.exitIndex) {
+        continue;
+      }
       const id = this.pending.exitIds[position]!;
       this.#revision += 1;
       this.instrumentation.exitReadinessVisits += 1;

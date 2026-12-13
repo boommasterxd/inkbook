@@ -1,68 +1,117 @@
-import { changeWholeTextMark } from "./text-mark-style";
-import type { InkElementV1, TextElementV2, TextStyleV2 } from "../../domain/schema/public";
+import { type StyleChange, isTextStyleChange } from "./style-change-validation";
+import type { TextElementV2, TextStyleV2 } from "../../domain/schema/public";
 import type { TextDefaultsV2 } from "../../domain/settings/types";
-import { textStyleKey, type StyleChange } from "./style-change-validation";
+import { changeWholeTextMark } from "./text-mark-style";
+import { equalTextValue } from "./text-style-summary";
 
-export function textStylePatch(change: StyleChange): Partial<TextDefaultsV2> {
-  if (change.property === "color" || change.property === "opacity")
-    return { [change.property]: structuredClone(change.value) };
-  if (change.property === "fill-color") return { backgroundColor: structuredClone(change.value) };
-  if (change.property === "fill-opacity") return { backgroundOpacity: change.value };
-  return change.property.startsWith("text-")
-    ? { [textStyleKey(change.property)]: structuredClone(change.value) }
-    : {};
+type TextEdit = {
+  [Key in keyof TextDefaultsV2]: {
+    readonly key: Key;
+    readonly value: TextDefaultsV2[Key];
+  };
+}[keyof TextDefaultsV2];
+
+function textEdit(change: StyleChange): TextEdit | undefined {
+  if (change.property === "color") {
+    return { key: "color", value: change.value };
+  }
+  if (change.property === "opacity") {
+    return { key: "opacity", value: change.value };
+  }
+  if (change.property === "fill-color") {
+    return { key: "backgroundColor", value: change.value };
+  }
+  if (change.property === "fill-opacity") {
+    return { key: "backgroundOpacity", value: change.value };
+  }
+  if (!isTextStyleChange(change)) {
+    return undefined;
+  }
+  switch (change.property) {
+    case "text-font-family":
+      return { key: "fontFamily", value: change.value };
+    case "text-font-size":
+      return { key: "fontSize", value: change.value };
+    case "text-alignment":
+      return { key: "alignment", value: change.value };
+    case "text-background-color":
+      return { key: "backgroundColor", value: change.value };
+    case "text-background-opacity":
+      return { key: "backgroundOpacity", value: change.value };
+    case "text-bold":
+      return { key: "bold", value: change.value };
+    case "text-italic":
+      return { key: "italic", value: change.value };
+    case "text-underline":
+      return { key: "underline", value: change.value };
+    case "text-strikethrough":
+      return { key: "strikethrough", value: change.value };
+    default:
+      return undefined;
+  }
 }
 
-export function changeTextElement(element: TextElementV2, change: StyleChange): InkElementV1 {
-  const patch = textStylePatch(change);
-  const entries = Object.entries(patch);
-  if (entries.length === 0)
+export function changeTextElement(element: TextElementV2, change: StyleChange): TextElementV2 {
+  const edit = textEdit(change);
+  if (edit === undefined) {
     throw new RangeError(`Style property ${change.property} does not apply to text.`);
-  const [key, value] = entries[0]!;
+  }
+  const { key, value } = edit;
   if (key === "alignment") {
-    const paragraphs =
-      element.paragraphs.length === 0
-        ? [{ start: 0, alignment: "left" as const }]
-        : element.paragraphs;
-    if (paragraphs.every((paragraph) => paragraph.alignment === value)) return element;
-    return {
-      ...element,
-      paragraphs: paragraphs.map((paragraph) => ({
-        ...paragraph,
-        alignment: value as TextDefaultsV2["alignment"],
-      })),
-    };
+    return changeTextAlignment(element, value);
   }
   if (key === "backgroundColor" || key === "backgroundOpacity") {
-    return changeTextBackground(element, key, value);
+    return changeTextBackground(element, key, structuredClone(value));
   }
   if (key === "bold" || key === "italic" || key === "strikethrough") {
-    return changeWholeTextMark(element, key, value as boolean);
+    return changeWholeTextMark(element, key, value);
   }
-  const styleKey = key as keyof TextStyleV2;
-  if (
-    equal(element.style[styleKey], value) &&
-    element.ranges.every(
-      (range) => range.style[styleKey] === undefined || equal(range.style[styleKey], value),
-    )
-  )
-    return element;
-  const ranges = element.ranges.flatMap((range) => {
-    const style = { ...range.style };
-    delete style[styleKey];
-    return Object.keys(style).length === 0 ? [] : [{ ...range, style }];
-  });
-  return { ...element, style: { ...element.style, [key]: value }, ranges };
+  return changeTextPaint(element, key, value);
 }
 
-function changeTextBackground(
+function changeTextAlignment(
   element: TextElementV2,
-  key: "backgroundColor" | "backgroundOpacity",
-  value: unknown,
+  alignment: TextDefaultsV2["alignment"],
 ): TextElementV2 {
-  let changed = !equal(element[key], value);
+  const paragraphs =
+    element.paragraphs.length === 0 ? [{ start: 0, alignment: "left" }] : element.paragraphs;
+  if (paragraphs.every((paragraph) => paragraph.alignment === alignment)) {
+    return element;
+  }
+  return { ...element, paragraphs: paragraphs.map(({ start }) => ({ start, alignment })) };
+}
+
+function changeTextPaint<Key extends keyof TextStyleV2>(
+  element: TextElementV2,
+  key: Key,
+  value: TextStyleV2[Key],
+): TextElementV2 {
+  if (
+    equalTextValue(element.style[key], value) &&
+    element.ranges.every(
+      (range) => range.style[key] === undefined || equalTextValue(range.style[key], value),
+    )
+  ) {
+    return element;
+  }
   const ranges = element.ranges.flatMap((range) => {
-    if (range.style[key] === undefined) return [range];
+    const style = { ...range.style };
+    delete style[key];
+    return Object.keys(style).length === 0 ? [] : [{ ...range, style }];
+  });
+  return { ...element, style: { ...element.style, [key]: structuredClone(value) }, ranges };
+}
+
+function changeTextBackground<Key extends "backgroundColor" | "backgroundOpacity">(
+  element: TextElementV2,
+  key: Key,
+  value: TextElementV2[Key],
+): TextElementV2 {
+  let changed = !equalTextValue(element[key], value);
+  const ranges = element.ranges.flatMap((range) => {
+    if (range.style[key] === undefined) {
+      return [range];
+    }
     changed = true;
     const style = { ...range.style };
     delete style[key];
@@ -71,7 +120,9 @@ function changeTextBackground(
   const lines = element.layout.lines.map((line) => {
     let lineChanged = false;
     const runs = line.runs.map((run) => {
-      if (run.style?.[key] === undefined) return run;
+      if (run.style?.[key] === undefined) {
+        return run;
+      }
       changed = lineChanged = true;
       const { style: previous, ...fields } = run;
       const style = { ...previous };
@@ -85,16 +136,14 @@ function changeTextBackground(
     : element;
 }
 
-export function textDefaultsMatch(values: TextDefaultsV2, change: StyleChange): boolean {
-  return Object.entries(textStylePatch(change)).every(([key, value]) =>
-    equal(values[key as keyof TextDefaultsV2], value),
-  );
+export function changeTextDefaults(values: TextDefaultsV2, change: StyleChange): void {
+  const edit = textEdit(change);
+  if (edit !== undefined) {
+    Object.assign(values, { [edit.key]: structuredClone(edit.value) });
+  }
 }
 
-function equal(left: unknown, right: unknown): boolean {
-  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null)
-    return Object.is(left, right);
-  const a = left as { type: string; value?: string };
-  const b = right as typeof a;
-  return a.type === b.type && a.value === b.value;
+export function textDefaultsMatch(values: TextDefaultsV2, change: StyleChange): boolean {
+  const edit = textEdit(change);
+  return edit === undefined || equalTextValue(values[edit.key], edit.value);
 }

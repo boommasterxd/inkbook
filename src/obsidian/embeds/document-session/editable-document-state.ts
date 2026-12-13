@@ -22,25 +22,38 @@ export function attachEditableDocumentState(
   },
 ): EditableDocumentModel {
   let formatVersion = state.formatVersion?.();
-  return Object.defineProperties(model, {
-    mutationAvailability: { enumerable: true, get: state.mutationAvailability },
-    fontResources: { enumerable: true, get: () => state.fontResources?.() },
-    imageResources: { enumerable: true, get: () => state.imageResources?.() },
-    formatVersion: {
-      enumerable: true,
-      get: () => {
-        const current =
-          model.store.bandSize("image") > 0
-            ? 5
-            : model.store.lockedCount > 0
-              ? 4
-              : state.formatVersion?.();
-        if (current !== undefined && (formatVersion === undefined || current > formatVersion))
-          formatVersion = current;
-        return formatVersion;
-      },
+  return {
+    ...model,
+    get mutationAvailability() {
+      return state.mutationAvailability();
     },
-    page: { enumerable: true, get: state.page },
-    revision: { enumerable: true, get: state.revision },
-  }) as EditableDocumentModel;
+    get fontResources() {
+      return state.fontResources?.();
+    },
+    get imageResources() {
+      return state.imageResources?.();
+    },
+    get formatVersion() {
+      let current: 1 | 2 | 3 | 4 | 5 | undefined;
+      if (model.store.bandSize("image") > 0) {
+        current = 5;
+      } else {
+        if (model.store.lockedCount > 0) {
+          current = 4;
+        } else {
+          current = state.formatVersion?.();
+        }
+      }
+      if (current !== undefined && (formatVersion === undefined || current > formatVersion)) {
+        formatVersion = current;
+      }
+      return formatVersion;
+    },
+    get page() {
+      return state.page();
+    },
+    get revision() {
+      return state.revision();
+    },
+  };
 }

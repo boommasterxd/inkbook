@@ -1,5 +1,20 @@
-import type { Bounds } from "../../../domain/geometry/primitives";
 import type { SceneCamera, SceneViewport } from "../types";
+import type { Bounds } from "../../../domain/geometry/primitives";
+
+/** Reuse the published envelope within one additional current reserve on each edge. */
+export function reusableVisibilityEnvelope(
+  previous: Bounds,
+  bounds: Bounds,
+  retainedBounds: Bounds,
+): boolean {
+  return (
+    containsBounds(previous, retainedBounds) &&
+    previous.minX >= bounds.minX - (retainedBounds.minX - bounds.minX) &&
+    previous.minY >= bounds.minY - (retainedBounds.minY - bounds.minY) &&
+    previous.maxX <= bounds.maxX + (bounds.maxX - retainedBounds.maxX) &&
+    previous.maxY <= bounds.maxY + (bounds.maxY - retainedBounds.maxY)
+  );
+}
 
 const SPATIAL_CELL_SIZE = 256;
 
@@ -35,7 +50,7 @@ export class ProjectedViewportBounds implements Bounds {
   }
 
   public static sameExtent(left: Bounds, right: Bounds): boolean {
-    if (left instanceof ProjectedViewportBounds && right instanceof ProjectedViewportBounds)
+    if (left instanceof ProjectedViewportBounds && right instanceof ProjectedViewportBounds) {
       return (
         left.#width === right.#width &&
         left.#height === right.#height &&
@@ -43,6 +58,7 @@ export class ProjectedViewportBounds implements Bounds {
         left.#horizontalMargin === right.#horizontalMargin &&
         left.#verticalMargin === right.#verticalMargin
       );
+    }
     return (
       left.maxX - left.minX === right.maxX - right.minX &&
       left.maxY - left.minY === right.maxY - right.minY
@@ -82,7 +98,9 @@ export function cellRange(bounds: Bounds): { readonly bounds: Bounds; readonly k
 export function inclusiveCellQuery(bounds: Bounds): Bounds {
   const bits = new DataView(new ArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
   const predecessor = (edge: number): number => {
-    if (edge === 0) return -Number.MIN_VALUE;
+    if (edge === 0) {
+      return -Number.MIN_VALUE;
+    }
     bits.setFloat64(0, edge);
     bits.setBigUint64(0, bits.getBigUint64(0) + (edge > 0 ? -1n : 1n));
     return bits.getFloat64(0);

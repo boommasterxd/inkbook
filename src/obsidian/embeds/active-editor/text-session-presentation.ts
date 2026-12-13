@@ -1,30 +1,34 @@
+import type {
+  PreparedTextScrollReveal,
+  TextEditorClientRect,
+} from "../../text/editor/text-field-editor-types";
 import type { TextElementV2, TextRangeStyleV2, TextStyleV2 } from "../../../domain/schema/public";
-import type { TextParagraphStyleV2 } from "../../../domain/schema/public";
-import { textBlockAlignmentAt } from "../../../domain/text/text-paragraph-alignment";
-import { BUILT_IN_COLORS } from "../../../domain/settings/defaults";
 import type {
   TextMarkdownBlock,
   TextMarkdownDocument,
   TextMarkdownRun,
 } from "../../../domain/text/text-types";
-import { TEXT_CODE_FONT_FAMILY } from "../../../domain/text/text-layout-style";
 import {
-  commonTextValue,
   type TextSelectionStyleSummary,
+  commonTextValue,
 } from "../../../editor/tools/text-style-summary";
-import type { ObsidianTextMathRenderer } from "../../text/math-renderer";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { ResolvedTextMath } from "../../../rendering/text/text-layout-types";
+import { BUILT_IN_COLORS } from "../../../domain/settings/defaults";
 import type { Bounds } from "../../../domain/geometry/public";
+import type { ObsidianTextMathRenderer } from "../../text/math-renderer";
+import type { ResolvedTextMath } from "../../../rendering/text/text-layout-types";
+import { TEXT_CODE_FONT_FAMILY } from "../../../domain/text/text-layout-style";
 import type { TextEditingSurface } from "../../../rendering/scene/text-editing-surface";
-import type {
-  PreparedTextScrollReveal,
-  TextEditorClientRect,
-} from "../../text/editor/text-field-editor-types";
+import type { TextParagraphStyleV2 } from "../../../domain/schema/public";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { textBlockAlignmentAt } from "../../../domain/text/text-paragraph-alignment";
 
 export function textMenuStyleValue(key: string, value: boolean | number | string): unknown {
-  if (key !== "color" && key !== "backgroundColor") return value;
-  if (key === "backgroundColor" && value === "none") return null;
+  if (key !== "color" && key !== "backgroundColor") {
+    return value;
+  }
+  if (key === "backgroundColor" && value === "none") {
+    return null;
+  }
   return BUILT_IN_COLORS.find((color) =>
     color.type === "theme-text" ? value === "theme-text" : color.value === value,
   );
@@ -36,11 +40,17 @@ export function prepareTextCaretReveal(
   reveal?: (bounds: Bounds) => void,
   beforeReveal?: () => void,
 ): PreparedTextScrollReveal | undefined {
-  if (!reveal) return undefined;
+  if (!reveal) {
+    return undefined;
+  }
   const bounds = surface.pageBoundsForClientRect(rect);
-  if (!bounds) return undefined;
+  if (!bounds) {
+    return undefined;
+  }
   return (updateExtent = true) => {
-    if (updateExtent) beforeReveal?.();
+    if (updateExtent) {
+      beforeReveal?.();
+    }
     reveal(bounds);
     return true;
   };
@@ -69,28 +79,37 @@ export function textSelectionSummary(
       ...(run.code ? { fontFamily: TEXT_CODE_FONT_FAMILY } : {}),
     })),
   );
-  if (styles.length === 0) styles.push(element.style);
-  const style = {} as TextSelectionStyleSummary["style"];
-  for (const key of Object.keys(element.style) as (keyof TextStyleV2)[])
-    Object.assign(style, {
-      [key]: pending[key] ?? commonTextValue(styles.map((entry) => entry[key])),
-    });
+  if (styles.length === 0) {
+    styles.push(element.style);
+  }
+  const styleValue = <Key extends keyof TextStyleV2>(key: Key) =>
+    pending[key] ?? commonTextValue(styles.map((entry) => entry[key]));
+  const alignments: TextParagraphStyleV2["alignment"][] = [];
+  for (const block of blocks) {
+    alignments.push(textBlockAlignmentAt(block, Math.max(block.start, start)));
+    if (start !== end) {
+      for (const paragraph of selectedTextRanges(
+        block.sourceAlignments ?? [],
+        query,
+        PARAGRAPH_COORDINATES,
+      )) {
+        alignments.push(paragraph.alignment);
+      }
+    }
+  }
   return {
     kind: "text",
-    style,
-    alignment: commonTextValue(
-      blocks.length
-        ? blocks.flatMap((block) => [
-            textBlockAlignmentAt(block, Math.max(block.start, start)),
-            ...(start === end
-              ? []
-              : Array.from(
-                  selectedTextRanges(block.sourceAlignments ?? [], query, PARAGRAPH_COORDINATES),
-                  (paragraph) => paragraph.alignment,
-                )),
-          ])
-        : ["left"],
-    ),
+    style: {
+      fontFamily: styleValue("fontFamily"),
+      fontSize: styleValue("fontSize"),
+      color: styleValue("color"),
+      opacity: styleValue("opacity"),
+      bold: styleValue("bold"),
+      italic: styleValue("italic"),
+      underline: styleValue("underline"),
+      strikethrough: styleValue("strikethrough"),
+    },
+    alignment: alignments.length === 0 ? "left" : commonTextValue(alignments),
     backgroundColor:
       pending.backgroundColor === undefined
         ? commonTextValue(
@@ -134,14 +153,19 @@ function* selectedTextRanges<Value>(
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
     const end = coordinates.end(values[middle]!);
-    if (query.includeEnd ? end < query.start : end <= query.start) lower = middle + 1;
-    else upper = middle;
+    if (query.includeEnd ? end < query.start : end <= query.start) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
   }
   const caret = query.start === query.end;
   for (let index = lower; index < values.length; index += 1) {
     const value = values[index]!;
     const start = coordinates.start(value);
-    if (caret ? start > query.start : start >= query.end) break;
+    if (caret ? start > query.start : start >= query.end) {
+      break;
+    }
     yield value;
   }
 }
@@ -183,12 +207,17 @@ export async function renderTextMathWidget(options: {
   svg.setAttribute("role", "img");
   for (const path of result.paths) {
     const pending = options.scheduler.checkpoint(options.signal, "frame");
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     options.signal.throwIfAborted();
     const node = options.document.createElementNS("http://www.w3.org/2000/svg", "path");
     node.setAttribute("d", path.d);
     node.setAttribute("fill", "currentColor");
-    if (path.fillRule) node.setAttribute("fill-rule", path.fillRule);
+    if (path.fillRule) {
+      node.setAttribute("fill-rule", path.fillRule);
+    }
     svg.append(node);
   }
   container.append(svg);

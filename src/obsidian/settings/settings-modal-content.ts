@@ -1,14 +1,14 @@
-import { SettingGroup, type App } from "obsidian";
+import { type App, SettingGroup } from "obsidian";
 
 import type { AdaptivePanelContentLifecycle } from "../menus/panels/panel-page";
 
-import { createObsidianHotkeyAccess } from "./shortcuts/obsidian-hotkey-conflicts";
-import { SettingDefinitionRenderer } from "./setting-definition-renderer";
 import type { InkbookSettingTab } from "./setting-tab";
-import { mountShortcutSettingsView } from "./shortcuts/shortcut-definitions";
-import type { ShortcutSettingsView } from "./shortcuts/shortcut-view";
 import type { InkbookSettingsStore } from "./storage";
+import { SettingDefinitionRenderer } from "./setting-definition-renderer";
 import { SettingsViewState } from "./settings-view-state";
+import type { ShortcutSettingsView } from "./shortcuts/shortcut-view";
+import { createObsidianHotkeyAccess } from "./shortcuts/obsidian-hotkey-conflicts";
+import { mountShortcutSettingsView } from "./shortcuts/shortcut-definitions";
 import { refreshSettingsView } from "./settings-view-refresh";
 
 export type InkbookSettingsView = "settings" | "shortcuts";
@@ -41,7 +41,9 @@ export class SettingsModalContent {
     this.#body.dataset.view = options.view;
     this.#render();
     this.#unsubscribeUpdates = options.settingTab.subscribeUpdates(() => {
-      if (!this.#disposed) this.#renderPreservingScroll();
+      if (!this.#disposed) {
+        this.#renderPreservingScroll();
+      }
     });
   }
 
@@ -82,8 +84,11 @@ export class SettingsModalContent {
 
   #renderPreservingScroll(): void {
     const update = (): void => refreshSettingsView(this.#body, () => this.#render());
-    if (this.#options.lifecycle === undefined) update();
-    else this.#options.lifecycle.mutateLayout(update);
+    if (this.#options.lifecycle === undefined) {
+      update();
+    } else {
+      this.#options.lifecycle.mutateLayout(update);
+    }
   }
 
   #disposeControls(): void {

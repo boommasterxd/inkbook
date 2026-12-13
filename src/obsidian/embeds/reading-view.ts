@@ -1,20 +1,20 @@
-import {
-  MarkdownRenderChild,
-  type MarkdownPostProcessor,
-  type MarkdownPostProcessorContext,
-} from "obsidian";
-
-import { ReadingMarkdownIndex } from "./reading-markdown-index";
-import { updateEmbedDescription } from "./presentation/embed-description";
-import type { InkbookDocumentRecognition } from "./preview/document-recognition";
-import { createInkbookLockedPreview } from "./preview/locked-preview";
-import { PresentationController } from "./presentation/presentation-controller";
 import type {
   EmbedIntegrationPorts,
   ResolvedInkbookDocument,
 } from "./presentation/presentation-port";
-import { samePreviewContentIdentity } from "./preview/safe-preview-svg";
+
+import {
+  type MarkdownPostProcessor,
+  type MarkdownPostProcessorContext,
+  MarkdownRenderChild,
+} from "obsidian";
+import type { InkbookDocumentRecognition } from "./preview/document-recognition";
+import { PresentationController } from "./presentation/presentation-controller";
+import { ReadingMarkdownIndex } from "./reading-markdown-index";
+import { createInkbookLockedPreview } from "./preview/locked-preview";
 import { renderStaticMarkdownEmbeds } from "./export/markdown-export";
+import { samePreviewContentIdentity } from "./preview/safe-preview-svg";
+import { updateEmbedDescription } from "./presentation/embed-description";
 
 let nextReadingAttachmentId = 0;
 
@@ -48,11 +48,17 @@ function recognizeReadingViewCandidate(
   if (section === null) {
     return undefined;
   }
-  if (isInsideCode(element)) return undefined;
+  if (isInsideCode(element)) {
+    return undefined;
+  }
   const embed = markdownIndex.standaloneEmbed(context.sourcePath, section);
-  if (embed === undefined) return undefined;
+  if (embed === undefined) {
+    return undefined;
+  }
   const resolved = resolveDocument(embed.linkpath, context.sourcePath);
-  if (resolved === undefined) return undefined;
+  if (resolved === undefined) {
+    return undefined;
+  }
   return {
     linkpath: embed.linkpath,
     ...(embed.description === undefined ? {} : { description: embed.description }),
@@ -87,8 +93,9 @@ class InkbookReadingRenderChild extends MarkdownRenderChild {
   ) {
     const nativeChildren = Array.from(candidate.host.childNodes);
     const root = candidate.host.createDiv({ cls: "inkbook-root inkbook-embed-root" });
-    if (candidate.width !== undefined)
+    if (candidate.width !== undefined) {
       root.style.setProperty("--inkbook-embed-inline-size", `${String(candidate.width)}px`);
+    }
     candidate.host.replaceChildren(root);
     const button = root.createEl("button", {
       attr: { type: "button" },
@@ -160,7 +167,9 @@ class InkbookReadingRenderChild extends MarkdownRenderChild {
       },
       this.#refreshPreview,
     );
-    if (this.#releaseLifecycle === undefined) return;
+    if (this.#releaseLifecycle === undefined) {
+      return;
+    }
     this.#controller.mount();
     this.#releaseRecognition = this.#ports.documents.subscribe(
       () => void this.#refreshRecognition(),
@@ -192,10 +201,14 @@ class InkbookReadingRenderChild extends MarkdownRenderChild {
       documentId,
       this.#root.ownerDocument.defaultView,
     );
-    if (generation !== this.#recognitionGeneration) return;
+    if (generation !== this.#recognitionGeneration) {
+      return;
+    }
     const current = this.#ports.documents.cached(documentId);
     if (recognized === false) {
-      if (current === false) this.unload();
+      if (current === false) {
+        this.unload();
+      }
       return;
     }
     if (
@@ -228,7 +241,9 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
 
   override onload(): void {
     this.#releaseLifecycle = this.ports.lifecycle.register(this.containerEl, () => this.unload());
-    if (this.#releaseLifecycle === undefined) return this.unload();
+    if (this.#releaseLifecycle === undefined) {
+      return this.unload();
+    }
     this.#releaseRecognition = this.ports.documents.subscribe(
       () => void this.#refresh(),
       this.candidate.resolved.documentId,
@@ -253,7 +268,9 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
     const recognized = await ports.documents
       .recognize(initial.resolved.documentId, this.containerEl.ownerDocument.defaultView)
       .catch(() => false as const);
-    if (this.#disposed || generation !== this.#generation) return;
+    if (this.#disposed || generation !== this.#generation) {
+      return;
+    }
     const candidate = recognizeReadingViewCandidate(
       this.containerEl,
       this.context,
@@ -285,8 +302,9 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
       current === undefined ||
       !samePreviewContentIdentity(current.contentIdentity, recognized.contentIdentity) ||
       this.#presentation !== undefined
-    )
+    ) {
       return;
+    }
     this.#presentation = new InkbookReadingRenderChild(candidate, recognized, ports);
     this.#presentation.load();
   }
@@ -304,8 +322,9 @@ export function createReadingViewPostProcessor(
       markdownIndex,
     );
     if (initial === undefined) {
-      if (context.getSectionInfo(element) === null)
+      if (context.getSectionInfo(element) === null) {
         return renderStaticMarkdownEmbeds(element, context, ports);
+      }
       return;
     }
     context.addChild(new NativeReadingRenderChild(initial, context, ports, markdownIndex));

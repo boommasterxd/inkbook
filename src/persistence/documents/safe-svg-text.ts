@@ -1,8 +1,8 @@
-import { decodeMetadataTextSteps } from "./safe-svg-metadata";
+import { isSafeSvgCoordinate, isSafeSvgRotation } from "./safe-svg-transform";
 import { parseCanonicalSvgDecimal, parseCanonicalSvgOpacity } from "./svg-number";
 import { parseOpeningTag, skipWhitespace } from "./svg-tag";
-import { isSafeSvgCoordinate, isSafeSvgRotation } from "./safe-svg-transform";
 import { DOCUMENT_PALETTE } from "./svg-theme";
+import { decodeMetadataTextSteps } from "./safe-svg-metadata";
 
 export const MAXIMUM_TEXT_MARKUP_CHARACTERS = 16 * 1024 * 1024;
 const FONT_FAMILY = /^inkbook-[a-z][a-z0-9-]{0,95}$/u;
@@ -28,10 +28,13 @@ export interface SafeSvgTextVisitor {
 }
 
 function validTextAttributes(attributes: ReadonlyMap<string, string>): boolean {
-  if ([...attributes.keys()].some((name) => name !== "transform" && name !== "xml:space"))
+  if ([...attributes.keys()].some((name) => name !== "transform" && name !== "xml:space")) {
     return false;
+  }
   const space = attributes.get("xml:space");
-  if (space !== undefined && space !== "preserve") return false;
+  if (space !== undefined && space !== "preserve") {
+    return false;
+  }
   const transform = attributes.get("transform");
   return transform === undefined || isSafeSvgRotation(transform);
 }
@@ -42,8 +45,9 @@ function validSpanAttributes(attributes: ReadonlyMap<string, string>): boolean {
     [...attributes.keys()].some(
       (name) => !OPTIONAL_SPAN_ATTRIBUTES.has(name) && !REQUIRED_SPAN_ATTRIBUTES.includes(name),
     )
-  )
+  ) {
     return false;
+  }
   const size = parseCanonicalSvgDecimal(attributes.get("font-size"), 4096);
   const className = attributes.get("class");
   return (
@@ -69,7 +73,9 @@ function validSpanAttributes(attributes: ReadonlyMap<string, string>): boolean {
 function validTextLengthPair(attributes: ReadonlyMap<string, string>): boolean {
   const textLength = attributes.get("textLength");
   const adjustment = attributes.get("lengthAdjust");
-  if (textLength === undefined) return adjustment === undefined;
+  if (textLength === undefined) {
+    return adjustment === undefined;
+  }
   const length = parseCanonicalSvgDecimal(textLength, 1_000_000);
   return length !== null && length > 0 && adjustment === "spacingAndGlyphs";
 }
@@ -86,8 +92,9 @@ export function* validateTextElementSteps(
     tag.name !== "text" ||
     tag.selfClosing ||
     !validTextAttributes(tag.attributes)
-  )
+  ) {
     return null;
+  }
   visitor?.open(tag);
   let cursor = skipWhitespace(input, tag.next);
   let spans = 0;
@@ -99,19 +106,28 @@ export function* validateTextElementSteps(
       span.name !== "tspan" ||
       span.selfClosing ||
       !validSpanAttributes(span.attributes)
-    )
+    ) {
       return null;
+    }
     const end = input.indexOf("</tspan>", span.next);
-    if (end < 0 || end - start > MAXIMUM_TEXT_MARKUP_CHARACTERS) return null;
+    if (end < 0 || end - start > MAXIMUM_TEXT_MARKUP_CHARACTERS) {
+      return null;
+    }
     const decoded = yield* decodeMetadataTextSteps(input.slice(span.next, end));
-    if (decoded === null || !validXmlCharacters(decoded.text)) return null;
+    if (decoded === null || !validXmlCharacters(decoded.text)) {
+      return null;
+    }
     characters += decoded.text.length;
-    if (++spans > 16_384 || characters > 200_000) return null;
+    if (++spans > 16_384 || characters > 200_000) {
+      return null;
+    }
     visitRun(visitor, span, decoded.text);
     cursor = skipWhitespace(input, end + 8);
     yield;
   }
-  if (cursor + 7 - start > MAXIMUM_TEXT_MARKUP_CHARACTERS) return null;
+  if (cursor + 7 - start > MAXIMUM_TEXT_MARKUP_CHARACTERS) {
+    return null;
+  }
   visitor?.close();
   return cursor + 7;
 }
@@ -121,17 +137,23 @@ function visitRun(
   tag: NonNullable<ReturnType<typeof parseOpeningTag>>,
   text: string,
 ): void {
-  if (text.length > 0 && !tag.attributes.has("textLength")) visitor?.unadjustedText?.(tag, text);
+  if (text.length > 0 && !tag.attributes.has("textLength")) {
+    visitor?.unadjustedText?.(tag, text);
+  }
   visitor?.open(tag);
   visitor?.text?.(text);
   visitor?.close();
 }
 
 function validXmlCharacters(text: string): boolean {
-  if (/[\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text)) return false;
+  if (/[\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text)) {
+    return false;
+  }
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
-    if (code < 32 && code !== 9 && code !== 10 && code !== 13) return false;
+    if (code < 32 && code !== 9 && code !== 10 && code !== 13) {
+      return false;
+    }
   }
   return true;
 }

@@ -26,9 +26,14 @@ export function settingsGroupIdentity(
 }
 
 export function nameSettingToggle(toggleElement: HTMLElement, name: string): void {
-  const control =
-    toggleElement.tagName === "LABEL" ? (toggleElement as HTMLLabelElement).control : toggleElement;
+  const label = nativeSettingLabel(toggleElement);
+  const control = label === null ? toggleElement : label.control;
   control?.setAttribute("aria-label", name);
+}
+
+export function nativeSettingLabel(element: HTMLElement): HTMLLabelElement | null {
+  const label = element.closest("label");
+  return label === element ? label : null;
 }
 
 export function createSettingsRow(
@@ -36,7 +41,9 @@ export function createSettingsRow(
   options: SettingsRowOptions,
 ): SettingsRow {
   const row = container.createDiv({ cls: "setting-item" });
-  if (options.className !== undefined) row.classList.add(options.className);
+  if (options.className !== undefined) {
+    row.classList.add(options.className);
+  }
   const info = row.createDiv({ cls: "setting-item-info" });
   info.createDiv({ cls: "setting-item-name", text: options.name });
   if (options.description !== undefined) {
@@ -82,7 +89,9 @@ export function bindSettingsAction(
   element.tabIndex = 0;
   element.setAttribute("role", "button");
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
     event.preventDefault();
     activate();
   };

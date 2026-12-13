@@ -1,15 +1,7 @@
-import { validateRuntimeInkElementV1 } from "../../schema/element-validation";
 import {
-  retainValidatedSampleExtrema,
-  validatedSampleExtrema,
-} from "../../schema/stroke-sample-extrema";
-import { assertSpatialBounds } from "../../spatial/bounds";
-import { calculateElementBoundsSteps } from "../../geometry/bounds";
-import { markStoredStroke } from "../../elements/stroke-replacement-proof";
-import {
-  validatedElementDerivationBounds,
   type ElementValidationDerivation,
   type InkElementV1,
+  validatedElementDerivationBounds,
 } from "../../schema/public";
 import {
   MAX_ELEMENT_CELLS,
@@ -17,21 +9,31 @@ import {
   SPATIAL_CELL_SIZE,
   type SpatialBounds,
 } from "../../spatial/index";
-
 import {
   immutableElementSteps,
   immutableReplacementSteps,
   takeImmutableElementOwnership,
   takeImmutableElementOwnershipSteps,
 } from "./immutability";
+import {
+  retainValidatedSampleExtrema,
+  validatedSampleExtrema,
+} from "../../schema/stroke-sample-extrema";
 import type { ElementRecord } from "../types";
+import { assertSpatialBounds } from "../../spatial/bounds";
+import { calculateElementBoundsSteps } from "../../geometry/bounds";
+
+import { markStoredStroke } from "../../elements/stroke-replacement-proof";
 import { preparedInsertionBounds } from "../mutations/prepared-insertion-element";
 import { textRecordGeometrySteps } from "./text-record-geometry";
+import { validateRuntimeInkElementV1 } from "../../schema/element-validation";
 
 export function createInitialRecord(element: InkElementV1): ElementRecord {
   if (element.kind === "stroke") {
     const bounds = preparedInsertionBounds(element);
-    if (bounds !== undefined) return drainRecordSteps(initialRecordSteps(element, bounds));
+    if (bounds !== undefined) {
+      return drainRecordSteps(initialRecordSteps(element, bounds));
+    }
   }
   return drainRecordSteps(createInitialRecordSteps(element));
 }
@@ -73,7 +75,9 @@ export function* createOwnedValidatedInitialRecordSteps(
       retainValidatedSampleExtrema(element.points, { ...derivation.strokeSampleExtrema });
     } else if (validatedSampleExtrema(element.points) === undefined) {
       const validation = validateRuntimeInkElementV1(element);
-      if (!validation.ok) throw new TypeError("Invalid stroke samples in runtime derivation.");
+      if (!validation.ok) {
+        throw new TypeError("Invalid stroke samples in runtime derivation.");
+      }
     }
   }
   return yield* initialRecordSteps(
@@ -87,12 +91,11 @@ function* initialRecordSteps(
   validatedBounds?: Readonly<SpatialBounds>,
   pointsPerStep = 256,
 ): Generator<void, ElementRecord> {
-  if (immutable.kind === "stroke") markStoredStroke(immutable);
+  if (immutable.kind === "stroke") {
+    markStoredStroke(immutable);
+  }
   const bounds =
-    validatedBounds ??
-    Object.freeze(
-      yield* calculateElementBoundsSteps(immutable as unknown as InkElementV1, pointsPerStep),
-    );
+    validatedBounds ?? Object.freeze(yield* calculateElementBoundsSteps(immutable, pointsPerStep));
   const textGeometry = yield* textRecordGeometrySteps(immutable);
   return Object.freeze({
     bounds,
@@ -190,14 +193,14 @@ function* replacementRecordSteps(
   replacementBounds?: Readonly<SpatialBounds>,
   pointsPerStep = 256,
 ): Generator<void, ElementRecord> {
-  if (immutable.kind === "stroke") markStoredStroke(immutable);
+  if (immutable.kind === "stroke") {
+    markStoredStroke(immutable);
+  }
   const bounds =
     replacementBounds ??
     (geometryVersion === current.geometryVersion
       ? current.bounds
-      : Object.freeze(
-          yield* calculateElementBoundsSteps(immutable as unknown as InkElementV1, pointsPerStep),
-        ));
+      : Object.freeze(yield* calculateElementBoundsSteps(immutable, pointsPerStep)));
   const textGeometry = yield* textRecordGeometrySteps(immutable, current);
   return Object.freeze({
     bounds,
@@ -210,7 +213,9 @@ function* replacementRecordSteps(
 
 function drainRecordSteps(steps: Generator<void, ElementRecord>): ElementRecord {
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -230,11 +235,17 @@ export function assertOverflowCapacity(
 ): void {
   let count = currentCount;
   const replaced = removed.length === 0 || previous.length === 0 ? undefined : new Set(previous);
-  for (const record of previous) count -= Number(isOverflowBounds(record.bounds));
-  for (const record of removed) {
-    if (!(replaced?.has(record) ?? false)) count -= Number(isOverflowBounds(record.bounds));
+  for (const record of previous) {
+    count -= Number(isOverflowBounds(record.bounds));
   }
-  for (const record of next) count += Number(isOverflowBounds(record.bounds));
+  for (const record of removed) {
+    if (!(replaced?.has(record) ?? false)) {
+      count -= Number(isOverflowBounds(record.bounds));
+    }
+  }
+  for (const record of next) {
+    count += Number(isOverflowBounds(record.bounds));
+  }
   if (count > MAX_OVERFLOW_ELEMENTS) {
     throw new RangeError("The spatial-index overflow element limit was exceeded.");
   }

@@ -1,9 +1,13 @@
-import { BoundedJsonStringBuilder } from "./bounded-json-string-builder";
-import { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
-import type { ChunkedJsonLimits } from "./chunked-json-limits";
-import { positiveSafeInteger, validateChunkedJsonLimits } from "./chunked-json-parser-limits";
-import { JsonContainerScanError, scanJsonContainerWidths } from "./json-container-width";
+import {
+  ChunkedJsonBudget,
+  positiveSafeInteger,
+  validateChunkedJsonLimits,
+} from "./chunked-json-parser-limits";
 import { ChunkedJsonCancelledError, ChunkedJsonParseError } from "./chunked-json-errors";
+import { JsonContainerScanError, scanJsonContainerWidths } from "./json-container-width";
+import { BoundedJsonStringBuilder } from "./bounded-json-string-builder";
+import type { ChunkedJsonLimits } from "./chunked-json-limits";
+import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
 export { ChunkedJsonCancelledError, ChunkedJsonParseError } from "./chunked-json-errors";
 
 const DEFAULT_BATCH_CHARACTERS = 64 * 1024;
@@ -65,16 +69,11 @@ class ChunkedJsonParser {
   readonly #batchCharacters: number;
   readonly #checkpoint: (() => Promise<void> | undefined) | undefined;
   readonly #input: string;
-  readonly #limits: ChunkedJsonLimits;
+  readonly #budget: ChunkedJsonBudget;
   readonly #signal: AbortSignal | undefined;
   readonly #stack: Frame[] = [];
   readonly #stringBuilder: BoundedJsonStringBuilder;
   #nextCheckpoint: number;
-  #nodes = 0;
-  #maximumDepth = 1;
-  #maximumContainerEntries = 0;
-  #finiteNumbers = true;
-  #outputCharacters = 0;
   #position = 0;
   #root: unknown;
   #rootAssigned = false;
@@ -87,9 +86,11 @@ class ChunkedJsonParser {
     );
     this.#nextCheckpoint = this.#batchCharacters;
     this.#checkpoint = options.checkpoint;
-    this.#limits = validateChunkedJsonLimits(options.limits);
+    this.#budget = new ChunkedJsonBudget(validateChunkedJsonLimits(options.limits));
     this.#signal = options.signal;
-    this.#stringBuilder = new BoundedJsonStringBuilder(this.#limits.maximumStringScratchCharacters);
+    this.#stringBuilder = new BoundedJsonStringBuilder(
+      this.#budget.limits.maximumStringScratchCharacters,
+    );
   }
 
   public async parse(): Promise<unknown> {
@@ -98,7 +99,10 @@ class ChunkedJsonParser {
     let step = steps.next();
     while (!step.done) {
       const pending = this.#checkpoint?.();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
       this.#throwIfCancelled();
       step = steps.next();
     }
@@ -106,12 +110,7 @@ class ChunkedJsonParser {
   }
 
   public proof(value: unknown): ParsedJsonProof {
-    return ParsedJsonProof.fromParser(value, {
-      finiteNumbers: this.#finiteNumbers,
-      maximumContainerEntries: this.#maximumContainerEntries,
-      maximumDepth: this.#maximumDepth,
-      nodes: this.#nodes,
-    });
+    return this.#budget.proof(value);
   }
 
   *#parseSteps(): Generator<void, unknown> {
@@ -119,13 +118,18 @@ class ChunkedJsonParser {
     while (true) {
       yield* this.#skipWhitespace();
       if (this.#stack.length === 0) {
-        if (this.#rootAssigned) return this.#finish();
+        if (this.#rootAssigned) {
+          return this.#finish();
+        }
         yield* this.#readRoot();
         continue;
       }
       const frame = this.#stack[this.#stack.length - 1]!;
-      if (frame.kind === "array") yield* this.#advanceArray(frame);
-      else yield* this.#advanceObject(frame);
+      if (frame.kind === "array") {
+        yield* this.#advanceArray(frame);
+      } else {
+        yield* this.#advanceObject(frame);
+      }
     }
   }
 
@@ -135,11 +139,13 @@ class ChunkedJsonParser {
       return;
     }
     if (frame.state === "value" || frame.state === "value-or-end") {
-      this.#reserveContainerEntry(frame);
+      frame.entries = this.#budget.reserveContainerEntry(frame.entries, this.#position);
       const parsed = yield* this.#readValue();
       frame.value.push(parsed.value);
       frame.state = "comma-or-end";
-      if (parsed.frame !== undefined) this.#stack.push(parsed.frame);
+      if (parsed.frame !== undefined) {
+        this.#stack.push(parsed.frame);
+      }
       return;
     }
     if (this.#peek() === "]") {
@@ -157,7 +163,7 @@ class ChunkedJsonParser {
       return;
     }
     if (frame.state === "key" || frame.state === "key-or-end") {
-      this.#reserveContainerEntry(frame);
+      frame.entries = this.#budget.reserveContainerEntry(frame.entries, this.#position);
       yield* this.#readObjectKey(frame);
       return;
     }
@@ -184,11 +190,15 @@ class ChunkedJsonParser {
     const parsed = yield* this.#readValue();
     this.#root = parsed.value;
     this.#rootAssigned = true;
-    if (parsed.frame !== undefined) this.#stack.push(parsed.frame);
+    if (parsed.frame !== undefined) {
+      this.#stack.push(parsed.frame);
+    }
   }
 
   *#readObjectKey(frame: ObjectFrame): Generator<void> {
-    if (this.#peek() !== '"') this.#invalid("Expected an object property name");
+    if (this.#peek() !== '"') {
+      this.#invalid("Expected an object property name");
+    }
     const key = yield* this.#readString();
     if (frame.keys.has(key)) {
       throw new ChunkedJsonParseError("duplicate-key", this.#position, "Duplicate object key");
@@ -209,24 +219,40 @@ class ChunkedJsonParser {
     });
     frame.pendingKey = null;
     frame.state = "comma-or-end";
-    if (parsed.frame !== undefined) this.#stack.push(parsed.frame);
+    if (parsed.frame !== undefined) {
+      this.#stack.push(parsed.frame);
+    }
   }
 
   *#readValue(): Generator<void, ParsedValue> {
-    this.#countNode();
+    this.#budget.countNode(this.#position);
     const character = this.#peek();
-    if (character === '"') return { value: yield* this.#readString() };
-    if (character === "{") return yield* this.#openObject();
-    if (character === "[") return yield* this.#openArray();
-    if (character === "t") return yield* this.#readLiteral("true", true);
-    if (character === "f") return yield* this.#readLiteral("false", false);
-    if (character === "n") return yield* this.#readLiteral("null", null);
-    if (character === "-" || isDigit(character)) return yield* this.#readNumber();
-    this.#invalid("Expected a JSON value");
+    if (character === '"') {
+      return { value: yield* this.#readString() };
+    }
+    if (character === "{") {
+      return yield* this.#openObject();
+    }
+    if (character === "[") {
+      return yield* this.#openArray();
+    }
+    if (character === "t") {
+      return yield* this.#readLiteral("true", true);
+    }
+    if (character === "f") {
+      return yield* this.#readLiteral("false", false);
+    }
+    if (character === "n") {
+      return yield* this.#readLiteral("null", null);
+    }
+    if (character === "-" || isDigit(character)) {
+      return yield* this.#readNumber();
+    }
+    return this.#invalid("Expected a JSON value");
   }
 
   *#openArray(): Generator<void, ParsedValue> {
-    this.#checkDepth();
+    this.#budget.checkDepth(this.#stack.length + 1, this.#position);
     this.#position += 1;
     const value: unknown[] = [];
     yield* this.#checkpointsAfterAdvance();
@@ -234,7 +260,7 @@ class ChunkedJsonParser {
   }
 
   *#openObject(): Generator<void, ParsedValue> {
-    this.#checkDepth();
+    this.#budget.checkDepth(this.#stack.length + 1, this.#position);
     this.#position += 1;
     const value: Record<string, unknown> = {};
     yield* this.#checkpointsAfterAdvance();
@@ -258,37 +284,50 @@ class ChunkedJsonParser {
   }
 
   *#readLiteral(token: string, value: boolean | null): Generator<void, ParsedValue> {
-    if (!this.#input.startsWith(token, this.#position)) this.#invalid(`Invalid ${token} literal`);
+    if (!this.#input.startsWith(token, this.#position)) {
+      this.#invalid(`Invalid ${token} literal`);
+    }
     this.#position += token.length;
-    this.#addOutputCharacters(token.length);
+    this.#budget.addOutputCharacters(token.length, this.#position);
     yield* this.#checkpointsAfterAdvance();
     return { value };
   }
 
   *#readNumber(): Generator<void, ParsedValue> {
     const start = this.#position;
-    if (this.#peek() === "-") this.#position += 1;
-    if (this.#peek() === "0") this.#position += 1;
-    else {
-      if (!isNonZeroDigit(this.#peek())) this.#invalid("Invalid number");
+    if (this.#peek() === "-") {
+      this.#position += 1;
+    }
+    if (this.#peek() === "0") {
+      this.#position += 1;
+    } else {
+      if (!isNonZeroDigit(this.#peek())) {
+        this.#invalid("Invalid number");
+      }
       yield* this.#consumeDigits();
     }
     if (this.#peek() === ".") {
       this.#position += 1;
-      if (!isDigit(this.#peek())) this.#invalid("Invalid number fraction");
+      if (!isDigit(this.#peek())) {
+        this.#invalid("Invalid number fraction");
+      }
       yield* this.#consumeDigits();
     }
     if (this.#peek() === "e" || this.#peek() === "E") {
       this.#position += 1;
-      if (this.#peek() === "+" || this.#peek() === "-") this.#position += 1;
-      if (!isDigit(this.#peek())) this.#invalid("Invalid number exponent");
+      if (this.#peek() === "+" || this.#peek() === "-") {
+        this.#position += 1;
+      }
+      if (!isDigit(this.#peek())) {
+        this.#invalid("Invalid number exponent");
+      }
       yield* this.#consumeDigits();
     }
     const token = this.#input.slice(start, this.#position);
-    this.#addOutputCharacters(token.length);
+    this.#budget.addOutputCharacters(token.length, this.#position);
     yield* this.#checkpointsAfterAdvance();
     const value = Number(token);
-    this.#finiteNumbers &&= Number.isFinite(value);
+    this.#budget.observeNumber(value);
     return { value };
   }
 
@@ -302,18 +341,21 @@ class ChunkedJsonParser {
         yield* this.#checkpointsAfterAdvance();
         return this.#stringBuilder.finish().value;
       }
-      if (character === "\\") this.#stringBuilder.appendCodeUnit(yield* this.#readEscape());
-      else {
-        if (character.charCodeAt(0) <= 0x1f) this.#invalid("Unescaped control character in string");
+      if (character === "\\") {
+        this.#stringBuilder.appendCodeUnit(yield* this.#readEscape());
+      } else {
+        if (character.charCodeAt(0) <= 0x1f) {
+          this.#invalid("Unescaped control character in string");
+        }
         const start = this.#position;
         const end = this.#findStringRunEnd();
-        this.#addOutputCharacters(end - start);
+        this.#budget.addOutputCharacters(end - start, this.#position);
         this.#stringBuilder.appendInput(this.#input, start, end);
         this.#position = end;
         yield* this.#checkpointsAfterAdvance();
       }
     }
-    this.#invalid("Unterminated string");
+    return this.#invalid("Unterminated string");
   }
 
   *#readEscape(): Generator<void, number> {
@@ -322,15 +364,19 @@ class ChunkedJsonParser {
     const simple = ESCAPES[escape];
     if (simple !== undefined) {
       this.#position += 1;
-      this.#addOutputCharacters(1);
+      this.#budget.addOutputCharacters(1, this.#position);
       yield* this.#checkpointsAfterAdvance();
       return simple.charCodeAt(0);
     }
-    if (escape !== "u") this.#invalid("Invalid string escape");
+    if (escape !== "u") {
+      this.#invalid("Invalid string escape");
+    }
     const digits = this.#input.slice(this.#position + 1, this.#position + 5);
-    if (digits.length !== 4 || !HEX_ESCAPE.test(digits)) this.#invalid("Invalid Unicode escape");
+    if (digits.length !== 4 || !HEX_ESCAPE.test(digits)) {
+      this.#invalid("Invalid Unicode escape");
+    }
     this.#position += 5;
-    this.#addOutputCharacters(1);
+    this.#budget.addOutputCharacters(1, this.#position);
     yield* this.#checkpointsAfterAdvance();
     return Number.parseInt(digits, 16);
   }
@@ -339,8 +385,8 @@ class ChunkedJsonParser {
     try {
       yield* scanJsonContainerWidths(this.#input, {
         batchCharacters: this.#batchCharacters,
-        maximumContainerEntries: this.#limits.maximumContainerEntries,
-        maximumDepth: this.#limits.maximumDepth,
+        maximumContainerEntries: this.#budget.limits.maximumContainerEntries,
+        maximumDepth: this.#budget.limits.maximumDepth,
       });
     } catch (error) {
       if (error instanceof JsonContainerScanError) {
@@ -353,7 +399,9 @@ class ChunkedJsonParser {
   *#skipWhitespace(): Generator<void> {
     while (isWhitespace(this.#peek())) {
       const end = Math.min(this.#input.length, this.#nextCheckpoint);
-      while (this.#position < end && isWhitespace(this.#peek())) this.#position += 1;
+      while (this.#position < end && isWhitespace(this.#peek())) {
+        this.#position += 1;
+      }
       yield* this.#checkpointsAfterAdvance();
     }
   }
@@ -361,7 +409,9 @@ class ChunkedJsonParser {
   *#consumeDigits(): Generator<void> {
     while (isDigit(this.#peek())) {
       const end = Math.min(this.#input.length, this.#nextCheckpoint);
-      while (this.#position < end && isDigit(this.#peek())) this.#position += 1;
+      while (this.#position < end && isDigit(this.#peek())) {
+        this.#position += 1;
+      }
       yield* this.#checkpointsAfterAdvance();
     }
   }
@@ -371,29 +421,39 @@ class ChunkedJsonParser {
     let position = this.#position;
     while (position < end) {
       const character = this.#input[position]!;
-      if (character === '"' || character === "\\" || character.charCodeAt(0) <= 0x1f) break;
+      if (character === '"' || character === "\\" || character.charCodeAt(0) <= 0x1f) {
+        break;
+      }
       position += 1;
     }
     return position;
   }
 
   *#checkpointsAfterAdvance(): Generator<void> {
-    if (this.#position < this.#nextCheckpoint) return;
+    if (this.#position < this.#nextCheckpoint) {
+      return;
+    }
     const checkpointCount =
       Math.floor((this.#position - this.#nextCheckpoint) / this.#batchCharacters) + 1;
     this.#nextCheckpoint += checkpointCount * this.#batchCharacters;
     this.#throwIfCancelled();
-    for (let index = 0; index < checkpointCount; index += 1) yield;
+    for (let index = 0; index < checkpointCount; index += 1) {
+      yield;
+    }
   }
 
   #finish(): unknown {
-    if (this.#position !== this.#input.length) this.#invalid("Unexpected trailing input");
+    if (this.#position !== this.#input.length) {
+      this.#invalid("Unexpected trailing input");
+    }
     this.#throwIfCancelled();
     return this.#root;
   }
 
   #expect(character: string): void {
-    if (this.#peek() !== character) this.#invalid(`Expected '${character}'`);
+    if (this.#peek() !== character) {
+      this.#invalid(`Expected '${character}'`);
+    }
     this.#position += 1;
   }
 
@@ -401,57 +461,14 @@ class ChunkedJsonParser {
     return this.#input[this.#position] ?? "";
   }
 
-  #checkDepth(): void {
-    this.#maximumDepth = Math.max(this.#maximumDepth, this.#stack.length + 1);
-    if (this.#stack.length + 1 > this.#limits.maximumDepth) {
-      throw new ChunkedJsonParseError(
-        "depth-limit-exceeded",
-        this.#position,
-        "JSON nesting depth limit exceeded",
-      );
-    }
-  }
-
-  #countNode(): void {
-    this.#nodes += 1;
-    if (this.#nodes > this.#limits.maximumNodes) {
-      throw new ChunkedJsonParseError(
-        "node-limit-exceeded",
-        this.#position,
-        "JSON node limit exceeded",
-      );
-    }
-  }
-
-  #reserveContainerEntry(frame: Frame): void {
-    if (frame.entries >= this.#limits.maximumContainerEntries) {
-      throw new ChunkedJsonParseError(
-        "container-limit-exceeded",
-        this.#position,
-        "JSON container entry limit exceeded",
-      );
-    }
-    frame.entries += 1;
-    this.#maximumContainerEntries = Math.max(this.#maximumContainerEntries, frame.entries);
-  }
-
-  #addOutputCharacters(count: number): void {
-    this.#outputCharacters += count;
-    if (this.#outputCharacters > this.#limits.maximumOutputCharacters) {
-      throw new ChunkedJsonParseError(
-        "output-limit-exceeded",
-        this.#position,
-        "JSON output character limit exceeded",
-      );
-    }
-  }
-
   #invalid(message: string): never {
     throw new ChunkedJsonParseError("invalid-json", this.#position, message);
   }
 
   #throwIfCancelled(): void {
-    if (this.#signal?.aborted === true) throw new ChunkedJsonCancelledError();
+    if (this.#signal?.aborted === true) {
+      throw new ChunkedJsonCancelledError();
+    }
   }
 }
 

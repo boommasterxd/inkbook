@@ -1,27 +1,25 @@
-import { nextSafeCounter } from "../../worker/identity";
-import type { ExportSuccess, PurposeOperationIdentity, VaultBase } from "../../worker/protocol";
-import type { DocumentRuntimeResult, ModelSyncRuntimeRequest } from "../../worker/runtime/public";
-import { readGuardedFileWithinLimit } from "../bounded-file-read";
-import type { MetadataGuardedFileRead } from "../save-ports";
-import type { PreparedSave } from "../save-existing";
-import * as integrity from "./export-integrity";
 import type * as Autosave from "./types";
 import * as exports from "./export-request";
-import { persistPreparedOutput, resolveAutosaveExpectedBase } from "./save-operation";
-import { createTerminalVaultPort } from "./terminal-vault-port";
-import { AutosavePersistedOutputVerifier } from "./persisted-output-verifier";
-import { notifyConfirmedPersistence } from "./confirmed-persistence";
-import { AutosaveWorkerModelState } from "./worker-model-state";
-import { isAutosaveSuspended, terminalAutosaveOutcome, resolveAutosaveWaiters } from "./status";
+import * as integrity from "./export-integrity";
 import { ACTIVE_GESTURE_RETRY_MS, AUTOSAVE_DELAY_MS, AutosaveTimer } from "./timer";
+import type { DocumentRuntimeResult, ModelSyncRuntimeRequest } from "../../worker/runtime/public";
+import type { ExportSuccess, PurposeOperationIdentity, VaultBase } from "../../worker/protocol";
+import { isAutosaveSuspended, resolveAutosaveWaiters, terminalAutosaveOutcome } from "./status";
+import { ActiveSaveFlow } from "./active-save";
+import { AutosaveExecutorRecovery } from "./executor-recovery";
+import { AutosavePersistedOutputVerifier } from "./persisted-output-verifier";
+import { AutosaveWorkerModelState } from "./worker-model-state";
+import type { MetadataGuardedFileRead } from "../save-ports";
 import { assertAutosaveInitialState } from "./coordinator-validation";
+import { classifyAutosaveFailure } from "./save-failure";
+import { createTerminalVaultPort } from "./terminal-vault-port";
+import { executeAutosaveModelSynchronization } from "./model-sync-recovery";
 import { inspectAutosaveExternalChange } from "./external-change";
 import { inspectIndeterminateSave } from "./indeterminate-save";
-import { classifyAutosaveFailure } from "./save-failure";
-import { AutosaveExecutorRecovery } from "./executor-recovery";
-import { executeAutosaveModelSynchronization } from "./model-sync-recovery";
+import { nextSafeCounter } from "../../worker/identity";
+import { notifyConfirmedPersistence } from "./confirmed-persistence";
+import { readGuardedFileWithinLimit } from "../bounded-file-read";
 export class AutosaveCoordinator {
-  readonly #beforeExistingWrite;
   #canonicalRewritePending: boolean;
   #confirmedBase: VaultBase;
   readonly #recovery;
@@ -35,9 +33,7 @@ export class AutosaveCoordinator {
   readonly #observer;
   readonly #path;
   #prepared: ExportSuccess | null = null;
-  #save: Autosave.ActiveAutosave | null = null;
-  #saveOperationId = 0;
-  #savePromise: Promise<void> | null = null;
+  readonly #saveFlow: ActiveSaveFlow;
   readonly #sessionId;
   #status: Autosave.AutosaveStatus;
   readonly #timer;
@@ -48,7 +44,6 @@ export class AutosaveCoordinator {
   public constructor(options: Autosave.AutosaveCoordinatorOptions) {
     assertAutosaveInitialState(options);
     this.#integrity = integrity.createAutosaveExportIntegrity(options);
-    this.#beforeExistingWrite = options.beforeExistingWrite;
     this.#canonicalRewritePending = options.requiresCanonicalRewrite ?? false;
     this.#confirmedBase = options.confirmedBase;
     this.#recovery = new AutosaveExecutorRecovery(options);
@@ -73,6 +68,34 @@ export class AutosaveCoordinator {
       switchToFallback: () => this.#switchToFallback(),
       workerEpoch: () => this.#recovery.epoch,
     });
+    this.#saveFlow = new ActiveSaveFlow({
+      beforeExistingWrite: options.beforeExistingWrite,
+      integrity: this.#integrity,
+      path: this.#path,
+      vault: this.#terminalVault,
+      verifier: this.#verifier,
+      currentRevision: () => this.#document.currentRevision(),
+      disposed: () => this.#disposed,
+      confirmed: (saved) => {
+        this.#confirmSavedOutput(
+          { outputHash: saved.outputHash, revision: saved.revision, type: "confirmed" },
+          saved.readBack,
+        );
+        this.#resolveWaiters();
+      },
+      failed: (error) => this.#handleSaveFailure(error),
+      untrusted: async () => {
+        this.#requireFullSnapshot();
+        if (await this.#switchToFallback()) {
+          this.#setStatus("debouncing");
+        }
+      },
+      settled: () => {
+        if (!this.#disposed && this.dirty && !isAutosaveSuspended(this.#status)) {
+          this.#kick();
+        }
+      },
+    });
   }
   public get dirty(): boolean {
     return (
@@ -85,10 +108,12 @@ export class AutosaveCoordinator {
     return this.#status;
   }
   public get currentSaveSettlement(): Promise<void> | undefined {
-    return this.#savePromise ?? undefined;
+    return this.#saveFlow.settlement ?? undefined;
   }
   public recordCommit(delta: Autosave.AutosaveDelta): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     if (delta.modelRevision !== this.#document.currentRevision()) {
       throw new RangeError("Autosave delta must describe the current document revision.");
     }
@@ -96,10 +121,13 @@ export class AutosaveCoordinator {
       delta,
       this.#modelSyncInFlight?.modelRevision ?? this.#exportInFlight?.modelRevision,
     );
-    if (this.#prepared !== null && this.#prepared.modelRevision !== delta.modelRevision)
+    if (this.#prepared !== null && this.#prepared.modelRevision !== delta.modelRevision) {
       this.#prepared = null;
+    }
     this.#forced = false;
-    if (isAutosaveSuspended(this.#status)) return;
+    if (isAutosaveSuspended(this.#status)) {
+      return;
+    }
     this.#setStatus("debouncing");
     this.#timer.schedule(AUTOSAVE_DELAY_MS);
   }
@@ -112,10 +140,16 @@ export class AutosaveCoordinator {
   }
   public async synchronizeWorkerBaseline(identity: PurposeOperationIdentity): Promise<boolean> {
     const revision = this.#document.currentRevision();
-    if (!this.canSynchronizeWorkerBaseline()) return false;
-    if (this.#workerModel.isCurrent(revision)) return true;
+    if (!this.canSynchronizeWorkerBaseline()) {
+      return false;
+    }
+    if (this.#workerModel.isCurrent(revision)) {
+      return true;
+    }
     const plan = this.#workerModel.takePlan(this.#document);
-    if (plan === null || plan.modelRevision !== revision) return false;
+    if (plan === null || plan.modelRevision !== revision) {
+      return false;
+    }
     let request = exports.createModelSyncRequest(plan, identity);
     let synchronized = false;
     try {
@@ -137,31 +171,48 @@ export class AutosaveCoordinator {
         this.#disposed ||
         this.#modelSyncInFlight !== request ||
         !exports.matchesModelSyncResult(request, result, this.#recovery.epoch)
-      )
+      ) {
         return false;
+      }
       this.#workerModel.acknowledgeSynchronization(result.modelRevision);
       synchronized = true;
       return result.modelRevision === this.#document.currentRevision();
     } catch {
-      if (!this.#disposed && this.#modelSyncInFlight === request) await this.#switchToFallback();
+      if (!this.#disposed && this.#modelSyncInFlight === request) {
+        await this.#switchToFallback();
+      }
       return false;
     } finally {
       if (!this.#disposed && this.#modelSyncInFlight === request) {
         this.#modelSyncInFlight = null;
-        if (!synchronized) this.#requireFullSnapshot();
-        if (this.#forced || !this.#timer.hasPending) this.#kick();
+        if (!synchronized) {
+          this.#requireFullSnapshot();
+        }
+        if (this.#forced || !this.#timer.hasPending) {
+          this.#kick();
+        }
       }
     }
   }
   public readonly recoverWorkerExecutor = async (resumePersistence = true): Promise<boolean> => {
-    if (!(await this.#switchToFallback())) return false;
-    if (!resumePersistence) return true;
-    if (this.#savePromise === null && (this.#forced || !this.#timer.hasPending)) this.#kick();
+    if (!(await this.#switchToFallback())) {
+      return false;
+    }
+    if (!resumePersistence) {
+      return true;
+    }
+    if (this.#saveFlow.settlement === null && (this.#forced || !this.#timer.hasPending)) {
+      this.#kick();
+    }
     return true;
   };
   public flush(_reason: Autosave.FlushReason): Promise<Autosave.FlushOutcome> {
-    if (this.#disposed) return Promise.resolve(terminalAutosaveOutcome(this.dirty, this.#status));
-    if (!this.dirty) return Promise.resolve("clean");
+    if (this.#disposed) {
+      return Promise.resolve(terminalAutosaveOutcome(this.dirty, this.#status));
+    }
+    if (!this.dirty) {
+      return Promise.resolve("clean");
+    }
     this.#forced = true;
     this.#timer.clear();
     const promise = new Promise<Autosave.FlushOutcome>((resolve) =>
@@ -171,8 +222,10 @@ export class AutosaveCoordinator {
     return promise;
   }
   public async retryVerification(): Promise<Autosave.FlushOutcome> {
-    if (this.#disposed) return terminalAutosaveOutcome(this.dirty, this.#status);
-    const active = this.#save;
+    if (this.#disposed) {
+      return terminalAutosaveOutcome(this.dirty, this.#status);
+    }
+    const { active } = this.#saveFlow;
     if (this.#status !== "verification-required" || active === null) {
       return terminalAutosaveOutcome(this.dirty, this.#status);
     }
@@ -189,21 +242,18 @@ export class AutosaveCoordinator {
     } catch {
       this.#setStatus("executor-failed");
     }
-    if (this.dirty && !isAutosaveSuspended(this.#status) && this.#forced) this.#kick();
+    if (this.dirty && !isAutosaveSuspended(this.#status) && this.#forced) {
+      this.#kick();
+    }
     return terminalAutosaveOutcome(this.dirty, this.#status);
   }
   public async notifyExternalChange(): Promise<Autosave.ExternalChangeOutcome> {
-    if (this.#disposed) return "conflict";
+    if (this.#disposed) {
+      return "conflict";
+    }
     const confirmedBase = this.#confirmedBase;
     const inspected = await inspectAutosaveExternalChange({
-      activeSaveBase: () =>
-        this.#save === null
-          ? undefined
-          : {
-              outputHash: this.#save.proof.outputHash,
-              revision: this.#save.proof.revision,
-              type: "confirmed",
-            },
+      activeSaveBase: () => this.#saveFlow.activeBase(),
       confirmedBase,
       currentRevision: () => this.#document.currentRevision(),
       dirty: () => this.dirty,
@@ -223,11 +273,13 @@ export class AutosaveCoordinator {
   public dispose(mode: "preserve-executor" | "terminal" = "terminal"): void {
     if (
       mode === "preserve-executor" &&
-      (this.#savePromise !== null || this.#exportInFlight !== null)
+      (this.#saveFlow.settlement !== null || this.#exportInFlight !== null)
     ) {
       throw new Error("Autosave work must settle before preserving its executor.");
     }
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#integrity.clear();
     this.#timer.clear();
@@ -235,10 +287,11 @@ export class AutosaveCoordinator {
     this.#modelSyncInFlight = null;
     this.#workerModel.clear();
     this.#prepared = null;
-    if (this.#save !== null) this.#save.result = null;
-    this.#save = null;
+    this.#saveFlow.dispose();
     this.#forced = false;
-    if (mode === "terminal") this.#recovery.executor.terminate();
+    if (mode === "terminal") {
+      this.#recovery.executor.terminate();
+    }
     this.#setStatus("executor-failed");
     this.#resolveWaiters();
   }
@@ -256,10 +309,16 @@ export class AutosaveCoordinator {
     this.#startPreparedSave();
   }
   #dispatchExport(): void {
-    if (this.#disposed || this.#recovery.pending) return;
-    if (this.#exportInFlight !== null || this.#modelSyncInFlight !== null) return;
+    if (this.#disposed || this.#recovery.pending) {
+      return;
+    }
+    if (this.#exportInFlight !== null || this.#modelSyncInFlight !== null) {
+      return;
+    }
     const plan = this.#workerModel.takePlan(this.#document);
-    if (plan === null) return;
+    if (plan === null) {
+      return;
+    }
     this.#exportGeneration = nextSafeCounter(this.#exportGeneration, "exportGeneration");
     const identity = {
       exportGeneration: this.#exportGeneration,
@@ -279,34 +338,36 @@ export class AutosaveCoordinator {
     result: DocumentRuntimeResult,
   ): Promise<void> {
     if (this.#disposed || this.#exportInFlight !== request) {
-      if (result.type === "export-success")
+      if (result.type === "export-success") {
         this.#recovery.executor.acknowledgeExport?.(result, false);
+      }
       return;
     }
     if (result.type !== "export-success" || !exports.matchesExportResult(request, result)) {
       this.#exportInFlight = null;
-      if (result.type === "export-success")
+      if (result.type === "export-success") {
         this.#recovery.executor.acknowledgeExport?.(result, false);
+      }
       if (result.type === "export-failure" && exports.matchesExportResult(request, result)) {
         this.#requireFullSnapshot();
-        if (request.type === "export-incremental") this.#timer.clear();
-        if (request.type === "export-incremental") return void this.#kick();
+        if (request.type === "export-incremental") {
+          this.#timer.clear();
+          return this.#kick();
+        }
       }
       this.#setStatus("retryable-error");
       this.#resolveWaiters();
       return;
     }
-    const integrity = await this.#integrity.verify(
-      () => this.#document.integritySnapshot?.() ?? this.#document.snapshot(),
-      result.integrityManifest,
-      undefined,
+    const decision = await this.#integrity.verifyExport(
+      result,
+      this.#document,
       () =>
         !this.#disposed &&
         this.#exportInFlight === request &&
         result.modelRevision === this.#document.currentRevision(),
-      result.output,
     );
-    this.#adoptExportIntegrity(request, result, integrity);
+    this.#adoptExportIntegrity(request, result, decision);
   }
   #adoptExportIntegrity(
     request: exports.ConcreteExportRequest,
@@ -321,7 +382,9 @@ export class AutosaveCoordinator {
     if (result.modelRevision !== this.#document.currentRevision()) {
       this.#workerModel.acknowledgeExport(result.modelRevision);
       this.#recovery.executor.acknowledgeExport?.(result, false);
-      if (this.#forced || !this.#timer.hasPending) this.#kick();
+      if (this.#forced || !this.#timer.hasPending) {
+        this.#kick();
+      }
       return;
     }
     if (decision !== "match") {
@@ -342,104 +405,33 @@ export class AutosaveCoordinator {
     this.#recovery.executor.acknowledgeExport?.(result, true);
     this.#prepared = result;
     this.#startPreparedSave();
-    if (this.#forced) this.#kick();
+    if (this.#forced) {
+      this.#kick();
+    }
   }
   #startPreparedSave(): void {
     const prepared = this.#prepared;
     if (
       this.#disposed ||
       prepared === null ||
-      this.#savePromise !== null ||
+      this.#saveFlow.settlement !== null ||
       prepared.modelRevision !== this.#document.currentRevision() ||
       prepared.workerEpoch !== this.#recovery.epoch
-    )
+    ) {
       return;
-    this.#prepared = null;
-    this.#saveOperationId = nextSafeCounter(this.#saveOperationId, "saveOperationId");
-    this.#save = {
-      previousBase: this.#confirmedBase,
-      proof: {
-        outputHash: prepared.outputHash,
-        revision: prepared.modelRevision,
-        saveOperationId: this.#saveOperationId,
-      },
-      result: prepared,
-    };
-    this.#savePromise = this.#persist(this.#save);
-  }
-  async #persist(active: Autosave.ActiveAutosave): Promise<void> {
-    const result = active.result;
-    if (result === null) throw new Error("Active save output was already released.");
-    let outputTrusted = false;
-    try {
-      const trusted = await integrity.inspectIntegrityBoundExport(
-        result,
-        this.#integrity.waitForBackground,
-        this.#integrity.workScheduler,
-      );
-      active.result = null;
-      if (this.#disposed) return;
-      outputTrusted = true;
-      const prepared: Omit<PreparedSave, "expectedBase"> = {
-        output: trusted.content,
-        outputHash: trusted.outputHash,
-        path: this.#path,
-        revision: result.modelRevision,
-        ...(trusted.totalBytes === undefined ? {} : { totalBytes: trusted.totalBytes }),
-      };
-      const expectedBase = await resolveAutosaveExpectedBase({
-        confirmedBase: active.previousBase,
-        read: () => readGuardedFileWithinLimit(this.#terminalVault, this.#path),
-        verify: (content) => this.#verifier.verify(content, "preflight", active.previousBase),
-      });
-      if (this.#disposed) return;
-      const confirmed = await persistPreparedOutput({
-        beforeExistingWrite: this.#beforeExistingWrite,
-        expectedBase,
-        prepared,
-        revisionSource: {
-          currentRevision: () => this.#document.currentRevision(),
-          ...(this.#integrity.waitForBackground
-            ? { waitForBackground: this.#integrity.waitForBackground }
-            : {}),
-        },
-        vault: this.#terminalVault,
-        verifier: {
-          verify: (content, revision, hash) =>
-            this.#verifier.verifyExpected(content, revision, hash),
-          verifyRead: (read, revision, hash) => this.#verifier.verifyExpected(read, revision, hash),
-        },
-      });
-      if (this.#disposed) return;
-      this.#confirmSavedOutput(
-        {
-          outputHash: confirmed.outputHash,
-          revision: confirmed.revision,
-          type: "confirmed",
-        },
-        confirmed.readBack,
-      );
-      this.#resolveWaiters();
-    } catch (error) {
-      active.result = null;
-      if (!this.#disposed) {
-        if (outputTrusted) this.#handleSaveFailure(error);
-        else {
-          if (this.#save === active) this.#save = null;
-          this.#requireFullSnapshot();
-          if (await this.#switchToFallback()) this.#setStatus("debouncing");
-        }
-      }
-    } finally {
-      this.#savePromise = null;
-      if (!this.#disposed && this.dirty && !isAutosaveSuspended(this.#status)) this.#kick();
     }
+    this.#prepared = null;
+    this.#saveFlow.start(prepared, this.#confirmedBase);
   }
   #handleSaveFailure(error: unknown): void {
     const status = classifyAutosaveFailure(error);
-    if (status !== "verification-required") this.#save = null;
+    if (status !== "verification-required") {
+      this.#saveFlow.clear();
+    }
     this.#setStatus(status);
-    if (status !== "debouncing") this.#resolveWaiters();
+    if (status !== "debouncing") {
+      this.#resolveWaiters();
+    }
   }
   #adoptIndeterminateSaveInspection(
     inspected: Awaited<ReturnType<typeof inspectIndeterminateSave>>,
@@ -447,8 +439,10 @@ export class AutosaveCoordinator {
     if (inspected?.outcome === "confirmed") {
       this.#confirmSavedOutput(inspected.confirmedBase, inspected.readBack);
     } else if (inspected !== undefined) {
-      this.#save = null;
-      if (inspected.outcome === "retryable-error") this.#requireFullSnapshot();
+      this.#saveFlow.clear();
+      if (inspected.outcome === "retryable-error") {
+        this.#requireFullSnapshot();
+      }
       this.#setStatus(inspected.outcome);
     }
     this.#resolveWaiters();
@@ -456,15 +450,19 @@ export class AutosaveCoordinator {
   #confirmSavedOutput(base: Autosave.ConfirmedBase, readBack?: MetadataGuardedFileRead): void {
     this.#confirmedBase = base;
     this.#canonicalRewritePending = false;
-    this.#save = null;
+    this.#saveFlow.clear();
     notifyConfirmedPersistence(this.#observer, this.#path, base, readBack);
     this.#recovery.executor.requestPrewarm?.();
     this.#setStatus(this.dirty ? "debouncing" : "clean");
   }
   async #recoverExecutor(request: exports.ConcreteExportRequest): Promise<void> {
-    if (this.#disposed || this.#exportInFlight !== request) return;
+    if (this.#disposed || this.#exportInFlight !== request) {
+      return;
+    }
     this.#exportInFlight = null;
-    if (!(await this.#switchToFallback())) return;
+    if (!(await this.#switchToFallback())) {
+      return;
+    }
     this.#kick();
   }
   #requireFullSnapshot(): void {
@@ -474,7 +472,9 @@ export class AutosaveCoordinator {
     );
   }
   #setStatus(status: Autosave.AutosaveStatus): void {
-    if (this.#status === status) return;
+    if (this.#status === status) {
+      return;
+    }
     this.#status = status;
     this.#observer?.statusChanged(status);
   }

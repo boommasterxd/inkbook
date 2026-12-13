@@ -1,14 +1,14 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
-import type { SettingDefinitionRender } from "obsidian";
-
 import {
   MAX_SCROLL_PRELOAD_MARGIN_PX,
   MIN_SCROLL_PRELOAD_MARGIN_PX,
 } from "../../../domain/settings";
-import type { SettingsControlKey } from "../control-values";
-import { renderSettingsControlContent } from "../settings-control-content";
-import { createSettingsVisualControlRow } from "../settings-row";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
+
 import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
+import type { SettingDefinitionRender } from "obsidian";
+import type { SettingsControlKey } from "../control-values";
+import { createSettingsVisualControlRow } from "../settings-row";
+import { renderSettingsControlContent } from "../settings-control-content";
 
 interface ScrollPreloadValues extends NativeControlFeedbackOptions {
   readonly t?: Translator;

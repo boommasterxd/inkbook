@@ -1,24 +1,3 @@
-import { RENDER_BANDS } from "../../commands/render-bands";
-import type { RenderBand } from "../../commands/render-bands";
-import type { UniformSpatialIndex } from "../../spatial/index";
-
-import {
-  addConnectionReferences,
-  isAnchorTarget,
-  prepareConnectionDetachments,
-  removeConnectionReferences,
-} from "../records/connections";
-import { DeltaBuilder } from "../delta-builder";
-import { DocumentCapacity } from "../records/document-capacity";
-import { hasConnections } from "../records/element-comparison";
-import { normalizeIdInput } from "../records/input-normalization";
-import {
-  assertOverflowCapacity,
-  createReplacementRecord,
-  isOverflowBounds,
-  nextRecordVersion,
-} from "../records/record-factory";
-import { requireElementRecord } from "../records/record-access";
 import type {
   DeltaDomain,
   ElementRank,
@@ -26,8 +5,29 @@ import type {
   EndpointReference,
   StoreDelta,
 } from "../types";
+import { type StoreBands, mutableBand } from "./band-snapshots";
+import {
+  addConnectionReferences,
+  isAnchorTarget,
+  prepareConnectionDetachments,
+  removeConnectionReferences,
+} from "../records/connections";
+
+import {
+  assertOverflowCapacity,
+  createReplacementRecord,
+  isOverflowBounds,
+  nextRecordVersion,
+} from "../records/record-factory";
+import { DeltaBuilder } from "../delta-builder";
+import { DocumentCapacity } from "../records/document-capacity";
 import type { MutableStoreInstrumentation } from "../instrumentation";
-import { mutableBand, type StoreBands } from "./band-snapshots";
+import { RENDER_BANDS } from "../../commands/render-bands";
+import type { RenderBand } from "../../commands/render-bands";
+import type { UniformSpatialIndex } from "../../spatial/index";
+import { hasConnections } from "../records/element-comparison";
+import { normalizeIdInput } from "../records/input-normalization";
+import { requireElementRecord } from "../records/record-access";
 
 interface RemovalState {
   readonly bands: StoreBands;
@@ -53,7 +53,9 @@ export function removeElements(
   values: ReadonlySet<string> | readonly string[],
 ): RemovalResult | null {
   const removedIds = new Set([...normalizeIdInput(values)].filter((id) => state.records.has(id)));
-  if (removedIds.size === 0) return null;
+  if (removedIds.size === 0) {
+    return null;
+  }
   const detached = prepareConnectionDetachments(
     removedIds,
     state.reverseConnections,
@@ -98,7 +100,9 @@ export function removeElements(
       Number(isOverflowBounds(record.bounds)) - Number(isOverflowBounds(current.bounds));
     delta.add(record.element.id, current, record, ["geometry", "connection"]);
   }
-  for (const id of removedIds) overflowDelta += removeRecord(state, id, delta);
+  for (const id of removedIds) {
+    overflowDelta += removeRecord(state, id, delta);
+  }
   removeBandIds(state, removedIds, delta);
   return {
     delta: delta.build(geometryVersion, state.paintVersion)!,
@@ -125,8 +129,9 @@ function removeRecord(state: RemovalState, id: string, delta: DeltaBuilder): num
   state.records.delete(id);
   state.spatialIndex.remove(id);
   const domains: DeltaDomain[] = ["order", "visibility"];
-  if (hasConnections(current.element) || isAnchorTarget(current.element))
+  if (hasConnections(current.element) || isAnchorTarget(current.element)) {
     domains.push("connection");
+  }
   delta.add(id, current, null, domains);
   return -Number(isOverflowBounds(current.bounds));
 }
@@ -140,13 +145,21 @@ function removeBandIds(
     const ranks = [...removedIds]
       .map((id) => state.ranks.get(id))
       .filter((rank): rank is ElementRank => rank?.band === band)
-      .map(({ rank }) => rank)
-      .sort((left, right) => right - left);
-    if (ranks.length === 0) continue;
+      .map(({ rank }) => rank);
+    ranks.sort((left, right) => right - left);
+    if (ranks.length === 0) {
+      continue;
+    }
     const firstChanged = ranks[ranks.length - 1]!;
     const ids = mutableBand(state.bands, band);
-    for (const rank of ranks) ids.splice(rank, 1);
-    for (const id of removedIds) if (state.ranks.get(id)?.band === band) state.ranks.delete(id);
+    for (const rank of ranks) {
+      ids.splice(rank, 1);
+    }
+    for (const id of removedIds) {
+      if (state.ranks.get(id)?.band === band) {
+        state.ranks.delete(id);
+      }
+    }
     delta.dirtyBand(band);
     refreshRanks(state, band, firstChanged);
   }
@@ -156,9 +169,12 @@ function refreshRanks(state: RemovalState, band: RenderBand, start: number): voi
   for (let rank = start; rank < state.bands[band].length; rank += 1) {
     const id = state.bands[band][rank]!;
     const previous = state.ranks.get(id);
-    if (previous?.rank === rank) continue;
-    if (previous === undefined) state.ranks.set(id, { band, rank });
-    else {
+    if (previous?.rank === rank) {
+      continue;
+    }
+    if (previous === undefined) {
+      state.ranks.set(id, { band, rank });
+    } else {
       previous.band = band;
       previous.rank = rank;
     }

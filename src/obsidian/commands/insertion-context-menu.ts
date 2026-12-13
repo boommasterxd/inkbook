@@ -1,10 +1,10 @@
-import type { Extension } from "@codemirror/state";
+import { type Editor, type MarkdownFileInfo, type Menu, editorInfoField } from "obsidian";
+import { type InkbookInsertionCommand, addInsertionContextMenuItem } from "./command-registry";
 import { EditorView } from "@codemirror/view";
-import { editorInfoField, type Editor, type MarkdownFileInfo, type Menu } from "obsidian";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-
-import { addInsertionContextMenuItem, type InkbookInsertionCommand } from "./command-registry";
 import type { EmptyLineInsertionController } from "./empty-line-insertion";
+
+import type { Extension } from "@codemirror/state";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { eventPathHasClass } from "./event-path";
 
 interface MenuTarget {
@@ -53,8 +53,9 @@ export class InsertionContextMenuController {
     this.clear();
     const line = target?.editor === editor ? target.line : editor.getCursor().line;
     const sourcePath = context.file?.path;
-    if (line === null || sourcePath === undefined || !this.#canInsert(editor, sourcePath, line))
+    if (line === null || sourcePath === undefined || !this.#canInsert(editor, sourcePath, line)) {
       return;
+    }
     addInsertionContextMenuItem(this.#command, menu, editor, context, line);
   }
 }
@@ -65,14 +66,18 @@ export function createInsertionContextMenuExtension(
   return EditorView.domEventObservers({
     contextmenu: (event, view) => {
       const editor = view.state.field(editorInfoField, false)?.editor;
-      if (editor === undefined) return;
+      if (editor === undefined) {
+        return;
+      }
       if (event.button === 0 && !("pointerType" in event && event.pointerType === "touch")) {
         controller.clear();
         return;
       }
       const ownerWindow = view.dom.ownerDocument.defaultView;
-      if (ownerWindow === null) return;
-      const position = eventPathHasClass(event, "inkbook-root")
+      if (ownerWindow === null) {
+        return;
+      }
+      const position = eventPathHasClass(event, view.dom, "inkbook-root")
         ? null
         : view.posAtCoords({ x: event.clientX, y: event.clientY });
       controller.capture(

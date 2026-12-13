@@ -1,22 +1,21 @@
-import { createSelectionPreviewRenderer } from "../../../../../fixtures/obsidian/selection-preview-renderer";
+import { createInputState, reduceInput } from "../../../../../../src/editor/input/index";
 import { describe, expect, it, vi } from "vitest";
 
-import { createBuiltInSettings } from "../../../../../../src/domain/settings/defaults";
-import { ElementStore } from "../../../../../../src/domain/store/public";
-import { GestureController } from "../../../../../../src/editor/gestures/public";
-import { createInputState, reduceInput } from "../../../../../../src/editor/input/index";
-import { EraserPreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/eraser-preview";
 import { ActiveEditorHistory } from "../../../../../../src/obsidian/embeds/active-editor/history";
-import type { PreparedElementHistory } from "../../../../../../src/obsidian/embeds/active-editor/prepared-element-history";
 import { CreationPreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/creation-preview";
-import { ElementSceneStore } from "../../../../../../src/obsidian/embeds/active-editor/scene-store";
-import { LassoPreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/selection-preview";
 import type { EditableDocumentModel } from "../../../../../../src/obsidian/embeds/document-session/vault-document-session";
-import { encodeRuntimeSelection } from "../../../../../../src/persistence/clipboard/codec";
+import { ElementSceneStore } from "../../../../../../src/obsidian/embeds/active-editor/scene-store";
+import { ElementStore } from "../../../../../../src/domain/store/public";
+import { EraserPreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/eraser-preview";
+import { GestureController } from "../../../../../../src/editor/gestures/public";
+import { LassoPreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/selection-preview";
+import { ManualFrameScheduler } from "../../../../../fixtures/obsidian/manual-frame-scheduler";
+import { createBuiltInSettings } from "../../../../../../src/domain/settings/defaults";
 import { createDragElement } from "../../../../../../src/editor/tools/public";
+import { createSelectionPreviewRenderer } from "../../../../../fixtures/obsidian/selection-preview-renderer";
 import { creationPreviewRenderer } from "../../../../../fixtures/obsidian/active-editor";
 import { elementMutationPorts } from "../../../../../fixtures/obsidian/element-mutation-ports";
-import { ManualFrameScheduler } from "../../../../../fixtures/obsidian/manual-frame-scheduler";
+import { encodeRuntimeSelection } from "../../../../../../src/persistence/clipboard/codec";
 import { workSchedulerFromFrames } from "../../../../../fixtures/obsidian/work-scheduler";
 
 function model(): EditableDocumentModel {
@@ -39,31 +38,43 @@ function model(): EditableDocumentModel {
       revision += 1;
     }),
     arrangeElements: (ids, action) => {
-      if (store.arrange(ids, action) !== null) revision += 1;
+      if (store.arrange(ids, action) !== null) {
+        revision += 1;
+      }
     },
     commitBandOrder: (order) => {
-      if (store.reorderBands(order) !== null) revision += 1;
+      if (store.reorderBands(order) !== null) {
+        revision += 1;
+      }
     },
     commitElement: (element) => {
-      if (store.create(element) !== null) revision += 1;
+      if (store.create(element) !== null) {
+        revision += 1;
+      }
     },
     commitElements: (elements) => {
-      if (store.create(elements) !== null) revision += 1;
+      if (store.create(elements) !== null) {
+        revision += 1;
+      }
     },
     commitPage: vi.fn(() => {
       revision += 1;
     }),
     encodeClipboard: async (selectedIds) => {
-      const elements = store.materializeSnapshot({ page: document.page, revision }).elements;
+      const { elements } = store.materializeSnapshot({ page: document.page, revision });
       const encoded = encodeRuntimeSelection(elements, selectedIds);
       return encoded.ok ? encoded.value : null;
     },
     planClipboardPaste: async () => null,
     removeElements: (ids) => {
-      if (store.remove(ids) !== null) revision += 1;
+      if (store.remove(ids) !== null) {
+        revision += 1;
+      }
     },
     replaceElements: (elements) => {
-      if (store.replaceMany(elements) !== null) revision += 1;
+      if (store.replaceMany(elements) !== null) {
+        revision += 1;
+      }
     },
     prepareElementReplacement: (replacements, cancellation) =>
       store.prepareElementReplacement(replacements, {
@@ -73,7 +84,9 @@ function model(): EditableDocumentModel {
       }),
     commitPreparedElementReplacement: (token) => {
       const result = store.commitPreparedElementReplacement(token);
-      if (result.status === "committed") revision += 1;
+      if (result.status === "committed") {
+        revision += 1;
+      }
       return result.status;
     },
     setGestureActive: vi.fn(),
@@ -132,7 +145,6 @@ describe("active editor selection area composition", () => {
             workScheduler: workSchedulerFromFrames(new ManualFrameScheduler()),
             history: new ActiveEditorHistory(document),
             pageToScreen: (point) => point,
-            preparedHistory: {} as PreparedElementHistory,
             renderer: createSelectionPreviewRenderer(),
             sceneStore,
             selection: () => selection,
@@ -168,8 +180,9 @@ describe("active editor selection area composition", () => {
           shift: false,
           type: "pointer-down" as const,
         },
-        ...points.slice(1).map((point) => ({
-          ...point,
+        ...points.slice(1).map(({ x, y }) => ({
+          x,
+          y,
           pointerId: 9,
           pointerType,
           pressure: 0.5,
@@ -179,7 +192,7 @@ describe("active editor selection area composition", () => {
       ];
       for (const action of actions) {
         const reduction = reduceInput(state, action);
-        state = reduction.state;
+        ({ state } = reduction);
         controller.apply(reduction);
       }
 
@@ -234,7 +247,9 @@ describe("active editor eraser commit", () => {
           const handle = ++nextFrame;
           pendingFrames.add(handle);
           queueMicrotask(() => {
-            if (pendingFrames.delete(handle)) callback(performance.now());
+            if (pendingFrames.delete(handle)) {
+              callback(performance.now());
+            }
           });
           return handle;
         },

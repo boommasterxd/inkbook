@@ -1,12 +1,12 @@
-import { composeMatrices, matrixString, IDENTITY_MATRIX } from "./selection-run-residuals";
-import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
-import type { SvgPathPart } from "../../../domain/geometry/element-path";
-import { ProgressivePreviewPath } from "../content/progressive-preview-path";
-import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
-import type { SceneElementRecord } from "../types";
+import { IDENTITY_MATRIX, composeMatrices, matrixString } from "./selection-run-residuals";
 import type { InkElementV1 } from "../../../domain/schema/public";
 import type { MountedSceneElement } from "../content/mounted-element";
+import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
+import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import { ProgressivePreviewPath } from "../content/progressive-preview-path";
+import type { SceneElementRecord } from "../types";
 import type { SceneSelectionRuns } from "./selection-runs";
+import type { SvgPathPart } from "../../../domain/geometry/element-path";
 
 interface RetainedTransform {
   readonly base: string | null;
@@ -63,16 +63,18 @@ export class CommittedPreviewGeometry {
   ): void {
     const ids = new Set([...previews.keys(), ...elements.keys()]);
     for (const id of ids) {
-      if (!context.dirty.has(id) || (previews.get(id)?.transform == null && !elements.has(id)))
+      if (!context.dirty.has(id) || (previews.get(id)?.transform == null && !elements.has(id))) {
         continue;
+      }
       const entry = context.mounted.get(id);
-      if (entry !== undefined)
+      if (entry !== undefined) {
         this.retain(
           id,
           entry.appliedPreviewTransform,
           entry.previewStrokeWidthScale,
           entry.appliedPreviewMatrix,
         );
+      }
     }
   }
 
@@ -83,7 +85,9 @@ export class CommittedPreviewGeometry {
     matrix?: PreviewTransform["matrix"],
   ): void {
     matrix = knownMatrix(base, matrix);
-    if (base !== null && matrix !== undefined) base = matrixString(matrix);
+    if (base !== null && matrix !== undefined) {
+      base = matrixString(matrix);
+    }
     const bytes = 88 + 2 * (id.length + (base?.length ?? 0));
     this.#transformBytes += bytes - (this.#transforms.get(id)?.bytes ?? 0);
     this.#transforms.set(id, {
@@ -109,7 +113,9 @@ export class CommittedPreviewGeometry {
 
   public resolve(id: string, desired: PreviewTransform): PreviewTransform {
     const retained = this.#transforms.get(id);
-    if (retained === undefined) return desired;
+    if (retained === undefined) {
+      return desired;
+    }
     const bytes =
       136 + 2 * (id.length + (retained.base?.length ?? 0) + (desired.transform?.length ?? 0));
     this.#transformBytes += bytes - retained.bytes;
@@ -150,7 +156,9 @@ export class CommittedPreviewGeometry {
     let stepped = false;
     while (!stepped || now() < deadline) {
       stepped = true;
-      if (this.#job.path.step(deadline, now)) return this.#job.path.parts;
+      if (this.#job.path.step(deadline, now)) {
+        return this.#job.path.parts;
+      }
     }
     return undefined;
   }
@@ -183,6 +191,8 @@ function knownMatrix(
   transform: string | null,
   matrix: PreviewTransform["matrix"],
 ): PreviewTransform["matrix"] {
-  if (transform === null) return IDENTITY_MATRIX;
+  if (transform === null) {
+    return IDENTITY_MATRIX;
+  }
   return matrix?.every(Number.isFinite) ? matrix : undefined;
 }

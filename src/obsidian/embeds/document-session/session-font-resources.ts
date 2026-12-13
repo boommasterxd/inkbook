@@ -1,10 +1,10 @@
-import type { SessionImageResources } from "./session-image-resources";
 import type { FontResourceV2, InkSnapshotV1 } from "../../../domain/schema/public";
-import { assertFontResourcesSteps } from "../../../domain/schema/font-resource-validation";
-import type { EditableDocumentModel } from "./document-model-port";
-import { DocumentRevisionExhaustedError } from "./document-model-port";
 import type { AutosaveCoordinator } from "../../../persistence/saving/autosave/public";
+import { DocumentRevisionExhaustedError } from "./document-model-port";
+import type { EditableDocumentModel } from "./document-model-port";
+import type { SessionImageResources } from "./session-image-resources";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { assertFontResourcesSteps } from "../../../domain/schema/font-resource-validation";
 import { validateFontResource } from "../../../persistence/fonts/font-resources";
 
 /** Session-owned immutable resources; output pruning belongs to persistence. */
@@ -34,12 +34,18 @@ export class SessionFontResources {
       readonly commit: (resources: readonly FontResourceV2[]) => void;
     },
   ): Promise<void> {
-    if (resources.length > 64) return Promise.reject(new RangeError("Too many font resources."));
+    if (resources.length > 64) {
+      return Promise.reject(new RangeError("Too many font resources."));
+    }
     const captured = resources.map(captureResource);
     const operation = this.#pending.then(async () => {
-      if (!context.active()) throw new Error("The document session is unavailable.");
+      if (!context.active()) {
+        throw new Error("The document session is unavailable.");
+      }
       const merged = mergeResources(this.#resources, captured);
-      if (merged.length === this.#resources.length) return;
+      if (merged.length === this.#resources.length) {
+        return;
+      }
       if (
         merged.length > 64 ||
         merged.reduce((bytes, font) => bytes + font.data.length, 0) > 32 * 1024 * 1024
@@ -47,15 +53,25 @@ export class SessionFontResources {
         throw new RangeError("Document font resources exceed limits.");
       }
       const additions = merged.slice(this.#resources.length);
-      for (const _step of assertFontResourcesSteps(additions, "$.fontResources")) {
-        void _step;
-        const pending = context.scheduler.checkpoint(undefined, "background");
-        if (pending !== undefined) await pending;
+      const validation = assertFontResourcesSteps(additions, "$.fontResources");
+      try {
+        while (!validation.next().done) {
+          const pending = context.scheduler.checkpoint(undefined, "background");
+          if (pending !== undefined) {
+            // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing font metadata validation.
+            await pending;
+          }
+        }
+      } finally {
+        validation.return(additions);
       }
       for (const resource of additions) {
+        // oxlint-disable-next-line no-await-in-loop -- Validate one font at a time to bound in-flight decoding.
         await validateFontResource(resource, context.scheduler);
       }
-      if (!context.active()) throw new Error("The document session is unavailable.");
+      if (!context.active()) {
+        throw new Error("The document session is unavailable.");
+      }
       const previous = this.#resources;
       const previousVersion = this.#version;
       this.#resources = Object.freeze(merged);
@@ -78,7 +94,7 @@ function captureResource(resource: FontResourceV2): FontResourceV2 {
     ...resource,
     ...(resource.weightRange === undefined
       ? {}
-      : { weightRange: Object.freeze([...resource.weightRange]) as unknown as [number, number] }),
+      : { weightRange: Object.freeze<[number, number]>([...resource.weightRange]) }),
   });
 }
 
@@ -90,7 +106,9 @@ function mergeResources(
   for (const resource of incoming) {
     const existing = result.find((candidate) => candidate.id === resource.id);
     if (existing !== undefined) {
-      if (!sameResource(existing, resource)) throw new RangeError("Conflicting font identity.");
+      if (!sameResource(existing, resource)) {
+        throw new RangeError("Conflicting font identity.");
+      }
       continue;
     }
     if (result.some((candidate) => sameFace(candidate, resource))) {
@@ -137,9 +155,13 @@ export function ensureSessionFontResources(options: {
     scheduler: options.scheduler,
     commit: (fontResources) => {
       const revision = options.revision();
-      if (revision >= Number.MAX_SAFE_INTEGER) throw new DocumentRevisionExhaustedError();
+      if (revision >= Number.MAX_SAFE_INTEGER) {
+        throw new DocumentRevisionExhaustedError();
+      }
       const autosave = options.autosave();
-      if (autosave === undefined) throw new Error("The document session is unavailable.");
+      if (autosave === undefined) {
+        throw new Error("The document session is unavailable.");
+      }
       options.setRevision(revision + 1);
       autosave.recordCommit({ modelRevision: revision + 1, fontResources });
     },

@@ -1,4 +1,4 @@
-import type { TextInlineToken, TextMarkdownMark, TextMarkSpan } from "./text-types";
+import type { TextInlineToken, TextMarkSpan, TextMarkdownMark } from "./text-types";
 
 interface Token {
   readonly start: number;
@@ -65,10 +65,15 @@ function applyMarkTransition(
   active: Map<TextMarkdownMark, number>,
   transition: { mark?: TextMarkdownMark; open: boolean },
 ): void {
-  if (!transition.mark) return;
+  if (!transition.mark) {
+    return;
+  }
   const count = (active.get(transition.mark) ?? 0) + (transition.open ? 1 : -1);
-  if (count > 0) active.set(transition.mark, count);
-  else active.delete(transition.mark);
+  if (count > 0) {
+    active.set(transition.mark, count);
+  } else {
+    active.delete(transition.mark);
+  }
 }
 
 function* tokenize(source: string, start: number, end: number): Generator<void, Token[]> {
@@ -86,14 +91,18 @@ function* tokenize(source: string, start: number, end: number): Generator<void, 
     } else if (SYNTAX.has(character)) {
       while (position < end && source[position] === character) {
         position += 1;
-        if (position % 256 === 0) yield;
+        if (position % 256 === 0) {
+          yield;
+        }
       }
       const delimiter = source.slice(from, position);
       tokens.push({ start: from, end: position, text: delimiter, delimiter });
     } else {
       do {
         position += 1;
-        if (position % 256 === 0) yield;
+        if (position % 256 === 0) {
+          yield;
+        }
       } while (position < end && !SYNTAX.has(source[position]!) && source[position] !== "\\");
       tokens.push({ start: from, end: position, text: source.slice(from, position) });
     }
@@ -107,10 +116,14 @@ function* opaqueTokens(source: string, raw: readonly Token[]) {
   const previous = new Map<string, number>();
   for (let index = raw.length - 1; index >= 0; index -= 1) {
     yield;
-    const delimiter = raw[index]!.delimiter;
-    if (!delimiter || (delimiter[0] !== "`" && delimiter !== "$" && delimiter !== "$$")) continue;
+    const { delimiter } = raw[index]!;
+    if (!delimiter || (delimiter[0] !== "`" && delimiter !== "$" && delimiter !== "$$")) {
+      continue;
+    }
     const match = previous.get(delimiter);
-    if (match !== undefined) next.set(index, match);
+    if (match !== undefined) {
+      next.set(index, match);
+    }
     previous.set(delimiter, index);
   }
   const tokens: Token[] = [];
@@ -134,7 +147,7 @@ function* opaqueTokens(source: string, raw: readonly Token[]) {
       contentEnd: closing.start,
       ...(kind === "math" ? { display: opening.delimiter === "$$" } : {}),
     });
-    if (kind === "code")
+    if (kind === "code") {
       spans.push({
         start: opening.start,
         end: closing.end,
@@ -142,6 +155,7 @@ function* opaqueTokens(source: string, raw: readonly Token[]) {
         contentEnd: closing.start,
         mark: "code",
       });
+    }
     index = closingIndex;
   }
   return { tokens, spans };
@@ -185,7 +199,9 @@ function* pairToken(context: PairTokenContext): Generator<void> {
     const top = stack[stack.length - 1];
     const remaining = token.end - offset;
     const closes = flanking.close && top?.character === character;
-    if (!closes || (character === "~" && (remaining < 2 || top.end - top.start < 2))) break;
+    if (!closes || (character === "~" && (remaining < 2 || top.end - top.start < 2))) {
+      break;
+    }
     const length = remaining >= 2 && top.end - top.start >= 2 ? 2 : 1;
     const mark = delimiterMark(character, length);
     const opening = top.end - length;
@@ -201,15 +217,21 @@ function* pairToken(context: PairTokenContext): Generator<void> {
       mark,
     });
     top.end = opening;
-    if (top.start === top.end) stack.pop();
+    if (top.start === top.end) {
+      stack.pop();
+    }
     offset += length;
     yield;
   }
-  if (offset < token.end && flanking.open) stack.push({ start: offset, end: token.end, character });
+  if (offset < token.end && flanking.open) {
+    stack.push({ start: offset, end: token.end, character });
+  }
 }
 
 function delimiterMark(character: string, length: number): TextMarkdownMark {
-  if (character === "~") return "strikethrough";
+  if (character === "~") {
+    return "strikethrough";
+  }
   return length === 2 ? "bold" : "italic";
 }
 

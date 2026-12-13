@@ -1,25 +1,25 @@
 import type { GestureController, GestureControllerPorts } from "../../../../editor/gestures/public";
 import type { InputAction, PointerSample } from "../../../../editor/input/index";
-import type { LongPressAction } from "../../../../editor/input/input-types";
-import { selectElement, type SelectionFrameSession } from "../../../../editor/selection/public";
-import type { ActiveEditorControllerOptions } from "../controller-types";
-import type { ActiveEditorHandleInteraction } from "../previews/handle-interaction";
-import type { PreparedElementHistory } from "../prepared-element-history";
-import { CanvasKeyboardSelection } from "./canvas-keyboard-selection";
-import { KeyboardHandleInteraction } from "../previews/keyboard-handle-interaction";
-
+import { type SelectionFrameSession, selectElement } from "../../../../editor/selection/public";
 import type { ActiveEditorActions } from "../controller-actions";
 import type { ActiveEditorAvailability } from "../controller-availability";
 import type { ActiveEditorChromeState } from "../controller-chrome-state";
-import { createActiveEditorGestureController } from "./controller-gesture-factory";
+import type { ActiveEditorControllerOptions } from "../controller-types";
+import type { ActiveEditorHandleInteraction } from "../previews/handle-interaction";
 import type { ActiveEditorHistory } from "../history";
-import { createActiveEditorKeyboardController } from "./controller-keyboard-factory";
+
 import type { ActiveEditorKeyboardController } from "./controller-keyboard";
 import type { ActiveEditorLongPressScheduler } from "./long-press";
 import type { ActiveEditorMenuController } from "../controller-menu";
 import type { ActiveEditorNavigation } from "../navigation/navigation";
 import type { ActivePointerCaptureOwner } from "./pointer-capture";
+import { CanvasKeyboardSelection } from "./canvas-keyboard-selection";
 import type { EditableDocumentModel } from "../../document-session/vault-document-session";
+import { KeyboardHandleInteraction } from "../previews/keyboard-handle-interaction";
+import type { LongPressAction } from "../../../../editor/input/input-types";
+import type { PreparedElementHistory } from "../prepared-element-history";
+import { RENDER_BANDS } from "../../../../domain/commands/render-bands";
+import { createActiveEditorGestureController } from "./controller-gesture-factory";
 
 interface ActiveEditorInputFactoryOptions {
   readonly controller: ActiveEditorControllerOptions;
@@ -56,14 +56,16 @@ export function createActiveEditorInputControllers(
   const clearSelection = () => options.setSelection(new Set());
   const closeFlyout = () => {
     const closed = options.chromeState.closeFlyout();
-    if (closed) options.menus.closeToolbar();
+    if (closed) {
+      options.menus.closeToolbar();
+    }
     return closed;
   };
   const selectAll = () =>
     options.setSelection(
       new Set(RENDER_BANDS.flatMap((band) => options.model.store.materializeBandOrder(band))),
     );
-  const ownerDocument = options.controller.renderer.inputSurface.ownerDocument;
+  const { ownerDocument } = options.controller.renderer.inputSurface;
   const canvasSelection = createCanvasSelection(options);
   const keyboard = createActiveEditorKeyboardController(
     [
@@ -98,8 +100,12 @@ export function createActiveEditorInputControllers(
       (anchor) => options.navigation.beginPinchScreen(anchor),
       () => options.navigation.finish(),
       (deltaX, deltaY) => {
-        if (deltaX !== 0) options.navigation.pan(deltaX);
-        if (deltaY !== undefined && deltaY !== 0) options.navigation.scroll(deltaY);
+        if (deltaX !== 0) {
+          options.navigation.pan(deltaX);
+        }
+        if (deltaY !== undefined && deltaY !== 0) {
+          options.navigation.scroll(deltaY);
+        }
       },
       (kind) => (kind === "page-pan" ? options.navigation.revert() : options.navigation.finish()),
       () => options.navigation.revert(),
@@ -147,4 +153,4 @@ function createCanvasSelection(options: ActiveEditorInputFactoryOptions): Canvas
     geometryInteraction: geometry,
   });
 }
-import { RENDER_BANDS } from "../../../../domain/commands/render-bands";
+import { createActiveEditorKeyboardController } from "./controller-keyboard-factory";

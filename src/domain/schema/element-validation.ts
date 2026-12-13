@@ -1,11 +1,8 @@
-import { canonicalizeGeometryNumber } from "./canonical";
-import { assertTextElementSteps } from "./text-validation";
-import { assertImageElement } from "./image-validation";
-import { assertStrokeSamplesSteps } from "./stroke-sample-validation";
 import { FILE_SCHEMA_LIMITS, type SchemaLimits } from "./constants";
-import { assertOutlineStyle, assertShapeStyle, assertStrokeStyle } from "./style-validation";
-import type { EndpointConnectionV1, InkElementV1, PointV1, ShapeAnchorV1 } from "./types";
+import type { InkElementV1, PointV1 } from "./types";
 import {
+  type UnknownRecord,
+  type ValidationContext,
   assertExactKeys,
   assertGeometryNumber,
   assertIntegerRange,
@@ -21,21 +18,15 @@ import {
   jsonContainerBudget,
   jsonNodeBudget,
   toValidationError,
-  type UnknownRecord,
-  type ValidationContext,
 } from "./validation-internals";
+import { assertOutlineStyle, assertShapeStyle, assertStrokeStyle } from "./style-validation";
 import type { ValidationResult } from "./validation-types";
+import { assertConnection } from "./connection-validation";
+import { assertImageElement } from "./image-validation";
+import { assertStrokeSamplesSteps } from "./stroke-sample-validation";
+import { assertTextElementSteps } from "./text-validation";
+import { canonicalizeGeometryNumber } from "./canonical";
 
-const BOX_ANCHORS = [
-  "top-left",
-  "top-center",
-  "top-right",
-  "middle-right",
-  "bottom-right",
-  "bottom-center",
-  "bottom-left",
-  "middle-left",
-] as const;
 const ARROW_NODES = ["none", "arrow", "triangle", "diamond", "circle"] as const;
 const SHAPE_KINDS = [
   "rectangle",
@@ -59,7 +50,9 @@ export function validateInkElementV1(
 ): ValidationResult<InkElementV1> {
   const steps = validateInkElementV1Steps(value, options, 2048, 256);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -69,7 +62,9 @@ export function validateRuntimeInkElementV1(
 ): ValidationResult<InkElementV1> {
   const steps = validateRuntimeInkElementV1Steps(value, options, 2048, 256);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -123,18 +118,24 @@ function* validateElementSteps(
       yield true;
       elementStep = element.next();
     }
-    return { ok: true, value: value as InkElementV1, statistics };
+    return { ok: true, value: elementStep.value, statistics };
   } catch (error: unknown) {
     return { ok: false, error: toValidationError(error) };
   }
 }
 
+export function assertInkElementSteps(
+  value: unknown,
+  path: string,
+  context: ValidationContext,
+  samplesPerStep?: number,
+): Generator<void, InkElementV1>;
 export function* assertInkElementSteps(
   value: unknown,
   path: string,
   context: ValidationContext,
   samplesPerStep = 256,
-): Generator<void, void> {
+): Generator<void, object> {
   assertRecord(value, path);
   context.statistics.elements += 1;
   if (context.statistics.elements > context.limits.elements) {
@@ -144,18 +145,20 @@ export function* assertInkElementSteps(
     case "stroke":
       {
         const steps = assertStrokeSteps(value, path, context, samplesPerStep);
-        while (!steps.next().done) yield;
+        while (!steps.next().done) {
+          yield;
+        }
       }
-      return;
+      return value;
     case "line":
       assertLine(value, path, context);
-      return;
+      return value;
     case "arrow":
       assertArrow(value, path, context);
-      return;
+      return value;
     case "straight-highlighter":
       assertStraightHighlighter(value, path, context);
-      return;
+      return value;
     case "rectangle":
     case "ellipse":
     case "triangle":
@@ -164,33 +167,38 @@ export function* assertInkElementSteps(
     case "parallelogram":
     case "diamond":
       assertBoxShape(value, path, context);
-      return;
+      return value;
     case "coordinate-system":
       assertCoordinateSystem(value, path, context);
-      return;
+      return value;
     case "table":
       assertTable(value, path, context);
-      return;
+      return value;
     case "text":
       assertBase(value, path, context);
       yield* assertTextElementSteps(value, path, context);
-      return;
+      return value;
     case "image":
       assertBase(value, path, context);
       assertImageElement(value, path, context);
-      return;
+      return value;
     default:
-      fail("invalid-literal", `${path}.kind`, "Unsupported element kind.");
+      return fail("invalid-literal", `${path}.kind`, "Unsupported element kind.");
   }
 }
 
-function assertBase(value: UnknownRecord, path: string, context: ValidationContext): void {
+function assertBase(
+  value: UnknownRecord,
+  path: string,
+  context: ValidationContext,
+): asserts value is UnknownRecord & { pivot: PointV1; id: string } {
   assertUuid(value.id, `${path}.id`);
   assertSafeInteger(value.createdAt, 0, `${path}.createdAt`);
   assertRotation(value.rotation, `${path}.rotation`);
   assertPoint(value.pivot, `${path}.pivot`, context);
-  if (value.locked !== undefined && typeof value.locked !== "boolean")
+  if (value.locked !== undefined && typeof value.locked !== "boolean") {
     fail("invalid-type", `${path}.locked`, "Element lock state must be boolean.");
+  }
 }
 
 function baseKeys(value: UnknownRecord): readonly string[] {
@@ -225,7 +233,9 @@ function* assertStrokeSteps(
     ],
     path,
   );
-  if (value.offset !== undefined) assertPoint(value.offset, `${path}.offset`, context);
+  if (value.offset !== undefined) {
+    assertPoint(value.offset, `${path}.offset`, context);
+  }
   assertLiteral(value.kind, "stroke", `${path}.kind`);
   assertBase(value, path, context);
   assertOneOf(value.tool, ["pen", "highlighter"] as const, `${path}.tool`);
@@ -310,51 +320,8 @@ function assertLinearGeometry(
 ): void {
   assertPoint(value.start, `${path}.start`, context);
   assertPoint(value.end, `${path}.end`, context);
-  if (value.bend !== null) assertPoint(value.bend, `${path}.bend`, context);
-}
-
-function assertConnection(
-  value: unknown,
-  path: string,
-  context: ValidationContext,
-): asserts value is EndpointConnectionV1 | null {
-  if (value === null) return;
-  assertRecord(value, path);
-  assertExactKeys(value, ["targetId", "anchor"], path);
-  assertUuid(value.targetId, `${path}.targetId`);
-  assertShapeAnchor(value.anchor, `${path}.anchor`);
-  context.statistics.connectedEndpoints += 1;
-  if (context.statistics.connectedEndpoints > context.limits.connectedEndpoints) {
-    fail("connection-limit-exceeded", path, "Connected endpoint count exceeds the limit.");
-  }
-}
-
-function assertShapeAnchor(value: unknown, path: string): asserts value is ShapeAnchorV1 {
-  assertRecord(value, path);
-  switch (value.kind) {
-    case "box":
-      assertExactKeys(value, ["kind", "position"], path);
-      assertOneOf(value.position, BOX_ANCHORS, `${path}.position`);
-      return;
-    case "ellipse-cardinal":
-      assertExactKeys(value, ["kind", "angle"], path);
-      assertOneOf(value.angle, [0, 90, 180, 270] as const, `${path}.angle`);
-      return;
-    case "polygon-vertex":
-    case "polygon-edge-midpoint":
-    case "coordinate-axis-end":
-      assertExactKeys(value, ["kind", "index"], path);
-      assertIntegerRange(value.index, 0, Number.MAX_SAFE_INTEGER, `${path}.index`);
-      return;
-    case "coordinate-origin":
-      assertExactKeys(value, ["kind"], path);
-      return;
-    case "linear-endpoint":
-      assertExactKeys(value, ["kind", "endpoint"], path);
-      assertOneOf(value.endpoint, ["start", "end"] as const, `${path}.endpoint`);
-      return;
-    default:
-      fail("invalid-anchor", `${path}.kind`, "Unsupported semantic anchor.");
+  if (value.bend !== null) {
+    assertPoint(value.bend, `${path}.bend`, context);
   }
 }
 
@@ -370,7 +337,11 @@ function assertBoxShape(value: UnknownRecord, path: string, context: ValidationC
     fail("invalid-range", path, "Closed shape width and height must be nonnegative.");
   }
   assertShapeStyle(value.style, `${path}.style`);
-  assertCenteredPivot(value, value.width, `${path}.pivot`);
+  assertCenteredPivot(
+    { x: value.x, y: value.y, height: value.height, pivot: value.pivot },
+    value.width,
+    `${path}.pivot`,
+  );
 }
 
 function assertCoordinateSystem(
@@ -391,7 +362,7 @@ function assertCoordinateSystem(
     assertPoint(value.axes[index], `${path}.axes[${index}]`, context);
   }
   assertOutlineStyle(value.style, `${path}.style`);
-  const pivot = value.pivot as PointV1;
+  const { pivot } = value;
   if (pivot.x !== value.origin.x || pivot.y !== value.origin.y) {
     fail("invalid-range", `${path}.pivot`, "Coordinate-system pivot must equal its origin.");
   }
@@ -440,7 +411,11 @@ function assertTable(value: UnknownRecord, path: string, context: ValidationCont
   }
   assertTableColumnOffsets(value, path, context);
   assertOutlineStyle(value.style, `${path}.style`);
-  assertCenteredPivot(value, value.columns * value.columnWidth, `${path}.pivot`);
+  assertCenteredPivot(
+    { x: value.x, y: value.y, height: value.height, pivot: value.pivot },
+    value.columns * value.columnWidth,
+    `${path}.pivot`,
+  );
 }
 
 function assertTableColumnOffsets(
@@ -448,12 +423,14 @@ function assertTableColumnOffsets(
   path: string,
   context: ValidationContext,
 ): void {
-  const columns = value.columns;
-  const columnWidth = value.columnWidth;
+  const { columns } = value;
+  const { columnWidth } = value;
   assertIntegerRange(columns, 1, 12, `${path}.columns`);
   assertGeometryNumber(columnWidth, `${path}.columnWidth`, context.limits.absoluteCoordinate);
   const offsets = value.columnOffsets;
-  if (offsets === undefined) return;
+  if (offsets === undefined) {
+    return;
+  }
   if (!isUnknownArray(offsets) || offsets.length !== columns - 1) {
     fail(
       "invalid-range",
@@ -485,10 +462,14 @@ function isUnknownArray(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
-function assertCenteredPivot(value: UnknownRecord, width: number, path: string): void {
-  const pivot = value.pivot as PointV1;
-  const x = canonicalizeGeometryNumber((value.x as number) + width / 2);
-  const y = canonicalizeGeometryNumber((value.y as number) + (value.height as number) / 2);
+function assertCenteredPivot(
+  value: { x: number; y: number; height: number; pivot: PointV1 },
+  width: number,
+  path: string,
+): void {
+  const { pivot } = value;
+  const x = canonicalizeGeometryNumber(value.x + width / 2);
+  const y = canonicalizeGeometryNumber(value.y + value.height / 2);
   if (pivot.x !== x || pivot.y !== y) {
     fail("invalid-range", path, "Pivot must equal the canonical unrotated bounds center.");
   }

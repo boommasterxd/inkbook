@@ -1,5 +1,5 @@
-import { SchedulerDisposedError } from "./work-scheduler";
 import type { FrameCancellation, WorkPriority, WorkScheduler } from "./work-scheduler";
+import { SchedulerDisposedError } from "./work-scheduler";
 
 /** Host timing is injected so the same admission policy runs in a window or worker. */
 export interface FrameSchedulerHost {
@@ -82,10 +82,14 @@ export class SharedFrameScheduler implements WorkScheduler {
   }
 
   public shouldYield(): boolean {
-    if (this.#disposed) return true;
+    if (this.#disposed) {
+      return true;
+    }
     const now = this.now();
     const expired = now >= this.#ensureEpoch(now) + this.budgetMs();
-    if (expired && !this.#processing) this.#admittedThisEpoch = true;
+    if (expired && !this.#processing) {
+      this.#admittedThisEpoch = true;
+    }
     return expired;
   }
 
@@ -99,7 +103,9 @@ export class SharedFrameScheduler implements WorkScheduler {
 
   public cancelFrame(handle: number): void {
     const job = this.#jobs.get(handle);
-    if (job !== undefined) this.#cancelJob(job, new Error("Frame work cancelled."));
+    if (job !== undefined) {
+      this.#cancelJob(job, new Error("Frame work cancelled."));
+    }
   }
 
   /** No promise is created while the current shared epoch still has budget. */
@@ -107,8 +113,12 @@ export class SharedFrameScheduler implements WorkScheduler {
     signal?: FrameCancellation,
     priority: WorkPriority = "background",
   ): Promise<void> | undefined {
-    if (signal?.aborted) return Promise.reject(cancelReason(signal));
-    if (this.#disposed) return Promise.reject(disposedError());
+    if (signal?.aborted) {
+      return Promise.reject(cancelReason(signal));
+    }
+    if (this.#disposed) {
+      return Promise.reject(disposedError());
+    }
     return this.shouldYield() ? this.#waitForFrame(signal, priority) : undefined;
   }
 
@@ -121,11 +131,17 @@ export class SharedFrameScheduler implements WorkScheduler {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#cancelPending();
-    if (this.#taskBoundaryHandle !== undefined) this.#host.clearTimer(this.#taskBoundaryHandle);
-    for (const job of this.#jobs.values()) this.#cancelJob(job, disposedError());
+    if (this.#taskBoundaryHandle !== undefined) {
+      this.#host.clearTimer(this.#taskBoundaryHandle);
+    }
+    for (const job of this.#jobs.values()) {
+      this.#cancelJob(job, disposedError());
+    }
     this.#epochStart = undefined;
     this.#host.dispose?.();
   }
@@ -161,23 +177,36 @@ export class SharedFrameScheduler implements WorkScheduler {
     this.#jobs.set(handle, job);
     this.#queues[priority].set(handle, job);
     signal?.addEventListener("abort", job.onAbort, { once: true });
-    if (signal?.aborted) this.#cancelJob(job, cancelReason(signal));
-    else this.#arm();
+    if (signal?.aborted) {
+      this.#cancelJob(job, cancelReason(signal));
+    } else {
+      this.#arm();
+    }
     return handle;
   }
 
   #cancelJob(job: FrameJob, reason: Error): void {
-    if (!this.#jobs.delete(job.handle)) return;
+    if (!this.#jobs.delete(job.handle)) {
+      return;
+    }
     this.#queues[job.priority].delete(job.handle);
     job.signal?.removeEventListener("abort", job.onAbort);
     job.onCancel?.(reason);
-    if (this.#jobs.size === 0) this.#cancelPending();
+    if (this.#jobs.size === 0) {
+      this.#cancelPending();
+    }
   }
 
   #arm(): void {
-    if (this.#disposed || this.#jobs.size === 0 || this.#processing) return;
-    if (this.#resumeHandle !== undefined) return;
-    if (this.#frameHandle !== undefined || this.#timerHandle !== undefined) return;
+    if (this.#disposed || this.#jobs.size === 0 || this.#processing) {
+      return;
+    }
+    if (this.#resumeHandle !== undefined) {
+      return;
+    }
+    if (this.#frameHandle !== undefined || this.#timerHandle !== undefined) {
+      return;
+    }
     const generation = ++this.#generation;
     if (this.#host.continuationMode === "task") {
       this.#timerHandle = this.#host.setTimer(
@@ -198,7 +227,9 @@ export class SharedFrameScheduler implements WorkScheduler {
   }
 
   #beginFrame(generation: number, timestamp: number, nativeFrame: boolean): void {
-    if (this.#disposed || generation !== this.#generation) return;
+    if (this.#disposed || generation !== this.#generation) {
+      return;
+    }
     const entryTime = nativeFrame ? this.now() : timestamp;
     this.#cancelPending();
     this.#epoch += 1;
@@ -223,26 +254,36 @@ export class SharedFrameScheduler implements WorkScheduler {
       // A synchronous caller may have spent the epoch without a final checkpoint.
       this.#admittedThisEpoch = true;
     }
-    if (nativeFrame) this.#lastNativeFrameTimestamp = timestamp;
+    if (nativeFrame) {
+      this.#lastNativeFrameTimestamp = timestamp;
+    }
     this.#markTaskOpen();
     this.#processReady(timestamp);
   }
 
   #processReady(timestamp: number): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#processing = true;
     try {
       while (this.#jobs.size > 0) {
         const job = this.#nextReadyJob();
-        if (job === undefined) break;
-        if (this.#admittedThisEpoch && this.shouldYield()) break;
+        if (job === undefined) {
+          break;
+        }
+        if (this.#admittedThisEpoch && this.shouldYield()) {
+          break;
+        }
         this.#jobs.delete(job.handle);
         this.#queues[job.priority].delete(job.handle);
         job.signal?.removeEventListener("abort", job.onAbort);
         this.#admittedThisEpoch = true;
         job.run(timestamp);
         if (job.resumesWork) {
-          if (this.#jobs.size > 0) this.#queueResume(timestamp);
+          if (this.#jobs.size > 0) {
+            this.#queueResume(timestamp);
+          }
           break;
         }
       }
@@ -262,16 +303,24 @@ export class SharedFrameScheduler implements WorkScheduler {
   #nextReadyJob(): FrameJob | undefined {
     for (const priority of ["input", "frame", "background"] as const) {
       const job = this.#queues[priority].values().next().value;
-      if (job !== undefined && job.earliestEpoch <= this.#epoch) return job;
+      if (job !== undefined && job.earliestEpoch <= this.#epoch) {
+        return job;
+      }
     }
     return undefined;
   }
 
   #cancelPending(): void {
     this.#generation += 1;
-    if (this.#frameHandle !== undefined) this.#host.cancelFrame(this.#frameHandle);
-    if (this.#timerHandle !== undefined) this.#host.clearTimer(this.#timerHandle);
-    if (this.#resumeHandle !== undefined) this.#host.clearTimer(this.#resumeHandle);
+    if (this.#frameHandle !== undefined) {
+      this.#host.cancelFrame(this.#frameHandle);
+    }
+    if (this.#timerHandle !== undefined) {
+      this.#host.clearTimer(this.#timerHandle);
+    }
+    if (this.#resumeHandle !== undefined) {
+      this.#host.clearTimer(this.#resumeHandle);
+    }
     this.#frameHandle = undefined;
     this.#timerHandle = undefined;
     this.#resumeHandle = undefined;
@@ -299,7 +348,9 @@ export class SharedFrameScheduler implements WorkScheduler {
   }
 
   #markTaskOpen(): void {
-    if (this.#taskOpen) return;
+    if (this.#taskOpen) {
+      return;
+    }
     this.#taskOpen = true;
     this.#taskBoundaryHandle = this.#host.setTimer(() => {
       this.#taskBoundaryHandle = undefined;

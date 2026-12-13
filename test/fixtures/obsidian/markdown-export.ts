@@ -1,11 +1,11 @@
-import { vi } from "vitest";
 import type { MarkdownPostProcessorContext, MarkdownRenderChild } from "obsidian";
-import type { EmbedIntegrationPorts } from "../../../src/obsidian/embeds/presentation/presentation-port";
-import { PresentationLifecycleRegistry } from "../../../src/obsidian/embeds/presentation/presentation-lifecycle-registry";
-import { type LoadedPreviewSvg } from "../../../src/obsidian/embeds/preview/safe-preview-svg";
 import { ColorSchemeBroadcaster } from "../../../src/obsidian/theme/color-scheme";
-import { immediateWorkScheduler } from "./immediate-work-scheduler";
+import type { EmbedIntegrationPorts } from "../../../src/obsidian/embeds/presentation/presentation-port";
+import { type LoadedPreviewSvg } from "../../../src/obsidian/embeds/preview/safe-preview-svg";
+import { PresentationLifecycleRegistry } from "../../../src/obsidian/embeds/presentation/presentation-lifecycle-registry";
 import { createReadingViewPostProcessor } from "../../../src/obsidian/embeds/reading-view";
+import { immediateWorkScheduler } from "./immediate-work-scheduler";
+import { vi } from "vitest";
 
 /** A recognized document boundary fixture, including ink below the initial viewport. */
 export function exportDescriptor(
@@ -26,8 +26,10 @@ export function createMarkdownExportFixture(
 ) {
   const rendered = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
   const container = rendered.body.firstElementChild;
-  if (container === null) throw new Error("Missing Markdown renderer fixture.");
-  const root = document.importNode(container, true) as HTMLElement;
+  if (!(container instanceof HTMLElement)) {
+    throw new Error("Missing Markdown renderer fixture.");
+  }
+  const root = document.importNode(container, true);
   const children: MarkdownRenderChild[] = [];
   const recognize = vi.fn<EmbedIntegrationPorts["documents"]["recognize"]>(async () => descriptor);
   const readMarkdownSource = vi.fn(async () => source as string | undefined);
@@ -38,12 +40,19 @@ export function createMarkdownExportFixture(
   const cached = vi.fn(() => false as const);
   const subscribe = vi.fn(() => () => undefined);
   const resolveDocument = vi.fn((linkpath: string, sourcePath: string) => {
-    if (!linkpath.endsWith(".svg")) return undefined;
-    const documentId = linkpath.startsWith("../")
-      ? linkpath.slice(3)
-      : linkpath.startsWith("./")
-        ? `${sourcePath.slice(0, sourcePath.lastIndexOf("/"))}/${linkpath.slice(2)}`
-        : linkpath;
+    if (!linkpath.endsWith(".svg")) {
+      return undefined;
+    }
+    let documentId;
+    if (linkpath.startsWith("../")) {
+      documentId = linkpath.slice(3);
+    } else {
+      if (linkpath.startsWith("./")) {
+        documentId = `${sourcePath.slice(0, sourcePath.lastIndexOf("/"))}/${linkpath.slice(2)}`;
+      } else {
+        documentId = linkpath;
+      }
+    }
     return { documentId, resourceUrl: `app://vault/${documentId}` };
   });
   const ports: EmbedIntegrationPorts = {
@@ -83,7 +92,9 @@ export function createMarkdownExportFixture(
     resolveDocument,
     sessions,
     unload: () => {
-      for (const child of children) child.unload();
+      for (const child of children) {
+        child.unload();
+      }
     },
   };
 }

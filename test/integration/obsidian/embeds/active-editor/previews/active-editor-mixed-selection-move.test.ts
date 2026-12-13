@@ -1,15 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { calculateElementBounds } from "../../../../../../src/domain/geometry/public";
-import type { InkElementV1 } from "../../../../../../src/domain/schema/public";
+import { ElementSceneStore } from "../../../../../../src/obsidian/embeds/active-editor/scene-store";
 import { ElementStore } from "../../../../../../src/domain/store/public";
-import { SelectionFrameSession } from "../../../../../../src/editor/selection/public";
-import { transformSelectionFrame } from "../../../../../../src/editor/selection/selection-frame";
-import type { PreparedElementHistory } from "../../../../../../src/obsidian/embeds/active-editor/prepared-element-history";
-import type { ElementSceneStore } from "../../../../../../src/obsidian/embeds/active-editor/scene-store";
+import type { InkElementV1 } from "../../../../../../src/domain/schema/public";
 import { MovePreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/selection-preview";
-import { reportedRotatedTable } from "../../../../../fixtures/editor/reported-rotated-table";
+import { SelectionFrameSession } from "../../../../../../src/editor/selection/public";
+import { calculateElementBounds } from "../../../../../../src/domain/geometry/public";
 import { createSynchronousActiveEditorHistory } from "../../../../../fixtures/obsidian/synchronous-active-editor-history";
+import { reportedRotatedTable } from "../../../../../fixtures/editor/reported-rotated-table";
+import { transformSelectionFrame } from "../../../../../../src/editor/selection/selection-frame";
 
 describe("active editor oriented multi-selection move", () => {
   it("moves the retained frame with the elements and restores it through undo", () => {
@@ -130,11 +129,13 @@ function mixedMovePreview(
     clearPreviewTransforms: vi.fn(),
     setOverlayPath: vi.fn(),
   };
+  const sceneStore = new ElementSceneStore(fixture.store);
+  onTestFinished(() => sceneStore.release());
   return new MovePreview({
     history: fixture.history,
-    preparedHistory: { commitMove: vi.fn(() => false) } as unknown as PreparedElementHistory,
+    preparedHistory: { commitMove: vi.fn(() => false) },
     renderer,
-    sceneStore: {} as ElementSceneStore,
+    sceneStore,
     selection: () => fixture.selection,
     ...(selectionFrames === undefined ? {} : { selectionFrames }),
     setSelection: vi.fn(),
@@ -158,9 +159,11 @@ function tableMovePreview(
   const setPreviewTransform = vi.fn();
   const setSelectionOverlayPath = vi.fn();
   const updatePreviewBottom = vi.fn();
+  const sceneStore = new ElementSceneStore(store);
+  onTestFinished(() => sceneStore.release());
   const preview = new MovePreview({
     history,
-    preparedHistory: { commitMove: vi.fn(() => false) } as unknown as PreparedElementHistory,
+    preparedHistory: { commitMove: vi.fn(() => false) },
     renderer: {
       clearPreviewTransforms: vi.fn(),
       setOverlayPath: vi.fn(),
@@ -168,7 +171,7 @@ function tableMovePreview(
       setSelectionOverlayPath,
       suppressMotionForNextDelta: vi.fn(),
     },
-    sceneStore: {} as ElementSceneStore,
+    sceneStore,
     selectionEdgeDrag: {
       begin: vi.fn(),
       finish,

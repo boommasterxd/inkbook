@@ -1,10 +1,9 @@
-import { selectionCenterlineBounds } from "../centerline-bounds";
 import {
-  canonicalPoint,
+  type Bounds,
   boundsFromPoints,
+  canonicalPoint,
   rotatePointClockwise,
   unionBounds,
-  type Bounds,
 } from "../../../domain/geometry/public";
 import type {
   BoxAnchorV1,
@@ -12,16 +11,17 @@ import type {
   PointV1,
   StrokeElementV1,
 } from "../../../domain/schema/public";
-
-import { oppositeBoxAnchor } from "../handles";
 import {
+  type OrientedSelectionFrame,
   selectionFrameElementAtRotation,
   selectionFrameFromLocalBounds,
   selectionFramePoint,
   translateSelectionFrame,
-  type OrientedSelectionFrame,
 } from "../selection-frame";
-import { uniformScaleFactorFromPointers, type ScaleFactors } from "./transforms";
+
+import { type ScaleFactors, uniformScaleFactorFromPointers } from "./transforms";
+import { oppositeBoxAnchor } from "../handles";
+import { selectionCenterlineBounds } from "../centerline-bounds";
 
 interface CenterlineBoundsEntry {
   readonly id: string;
@@ -37,7 +37,10 @@ export class SelectionScalePreviewFramePlan {
     element: StrokeElementV1,
     frame: OrientedSelectionFrame,
   ): SelectionScalePreviewFramePlan {
-    const aligned = selectionFrameElementAtRotation(element, frame.rotation) as StrokeElementV1;
+    const aligned = selectionFrameElementAtRotation(element, frame.rotation);
+    if (aligned.kind !== "stroke") {
+      throw new Error("Selection frame alignment must preserve the element kind.");
+    }
     const delta = {
       x: (aligned.offset?.x ?? 0) - (element.offset?.x ?? 0),
       y: (aligned.offset?.y ?? 0) - (element.offset?.y ?? 0),
@@ -51,8 +54,12 @@ export class SelectionScalePreviewFramePlan {
     );
     const [topLeft, topRight, , bottomLeft] = frame.points;
     // Inverse rotation must not turn an exactly collapsed edge into a positive extent.
-    if (topLeft.x === topRight.x && topLeft.y === topRight.y) bounds.maxX = bounds.minX;
-    if (topLeft.x === bottomLeft.x && topLeft.y === bottomLeft.y) bounds.maxY = bounds.minY;
+    if (topLeft.x === topRight.x && topLeft.y === topRight.y) {
+      bounds.maxX = bounds.minX;
+    }
+    if (topLeft.x === bottomLeft.x && topLeft.y === bottomLeft.y) {
+      bounds.maxY = bounds.minY;
+    }
     return new SelectionScalePreviewFramePlan([], frame.rotation, [{ id: element.id, bounds }]);
   }
 
@@ -67,7 +74,9 @@ export class SelectionScalePreviewFramePlan {
         id: source.id,
         bounds: selectionCenterlineBounds(selectionFrameElementAtRotation(source, rotation)),
       }));
-    if (this.#entries.length === 0) throw new RangeError("A scale preview frame needs geometry.");
+    if (this.#entries.length === 0) {
+      throw new RangeError("A scale preview frame needs geometry.");
+    }
     this.#bounds = this.#entries.reduce(
       (bounds, entry) => unionBounds(bounds, entry.bounds),
       this.#entries[0]!.bounds,
@@ -77,7 +86,9 @@ export class SelectionScalePreviewFramePlan {
 
   public without(ids: ReadonlySet<string>): SelectionScalePreviewFramePlan | null {
     const entries = this.#entries.filter(({ id }) => !ids.has(id));
-    if (entries.length === this.#entries.length) return this;
+    if (entries.length === this.#entries.length) {
+      return this;
+    }
     return entries.length === 0
       ? null
       : new SelectionScalePreviewFramePlan([], this.#rotation, entries);
@@ -155,9 +166,15 @@ export class SelectionScalePreviewFramePlan {
 
 /** Inverts regular * factor + recovered * max(0, factor - 1). */
 function solveScale(regular: number, recovered: number, target: number, minimum: number): number {
-  if (regular * minimum + recovered * Math.max(0, minimum - 1) >= target) return minimum;
-  if (Math.abs(regular - target) < 1e-9) return 1;
-  if (2 * regular + recovered <= regular) return 1;
+  if (regular * minimum + recovered * Math.max(0, minimum - 1) >= target) {
+    return minimum;
+  }
+  if (Math.abs(regular - target) < 1e-9) {
+    return 1;
+  }
+  if (2 * regular + recovered <= regular) {
+    return 1;
+  }
   const factor =
     recovered === 0 || target <= regular
       ? target / regular

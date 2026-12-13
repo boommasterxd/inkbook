@@ -1,5 +1,5 @@
-import { roundCanonical } from "./primitives";
 import type { BackgroundV1 } from "../schema/types";
+import { roundCanonical } from "./primitives";
 
 export interface GuideAxis {
   readonly end: number;

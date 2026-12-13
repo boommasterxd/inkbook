@@ -1,27 +1,27 @@
-import type { MessageKey } from "../../domain/localization";
-import { LocalizedActionMenu } from "./localized-action-menu";
-import { menuTranslator, type MenuLocalizationOptions } from "./localized-menu-text";
-import type { PhoneSheetHostPort } from "./panels/phone-sheet-host";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { Platform, type Keymap } from "obsidian";
-
+import {
+  type ActiveShapeIconState,
+  CAUTION_ERASER_ICON_ID,
+  activeShapeIconId,
+} from "../../rendering/ui/icon-ids";
+import { type AdaptivePanelContentLifecycle, AdaptivePanelSession } from "./panels/adaptive-panel";
 import type {
   BackgroundMenuState,
   EditorMenuCallbacks,
   OverflowMenuState,
   StyleControl,
 } from "./editor-menu-types";
-import type { ShapeId } from "../../rendering/ui/toolbar-types";
-import {
-  activeShapeIconId,
-  type ActiveShapeIconState,
-  CAUTION_ERASER_ICON_ID,
-} from "../../rendering/ui/icon-ids";
-import { AdaptivePanelSession, type AdaptivePanelContentLifecycle } from "./panels/adaptive-panel";
-import { backgroundIconId, createBackgroundMenuContent } from "./background-menu-content";
-import { createStyleMenuContent } from "./style-menu-content";
-import type { FontOptionPreviewPort, FontChoiceDropdownOptions } from "./font-choice-dropdown";
 import type { FocusTargetPort, MenuFactoryPort, MenuPort } from "./menu-ports";
+import type { FontChoiceDropdownOptions, FontOptionPreviewPort } from "./font-choice-dropdown";
+import { type Keymap, Platform } from "obsidian";
+
+import { type MenuLocalizationOptions, menuTranslator } from "./localized-menu-text";
+import { backgroundIconId, createBackgroundMenuContent } from "./background-menu-content";
+import { LocalizedActionMenu } from "./localized-action-menu";
+import type { MessageKey } from "../../domain/localization";
+import type { PhoneSheetHostPort } from "./panels/phone-sheet-host";
+import type { ShapeId } from "../../rendering/ui/toolbar-types";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { createStyleMenuContent } from "./style-menu-content";
 
 export type EditorToolbarMenuId = "overflow" | "background" | "shape" | "style";
 
@@ -92,13 +92,19 @@ export class EditorToolbarMenuSession {
     this.#closed = true;
     this.#syncStyle = undefined;
     this.#navigationGeneration += 1;
-    if (this.#menu !== undefined) this.#menu.close(mode);
-    else if (this.#panel !== undefined) this.#panel.close(mode);
-    else this.#finish();
+    if (this.#menu !== undefined) {
+      this.#menu.close(mode);
+    } else if (this.#panel !== undefined) {
+      this.#panel.close(mode);
+    } else {
+      this.#finish();
+    }
   }
 
   public refreshStyle(): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     this.#panel?.refreshFocusBoundary();
     this.#syncStyle?.(this.#options.getState().styleControls);
   }
@@ -108,7 +114,7 @@ export class EditorToolbarMenuSession {
   }
 
   #finish(): void {
-    const anchor = this.#options.anchor;
+    const { anchor } = this.#options;
     if (anchor.isConnected && anchor.ownerDocument === this.#options.ownerDocument) {
       anchor.focus({ preventScroll: true });
     } else {
@@ -118,7 +124,9 @@ export class EditorToolbarMenuSession {
   }
 
   #navigate(id: EditorToolbarMenuId): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     const navigation = this.#menu?.getPhoneNavigation?.();
     if (id === "background" && navigation !== undefined) {
       navigation.push({
@@ -143,13 +151,17 @@ export class EditorToolbarMenuSession {
     previousPanel?.close("handoff");
     const generation = ++this.#navigationGeneration;
     this.#options.ownerWindow.queueMicrotask(() => {
-      if (generation !== this.#navigationGeneration || this.#closed) return;
+      if (generation !== this.#navigationGeneration || this.#closed) {
+        return;
+      }
       this.#show(id);
     });
   }
 
   #show(id: EditorToolbarMenuId): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     if (id === "background" || id === "style") {
       this.#showPanel(id);
       return;
@@ -161,7 +173,9 @@ export class EditorToolbarMenuSession {
     const menu = this.#options.factory.create();
     this.#menu = menu;
     menu.onHide(() => {
-      if (this.#menu !== menu) return;
+      if (this.#menu !== menu) {
+        return;
+      }
       this.#menu = undefined;
       this.#closed = true;
       this.#finish();
@@ -172,8 +186,7 @@ export class EditorToolbarMenuSession {
   }
 
   #showPanel(id: "background" | "style"): void {
-    let panel: AdaptivePanelSession;
-    panel = new AdaptivePanelSession({
+    const panel = new AdaptivePanelSession({
       workScheduler: this.#options.workScheduler,
       anchor: this.#options.anchor,
       canvasInputSurface: this.#options.canvasInputSurface,
@@ -195,10 +208,14 @@ export class EditorToolbarMenuSession {
       localization: this.#options.localization,
       ...(id === "background" ? { onBack: () => this.#navigate("overflow") } : {}),
       onClosing: () => {
-        if (id === "style") this.#options.handlers.onStylePreviewCancel?.();
+        if (id === "style") {
+          this.#options.handlers.onStylePreviewCancel?.();
+        }
       },
       onClosed: () => {
-        if (this.#panel !== panel) return;
+        if (this.#panel !== panel) {
+          return;
+        }
         this.#panel = undefined;
         this.#closed = true;
         this.#options.onClosed();
@@ -231,7 +248,9 @@ export class EditorToolbarMenuSession {
         registerStyleSync: (sync) => {
           this.#syncStyle = sync;
           lifecycle.registerCleanup?.(() => {
-            if (this.#syncStyle === sync) this.#syncStyle = undefined;
+            if (this.#syncStyle === sync) {
+              this.#syncStyle = undefined;
+            }
           });
         },
         ownerDocument: this.#options.ownerDocument,
@@ -270,8 +289,11 @@ export function populateToolbarActionMenu(
 ): void {
   const actions = new LocalizedActionMenu(menu, options.ownerDocument, options.localization);
   const state = options.getState();
-  if (id === "overflow") populateOverflow(actions, state, options, navigate);
-  else populateShapes(actions, state, options);
+  if (id === "overflow") {
+    populateOverflow(actions, state, options, navigate);
+  } else {
+    populateShapes(actions, state, options);
+  }
 }
 
 function populateOverflow(
@@ -280,7 +302,7 @@ function populateOverflow(
   options: EditorToolbarMenuOptions,
   navigate: (id: EditorToolbarMenuId) => void,
 ): void {
-  const handlers = options.handlers;
+  const { handlers } = options;
   addAction(
     menu,
     "editor.action.background",
@@ -363,8 +385,11 @@ function addSettingsActions(menu: LocalizedActionMenu, options: EditorToolbarMen
       icon,
       () => {
         const navigation = menu.getPhoneNavigation?.();
-        if (navigation === undefined) afterMenuHandoff(options.ownerWindow, () => open());
-        else open(navigation);
+        if (navigation === undefined) {
+          afterMenuHandoff(options.ownerWindow, () => open());
+        } else {
+          open(navigation);
+        }
       },
       { keepOpen: Platform.isPhone && menu.getPhoneNavigation !== undefined },
     );
@@ -372,10 +397,11 @@ function addSettingsActions(menu: LocalizedActionMenu, options: EditorToolbarMen
   add("editor.action.settings", "settings", options.handlers.onOpenSettings);
   add("editor.action.shortcuts", "keyboard", options.handlers.onOpenShortcuts);
   const openTour = options.handlers.onOpenTour;
-  if (openTour !== undefined)
+  if (openTour !== undefined) {
     addAction(menu, "editor.action.tour", "circle-help", () =>
       afterMenuHandoff(options.ownerWindow, openTour),
     );
+  }
 }
 
 function afterMenuHandoff(ownerWindow: Window, open: () => void): void {
@@ -390,7 +416,9 @@ function populateShapes(
 ): void {
   let group: (typeof SHAPES)[number][1] | undefined;
   for (const [shape, nextGroup] of SHAPES) {
-    if (group !== undefined && nextGroup !== group) menu.addSeparator();
+    if (group !== undefined && nextGroup !== group) {
+      menu.addSeparator();
+    }
     group = nextGroup;
     addAction(
       menu,
@@ -419,11 +447,21 @@ function addAction(
     title,
     (item) => {
       item.setIcon(icon);
-      if (state.checked !== undefined) item.setChecked?.(state.checked);
-      if (state.disabled === true) item.setDisabled(true);
-      if (state.warning === true) item.setWarning(true);
-      if (state.keepOpen === true) item.setKeepOpen?.(true);
-      if (state.disabled !== true) item.onClick(onClick);
+      if (state.checked !== undefined) {
+        item.setChecked?.(state.checked);
+      }
+      if (state.disabled === true) {
+        item.setDisabled(true);
+      }
+      if (state.warning === true) {
+        item.setWarning(true);
+      }
+      if (state.keepOpen === true) {
+        item.setKeepOpen?.(true);
+      }
+      if (state.disabled !== true) {
+        item.onClick(onClick);
+      }
     },
     state.caution === true && state.disabled !== true,
   );

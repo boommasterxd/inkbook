@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-
 import type { BoxShapeElementV1, StrokeElementV1 } from "../../../../src/domain/schema/public";
+
+import { describe, expect, it, vi } from "vitest";
 import { EraserSweep } from "../../../../src/editor/gestures/eraser-gesture";
 import { eraserQuery } from "../../../fixtures/editor/eraser-query";
 import { indexedStroke } from "../../../fixtures/editor/stroke";
@@ -90,7 +90,9 @@ describe("eraser resource limits", () => {
 
 function createLongStroke(id: string, pointCount: number): StrokeElementV1 {
   const points: number[] = [];
-  for (let index = 0; index < pointCount; index += 1) points.push(index, 100, 0.5);
+  for (let index = 0; index < pointCount; index += 1) {
+    points.push(index, 100, 0.5);
+  }
   const base = indexedStroke(2);
   return {
     ...base,

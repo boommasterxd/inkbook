@@ -1,7 +1,7 @@
 import {
+  type BrowserScrollElement,
   browserScrollMetrics,
   createBrowserScrollDocumentPort,
-  type BrowserScrollElement,
 } from "../scrolling/scroll-ports";
 import { resolveScrollOwner } from "../scrolling/scroll-owner";
 
@@ -63,15 +63,21 @@ function visibleAnchor(
   container: HTMLElement,
   owner: BrowserScrollElement | null,
 ): SettingsAnchor | undefined {
-  if (owner === null) return undefined;
+  if (owner === null) {
+    return undefined;
+  }
   const viewport = owner.getBoundingClientRect();
-  if (viewport.height === 0) return undefined;
+  if (viewport.height === 0) {
+    return undefined;
+  }
   let overlapping: SettingsAnchor | undefined;
   for (const row of container.querySelectorAll<HTMLElement>(ROW_SELECTOR)) {
     const bounds = row.getBoundingClientRect();
     if (bounds.height > 0 && bounds.bottom > viewport.top && bounds.top < viewport.bottom) {
       const anchor = { identity: row.dataset.inkbookSettingIdentity, top: bounds.top };
-      if (bounds.top >= viewport.top) return anchor;
+      if (bounds.top >= viewport.top) {
+        return anchor;
+      }
       overlapping = anchor;
     }
   }

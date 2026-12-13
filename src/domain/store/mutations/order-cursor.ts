@@ -21,12 +21,16 @@ export class StoreOrderCursor {
   }
 
   public advance(): StoreOrderStep {
-    if (this.#cancelled || this.version() !== this.#version) return { done: true, stale: true };
+    if (this.#cancelled || this.version() !== this.#version) {
+      return { done: true, stale: true };
+    }
     const bands = this.bands();
     while (this.#band < RENDER_BANDS.length) {
       const band = RENDER_BANDS[this.#band]!;
       const id = bands[band][this.#index++];
-      if (id !== undefined) return { id, done: false, stale: false };
+      if (id !== undefined) {
+        return { id, done: false, stale: false };
+      }
       this.#band += 1;
       this.#index = 0;
     }

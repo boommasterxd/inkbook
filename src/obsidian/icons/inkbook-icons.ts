@@ -1,20 +1,20 @@
-import { addIcon, removeIcon } from "obsidian";
-
-import { arrowNodeGeometry } from "../../domain/geometry/element-path";
-import { lineTo, moveTo, svgNumber } from "../../domain/geometry/svg-format";
-import { ARROW_NODES } from "../../domain/settings/types";
-import type { ArrowNodeV1 } from "../../domain/schema/public";
 import {
-  arrowNodeIconId,
-  arrowShapeIconId,
   BACKGROUND_SQUARES_ICON_ID,
   CAUTION_ERASER_ICON_ID,
-  coordinateSystemIconId,
   OPACITY_ICON_ID,
   PRESSURE_SENSITIVITY_ICON_ID,
   SHAPE_ICON_IDS,
   STRAIGHT_HIGHLIGHTER_ICON_ID,
+  arrowNodeIconId,
+  arrowShapeIconId,
+  coordinateSystemIconId,
 } from "../../rendering/ui/icon-ids";
+
+import { addIcon, removeIcon } from "obsidian";
+import { lineTo, moveTo, svgNumber } from "../../domain/geometry/svg-format";
+import { ARROW_NODES } from "../../domain/settings/types";
+import type { ArrowNodeV1 } from "../../domain/schema/public";
+import { arrowNodeGeometry } from "../../domain/geometry/element-path";
 
 const STRAIGHT_HIGHLIGHTER_SVG =
   '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/><path d="M18 16l-4-4m6 2-4-4" data-inkbook-ruler-marks="true"/></svg>';
@@ -83,7 +83,9 @@ function arrowNodeContent(node: ArrowNodeV1, side: "start" | "end"): string {
     node,
     6,
   );
-  if (geometry.kind === "none") return "";
+  if (geometry.kind === "none") {
+    return "";
+  }
   if (geometry.kind === "circle") {
     return `<circle cx="${svgNumber(geometry.center.x)}" cy="${svgNumber(geometry.center.y)}" r="${svgNumber(geometry.radius)}" fill="currentColor"/>`;
   }
@@ -112,17 +114,31 @@ function shapeIconSvg(content: string, viewBox = "0 0 24 24", strokeWidth = 2): 
 export function registerInkbookIcons(): () => void {
   addIcon(STRAIGHT_HIGHLIGHTER_ICON_ID, STRAIGHT_HIGHLIGHTER_SVG);
   addIcon(CAUTION_ERASER_ICON_ID, CAUTION_ERASER_SVG);
-  for (const [id, svg] of MENU_ICONS) addIcon(id, svg);
-  for (const [id, content] of SHAPE_ICONS) addIcon(id, shapeIconSvg(content));
-  for (const [id, content] of DYNAMIC_SHAPE_ICONS) addIcon(id, shapeIconSvg(content));
+  for (const [id, svg] of MENU_ICONS) {
+    addIcon(id, svg);
+  }
+  for (const [id, content] of SHAPE_ICONS) {
+    addIcon(id, shapeIconSvg(content));
+  }
+  for (const [id, content] of DYNAMIC_SHAPE_ICONS) {
+    addIcon(id, shapeIconSvg(content));
+  }
   let registered = true;
   return () => {
-    if (!registered) return;
+    if (!registered) {
+      return;
+    }
     registered = false;
     removeIcon(STRAIGHT_HIGHLIGHTER_ICON_ID);
     removeIcon(CAUTION_ERASER_ICON_ID);
-    for (const [id] of MENU_ICONS) removeIcon(id);
-    for (const [id] of SHAPE_ICONS) removeIcon(id);
-    for (const [id] of DYNAMIC_SHAPE_ICONS) removeIcon(id);
+    for (const [id] of MENU_ICONS) {
+      removeIcon(id);
+    }
+    for (const [id] of SHAPE_ICONS) {
+      removeIcon(id);
+    }
+    for (const [id] of DYNAMIC_SHAPE_ICONS) {
+      removeIcon(id);
+    }
   };
 }

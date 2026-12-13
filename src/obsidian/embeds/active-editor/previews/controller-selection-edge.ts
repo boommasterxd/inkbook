@@ -1,9 +1,9 @@
-import { browserScrollMetrics, type BrowserScrollElement } from "../../../scrolling/index";
+import { type BrowserScrollElement, browserScrollMetrics } from "../../../scrolling/index";
 
-import type { ActiveEditorNavigation } from "../navigation/navigation";
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
 import { SelectionEdgeAutoScroller, type SelectionEdgeViewport } from "./selection-edge-scroll";
+import type { ActiveEditorNavigation } from "../navigation/navigation";
 import type { SelectionEdgeDragPort } from "./selection-preview";
+import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
 
 export interface ActiveEditorSelectionEdgeOptions {
   readonly layout: {
@@ -28,8 +28,12 @@ export class ActiveEditorSelectionEdgeDrag implements SelectionEdgeDragPort {
       cancelFrame: (handle) => options.workScheduler.cancelFrame(handle),
       onFrame: () => this.#onViewportChanged?.(),
       onScroll: ({ x, y }) => {
-        if (x !== 0) options.navigation.pan(-x);
-        if (y !== 0) options.navigation.scroll(-y);
+        if (x !== 0) {
+          options.navigation.pan(-x);
+        }
+        if (y !== 0) {
+          options.navigation.scroll(-y);
+        }
       },
       readViewport: () => readSelectionViewport(options.scrollOwner(), options.ownerWindow),
       requestFrame: (callback) => options.workScheduler.requestFrame(callback, "input"),
@@ -74,8 +78,7 @@ function readSelectionViewport(
     return { bottom: ownerWindow.innerHeight, left: 0, right: ownerWindow.innerWidth, top: 0 };
   }
   const bounds = owner.getBoundingClientRect();
-  const clientWidth = (owner as BrowserScrollElement & { readonly clientWidth?: number })
-    .clientWidth;
+  const { clientWidth } = owner as BrowserScrollElement & { readonly clientWidth?: number };
   return {
     bottom: bounds.top + browserScrollMetrics.getClientHeight(owner),
     left: bounds.left,

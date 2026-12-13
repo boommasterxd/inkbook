@@ -1,5 +1,3 @@
-import type { PhoneSheetNavigation } from "../../menus/panels/panel-page";
-import type { OnboardingPreferencePort } from "../../settings/onboarding-preference";
 import type {
   ImageCropV3,
   ImageElementV3,
@@ -7,6 +5,8 @@ import type {
   PageV1,
 } from "../../../domain/schema/public";
 import type { ImageInsertionPlacement } from "../../../domain/images/image-insertion-size";
+import type { OnboardingPreferencePort } from "../../settings/onboarding-preference";
+import type { PhoneSheetNavigation } from "../../menus/panels/panel-page";
 
 export interface ImportedImageBatch {
   readonly resources: readonly ImageResourceV3[];

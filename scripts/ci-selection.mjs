@@ -1,15 +1,15 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import {
-  codeFile,
   checkoutRevision,
+  codeFile,
   inspectChanges,
   readBaseFiles,
   readHeadFiles,
   testFile,
 } from "./ci-selection-git.mjs";
-import { affectedFiles, createGraph } from "./ci-selection-graph.mjs";
+import { compareStrings } from "./compare-strings.mjs";
+
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 export { inspectChanges } from "./ci-selection-git.mjs";
 
@@ -47,7 +47,7 @@ function sortedPaths(values, predicate = () => true) {
 
 function validShape(plan) {
   return (
-    Object.keys(plan).sort().join() === planKeys.join() &&
+    Object.keys(plan).toSorted(compareStrings).join() === planKeys.join() &&
     plan.version === 3 &&
     ["docs", "full", "affected", "no-impact"].includes(plan.mode) &&
     typeof plan.reason === "string" &&
@@ -63,34 +63,52 @@ function validShape(plan) {
 }
 
 export function validateSelection(plan) {
-  if (!plan || typeof plan !== "object" || Array.isArray(plan))
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) {
     throw new Error("Invalid CI selection object");
-  if (!validShape(plan)) throw new Error("Invalid CI selection shape");
-  if (plan.mode === "docs" && !plan.changes.every(documentationPath))
+  }
+  if (!validShape(plan)) {
+    throw new Error("Invalid CI selection shape");
+  }
+  if (plan.mode === "docs" && !plan.changes.every(documentationPath)) {
     throw new Error("Invalid documentation selection");
+  }
   if (
     plan.mode !== "full" &&
     (!plan.base || !plan.mergeBase || !revision(plan.head) || !plan.changes.length)
-  )
+  ) {
     throw new Error("Incomplete CI revision binding");
+  }
   const expectsTests = plan.mode === "affected" || plan.mode === "full";
   const hasTests = plan.tests.length > 0;
-  if (expectsTests !== hasTests) throw new Error("Invalid CI test selection.");
+  if (expectsTests !== hasTests) {
+    throw new Error("Invalid CI test selection.");
+  }
   return plan;
 }
 
 function globalChange(filename) {
-  if (documentationPath(filename) || ["AGENTS.md", "README.md"].includes(filename)) return false;
-  if (/^test\/(?:setup|global-setup)(?:[./-]|$)/.test(filename)) return true;
-  if ([".github/workflows/ci.yml", ".github/workflows/release.yml"].includes(filename)) return true;
-  if (/^scripts\/(?:build|verify-package)/.test(filename)) return true;
+  if (documentationPath(filename) || ["AGENTS.md", "README.md"].includes(filename)) {
+    return false;
+  }
+  if (/^test\/(?:setup|global-setup)(?:[./-]|$)/.test(filename)) {
+    return true;
+  }
+  if ([".github/workflows/ci.yml", ".github/workflows/release.yml"].includes(filename)) {
+    return true;
+  }
+  if (/^scripts\/(?:build|verify-package)/.test(filename)) {
+    return true;
+  }
   if (
-    /^scripts\/(?:ci-[\w-]+|check-command-plan|check-execution|run-checks|run-ci|run-validated-tests|performance-[\w-]+|run-performance-tests)\.mjs$/.test(
+    /^scripts\/(?:ci-[\w-]+|compare-strings|check-command-plan|check-execution|run-checks|run-ci|run-validated-tests|performance-[\w-]+|run-performance-tests)\.mjs$/.test(
       filename,
     )
-  )
+  ) {
     return true;
-  if (filename.startsWith("scripts/") && !codeFile.test(filename)) return true;
+  }
+  if (filename.startsWith("scripts/") && !codeFile.test(filename)) {
+    return true;
+  }
   return !(
     filename.startsWith("src/") ||
     filename.startsWith("test/") ||
@@ -102,35 +120,44 @@ function globalChange(filename) {
 function mappedTests(changes, tests) {
   const mapped = new Set();
   for (const filename of changes) {
-    if (filename.startsWith("docs/")) continue;
+    if (filename.startsWith("docs/")) {
+      continue;
+    }
     if (
       filename.endsWith(".css") ||
       (!codeFile.test(filename) && /^(?:src|test)\//.test(filename))
     ) {
-      for (const test of tests) mapped.add(test);
+      for (const test of tests) {
+        mapped.add(test);
+      }
     }
     if (filename.startsWith(".github/workflows/")) {
       for (const test of tests.filter((file) =>
         /^test\/unit\/scripts\/.+workflow.*\.test\.mjs$/.test(file),
-      ))
+      )) {
         mapped.add(test);
+      }
     }
     if (filename.startsWith("scripts/")) {
-      for (const test of tests.filter((file) => file.startsWith("test/unit/scripts/")))
+      for (const test of tests.filter((file) => file.startsWith("test/unit/scripts/"))) {
         mapped.add(test);
+      }
     }
   }
   return mapped;
 }
 
-function graphSelection(graphs, changes, tests) {
-  const affected = affectedFiles(graphs, changes);
+function graphSelection(affected, changes, tests) {
   const selected = mappedTests(changes, tests);
-  for (const test of tests) if (affected.has(test)) selected.add(test);
+  for (const test of tests) {
+    if (affected.has(test)) {
+      selected.add(test);
+    }
+  }
   if (changes.some((file) => testFile.test(file) && !selected.has(file))) {
     throw new Error("A changed test was removed or renamed.");
   }
-  return [...selected].sort();
+  return [...selected].toSorted(compareStrings);
 }
 
 async function comparisonState(root, base, head, merge) {
@@ -144,7 +171,9 @@ async function comparisonState(root, base, head, merge) {
   try {
     return { comparison: await inspectChanges({ root, base, head, merge: fallback.merge }) };
   } catch (error) {
-    if (error.code === "CI_REVISION_MISMATCH") throw error;
+    if (error.code === "CI_REVISION_MISMATCH") {
+      throw error;
+    }
     return {
       comparison: fallback,
       historyError: `Unavailable comparison history: ${error.message}`,
@@ -177,25 +206,27 @@ export async function createSelection({
     return validateSelection({ ...plan, mode: "docs", reason: "Only root docs/ content changed" });
   }
   const files = await readHeadFiles(root);
-  const tests = [...files.keys()].filter((file) => testFile.test(file)).sort();
+  const tests = [...files.keys()].filter((file) => testFile.test(file)).toSorted(compareStrings);
   plan.tests = tests;
   validateSelection(plan);
   const global = comparison.changes.find(globalChange);
   if (forceFull || historyError || !comparison.changes.length || global) {
-    plan.reason =
-      historyError ??
-      (forceFull
-        ? plan.reason
-        : global
-          ? `Global or unknown change: ${global}`
-          : "Empty comparison diff");
+    if (historyError != null) {
+      plan.reason = historyError;
+    } else if (!forceFull) {
+      plan.reason = global ? `Global or unknown change: ${global}` : "Empty comparison diff";
+    }
     return validateSelection(plan);
   }
   try {
-    const ts = (await import("typescript")).default;
+    const { affectedFiles, createGraph } = await import("./ci-selection-graph.mjs");
     const baseFiles = await readBaseFiles(root, comparison.mergeBase);
-    const graphs = [createGraph(ts, root, files), createGraph(ts, root, baseFiles)];
-    const selected = graphSelection(graphs, comparison.changes, tests);
+    const graphs = [createGraph(root, files), createGraph(root, baseFiles)];
+    const selected = graphSelection(
+      affectedFiles(graphs, comparison.changes),
+      comparison.changes,
+      tests,
+    );
     return validateSelection({
       ...plan,
       mode: selected.length ? "affected" : "no-impact",

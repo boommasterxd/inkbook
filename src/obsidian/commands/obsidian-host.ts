@@ -1,4 +1,4 @@
-import { MarkdownView, normalizePath, TFile, TFolder, type App } from "obsidian";
+import { type App, MarkdownView, TFile, TFolder, normalizePath } from "obsidian";
 
 import {
   type CreationPathResult,
@@ -13,7 +13,9 @@ export function notifyPlacementFallback(
   fallback: CreationPathResult["fallback"],
   feedback: PlacementFallbackFeedbackPort,
 ): void {
-  if (fallback === null) return;
+  if (fallback === null) {
+    return;
+  }
   try {
     feedback.show(fallback);
   } catch {

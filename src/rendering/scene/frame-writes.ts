@@ -1,19 +1,19 @@
-import type { PageV1 } from "../../domain/schema/public";
-import type { RenderBand } from "../../domain/commands/render-bands";
-import { patternCoveragePath, type SceneBackgroundCache } from "./content/background-cache";
-import { SVG_NAMESPACE } from "./constants";
-import {
-  PRESENTATION_ATTRIBUTES,
-  type PathPresentation,
-  type PresentationAttribute,
-} from "./content/element-presentation";
-import type { SceneDom } from "./scene-dom";
 import type {
   DocumentScheme,
   LivePathState,
   MutableSceneInstrumentation,
   SceneCamera,
 } from "./types";
+import {
+  PRESENTATION_ATTRIBUTES,
+  type PathPresentation,
+  type PresentationAttribute,
+} from "./content/element-presentation";
+import { type SceneBackgroundCache, patternCoveragePath } from "./content/background-cache";
+import type { PageV1 } from "../../domain/schema/public";
+import type { RenderBand } from "../../domain/commands/render-bands";
+import { SVG_NAMESPACE } from "./constants";
+import type { SceneDom } from "./scene-dom";
 
 interface AppliedLivePathPart {
   readonly d: string;
@@ -26,9 +26,18 @@ export interface AppliedLivePath {
   readonly parts: readonly AppliedLivePathPart[];
 }
 
-const EMPTY_PRESENTATION = Object.freeze(
-  Object.fromEntries(PRESENTATION_ATTRIBUTES.map((attribute) => [attribute, null])),
-) as PathPresentation;
+const EMPTY_PRESENTATION: PathPresentation = Object.freeze({
+  class: null,
+  fill: null,
+  "fill-opacity": null,
+  "fill-rule": null,
+  stroke: null,
+  "stroke-dasharray": null,
+  "stroke-linecap": null,
+  "stroke-linejoin": null,
+  "stroke-opacity": null,
+  "stroke-width": null,
+});
 
 export function emptyAppliedLivePath(): AppliedLivePath {
   return { band: "content", parts: [] };
@@ -56,8 +65,12 @@ export function writeLivePath(
     );
     next.push({ d: part.d, node, presentation: part.presentation });
   }
-  for (const removed of applied.parts.slice(path.parts.length)) removed.node.remove();
-  if (path.parts.length === 0) clearPrimaryLivePath(dom, applied.parts[0], instrumentation);
+  for (const removed of applied.parts.slice(path.parts.length)) {
+    removed.node.remove();
+  }
+  if (path.parts.length === 0) {
+    clearPrimaryLivePath(dom, applied.parts[0], instrumentation);
+  }
   return { band, parts: next };
 }
 
@@ -90,7 +103,9 @@ function writeLiveGeometry(
   applied: string,
   instrumentation: MutableSceneInstrumentation,
 ): void {
-  if (d === applied) return;
+  if (d === applied) {
+    return;
+  }
   node.setAttribute("d", d);
   instrumentation.attributeWrites += 1;
 }
@@ -103,7 +118,9 @@ function writeLivePresentation(
 ): void {
   for (const attribute of PRESENTATION_ATTRIBUTES) {
     const value = presentation[attribute];
-    if (value === applied[attribute]) continue;
+    if (value === applied[attribute]) {
+      continue;
+    }
     writeLiveAttribute(node, attribute, value);
     instrumentation.attributeWrites += 1;
   }
@@ -114,8 +131,11 @@ function writeLiveAttribute(
   attribute: PresentationAttribute,
   value: string | null,
 ): void {
-  if (value === null) node.removeAttribute(attribute);
-  else node.setAttribute(attribute, value);
+  if (value === null) {
+    node.removeAttribute(attribute);
+  } else {
+    node.setAttribute(attribute, value);
+  }
 }
 
 export function writeCamera(
@@ -125,7 +145,9 @@ export function writeCamera(
   applied: string,
 ): string {
   const transform = `translate(${camera.x * camera.zoom} 0) scale(${camera.zoom})`;
-  if (transform === applied) return applied;
+  if (transform === applied) {
+    return applied;
+  }
   dom.cameraGroup.setAttribute("transform", transform);
   instrumentation.attributeWrites += 1;
   return transform;
@@ -137,7 +159,9 @@ export function writeOverlay(
   path: string,
   applied: string,
 ): string {
-  if (path === applied) return applied;
+  if (path === applied) {
+    return applied;
+  }
   dom.overlayPath.setAttribute("d", path);
   instrumentation.attributeWrites += 1;
   return path;
@@ -205,7 +229,9 @@ export function writeBackground(options: BackgroundWriteOptions): {
 }
 
 function patternCoverageInset(page: PageV1, zoom: number): number {
-  if (page.background.type === "none") return 0;
+  if (page.background.type === "none") {
+    return 0;
+  }
   const strokeWidth = page.background.type === "dots" ? 2 : 1;
   return strokeWidth / (2 * zoom);
 }

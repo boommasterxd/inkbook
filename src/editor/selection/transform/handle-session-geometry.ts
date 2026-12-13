@@ -1,5 +1,5 @@
-import { rotatePointClockwise } from "../../../domain/geometry/public";
 import type { BoxAnchorV1, InkElementV1, PointV1 } from "../../../domain/schema/public";
+import { rotatePointClockwise } from "../../../domain/geometry/public";
 
 export function activeScaleAxes(position: BoxAnchorV1): {
   readonly x: boolean;

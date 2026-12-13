@@ -1,5 +1,5 @@
+import { type Localization, createEnglishLocalization } from "../../domain/localization";
 import { createContext, useContext, useState, useSyncExternalStore } from "react";
-import { createEnglishLocalization, type Localization } from "../../domain/localization";
 
 export const editorLocalizationContext = createContext<Localization | undefined>(undefined);
 

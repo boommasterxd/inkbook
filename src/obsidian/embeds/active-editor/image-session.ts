@@ -1,23 +1,23 @@
-import { applyImageCrop } from "../../../domain/images/image-crop";
-import { initialImageSize, initialImageX } from "../../../domain/images/image-insertion-size";
-import { IMAGE_LIMITS } from "../../../domain/images/image-limits";
-import {
-  canonicalizeGeometryNumber,
-  type ImageCropV3,
-  type ImageElementV3,
-  type PointV1,
-} from "../../../domain/schema/public";
+import { type ActiveEditorHistory, captureElementReplacementHistory } from "./history";
 import type {
   EditorChromeOpenings,
   ImageImportRequest,
   ImportedImageBatch,
 } from "../active-scene/editor-chrome-openings";
+import {
+  type ImageCropV3,
+  type ImageElementV3,
+  type PointV1,
+  canonicalizeGeometryNumber,
+} from "../../../domain/schema/public";
+import { initialImageSize, initialImageX } from "../../../domain/images/image-insertion-size";
 import type { EditableDocumentModel } from "../document-session/document-model-port";
+import { IMAGE_LIMITS } from "../../../domain/images/image-limits";
 import { ImageResourceCapacityError } from "../document-session/session-image-resources";
-import { registerAppliedDocumentMutation } from "./document-history";
-import { captureElementReplacementHistory, type ActiveEditorHistory } from "./history";
-import type { SvgSceneRenderer } from "../../../rendering/scene/scene-renderer";
 import type { PreviewCommitHandoff } from "../../../rendering/scene/presentation/preview-commit-handoff";
+import type { SvgSceneRenderer } from "../../../rendering/scene/scene-renderer";
+import { applyImageCrop } from "../../../domain/images/image-crop";
+import { registerAppliedDocumentMutation } from "./document-history";
 
 export interface ActiveImageSessionOptions extends Pick<
   EditorChromeOpenings,
@@ -80,7 +80,9 @@ export class ActiveImageSession {
   }
 
   public import(point?: PointV1): void {
-    if (!this.canImport) return;
+    if (!this.canImport) {
+      return;
+    }
     void this.#run((signal) => {
       const options = this.#options;
       const center = point ?? options.visibleCenter();
@@ -99,20 +101,27 @@ export class ActiveImageSession {
     let submitting = false;
     let committed = false;
     return async (imported, dialogSignal) => {
-      const revision = model.revision;
+      const { revision } = model;
       const isCancelled = () =>
         dialogSignal.aborted ||
         this.#operation?.signal !== signal ||
         !this.#current(signal, revision);
-      if (submitting || committed || isCancelled() || imported.resources.length === 0)
+      if (submitting || committed || isCancelled() || imported.resources.length === 0) {
         return "unavailable";
-      if (imported.resources.length > IMAGE_LIMITS.pdfSelectedPages) return "capacity";
+      }
+      if (imported.resources.length > IMAGE_LIMITS.pdfSelectedPages) {
+        return "capacity";
+      }
       submitting = true;
       try {
         const prepared = await this.#prepareImport(imported, center, isCancelled);
-        if (prepared === null || isCancelled()) return "unavailable";
+        if (prepared === null || isCancelled()) {
+          return "unavailable";
+        }
         const applied = model.commitPreparedElementMutation(prepared.token, prepared.resources);
-        if (applied === null) return "unavailable";
+        if (applied === null) {
+          return "unavailable";
+        }
         committed = true;
         registerAppliedDocumentMutation(history, model, applied);
         const locked = imported.placement === "page-width-locked";
@@ -124,8 +133,12 @@ export class ActiveImageSession {
           this.#options.onFailed();
           return "committed";
         }
-        if (isCancelled()) return "unavailable";
-        if (error instanceof ImageResourceCapacityError) return "capacity";
+        if (isCancelled()) {
+          return "unavailable";
+        }
+        if (error instanceof ImageResourceCapacityError) {
+          return "capacity";
+        }
         throw error;
       } finally {
         submitting = false;
@@ -136,7 +149,9 @@ export class ActiveImageSession {
   async #prepareImport(imported: ImportedImageBatch, center: PointV1, isCancelled: () => boolean) {
     const { model, ownerWindow } = this.#options;
     const resources = await model.prepareImageResources!(imported.resources, { isCancelled });
-    if (resources === null || isCancelled()) return null;
+    if (resources === null || isCancelled()) {
+      return null;
+    }
     const elements = createImportedImages(imported, center, model.page, ownerWindow.crypto);
     const prepared = await model.prepareElementAppend(elements, { isCancelled });
     return prepared.status === "prepared" && prepared.token !== null
@@ -145,19 +160,27 @@ export class ActiveImageSession {
   }
 
   public crop(): void {
-    if (!this.canCrop) return;
+    if (!this.canCrop) {
+      return;
+    }
     const image = this.#selectedImage();
     void this.#run(async (signal) => {
       const options = this.#options;
-      if (this.#selectedImage() !== image) return;
+      if (this.#selectedImage() !== image) {
+        return;
+      }
       const resource =
         image === undefined ? undefined : options.model.imageResource?.(image.assetId);
-      if (image === undefined || image.locked === true || resource === undefined) return;
-      const revision = options.model.revision;
+      if (image === undefined || image.locked === true || resource === undefined) {
+        return;
+      }
+      const { revision } = options.model;
       const previewCommit = options.renderer?.beginPreviewCommit?.();
       let previewReleased = false;
       const clearPreview = () => {
-        if (previewReleased) return;
+        if (previewReleased) {
+          return;
+        }
         previewReleased = true;
         options.renderer?.clearElementPreviews?.();
         previewCommit?.cancel();
@@ -165,12 +188,17 @@ export class ActiveImageSession {
       signal.addEventListener("abort", clearPreview, { once: true });
       try {
         const crop = await options.onCropImage!(image, resource, signal, options.ownerWindow);
-        if (crop === undefined || !this.#currentImage(image, signal, revision)) return;
-        if (sameCrop(crop, image.crop)) return;
+        if (crop === undefined || !this.#currentImage(image, signal, revision)) {
+          return;
+        }
+        if (sameCrop(crop, image.crop)) {
+          return;
+        }
         const replacement = applyImageCrop(image, crop);
         const isCancelled = () => !this.#currentImage(image, signal, revision);
-        if (await this.#replaceImage(image, replacement, isCancelled, previewCommit))
+        if (await this.#replaceImage(image, replacement, isCancelled, previewCommit)) {
           options.onCommitted();
+        }
       } finally {
         signal.removeEventListener("abort", clearPreview);
         clearPreview();
@@ -190,14 +218,19 @@ export class ActiveImageSession {
       isCancelled,
       protectLocked: true,
     });
-    if (prepared.status !== "prepared" || prepared.token === null || isCancelled()) return false;
-    if (previewCommit !== undefined && !previewCommit.arm([image.id])) return false;
+    if (prepared.status !== "prepared" || prepared.token === null || isCancelled()) {
+      return false;
+    }
+    if (previewCommit !== undefined && !previewCommit.arm([image.id])) {
+      return false;
+    }
     if (
       options.model.commitPreparedElementReplacement(prepared.token, captured.capture) !==
       "committed"
-    )
+    ) {
       return false;
-    const replay = async (elements: readonly ImageElementV3[]) => {
+    }
+    const replay = async (elements: typeof captured.previous) => {
       const basis = options.model.revision;
       const cancelled = () => options.history.isDisposed || options.model.revision !== basis;
       const ready = await options.model.prepareElementReplacement(elements, {
@@ -213,29 +246,35 @@ export class ActiveImageSession {
     };
     options.history.registerApplied({
       payloadBytes: captured.payloadBytes,
-      undo: () => replay(captured.previous as readonly ImageElementV3[]),
-      redo: () => replay(captured.replacements as readonly ImageElementV3[]),
+      undo: () => replay(captured.previous),
+      redo: () => replay(captured.replacements),
     });
     return true;
   }
 
   async #run(operation: (signal: AbortSignal) => Promise<void>): Promise<void> {
     const options = this.#options;
-    if (this.#operation !== undefined || this.#disposed || !options.isEnabled()) return;
+    if (this.#operation !== undefined || this.#disposed || !options.isEnabled()) {
+      return;
+    }
     const controller = new AbortController();
     this.#operation = controller;
     try {
       if (
         !(await options.finishText()) ||
         !this.#current(controller.signal, options.model.revision)
-      )
+      ) {
         return;
+      }
       await operation(controller.signal);
     } catch (error) {
-      if (!controller.signal.aborted && !this.#disposed)
+      if (!controller.signal.aborted && !this.#disposed) {
         options.onFailed(error instanceof ImageResourceCapacityError ? "capacity" : undefined);
+      }
     } finally {
-      if (this.#operation === controller) this.#operation = undefined;
+      if (this.#operation === controller) {
+        this.#operation = undefined;
+      }
     }
   }
 
@@ -252,8 +291,13 @@ export class ActiveImageSession {
 
   #selectedImage(): ImageElementV3 | undefined {
     const selection = this.#options.selection();
-    if (selection.size !== 1) return undefined;
-    const id = selection.values().next().value as string;
+    if (selection.size !== 1) {
+      return undefined;
+    }
+    const id = selection.values().next().value;
+    if (id === undefined) {
+      return undefined;
+    }
     const element = this.#options.model.store.get(id)?.element;
     return element?.kind === "image" ? element : undefined;
   }
@@ -275,7 +319,8 @@ function createImportedImages(
   const first = resources[0]!;
   const firstSize = initialImageSize(first, page.innerWidth, source, placement);
   let y = Math.max(page.margin, center.y - firstSize.height / 2);
-  return resources.map((resource, index) => {
+  const images: ImageElementV3[] = [];
+  for (const [index, resource] of resources.entries()) {
     const size =
       index === 0 ? firstSize : initialImageSize(resource, page.innerWidth, source, placement);
     const width = canonicalizeGeometryNumber(size.width);
@@ -283,7 +328,7 @@ function createImportedImages(
     const x = initialImageX(width, page, center.x, placement);
     const top = canonicalizeGeometryNumber(y);
     y += height + page.margin;
-    return {
+    images.push({
       id: crypto.randomUUID(),
       createdAt: Date.now(),
       kind: "image",
@@ -299,8 +344,9 @@ function createImportedImages(
         y: canonicalizeGeometryNumber(top + height / 2),
       },
       crop: { x: 0, y: 0, width: resource.width, height: resource.height },
-    };
-  });
+    });
+  }
+  return images;
 }
 
 function sameCrop(left: ImageCropV3, right: ImageCropV3): boolean {

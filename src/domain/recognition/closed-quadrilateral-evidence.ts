@@ -1,6 +1,6 @@
-import { pointDistance } from "../geometry/primitives";
 import type { PointV1 } from "../schema/types";
 import { fitClosedSides } from "./closed-side-fit";
+import { pointDistance } from "../geometry/primitives";
 
 /** Distinguish unequal adjacent sides from corner wobble and imperfect opposite-side agreement. */
 export function hasUnequalParallelogramSides(
@@ -9,8 +9,10 @@ export function hasUnequalParallelogramSides(
   fitUncertainty: number,
 ): boolean {
   const fitted = fitClosedSides(points, corners);
-  if (fitted === null) return false;
-  corners = fitted.corners;
+  if (fitted === null) {
+    return false;
+  }
+  ({ corners } = fitted);
   fitUncertainty = Math.max(fitUncertainty, fitted.uncertainty);
   const lengths = corners.map((point, index) => pointDistance(point, corners[(index + 1) % 4]!));
   const oppositeDifference =

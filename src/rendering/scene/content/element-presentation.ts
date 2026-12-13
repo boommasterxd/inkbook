@@ -1,11 +1,3 @@
-import { roundCanonical } from "../../../domain/geometry/public";
-import { effectiveStrokeWidth } from "../../../domain/geometry/bounds";
-import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
-import {
-  isPointElement,
-  outlineDashPattern,
-  type SvgPathPart,
-} from "../../../domain/geometry/element-path";
 import type {
   ColorV1,
   InkElementV1,
@@ -13,6 +5,14 @@ import type {
   StrokeElementV1,
   StrokeStyleV1,
 } from "../../../domain/schema/public";
+import {
+  type SvgPathPart,
+  isPointElement,
+  outlineDashPattern,
+} from "../../../domain/geometry/element-path";
+import { effectiveStrokeWidth } from "../../../domain/geometry/bounds";
+import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
+import { roundCanonical } from "../../../domain/geometry/public";
 
 export type PresentationAttribute =
   | "class"
@@ -50,8 +50,9 @@ export function pressureRootOpacity(element: InkElementV1): number {
 }
 
 export function pathPresentation(element: InkElementV1, part: SvgPathPart): PathPresentation {
-  if (element.kind === "text" || element.kind === "image")
+  if (element.kind === "text" || element.kind === "image") {
     throw new Error("Text and images use their native SVG presentation.");
+  }
   if (element.kind === "stroke" || element.kind === "straight-highlighter") {
     const style =
       element.kind === "stroke" && element.style.pressureEnabled
@@ -72,7 +73,9 @@ export function pathPresentation(element: InkElementV1, part: SvgPathPart): Path
 
 /** Conservative fixed-size paint reserve for snapshots that restore canonical widths. */
 export function previewPaintPadding(element: InkElementV1): number {
-  if (element.kind === "text" || element.kind === "image") return 0;
+  if (element.kind === "text" || element.kind === "image") {
+    return 0;
+  }
   if (element.kind === "stroke" || element.kind === "straight-highlighter") {
     return effectiveStrokeWidth(element) / 2;
   }
@@ -181,9 +184,15 @@ function themeClass(color: ColorV1, paint: "fill" | "stroke"): string | null {
 function combinedThemeClass(stroke: ColorV1 | null, fill: ColorV1 | null): string | null {
   const themeStroke = stroke?.type === "theme-text";
   const themeFill = fill?.type === "theme-text";
-  if (themeStroke && themeFill) return "inkbook-theme-stroke-fill";
-  if (themeStroke) return "inkbook-theme-stroke";
-  if (themeFill) return "inkbook-theme-fill";
+  if (themeStroke && themeFill) {
+    return "inkbook-theme-stroke-fill";
+  }
+  if (themeStroke) {
+    return "inkbook-theme-stroke";
+  }
+  if (themeFill) {
+    return "inkbook-theme-fill";
+  }
   return null;
 }
 

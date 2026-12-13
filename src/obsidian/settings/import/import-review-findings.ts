@@ -1,15 +1,16 @@
-import { importDiagnosticText } from "./import-diagnostic-text";
 import {
+  type ImportViewContext,
   renderImportDisclosure,
   renderImportFinding,
   renderImportFindings,
-  type ImportViewContext,
 } from "./import-findings";
-import { renderPagedItems } from "./paged-findings";
-import { quantity } from "./import-quantity";
+import type { ImportExampleGallery } from "./import-examples";
 import type { ImportPreviewFinding } from "./preview-findings";
-import { bindImportExampleButton, type ImportExampleGallery } from "./import-examples";
+import { bindImportExampleButton } from "./import-example-button";
 import { englishImportWarning } from "../../../persistence/import/obsidian-ink/warnings";
+import { importDiagnosticText } from "./import-diagnostic-text";
+import { quantity } from "./import-quantity";
+import { renderPagedItems } from "./paged-findings";
 
 const CATEGORIES = [
   { category: "difference", label: "import.differences", icon: "paintbrush" },
@@ -33,11 +34,15 @@ export function createPreviewFindingsView(
   const disposers: Array<() => void> = [];
   let current: readonly ImportPreviewFinding[] | undefined;
   const release = (): void => {
-    for (const dispose of disposers.splice(0)) dispose();
+    for (const dispose of disposers.splice(0)) {
+      dispose();
+    }
   };
   context.own(release);
   return (findings: readonly ImportPreviewFinding[]): void => {
-    if (findings === current) return;
+    if (findings === current) {
+      return;
+    }
     current = findings;
     release();
     region.replaceChildren();
@@ -82,7 +87,9 @@ export function renderPreviewFindings(
             ...pageContext,
             path: `${pageContext.path ?? ""}/${encodeURIComponent(finding.warningCode ?? finding.message)}`,
           };
-          if (gallery !== undefined) renderFindingExample(copy, finding, findingContext, gallery);
+          if (gallery !== undefined) {
+            renderFindingExample(copy, finding, findingContext, gallery);
+          }
           renderAffectedPaths(copy, finding, findingContext);
         },
       },
@@ -102,7 +109,9 @@ function renderFindingExample(
       ? finding.message === englishImportWarning(code)
       : finding.warningCode === code,
   );
-  if (match === undefined) return;
+  if (match === undefined) {
+    return;
+  }
   const [, id] = match;
   const button = container.createEl("button", {
     cls: "inkbook-import-example-link inkbook-menu-choice",
@@ -131,7 +140,9 @@ function renderAffectedPaths(
     { paths: finding.notes, label: "import.affectedNotes", noun: "note" },
   ] as const;
   const affected = groups.filter(({ paths }) => paths.length > 0);
-  if (affected.length === 0) return;
+  if (affected.length === 0) {
+    return;
+  }
   const { localization } = context;
   const title = affected
     .map(({ paths, noun }) => quantity(paths.length, noun, localization))

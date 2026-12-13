@@ -1,13 +1,13 @@
+import { type ChangeMenuColor, createMenuColorAnimator } from "./menu-choice-motion";
 import {
   registerKeyboardPress,
   registerOwnedMotionPress,
 } from "../../../rendering/motion/keyboard-press";
-import { hover } from "motion";
 
+import { hover } from "motion";
 import { observeMenuMotionPreference } from "./menu-motion";
-import { createMenuColorAnimator, type ChangeMenuColor } from "./menu-choice-motion";
-import { registerMenuSwitchFeedback } from "./menu-switch-feedback";
 import { registerBackgroundChoiceMotion } from "./background-choice-motion";
+import { registerMenuSwitchFeedback } from "./menu-switch-feedback";
 
 const MENU_FEEDBACK_SELECTOR =
   ".inkbook-adaptive-panel-back, .inkbook-owned-menu-item[tabindex], .inkbook-menu-choice, .inkbook-menu-stepper-button, .inkbook-menu-background-choice, .inkbook-dialog-actions button, .inkbook-import-actions button, .inkbook-import-history-row, .inkbook-import-page-button, .inkbook-import-history-retry, .inkbook-import-open-note, .inkbook-shortcut-icon-button, .inkbook-shortcut-recorder, .inkbook-shortcuts-group-reset, .inkbook-font-import-action, .inkbook-font-import-dropzone, .inkbook-width-warning-button, .inkbook-image-import-page-action, .inkbook-image-import-thumbnail-preview, .inkbook-image-import-thumbnails-disclosure";
@@ -28,6 +28,12 @@ interface MenuChoiceController {
   readonly dispose: () => void;
 }
 
+interface MenuChoiceItems {
+  hovered: HTMLElement | undefined;
+  pressed: HTMLElement | undefined;
+  keyboardFocus: HTMLElement | undefined;
+}
+
 export interface MenuFeedbackRegistration {
   (): void;
   /** Refresh visual state after an owner updates native controls without user input. */
@@ -40,90 +46,93 @@ function createMenuChoiceController(
   ownerWindow: Window,
 ): MenuChoiceController {
   const { itemAt, items } = menuItems(root);
-  let hovered: HTMLElement | undefined;
-  let pressed: HTMLElement | undefined;
-  let keyboardFocus: HTMLElement | undefined;
+  const active: MenuChoiceItems = {
+    hovered: undefined,
+    pressed: undefined,
+    keyboardFocus: undefined,
+  };
   let keyboardNavigation = false;
   const motion = createMenuColorAnimator(
     root,
     anchor,
     ownerWindow,
-    (item) => item === hovered || item === keyboardFocus || item === pressed,
+    (item) => item === active.hovered || item === active.keyboardFocus || item === active.pressed,
   );
   const update: ChangeMenuColor = (item, color) =>
     motion.change(
       item,
-      item !== undefined && item === pressed ? "var(--interactive-hover)" : color,
+      item !== undefined && item === active.pressed ? "var(--interactive-hover)" : color,
     );
   const change: ChangeMenuColor = (item, color) => {
-    pressed = color === "var(--interactive-hover)" ? item : undefined;
+    active.pressed = color === "var(--interactive-hover)" ? item : undefined;
     update(item, color);
   };
-  const moveHover = (event: PointerEvent): void => {
-    if (event.pointerType === "touch") return;
-    const next = itemAt(event.target);
-    if (next === hovered) return;
-    const previous = hovered;
-    hovered = next;
+  const setHover = (next: HTMLElement | undefined): void => {
+    if (next === active.hovered) {
+      return;
+    }
+    const previous = active.hovered;
+    active.hovered = next;
     update(previous);
     update(next, "var(--background-modifier-hover)");
   };
-  const finishHover = (): void => {
-    const previous = hovered;
-    hovered = undefined;
-    update(previous);
-  };
   const onFocusIn = (event: FocusEvent): void => {
     const item = itemAt(event.target);
-    if (item === undefined) return;
-    keyboardFocus =
+    if (item === undefined) {
+      return;
+    }
+    active.keyboardFocus =
       keyboardNavigation || root.closest('[data-inkbook-keyboard-navigation="true"]') !== null
         ? item
         : undefined;
-    if (keyboardFocus !== undefined) update(item, "var(--background-modifier-hover)");
+    if (active.keyboardFocus !== undefined) {
+      update(item, "var(--background-modifier-hover)");
+    }
   };
   const onFocusOut = (event: FocusEvent): void => {
     const item = itemAt(event.target);
-    if (keyboardFocus === item) keyboardFocus = undefined;
-    if (pressed === item) pressed = undefined;
+    if (active.keyboardFocus === item) {
+      active.keyboardFocus = undefined;
+    }
+    if (active.pressed === item) {
+      active.pressed = undefined;
+    }
     update(item);
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (
-      event.key === "Tab" ||
-      event.key.startsWith("Arrow") ||
-      event.key === "Home" ||
-      event.key === "End"
-    )
+    if (isNavigationKey(event.key)) {
       keyboardNavigation = true;
+    }
   };
   const onPointerDown = (): void => {
     keyboardNavigation = false;
-    const previous = keyboardFocus;
-    keyboardFocus = undefined;
+    const previous = active.keyboardFocus;
+    active.keyboardFocus = undefined;
     update(previous);
   };
   return {
     items,
-    refresh: (items) => {
-      if (hovered !== undefined && !items.has(hovered)) hovered = undefined;
-      if (pressed !== undefined && !items.has(pressed)) pressed = undefined;
-      if (keyboardFocus !== undefined && !items.has(keyboardFocus)) keyboardFocus = undefined;
-      motion.refresh(items);
+    refresh: (currentItems) => {
+      clearActiveItems(active, (item) => !currentItems.has(item));
+      motion.refresh(currentItems);
     },
     itemAt,
     change,
-    moveHover,
-    finishHover,
+    moveHover: (event) => {
+      if (event.pointerType !== "touch") {
+        setHover(itemAt(event.target));
+      }
+    },
+    finishHover: () => setHover(undefined),
     onFocusIn,
     onFocusOut,
     onKeyDown,
     onPointerDown,
     onDisabled: (item) => {
-      if (!item.matches(":disabled, [aria-disabled='true']")) return;
-      if (hovered === item) hovered = undefined;
-      if (pressed === item) pressed = undefined;
-      if (keyboardFocus === item) keyboardFocus = undefined;
+      if (!item.matches(":disabled, [aria-disabled='true']")) {
+        return;
+      }
+      clearActiveItems(active, (current) => current === item);
       update(item);
     },
     finish: motion.finish,
@@ -131,16 +140,36 @@ function createMenuChoiceController(
   };
 }
 
+function isNavigationKey(key: string): boolean {
+  return key === "Tab" || key.startsWith("Arrow") || key === "Home" || key === "End";
+}
+
+function clearActiveItems(
+  active: MenuChoiceItems,
+  shouldClear: (item: HTMLElement) => boolean,
+): void {
+  for (const key of ["hovered", "pressed", "keyboardFocus"] as const) {
+    const item = active[key];
+    if (item !== undefined && shouldClear(item)) {
+      active[key] = undefined;
+    }
+  }
+}
+
 function registerMenuChoiceFeedback(
   root: HTMLElement,
   ownerWindow: Window,
   state: MenuChoiceController,
 ) {
-  const observerConstructor = (
-    ownerWindow as Window & { MutationObserver: typeof MutationObserver }
-  ).MutationObserver;
+  const { defaultView } = root.ownerDocument;
+  const observerConstructor = defaultView?.MutationObserver ?? MutationObserver;
+  const HtmlElement = defaultView?.HTMLElement ?? HTMLElement;
   const observer = new observerConstructor((records) => {
-    for (const record of records) state.onDisabled(record.target as HTMLElement);
+    for (const record of records) {
+      if (record.target instanceof HtmlElement) {
+        state.onDisabled(record.target);
+      }
+    }
   });
   observer.observe(root, {
     subtree: true,
@@ -163,22 +192,32 @@ function registerMenuChoiceFeedback(
   const refresh = (): void => {
     const items = new Set(state.items());
     for (const [item, stop] of presses) {
-      if (items.has(item)) continue;
+      if (items.has(item)) {
+        continue;
+      }
       stop();
       presses.delete(item);
     }
     state.refresh(items);
-    if (popout) return;
+    if (popout) {
+      return;
+    }
     for (const item of items) {
-      if (presses.has(item)) continue;
+      if (presses.has(item)) {
+        continue;
+      }
       presses.set(
         item,
         registerOwnedMotionPress([item], (_, event) => {
           const pressed = state.itemAt(event.target);
-          if (pressed === undefined) return;
+          if (pressed === undefined) {
+            return undefined;
+          }
           state.change(pressed, "var(--interactive-hover)");
           return () => {
-            if (root.contains(pressed)) state.change(pressed);
+            if (root.contains(pressed)) {
+              state.change(pressed);
+            }
           };
         }),
       );
@@ -189,7 +228,9 @@ function registerMenuChoiceFeedback(
     root,
     (event) => {
       const current = state.itemAt(event.target);
-      if (current === undefined) return undefined;
+      if (current === undefined) {
+        return undefined;
+      }
       state.change(current, "var(--interactive-hover)");
       return () => state.change(current);
     },
@@ -200,7 +241,9 @@ function registerMenuChoiceFeedback(
     leaveKeyboard();
     leaveHover();
     stopWindowPress?.();
-    for (const stop of presses.values()) stop();
+    for (const stop of presses.values()) {
+      stop();
+    }
     presses.clear();
     root.removeEventListener("pointerover", state.moveHover);
     root.ownerDocument.removeEventListener("keydown", state.onKeyDown, true);
@@ -230,7 +273,9 @@ export function registerMenuFeedback(
   });
   let disposed = false;
   const dispose = (): void => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     disposed = true;
     releasePreference();
     choiceFeedback.dispose();
@@ -240,7 +285,9 @@ export function registerMenuFeedback(
   };
   return Object.assign(dispose, {
     refresh: () => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       choiceFeedback.refresh();
       switches.refresh();
     },
@@ -250,7 +297,9 @@ export function registerMenuFeedback(
 /** Motion gestures bind release to the main window; pop-outs need their owning window. */
 function registerOwnedWindowHover(root: HTMLElement, finish: () => void): () => void {
   const onLeave = (event: PointerEvent): void => {
-    if (event.pointerType !== "touch") finish();
+    if (event.pointerType !== "touch") {
+      finish();
+    }
   };
   root.addEventListener("pointerleave", onLeave);
   return () => {
@@ -276,13 +325,19 @@ function registerOwnedWindowPress(
     pressed = undefined;
   };
   const release = (event: PointerEvent): void => {
-    if (pointerId === event.pointerId) finish();
+    if (pointerId === event.pointerId) {
+      finish();
+    }
   };
   const down = (event: PointerEvent): void => {
-    if (pointerId !== undefined || !event.isPrimary || event.button !== 0) return;
+    if (pointerId !== undefined || !event.isPrimary || event.button !== 0) {
+      return;
+    }
     pressed = itemAt(event.target);
-    if (pressed === undefined) return;
-    pointerId = event.pointerId;
+    if (pressed === undefined) {
+      return;
+    }
+    ({ pointerId } = event);
     change(pressed, "var(--interactive-hover)");
     ownerWindow.addEventListener("pointerup", release, true);
     ownerWindow.addEventListener("pointercancel", release, true);
@@ -297,18 +352,27 @@ function registerOwnedWindowPress(
 }
 
 function menuItems(root: HTMLElement) {
+  const { defaultView } = root.ownerDocument;
+  const DomElement = defaultView?.Element ?? Element;
+  const HtmlElement = defaultView?.HTMLElement ?? HTMLElement;
   const owns = (item: HTMLElement): boolean =>
     item.closest("[data-inkbook-feedback-owner]") === root;
   const itemAt = (target: EventTarget | null): HTMLElement | undefined => {
-    if (target === null || !("closest" in target)) return undefined;
-    const item = (target as Element).closest<HTMLElement>(MENU_FEEDBACK_SELECTOR);
-    return item !== null && owns(item) && !item.matches(":disabled, [aria-disabled='true']")
+    if (!(target instanceof DomElement)) {
+      return undefined;
+    }
+    const item = target.closest(MENU_FEEDBACK_SELECTOR);
+    return item instanceof HtmlElement &&
+      owns(item) &&
+      !item.matches(":disabled, [aria-disabled='true']")
       ? item
       : undefined;
   };
   const items = (): readonly HTMLElement[] => {
     const choices = [...root.querySelectorAll<HTMLElement>(MENU_FEEDBACK_SELECTOR)];
-    if (root.matches(MENU_FEEDBACK_SELECTOR)) choices.unshift(root);
+    if (root.matches(MENU_FEEDBACK_SELECTOR)) {
+      choices.unshift(root);
+    }
     return choices.filter(owns);
   };
   return { itemAt, items };

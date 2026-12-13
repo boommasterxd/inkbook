@@ -1,9 +1,9 @@
 import { ButtonComponent, SettingGroup } from "obsidian";
-import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
-import { createSettingsWriteError, SettingsWriteFeedback } from "../settings-write-feedback";
+import { type FontLibrarySettingsOptions, mutateFontLibraryDialog } from "./font-library-options";
+import { SettingsWriteFeedback, createSettingsWriteError } from "../settings-write-feedback";
 import { configureFontLibraryButton } from "./font-library-button";
 import { friendlyFontVariant } from "./font-import-view";
-import { mutateFontLibraryDialog, type FontLibrarySettingsOptions } from "./font-library-options";
+import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
 
 interface FontFamilyEditorOptions extends FontLibrarySettingsOptions {
   readonly family: string;
@@ -87,7 +87,9 @@ export class FontFamilyEditor {
   }
 
   readonly #onNameKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || event.isComposing) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     this.#root.requestSubmit();
@@ -95,7 +97,9 @@ export class FontFamilyEditor {
 
   readonly #submit = (event: SubmitEvent): void => {
     event.preventDefault();
-    if (this.#busy || this.#disposed) return;
+    if (this.#busy || this.#disposed) {
+      return;
+    }
     const { t } = this.options.localization;
     const name = this.#name.value.trim();
     if (!name || name.length > 128) {
@@ -119,7 +123,9 @@ export class FontFamilyEditor {
         },
       )
       .finally(() => {
-        if (this.#disposed) return;
+        if (this.#disposed) {
+          return;
+        }
         this.#setBusy(false);
         this.#name.focus();
       });
@@ -132,8 +138,9 @@ export class FontFamilyEditor {
       this.#status.textContent = busy ? this.options.localization.t("fonts.busy") : "";
       for (const control of this.#root.querySelectorAll<HTMLInputElement | HTMLButtonElement>(
         "input, button",
-      ))
+      )) {
         control.disabled = busy;
+      }
     });
   }
 

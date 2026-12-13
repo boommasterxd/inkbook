@@ -1,5 +1,5 @@
-import { preserveTextReflowOrigin } from "../../../domain/geometry/text-reflow";
 import type { InkElementV1, TextElementV2 } from "../../../domain/schema/public";
+import { preserveTextReflowOrigin } from "../../../domain/geometry/text-reflow";
 
 export interface TextReflowOptions {
   readonly preservePadding?: boolean;
@@ -64,7 +64,9 @@ export class TextReflowSession {
   }
 
   public request(element: TextElementV2): void {
-    if (this.#disposed || sameFieldGeometry(element, this.#requested)) return;
+    if (this.#disposed || sameFieldGeometry(element, this.#requested)) {
+      return;
+    }
     this.#requested = element;
     this.#generation += 1;
     if (sameFieldGeometry(element, this.#initial)) {
@@ -78,7 +80,10 @@ export class TextReflowSession {
   }
 
   public async settle(): Promise<TextElementV2 | null> {
-    while (this.#operation !== undefined) await this.#operation;
+    while (this.#operation !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Drain the active operation before checking the next edit.
+      await this.#operation;
+    }
     return this.#disposed || this.#failed ? null : this.#prepared;
   }
 
@@ -90,7 +95,9 @@ export class TextReflowSession {
   #schedule(): void {
     this.#operation ??= this.#run().finally(() => {
       this.#operation = undefined;
-      if (!this.#disposed && this.#completed !== this.#generation) this.#schedule();
+      if (!this.#disposed && this.#completed !== this.#generation) {
+        this.#schedule();
+      }
     });
   }
 
@@ -101,19 +108,23 @@ export class TextReflowSession {
       const abort = new AbortController();
       this.#abort = abort;
       try {
+        // oxlint-disable-next-line no-await-in-loop -- Finish or cancel the current layout before starting the latest requested generation.
         const prepared = await this.#reflow(requested, abort.signal);
         if (
           this.#disposed ||
           abort.signal.aborted ||
           !sameFieldGeometry(requested, this.#requested)
-        )
+        ) {
           continue;
+        }
         this.#prepared = alignReflowedText(this.#requested, prepared);
         this.#failed = false;
         this.#completed = this.#generation;
         this.#onReady();
       } catch {
-        if (this.#disposed || abort.signal.aborted || generation !== this.#generation) continue;
+        if (this.#disposed || abort.signal.aborted || generation !== this.#generation) {
+          continue;
+        }
         this.#failed = true;
         this.#completed = generation;
       }
@@ -138,7 +149,8 @@ export function alignReflowedText(
     requested.id !== prepared.id ||
     requested.source !== prepared.source ||
     requested.width !== prepared.width
-  )
+  ) {
     throw new RangeError("Text reflow must preserve field identity, source and requested width.");
+  }
   return preserveTextReflowOrigin(requested, prepared);
 }

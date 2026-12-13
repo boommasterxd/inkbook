@@ -1,5 +1,5 @@
-import { validateTextStyleValue } from "./text-style-values";
 import type { SettingsDiagnostic, TextDefaultsV2 } from "./types";
+import { validateTextStyleValue } from "./text-style-values";
 
 export function loadTextDefaults(
   input: unknown,
@@ -17,12 +17,14 @@ export function loadTextDefaults(
     return structuredClone(fallback);
   }
   const result = structuredClone(fallback);
-  for (const key of Object.keys(fallback) as (keyof TextDefaultsV2)[]) {
-    const candidate = (input as Record<string, unknown>)[key];
+  const fallbackEntries: [string, unknown][] = Object.entries(fallback);
+  for (const [key, fallbackValue] of fallbackEntries) {
+    const candidate: unknown = Reflect.get(input, key);
     const valid = validateTextStyleValue(key, candidate);
-    if (!valid)
+    if (!valid) {
       diagnostics.push({ code: "settings.invalid-field", path: `toolDefaults.text.${key}` });
-    const value = valid ? candidate : fallback[key];
+    }
+    const value = valid ? candidate : fallbackValue;
     Object.assign(result, { [key]: value });
   }
   return result;

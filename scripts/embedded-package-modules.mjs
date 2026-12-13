@@ -1,22 +1,17 @@
-import { createHash } from "node:crypto";
+import { Visitor, parseSync } from "oxc-parser";
 import { readFile, readdir } from "node:fs/promises";
+import { IMPORT_EXAMPLE_IMAGES } from "../src/obsidian/settings/import/import-example-images.ts";
+import { compareStrings } from "./compare-strings.mjs";
+import { createHash } from "node:crypto";
+import { decodeEmbeddedSource } from "../src/persistence/worker/runtime/embedded-source.ts";
 import { gunzipSync } from "node:zlib";
 
-import ts from "typescript";
-
-import { IMPORT_EXAMPLE_IMAGES } from "../src/obsidian/settings/import/import-example-images.ts";
-import { decodeEmbeddedSource } from "../src/persistence/worker/runtime/embedded-source.ts";
-
 function parseModule(source) {
-  const parsed = ts.createSourceFile(
-    "embedded.js",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.JS,
-  );
-  if (parsed.parseDiagnostics.length) throw new Error("Embedded package JavaScript is malformed.");
-  return parsed;
+  const { program, errors } = parseSync("embedded.js", source);
+  if (errors.length > 0) {
+    throw new Error("Embedded package JavaScript is malformed.");
+  }
+  return program;
 }
 
 /** Reads actual encoded payloads without executing them or maintaining a second decoder. */
@@ -34,17 +29,22 @@ async function readEmbeddedModulesIn(ast) {
 }
 
 function hasExport(ast, name) {
-  return ast.statements.some((statement) => {
-    if (
-      ts.isExportDeclaration(statement) &&
-      statement.exportClause &&
-      ts.isNamedExports(statement.exportClause)
-    ) {
-      return statement.exportClause.elements.some((element) => element.name.text === name);
+  return ast.body.some((statement) => {
+    if (statement.type === "ExportNamedDeclaration") {
+      if (
+        statement.specifiers.some(({ exported }) =>
+          exported.type === "Identifier" ? exported.name === name : exported.value === name,
+        )
+      ) {
+        return true;
+      }
+    } else if (statement.type !== "ExportDefaultDeclaration") {
+      return false;
     }
+    const { declaration } = statement;
     return (
-      statement.name?.text === name &&
-      statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+      (declaration?.type === "ClassDeclaration" || declaration?.type === "FunctionDeclaration") &&
+      declaration.id?.name === name
     );
   });
 }
@@ -55,10 +55,11 @@ function standaloneModule(modules, exportName) {
     throw new Error(`Package must contain exactly one embedded module exporting ${exportName}.`);
   }
   if (
-    embedded.ast.statements.some(
+    embedded.ast.body.some(
       (statement) =>
-        ts.isImportDeclaration(statement) ||
-        (ts.isExportDeclaration(statement) && statement.moduleSpecifier),
+        statement.type === "ImportDeclaration" ||
+        statement.type === "ExportAllDeclaration" ||
+        (statement.type === "ExportNamedDeclaration" && statement.source !== null),
     )
   ) {
     throw new Error(
@@ -70,16 +71,20 @@ function standaloneModule(modules, exportName) {
 
 function matchingStrings(ast, matches) {
   const strings = [];
-  function visit(node) {
-    if (ts.isStringLiteral(node) && matches(node.text)) strings.push(node.text);
-    ts.forEachChild(node, visit);
-  }
-  visit(ast);
+  new Visitor({
+    Literal({ value }) {
+      if (typeof value === "string" && matches(value)) {
+        strings.push(value);
+      }
+    },
+  }).visit(ast);
   return strings;
 }
 
 function pngUrls(ast) {
-  return matchingStrings(ast, (value) => value.startsWith("data:image/png;base64,")).sort();
+  return matchingStrings(ast, (value) => value.startsWith("data:image/png;base64,")).toSorted(
+    compareStrings,
+  );
 }
 
 function sha256(bytes) {
@@ -106,23 +111,30 @@ async function verifyPackagedFontBinaries(ast) {
     return value.startsWith("data:application/gzip;length=");
   });
   for (const payload of payloads) {
-    const parsed = /^data:application\/gzip;length=([1-9]\d*);base64,(.*)$/.exec(payload);
-    if (parsed === null) throw new Error("The packaged font binary has an invalid header.");
-    const bytes = gunzipSync(Buffer.from(parsed[2], "base64"), { maxOutputLength: maximumBytes });
-    if (bytes.length !== Number(parsed[1]) || !expected.delete(sha256(bytes))) {
+    const parsed = /^data:application\/gzip;length=(?<length>[1-9]\d*);base64,(?<payload>.*)$/.exec(
+      payload,
+    );
+    if (parsed === null) {
+      throw new Error("The packaged font binary has an invalid header.");
+    }
+    const { length, payload: base64 } = parsed.groups;
+    const bytes = gunzipSync(Buffer.from(base64, "base64"), { maxOutputLength: maximumBytes });
+    if (bytes.length !== Number(length) || !expected.delete(sha256(bytes))) {
       throw new Error("The packaged font binaries must preserve exact source bytes once each.");
     }
   }
-  if (expected.size !== 0)
+  if (expected.size !== 0) {
     throw new Error("The package is missing a compressed font or Brotli WASM binary.");
+  }
 }
 
 export async function verifyEmbeddedPackageModules(outputMain) {
   const runtimes = (await readEmbeddedModules(outputMain)).filter((module) =>
     hasExport(module.ast, "activateInkbookPlugin"),
   );
-  if (runtimes.length !== 1)
+  if (runtimes.length !== 1) {
     throw new Error("Package must contain exactly one embedded plugin runtime.");
+  }
   const [runtime] = runtimes;
   const modules = await readEmbeddedModulesIn(runtime.ast);
   standaloneModule(modules, "mountEditorChrome");
@@ -131,7 +143,7 @@ export async function verifyEmbeddedPackageModules(outputMain) {
   const expectedUrls = IMPORT_EXAMPLE_IMAGES.flatMap(({ before, after }) => [
     before.src,
     after.src,
-  ]).sort();
+  ]).toSorted(compareStrings);
   const actualUrls = pngUrls(examples.ast);
   if (
     actualUrls.length !== expectedUrls.length ||

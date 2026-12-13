@@ -1,11 +1,11 @@
+import type { TextMathRenderContext, TextMathWidgetPorts } from "./text-field-editor-types";
 import type { EditorView } from "@codemirror/view";
 import type { Text } from "@codemirror/state";
-import type { TextStyleV2 } from "../../../domain/schema/public";
 import { TextMathSyntaxError } from "../../../rendering/text/text-math-syntax-error";
-import type { TextMathRenderContext, TextMathWidgetPorts } from "./text-field-editor-types";
-import { textStyleCss } from "./text-field-theme";
-import { textFontFragments } from "./text-font-fragments";
 import { TextPreviewWidget } from "./text-preview-widget";
+import type { TextStyleV2 } from "../../../domain/schema/public";
+import { textFontFragments } from "./text-font-fragments";
+import { textStyleCss } from "./text-field-theme";
 
 interface TextMathPaint extends TextMathRenderContext {
   readonly css: string;
@@ -69,7 +69,9 @@ export class TextMathWidget extends TextPreviewWidget {
       event.preventDefault();
       event.stopPropagation();
       const widget = node[mathMount]?.widget;
-      if (widget) widget.#ports.activate(view, widget.paint.contentStart);
+      if (widget) {
+        widget.#ports.activate(view, widget.paint.contentStart);
+      }
     });
     this.updateDOM(node, view);
     return node;
@@ -78,7 +80,9 @@ export class TextMathWidget extends TextPreviewWidget {
   public override updateDOM(dom: HTMLElement, view: EditorView): boolean {
     const node = dom as MathNode;
     const state = node[mathMount];
-    if (!state) return false;
+    if (!state) {
+      return false;
+    }
     state.abort.abort();
     state.abort = new AbortController();
     state.widget = this;
@@ -87,7 +91,9 @@ export class TextMathWidget extends TextPreviewWidget {
     if (this.#prepared) {
       this.#publish(node, this.#prepared, view);
       this.#prepared = undefined;
-    } else this.#render(node, view, state.abort.signal);
+    } else {
+      this.#render(node, view, state.abort.signal);
+    }
     return true;
   }
 
@@ -98,30 +104,38 @@ export class TextMathWidget extends TextPreviewWidget {
   }
 
   public async prepare(_view: EditorView, signal: AbortSignal): Promise<void> {
-    const render = this.#ports.render;
-    if (!render) return;
+    const { render } = this.#ports;
+    if (!render) {
+      return;
+    }
     try {
       this.#prepared = await render(this.latex, this.display, signal, this.#renderContext());
     } catch (error) {
-      if (!(error instanceof TextMathSyntaxError)) throw error;
+      if (!(error instanceof TextMathSyntaxError)) {
+        throw error;
+      }
       this.#prepared = error;
     }
     signal.throwIfAborted();
   }
 
   #render(node: HTMLElement, view: EditorView, signal: AbortSignal): void {
-    const render = this.#ports.render;
+    const { render } = this.#ports;
     if (render) {
       node.setAttribute("aria-busy", "true");
       void render(this.latex, this.display, signal, this.#renderContext()).then(
         (result) => {
-          if (signal.aborted) return;
+          if (signal.aborted) {
+            return;
+          }
           this.#publish(node, result, view);
           view.requestMeasure();
           this.#ports.invalidateBackground?.();
         },
         (error: unknown) => {
-          if (signal.aborted) return;
+          if (signal.aborted) {
+            return;
+          }
           node.removeAttribute("aria-busy");
           if (error instanceof TextMathSyntaxError) {
             try {
@@ -131,7 +145,9 @@ export class TextMathWidget extends TextPreviewWidget {
             } catch (failure) {
               this.#ports.onError?.(failure);
             }
-          } else this.#ports.onError?.(error);
+          } else {
+            this.#ports.onError?.(error);
+          }
         },
       );
     }
@@ -155,10 +171,13 @@ export class TextMathWidget extends TextPreviewWidget {
     }
     node.classList.remove("inkbook-text-math-literal");
     node.setAttribute("role", "math");
-    if (this.latex) node.setAttribute("aria-label", this.latex);
+    if (this.latex) {
+      node.setAttribute("aria-label", this.latex);
+    }
     const owned = node.ownerDocument.importNode(result, true);
-    for (const [name, value] of Object.entries(this.paint.background))
+    for (const [name, value] of Object.entries(this.paint.background)) {
       owned.setAttribute(name, value);
+    }
     node.replaceChildren(owned);
   }
 
@@ -175,8 +194,9 @@ export class TextMathWidget extends TextPreviewWidget {
     for (const range of textFontFragments(this.start, this.paint.end, this.#ports)) {
       const span = node.ownerDocument.createElement("span");
       span.className = "cm-inline-code";
-      for (const [name, value] of Object.entries(this.paint.background))
+      for (const [name, value] of Object.entries(this.paint.background)) {
         span.setAttribute(name, value);
+      }
       span.setAttribute(
         "style",
         textStyleCss(

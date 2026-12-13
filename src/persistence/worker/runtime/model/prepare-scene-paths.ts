@@ -1,16 +1,16 @@
-import type { IncrementalDocumentSerializer } from "../../../serialization/output/incremental-document-serializer";
 import {
-  assertScenePathRequest,
   MAX_SCENE_PATH_BYTES,
-  scenePathBytes,
   ScenePathValidationContext,
   type ValidatedScenePathBatch,
+  assertScenePathRequest,
+  scenePathBytes,
 } from "./scene-path-limits";
 import type { PrepareScenePathsRuntimeRequest, PreparedScenePathsRuntimeSuccess } from "../types";
-import type { RuntimeWireSliceOptions } from "../wire/element-wire-codec";
-import type { SvgPathPart } from "../../../../domain/geometry/svg-path-part";
-import type { ScenePathOperation } from "./scene-path-operation";
+import type { IncrementalDocumentSerializer } from "../../../serialization/output/incremental-document-serializer";
 import type { RuntimeSliceContext } from "../types";
+import type { RuntimeWireSliceOptions } from "../wire/element-wire-codec";
+import type { ScenePathOperation } from "./scene-path-operation";
+import type { SvgPathPart } from "../../../../domain/geometry/svg-path-part";
 
 export interface ScenePathProgress {
   readonly operation: ScenePathOperation;
@@ -35,39 +35,57 @@ export async function prepareScenePaths(
   const checkpoint = (): Promise<void> | undefined => {
     publisher.check();
     const pending = context.checkpoint();
-    if (pending === undefined) return undefined;
+    if (pending === undefined) {
+      return undefined;
+    }
     // Scheduler handoffs also offer complete contours between semantic boundaries.
     publisher.offer();
     return pending.then(() => publisher.check());
   };
   try {
     for (const [index, id] of request.ids.entries()) {
-      if (index === request.visibleCount) publisher.prioritize();
+      if (index === request.visibleCount) {
+        publisher.prioritize();
+      }
       context.signal.throwIfAborted();
       assertRevision();
-      if (progress?.operation.has(id) === false) continue;
+      if (progress?.operation.has(id) === false) {
+        continue;
+      }
       let parts: readonly SvgPathPart[] | undefined;
       const pathContext = progress?.operation.begin(id, { ...context, checkpoint }) ?? {
         ...context,
         checkpoint,
       };
       try {
+        // oxlint-disable-next-line no-await-in-loop -- Update byte capacity and offer this contour before preparing the next one.
         parts = await serializer.prepareScenePath(id, pathContext);
       } catch (error) {
         context.signal.throwIfAborted();
-        if (progress?.operation.has(id) !== false) throw error;
+        if (progress?.operation.has(id) !== false) {
+          throw error;
+        }
       } finally {
         progress?.operation.finish();
       }
       assertRevision();
-      if (progress?.operation.has(id) === false) continue;
-      if (parts === undefined) continue;
+      if (progress?.operation.has(id) === false) {
+        continue;
+      }
+      if (parts === undefined) {
+        continue;
+      }
       const nextBytes = scenePathBytes(id, parts);
-      if (bytes + nextBytes > maxBytes) continue;
+      if (bytes + nextBytes > maxBytes) {
+        continue;
+      }
       bytes += nextBytes;
       paths.push({ id, parts });
       const pending = checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
     }
     await publisher.drain();
     return progress?.publish === undefined
@@ -102,7 +120,9 @@ class ScenePathPublisher {
 
   public check(): void {
     this.#signal.throwIfAborted();
-    if (this.#failed) throw this.#failure;
+    if (this.#failed) {
+      throw this.#failure;
+    }
   }
 
   /** Offer the completed visible prefix independently of overscan and CPU admission. */
@@ -113,7 +133,9 @@ class ScenePathPublisher {
   }
 
   public offer(): void {
-    if (this.#flight !== undefined || this.progress?.publish === undefined) return;
+    if (this.#flight !== undefined || this.progress?.publish === undefined) {
+      return;
+    }
     try {
       this.assertRevision();
       const end = this.#priorityEnd ?? this.paths.length;
@@ -122,7 +144,9 @@ class ScenePathPublisher {
         .filter(({ id }) => this.progress!.operation.has(id));
       this.#published = end;
       this.#priorityEnd = undefined;
-      if (ready.length === 0) return;
+      if (ready.length === 0) {
+        return;
+      }
       const acknowledgement = this.progress.publish(ready, this.#signal);
       this.#flight = waitScenePathAcknowledgement(acknowledgement, this.#signal).then(
         () => this.acknowledge(),
@@ -142,11 +166,15 @@ class ScenePathPublisher {
     try {
       if (this.#priorityEnd !== undefined) {
         const pending = this.context.checkpoint();
-        if (pending !== undefined) await waitScenePathAcknowledgement(pending, this.#signal);
+        if (pending !== undefined) {
+          await waitScenePathAcknowledgement(pending, this.#signal);
+        }
       }
       this.check();
       this.#flight = undefined;
-      if (this.#priorityEnd !== undefined) this.offer();
+      if (this.#priorityEnd !== undefined) {
+        this.offer();
+      }
     } catch (error) {
       this.#failed = true;
       this.#failure = error;
@@ -162,11 +190,15 @@ class ScenePathPublisher {
         this.check();
         return;
       }
+      // oxlint-disable-next-line no-await-in-loop -- Only one published batch can await acknowledgement at a time.
       await this.#flight;
       this.check();
       if (this.#published < this.paths.length) {
         const admission = this.context.checkpoint();
-        if (admission !== undefined) await admission;
+        if (admission !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+          await admission;
+        }
       }
     }
   }
@@ -183,8 +215,11 @@ function waitScenePathAcknowledgement(
           ? signal.reason
           : new Error("Scene path acknowledgement was cancelled."),
       );
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+      abort();
+    } else {
+      signal.addEventListener("abort", abort, { once: true });
+    }
     void Promise.resolve(acknowledgement).then(
       () => {
         signal.removeEventListener("abort", abort);
@@ -210,8 +245,9 @@ export async function validatePreparedScenePaths(
     result.basisRevision !== context.request.basisRevision ||
     !Array.isArray(result.paths) ||
     result.paths.length > context.request.ids.length
-  )
+  ) {
     throw new TypeError("Prepared scene paths do not match the requested model revision.");
+  }
   const paths = result.paths as PreparedScenePathsRuntimeSuccess["paths"];
   let bytes = 0;
   let firstIdIndex = -1;
@@ -219,29 +255,38 @@ export async function validatePreparedScenePaths(
   for (const path of paths) {
     options.signal.throwIfAborted();
     const index = context.position(path.id);
-    if (index <= previousIndex || !Array.isArray(path.parts) || path.parts.length !== 1)
+    if (index <= previousIndex || !Array.isArray(path.parts) || path.parts.length !== 1) {
       throw new TypeError("Prepared scene paths do not match the requested visible IDs.");
+    }
     previousIndex = index;
-    if (firstIdIndex === -1) firstIdIndex = index;
-    const part = (path.parts as readonly SvgPathPart[])[0];
+    if (firstIdIndex === -1) {
+      firstIdIndex = index;
+    }
+    const [part] = path.parts as readonly SvgPathPart[];
     if (
       part === null ||
       part === undefined ||
       typeof part !== "object" ||
       (part.paint !== "fill" && part.paint !== "stroke")
-    )
+    ) {
       throw new TypeError("Prepared scene path exceeds the internal geometry contract.");
-    const d = part.d;
-    if (typeof d !== "string")
+    }
+    const { d } = part;
+    if (typeof d !== "string") {
       throw new TypeError("Prepared scene path exceeds the internal geometry contract.");
+    }
     bytes += 128 + path.id.length * 2 + d.length * 2;
     if (
       bytes > (context.request.maxBytes ?? MAX_SCENE_PATH_BYTES) ||
       !/^[MLQAZmlqazhv0-9., e+-]*$/u.test(d)
-    )
+    ) {
       throw new TypeError("Prepared scene contour exceeds the internal transport contract.");
+    }
     const pending = options.checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     options.signal.throwIfAborted();
   }
   return { bytes, firstIdIndex, lastIdIndex: previousIndex };

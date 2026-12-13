@@ -1,36 +1,36 @@
-import type { FileManager } from "obsidian";
+import type { CreatedVaultFile, CreatedVaultFileRead } from "../../vault/file-adapter";
 
+import type {
+  DocumentRuntimePort,
+  DocumentRuntimeResult,
+} from "../../../persistence/worker/runtime/public";
 import {
   FILE_SCHEMA_LIMITS,
   type InkSnapshotV1,
   type TextElementV2,
 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type {
   RecoveryOperationIdentity,
   RecoveryResult,
   SessionIdentity,
   SessionOperationIdentity,
 } from "../../../editor/session/session-port";
-import type { ExternalChangeOutcome } from "../../../persistence/saving/autosave/types";
-import type { MetadataGuardedFileRead } from "../../../persistence/saving/save-ports";
-import { exactStringEqualScheduled } from "../../../persistence/saving/exact-string-equality";
-import type {
-  DocumentRuntimePort,
-  DocumentRuntimeResult,
-} from "../../../persistence/worker/runtime/public";
-import { adoptOwnedSvgOutput } from "../../../persistence/scheduling/owned-svg-output";
-import type { TrustedDocumentHeadPort } from "../../storage/trusted-document-head-ledger";
-import type { CreatedVaultFile, CreatedVaultFileRead } from "../../vault/file-adapter";
-import type { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
+import {
+  type VaultRecoveryExecutorAccess,
+  runVaultRecoveryOperation,
+} from "./vault-recovery-executor";
 import {
   deriveDocumentIntegrityManifest,
   sameDocumentIntegrityManifest,
 } from "../../../persistence/serialization/public";
-import {
-  runVaultRecoveryOperation,
-  type VaultRecoveryExecutorAccess,
-} from "./vault-recovery-executor";
+import type { ExternalChangeOutcome } from "../../../persistence/saving/autosave/types";
+import type { FileManager } from "obsidian";
+import type { MetadataGuardedFileRead } from "../../../persistence/saving/save-ports";
+import type { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
+import type { TrustedDocumentHeadPort } from "../../storage/trusted-document-head-ledger";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { adoptOwnedSvgOutput } from "../../../persistence/scheduling/owned-svg-output";
+import { exactStringEqualScheduled } from "../../../persistence/saving/exact-string-equality";
 import { runVaultRecoveryExport } from "./vault-recovery-export";
 
 export interface RecoveryCompletionOptions {
@@ -76,7 +76,7 @@ interface SaveRecoveryCopyOptions {
   readonly completion: RecoveryCompletionOptions;
   readonly documentId: string;
   readonly executor: DocumentRuntimePort;
-  readonly fileManager: FileManager;
+  readonly fileManager: Pick<FileManager, "trashFile">;
   readonly files: RecoveryFilePort;
   readonly operation: RecoveryOperationIdentity;
   readonly snapshot: InkSnapshotV1;
@@ -100,7 +100,7 @@ export async function saveSessionRecoveryCopy(
 }
 
 async function discardRecoveryArtifact(
-  fileManager: FileManager,
+  fileManager: Pick<FileManager, "trashFile">,
   operation: RecoveryOperationIdentity,
   created?: CreatedVaultFile,
 ): Promise<RecoveryResult> {
@@ -132,7 +132,9 @@ function findAvailableRecoveryPath(
   const stem = documentId.replace(/\.svg$/iu, "");
   for (let suffix = 1; suffix <= 100; suffix += 1) {
     const path = `${stem}-recovered-${suffix}.svg`;
-    if (!pathExists(path)) return path;
+    if (!pathExists(path)) {
+      return path;
+    }
   }
   throw new Error("No bounded recovery path is available.");
 }
@@ -168,7 +170,9 @@ export async function saveRecoveryCopy(options: SaveRecoveryCopyOptions): Promis
   let created: CreatedVaultFile | undefined;
   try {
     const exported = await exportRecovery(options);
-    if (exported === null) return failed(options.operation);
+    if (exported === null) {
+      return failed(options.operation);
+    }
     const trusted = await adoptOwnedSvgOutput(exported.output, exported.outputHash, {
       workScheduler: options.workScheduler,
     });
@@ -277,10 +281,14 @@ async function completeRecovery(
   readBack: MetadataGuardedFileRead,
 ): Promise<RecoveryResult> {
   const isCurrent = () => !options.stopped() && recoveryCopyIsCurrent(created, readBack);
-  if (!isCurrent()) return discard(options, created);
+  if (!isCurrent()) {
+    return discard(options, created);
+  }
   const savedPath = created.file.path;
   options.completion.reportSavedPath?.(savedPath);
-  if (!isCurrent()) return discard(options, created);
+  if (!isCurrent()) {
+    return discard(options, created);
+  }
   if (options.completion.replaceMarkdownTarget === undefined) {
     return { ...options.operation, savedPath, status: "confirmed" };
   }
@@ -290,7 +298,9 @@ async function completeRecovery(
   } catch {
     // The verified SVG is intentionally preserved when the host Markdown edit fails.
   }
-  if (!isCurrent()) return discard(options, created);
+  if (!isCurrent()) {
+    return discard(options, created);
+  }
   return {
     ...options.operation,
     savedPath,
@@ -371,7 +381,9 @@ async function loadRecoveryDocument<Value>(options: {
 }): Promise<Value | undefined> {
   try {
     const loaded = await options.load();
-    if (loaded !== undefined && !options.stopped()) return loaded;
+    if (loaded !== undefined && !options.stopped()) {
+      return loaded;
+    }
   } catch {
     // The current baseline is restored below before recovery reports failure.
   }
@@ -387,8 +399,12 @@ export async function reloadCleanExternalChange(options: {
   readonly reload: (operation: RecoveryOperationIdentity) => Promise<RecoveryResult>;
 }): Promise<SessionExternalChangeOutcome> {
   const outcome = await options.notify();
-  if (outcome !== "reload-required" || options.operation === undefined) return outcome;
-  if (!options.accepts(options.operation)) return "reload-failed";
+  if (outcome !== "reload-required" || options.operation === undefined) {
+    return outcome;
+  }
+  if (!options.accepts(options.operation)) {
+    return "reload-failed";
+  }
   const result = await options.reload({
     ...options.operation,
     baseRevision: options.baseRevision(),
@@ -404,7 +420,9 @@ export async function reloadExternalDocument<Value>(options: {
   readonly stopped: () => boolean;
 }): Promise<boolean> {
   const loaded = await loadRecoveryDocument(options);
-  if (loaded === undefined) return false;
+  if (loaded === undefined) {
+    return false;
+  }
   options.releaseAutosave();
   options.adopt(loaded);
   return true;

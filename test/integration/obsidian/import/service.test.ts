@@ -1,17 +1,17 @@
-import { expect, it } from "vitest";
-
-import { ObsidianInkImportService } from "../../../../src/obsidian/import/service";
-import type { InkImportPorts } from "../../../../src/obsidian/import/types";
-import { convertObsidianInk } from "../../../../src/persistence/import/obsidian-ink/convert";
-import { serializeInkbookDocument } from "../../../../src/persistence/serialization/public";
-import { sha256Hex } from "../../../../src/persistence/serialization/sha256";
-import { immediateWorkScheduler } from "../../../fixtures/obsidian/immediate-work-scheduler";
-import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
 import {
   canvasSnapshot,
   canvasStroke,
   inkSvg,
 } from "../../../unit/persistence/import/obsidian-ink/fixtures";
+
+import { expect, it } from "vitest";
+import type { InkImportPorts } from "../../../../src/obsidian/import/types";
+import { ObsidianInkImportService } from "../../../../src/obsidian/import/service";
+import { convertObsidianInk } from "../../../../src/persistence/import/obsidian-ink/convert";
+import { immediateWorkScheduler } from "../../../fixtures/obsidian/immediate-work-scheduler";
+import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
+import { serializeInkbookDocument } from "../../../../src/persistence/serialization/public";
+import { sha256Hex } from "../../../../src/persistence/serialization/sha256";
 
 function vaultPorts(files: Map<string, string>): InkImportPorts {
   return {
@@ -24,12 +24,16 @@ function vaultPorts(files: Map<string, string>): InkImportPorts {
         : Promise.resolve(content);
     },
     create: (path, content) => {
-      if (files.has(path)) return Promise.reject(new Error(`File already exists: ${path}`));
+      if (files.has(path)) {
+        return Promise.reject(new Error(`File already exists: ${path}`));
+      }
       files.set(path, content);
       return Promise.resolve();
     },
     compareAndWrite: (path, expected, content) => {
-      if (files.get(path) !== expected) return Promise.resolve(false);
+      if (files.get(path) !== expected) {
+        return Promise.resolve(false);
+      }
       files.set(path, content);
       return Promise.resolve(true);
     },
@@ -46,7 +50,9 @@ function vaultPorts(files: Map<string, string>): InkImportPorts {
         timestamp: 1234,
       });
       const serialized = serializeInkbookDocument(converted.snapshot);
-      if (!serialized.ok) throw new Error(serialized.error.message);
+      if (!serialized.ok) {
+        throw new Error(serialized.error.message);
+      }
       return {
         svg: serialized.value.svg,
         warnings: converted.warnings,
@@ -75,22 +81,27 @@ it("imports a batch and restores its original links without overwriting later no
   const ports = vaultPorts(files);
   const service = new ObsidianInkImportService(ports);
   const preview = await service.scan();
-  expect(preview.sources.map(({ path }) => path).sort()).toEqual(["first.svg", "second.svg"]);
+  const paths = preview.sources.map(({ path }) => path);
+  paths.sort((left, right) => left.localeCompare(right));
+  expect(paths).toEqual(["first.svg", "second.svg"]);
   expect(files).toEqual(before);
 
   const imported = await service.apply(preview);
   expect(imported).toMatchObject({ imported: 2, conflicts: 0, journal: { status: "complete" } });
-  for (const source of imported.journal.sources) {
-    const output = await ports.read(source.targetPath);
-    expect(await parseInkbookDocumentForTest(output)).toMatchObject({
-      ok: true,
-      value: { snapshot: { elements: [{ kind: "stroke" }] } },
-    });
-    expect(files.get(source.path)).toBe(before.get(source.path));
-    expect(files.get(source.backupPath)).toBe(before.get(source.path));
-  }
-  for (const note of imported.journal.notes)
+  await Promise.all(
+    imported.journal.sources.map(async (source) => {
+      const output = await ports.read(source.targetPath);
+      expect(await parseInkbookDocumentForTest(output)).toMatchObject({
+        ok: true,
+        value: { snapshot: { elements: [{ kind: "stroke" }] } },
+      });
+      expect(files.get(source.path)).toBe(before.get(source.path));
+      expect(files.get(source.backupPath)).toBe(before.get(source.path));
+    }),
+  );
+  for (const note of imported.journal.notes) {
     expect(files.get(note.backupPath)).toBe(before.get(note.path));
+  }
   expect(await ports.read("first.md")).toBe(
     before.get("first.md")?.replace(firstReference, "![[first.inkbook.svg]]"),
   );

@@ -26,7 +26,7 @@ export function animatePhoneSheetExit(
   onComplete: () => void,
 ): () => void {
   const position = ownerWindow.getComputedStyle(surface).translate;
-  const opacity = ownerWindow.getComputedStyle(backdrop).opacity;
+  const { opacity } = ownerWindow.getComputedStyle(backdrop);
   return playMenuMotionGroup(
     [
       {

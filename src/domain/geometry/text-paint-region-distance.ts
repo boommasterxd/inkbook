@@ -1,6 +1,6 @@
-import { roundedBackgroundBoundary, type TextBackgroundBoundary } from "./rounded-background-path";
-import type { TextPaintRegion } from "./text-paint-regions";
+import { type TextBackgroundBoundary, roundedBackgroundBoundary } from "./rounded-background-path";
 import type { PointV1 } from "../schema/public";
+import type { TextPaintRegion } from "./text-paint-regions";
 import { segmentDistanceSquared } from "./primitives";
 
 interface NumericSegment {
@@ -18,8 +18,9 @@ export function textRegionTouchesSweep(
   sweep: NumericSegment,
   radius: number,
 ): boolean {
-  if (contains(region, sweep.startX, sweep.startY) || contains(region, sweep.endX, sweep.endY))
+  if (contains(region, sweep.startX, sweep.startY) || contains(region, sweep.endX, sweep.endY)) {
     return true;
+  }
   const clip = region.roundedClip;
   const boundary = roundedBackgroundBoundary(
     clip ? { x: 0, y: 0, width: clip.width, height: clip.height } : region,
@@ -36,16 +37,21 @@ export function textRegionTouchesSweep(
             edge.end,
           )
         : arcDistanceSquared(sweep, edge);
-    if (distance <= radius * radius + EPSILON) return true;
+    if (distance <= radius * radius + EPSILON) {
+      return true;
+    }
   }
   return false;
 }
 
 function contains(region: TextPaintRegion, x: number, y: number): boolean {
-  if (x < region.x || y < region.y || x > region.x + region.width || y > region.y + region.height)
+  if (x < region.x || y < region.y || x > region.x + region.width || y > region.y + region.height) {
     return false;
+  }
   const clip = region.roundedClip;
-  if (!clip) return true;
+  if (!clip) {
+    return true;
+  }
   const dx = Math.max(clip.radius - x, 0, x - clip.width + clip.radius);
   const dy = Math.max(clip.radius - y, 0, y - clip.height + clip.radius);
   return dx * dx + dy * dy <= clip.radius * clip.radius + EPSILON;
@@ -56,7 +62,9 @@ function arcDistanceSquared(sweep: NumericSegment, edge: TextBackgroundBoundary)
   const dx = edge.end.x - edge.start.x;
   const dy = edge.end.y - edge.start.y;
   const chordSquared = dx * dx + dy * dy;
-  if (chordSquared === 0) return pointSegmentDistanceSquared(edge.start.x, edge.start.y, sweep);
+  if (chordSquared === 0) {
+    return pointSegmentDistanceSquared(edge.start.x, edge.start.y, sweep);
+  }
   const offset = Math.sqrt(Math.max(0, (radius * radius) / chordSquared - 0.25));
   const center = {
     x: (edge.start.x + edge.end.x) / 2 - dy * offset,
@@ -71,7 +79,9 @@ function arcDistanceSquared(sweep: NumericSegment, edge: TextBackgroundBoundary)
   const sx = sweep.endX - sweep.startX;
   const sy = sweep.endY - sweep.startY;
   const lengthSquared = sx * sx + sy * sy;
-  if (lengthSquared === 0) return distance;
+  if (lengthSquared === 0) {
+    return distance;
+  }
   const projection =
     ((center.x - sweep.startX) * sx + (center.y - sweep.startY) * sy) / lengthSquared;
   const nearest = { x: sweep.startX + projection * sx, y: sweep.startY + projection * sy };
@@ -83,19 +93,23 @@ function arcDistanceSquared(sweep: NumericSegment, edge: TextBackgroundBoundary)
         t >= 0 &&
         t <= 1 &&
         onArc({ x: sweep.startX + t * sx, y: sweep.startY + t * sy }, edge, center)
-      )
+      ) {
         return 0;
+      }
     }
   }
-  if (projection < 0 || projection > 1) return distance;
+  if (projection < 0 || projection > 1) {
+    return distance;
+  }
   const length = Math.sqrt(lengthSquared);
   for (const sign of [-1, 1]) {
     const candidate = {
       x: center.x - (sign * sy * radius) / length,
       y: center.y + (sign * sx * radius) / length,
     };
-    if (onArc(candidate, edge, center))
+    if (onArc(candidate, edge, center)) {
       distance = Math.min(distance, pointSegmentDistanceSquared(candidate.x, candidate.y, sweep));
+    }
   }
   return distance;
 }
@@ -105,8 +119,9 @@ function pointArcDistanceSquared(
   edge: TextBackgroundBoundary,
   center: PointV1,
 ): number {
-  if (onArc(point, edge, center))
+  if (onArc(point, edge, center)) {
     return (Math.hypot(point.x - center.x, point.y - center.y) - edge.radius!) ** 2;
+  }
   return Math.min(
     (point.x - edge.start.x) ** 2 + (point.y - edge.start.y) ** 2,
     (point.x - edge.end.x) ** 2 + (point.y - edge.end.y) ** 2,

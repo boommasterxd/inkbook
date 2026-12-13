@@ -1,12 +1,12 @@
-import { setIcon } from "obsidian";
 import { IMAGE_LIMITS } from "../../domain/images/image-limits";
+import { ImageImportThumbnails } from "./image-import-thumbnails";
 import type { Localization } from "../../domain/localization";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import type { MotionPreference } from "../../rendering/motion/transitions";
 import type { ObserveMotion } from "../runtime/effective-motion";
-import { parsePdfPages } from "./image-import";
-import { ImageImportThumbnails } from "./image-import-thumbnails";
 import type { PdfImageSource } from "./pdf-image-source";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { parsePdfPages } from "./image-import";
+import { setIcon } from "obsidian";
 
 interface PdfPagesOptions {
   readonly localization: Localization;
@@ -134,12 +134,13 @@ export class ImageImportPages {
       this.#showError(this.#range, this.#rangeError, "");
     } catch {
       this.#selection = undefined;
-      if (report)
+      if (report) {
         this.#showError(
           this.#range,
           this.#rangeError,
           this.options.localization.t("images.failurePages"),
         );
+      }
     }
     this.#updateNavigation();
     this.options.changed();
@@ -147,9 +148,13 @@ export class ImageImportPages {
   }
 
   #changeSelection(): void {
-    if (!this.#readSelection(true)) return;
+    if (!this.#readSelection(true)) {
+      return;
+    }
     const key = this.#selection!.join(",");
-    if (key === this.#selectionKey) return;
+    if (key === this.#selectionKey) {
+      return;
+    }
     this.#selectionKey = key;
     this.#page.value = String(this.#selection![0]);
     this.#changePage();
@@ -158,7 +163,7 @@ export class ImageImportPages {
   #readPage(report: boolean): boolean {
     const page = Number(this.#page.value);
     this.#validPage = Number.isInteger(page) && page >= 1 && page <= (this.#pageCount ?? 1);
-    if (this.#validPage || report)
+    if (this.#validPage || report) {
       this.#showError(
         this.#page,
         this.#pageError,
@@ -168,12 +173,15 @@ export class ImageImportPages {
               count: this.#pageCount ?? 1,
             }),
       );
+    }
     this.options.changed();
     return this.#validPage;
   }
 
   #changePage(): void {
-    if (!this.#readPage(true)) return;
+    if (!this.#readPage(true)) {
+      return;
+    }
     this.#previewPage = Number(this.#page.value);
     this.options.changed(this.#previewPage);
     this.#updateNavigation();
@@ -186,11 +194,16 @@ export class ImageImportPages {
 
   #togglePage(page: number, selected: boolean): void {
     const current = this.#selection;
-    if (current === undefined) return;
-    const next = selected
-      ? [...current, page].sort((left, right) => left - right)
-      : current.filter((number) => number !== page);
-    if (next.length === 0 || next.length > IMAGE_LIMITS.pdfSelectedPages) return;
+    if (current === undefined) {
+      return;
+    }
+    const next = selected ? [...current, page] : current.filter((number) => number !== page);
+    if (selected) {
+      next.sort((left, right) => left - right);
+    }
+    if (next.length === 0 || next.length > IMAGE_LIMITS.pdfSelectedPages) {
+      return;
+    }
     this.#selection = next;
     this.#selectionKey = next.join(",");
     this.#range.value = next.join(", ");
@@ -202,10 +215,12 @@ export class ImageImportPages {
     const active = this.navigation.ownerDocument.activeElement;
     this.#previous.disabled = this.#busy || this.#previewPage <= 1;
     this.#next.disabled = this.#busy || this.#previewPage >= (this.#pageCount ?? 1);
-    if (this.#previous.disabled && !this.#next.disabled && active === this.#previous)
+    if (this.#previous.disabled && !this.#next.disabled && active === this.#previous) {
       this.#next.focus({ preventScroll: true });
-    if (this.#next.disabled && !this.#previous.disabled && active === this.#next)
+    }
+    if (this.#next.disabled && !this.#previous.disabled && active === this.#next) {
       this.#previous.focus({ preventScroll: true });
+    }
     this.#thumbnails.update(this.#previewPage, this.#selection, this.#busy);
   }
 
@@ -234,12 +249,17 @@ export class ImageImportPages {
   }
 
   #showError(field: HTMLInputElement, error: HTMLElement, text: string): void {
-    if (error.textContent === text) return;
+    if (error.textContent === text) {
+      return;
+    }
     this.options.mutate(() => {
       error.textContent = text;
       error.hidden = text === "";
-      if (text === "") field.removeAttribute("aria-invalid");
-      else field.setAttribute("aria-invalid", "true");
+      if (text === "") {
+        field.removeAttribute("aria-invalid");
+      } else {
+        field.setAttribute("aria-invalid", "true");
+      }
     });
   }
 
@@ -247,7 +267,9 @@ export class ImageImportPages {
     target.addEventListener(
       type,
       () => {
-        if (!this.#busy) callback();
+        if (!this.#busy) {
+          callback();
+        }
       },
       { signal: this.options.signal },
     );

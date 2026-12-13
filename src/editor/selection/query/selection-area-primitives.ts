@@ -1,17 +1,17 @@
 import {
-  pressureCapsuleSegmentMargin,
-  type PressureCapsuleEndpoints,
-} from "../../../domain/geometry/pressure/pressure-capsule-selection";
-import { pointInPolygonInclusive, segmentInsidePolygon } from "./selection-polygon";
-import { indexedLassoEdges, indexedPointInPolygon } from "./lasso-edge-index";
-import {
+  type Bounds,
   boundsFromPoints,
   boundsIntersect,
   segmentDistanceSquared,
   segmentsIntersect,
-  type Bounds,
 } from "../../../domain/geometry/public";
+import {
+  type PressureCapsuleEndpoints,
+  pressureCapsuleSegmentMargin,
+} from "../../../domain/geometry/pressure/pressure-capsule-selection";
 import { hasInteriorLassoBoundary, hasOddLassoBoundary } from "./lasso-interior-boundary";
+import { indexedLassoEdges, indexedPointInPolygon } from "./lasso-edge-index";
+import { pointInPolygonInclusive, segmentInsidePolygon } from "./selection-polygon";
 import type { PointV1 } from "../../../domain/schema/public";
 
 export interface AreaPolygon {
@@ -36,7 +36,9 @@ function* capsuleTouchesPolygon(
   capsule: Extract<VisibleSelectionPrimitive, { kind: "capsule" }>,
   area: AreaPolygon,
 ): Generator<number | void, boolean> {
-  if (yield* containsAreaPoint(capsule.start, area)) return true;
+  if (yield* containsAreaPoint(capsule.start, area)) {
+    return true;
+  }
   return yield* touchesNearbyEdge(area, primitiveBounds(capsule), (start, end) =>
     withinCapsuleDistance(capsule, start, end),
   );
@@ -46,10 +48,15 @@ function* capsuleEnclosedByPolygon(
   capsule: Extract<VisibleSelectionPrimitive, { kind: "capsule" }>,
   area: AreaPolygon,
 ): Generator<number | void, boolean> {
-  if (capsule.radius > 0 && !(yield* containsAreaPoint(capsule.start, area, false))) return false;
-  if (!(yield* segmentInsidePolygon(capsule.start, capsule.end, area.points, area.bounds)))
+  if (capsule.radius > 0 && !(yield* containsAreaPoint(capsule.start, area, false))) {
     return false;
-  if (capsule.radius === 0) return true;
+  }
+  if (!(yield* segmentInsidePolygon(capsule.start, capsule.end, area.points, area.bounds))) {
+    return false;
+  }
+  if (capsule.radius === 0) {
+    return true;
+  }
   const requiredDistance = squared(capsule.radius);
   return !(yield* hasOddLassoBoundary(
     area.points,
@@ -63,7 +70,9 @@ function* pressureCapsuleTouchesPolygon(
   capsule: PressureCapsuleEndpoints,
   area: AreaPolygon,
 ): Generator<number | void, boolean> {
-  if (yield* containsAreaPoint(capsule.start.center, area)) return true;
+  if (yield* containsAreaPoint(capsule.start.center, area)) {
+    return true;
+  }
   return yield* touchesNearbyEdge(
     area,
     expandedBounds(primitiveBounds({ kind: "pressure-capsule", capsule })),
@@ -82,9 +91,13 @@ function* touchesNearbyEdge(
       yield (index % 32) + 1;
       return true;
     }
-    if (index % 32 === 31) yield 32;
+    if (index % 32 === 31) {
+      yield 32;
+    }
   }
-  if (edges.length % 32 !== 0) yield edges.length % 32;
+  if (edges.length % 32 !== 0) {
+    yield edges.length % 32;
+  }
   return false;
 }
 
@@ -92,7 +105,9 @@ function* pressureCapsuleEnclosedByPolygon(
   capsule: PressureCapsuleEndpoints,
   area: AreaPolygon,
 ): Generator<number | void, boolean> {
-  if (!(yield* containsAreaPoint(capsule.start.center, area, false))) return false;
+  if (!(yield* containsAreaPoint(capsule.start.center, area, false))) {
+    return false;
+  }
   return !(yield* hasOddLassoBoundary(
     area.points,
     (start, end) => pressureCapsuleSegmentMargin(capsule, start, end) < -EPSILON,
@@ -114,12 +129,16 @@ function* polygonsTouch(
   left: readonly PointV1[],
   area: AreaPolygon,
 ): Generator<number | void, boolean> {
-  const firstLeft = left[0];
-  const firstRight = area.points[0];
-  if (firstLeft === undefined || firstRight === undefined) return false;
+  const [firstLeft] = left;
+  const [firstRight] = area.points;
+  if (firstLeft === undefined || firstRight === undefined) {
+    return false;
+  }
   // Without a boundary crossing, each connected polygon boundary stays in one
   // even-odd region. One representative vertex from each boundary suffices.
-  if (yield* containsAreaPoint(firstLeft, area)) return true;
+  if (yield* containsAreaPoint(firstLeft, area)) {
+    return true;
+  }
   if (pointInPolygonInclusive(firstRight, left)) {
     yield left.length;
     return true;
@@ -133,7 +152,9 @@ function* polygonEnclosedByPolygon(
   area: AreaPolygon,
 ): Generator<number | void, boolean> {
   for (const point of inner) {
-    if (!(yield* containsAreaPoint(point, area))) return false;
+    if (!(yield* containsAreaPoint(point, area))) {
+      return false;
+    }
   }
   for (let index = 0; index < inner.length; index += 1) {
     if (
@@ -178,9 +199,13 @@ function* polygonEdgesTouch(
         return true;
       }
       checked += 1;
-      if (checked % 32 === 0) yield 32;
+      if (checked % 32 === 0) {
+        yield 32;
+      }
     }
-    if (checked % 32 !== 0) yield checked % 32;
+    if (checked % 32 !== 0) {
+      yield checked % 32;
+    }
   }
   return false;
 }
@@ -213,7 +238,9 @@ function* areaEdgesNear(
   area: AreaPolygon,
   bounds: Bounds,
 ): Generator<number, readonly { readonly start: PointV1; readonly end: PointV1 }[]> {
-  if (area.kind === "lasso") return yield* indexedLassoEdges(area.points, area.bounds, bounds);
+  if (area.kind === "lasso") {
+    return yield* indexedLassoEdges(area.points, area.bounds, bounds);
+  }
   return area.points.map((start, index) => ({
     start,
     end: area.points[(index + 1) % area.points.length]!,
@@ -221,7 +248,9 @@ function* areaEdgesNear(
 }
 
 function primitiveBounds(primitive: VisibleSelectionPrimitive): Bounds {
-  if (primitive.kind === "polygon") return boundsFromPoints(primitive.points);
+  if (primitive.kind === "polygon") {
+    return boundsFromPoints(primitive.points);
+  }
   if (primitive.kind === "pressure-capsule") {
     const { start, end } = primitive.capsule;
     return {
@@ -252,9 +281,12 @@ export function* primitiveTouchesAreaSteps(
   area: AreaPolygon,
   primitive: VisibleSelectionPrimitive,
 ): Generator<number | void, boolean> {
-  if (!boundsIntersect(area.bounds, primitiveBounds(primitive))) return false;
-  if (primitive.kind === "pressure-capsule")
+  if (!boundsIntersect(area.bounds, primitiveBounds(primitive))) {
+    return false;
+  }
+  if (primitive.kind === "pressure-capsule") {
     return yield* pressureCapsuleTouchesPolygon(primitive.capsule, area);
+  }
   return primitive.kind === "capsule"
     ? yield* capsuleTouchesPolygon(primitive, area)
     : yield* polygonsTouch(primitive.points, area);
@@ -264,10 +296,15 @@ export function* primitiveEnclosedByAreaSteps(
   area: AreaPolygon,
   primitive: VisibleSelectionPrimitive,
 ): Generator<number | void, boolean> {
-  if (!boundsContain(area.bounds, primitiveBounds(primitive))) return false;
-  if (area.kind === "rectangle") return true;
-  if (primitive.kind === "pressure-capsule")
+  if (!boundsContain(area.bounds, primitiveBounds(primitive))) {
+    return false;
+  }
+  if (area.kind === "rectangle") {
+    return true;
+  }
+  if (primitive.kind === "pressure-capsule") {
     return yield* pressureCapsuleEnclosedByPolygon(primitive.capsule, area);
+  }
   return primitive.kind === "capsule"
     ? yield* capsuleEnclosedByPolygon(primitive, area)
     : yield* polygonEnclosedByPolygon(primitive.points, area);

@@ -1,5 +1,5 @@
-import { assertSpatialBounds, type SpatialBounds } from "./bounds";
 import { MAX_ELEMENT_CELLS, SPATIAL_CELL_SIZE } from "./uniform-spatial-index";
+import { type SpatialBounds, assertSpatialBounds } from "./bounds";
 
 import type { SpatialCapacityMeasurement } from "./capacity";
 
@@ -10,8 +10,11 @@ export function* measureSpatialCapacitySteps(
   let overflowElements = 0;
   for (const bounds of boundsValues) {
     const memberships = spatialCellMembershipCount(bounds);
-    if (memberships > MAX_ELEMENT_CELLS) overflowElements += 1;
-    else cellMemberships += memberships;
+    if (memberships > MAX_ELEMENT_CELLS) {
+      overflowElements += 1;
+    } else {
+      cellMemberships += memberships;
+    }
     yield;
   }
   return Object.freeze({ cellMemberships, overflowElements });

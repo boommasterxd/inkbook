@@ -1,15 +1,15 @@
-import type { Bounds } from "../../../../domain/geometry/public";
 import type { BoxAnchorV1, InkElementV1, PointV1 } from "../../../../domain/schema/public";
 import {
-  oppositeElementHandlePoint,
-  oppositeBoxAnchor,
-  selectionFramePoint,
-  selectionBounds,
   type OrientedSelectionFrame,
   type SelectedElementGeometry,
   type SelectionHandle,
   type SelectionHandleAction,
+  oppositeBoxAnchor,
+  oppositeElementHandlePoint,
+  selectionBounds,
+  selectionFramePoint,
 } from "../../../../editor/selection/public";
+import type { Bounds } from "../../../../domain/geometry/public";
 
 export function selectionHandleAction(
   handle: SelectionHandle,
@@ -18,19 +18,25 @@ export function selectionHandleAction(
 ): SelectionHandleAction {
   const only = selected.length === 1 ? selected[0]?.element : undefined;
   if (handle.kind === "linear-endpoint" || handle.kind === "linear-bend") {
-    if (only === undefined) throw new Error("A linear handle requires one selected element.");
+    if (only === undefined) {
+      throw new Error("A linear handle requires one selected element.");
+    }
     return handle.kind === "linear-endpoint"
       ? { elementId: only.id, endpoint: handle.endpoint, kind: handle.kind }
       : { elementId: only.id, kind: handle.kind };
   }
   if (handle.kind === "coordinate-axis" || handle.kind === "coordinate-origin") {
-    if (only === undefined) throw new Error("A coordinate handle requires one selected element.");
+    if (only === undefined) {
+      throw new Error("A coordinate handle requires one selected element.");
+    }
     return handle.kind === "coordinate-axis"
       ? { axisIndex: handle.axisIndex, elementId: only.id, kind: handle.kind }
       : { elementId: only.id, kind: handle.kind };
   }
   if (handle.kind === "table-header" || handle.kind === "table-column") {
-    if (only === undefined) throw new Error("A table handle requires one selected element.");
+    if (only === undefined) {
+      throw new Error("A table handle requires one selected element.");
+    }
     return handle.kind === "table-column"
       ? {
           elementId: only.id,
@@ -39,10 +45,16 @@ export function selectionHandleAction(
         }
       : { elementId: only.id, kind: handle.kind };
   }
-  if (selected.length > 1 && frame !== null) return framedHandleAction(handle, frame);
+  if (selected.length > 1 && frame !== null) {
+    return framedHandleAction(handle, frame);
+  }
   const bounds = selectionBounds(selected);
-  if (bounds === null) throw new Error("Selection bounds are unavailable.");
-  if (handle.kind === "rotate") return rotationHandleAction(only, bounds, frame);
+  if (bounds === null) {
+    throw new Error("Selection bounds are unavailable.");
+  }
+  if (handle.kind === "rotate") {
+    return rotationHandleAction(only, bounds, frame);
+  }
   return scaleHandleAction(handle, only, bounds, frame);
 }
 
@@ -102,15 +114,18 @@ function oppositeHandlePoint(
   frame: OrientedSelectionFrame | null,
   position: BoxAnchorV1,
 ): PointV1 {
-  if (element !== undefined && (element.kind !== "stroke" || frame === null))
+  if (element !== undefined && (element.kind !== "stroke" || frame === null)) {
     return oppositeElementHandlePoint(element, position);
+  }
   return frame === null
     ? oppositePoint(bounds, position)
     : selectionFramePoint(frame, oppositeBoxAnchor(position));
 }
 
 function frameCenter(frame: OrientedSelectionFrame | null): PointV1 | undefined {
-  if (frame === null) return undefined;
+  if (frame === null) {
+    return undefined;
+  }
   const [topLeft, , bottomRight] = frame.points;
   return { x: (topLeft.x + bottomRight.x) / 2, y: (topLeft.y + bottomRight.y) / 2 };
 }

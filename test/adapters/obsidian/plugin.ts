@@ -3,6 +3,7 @@ import { createHtmlElement } from "./dom";
 
 export { Keymap, Scope } from "./keymap";
 export { configureTestHostLanguage, getLanguage } from "./language";
+export { Notice } from "./notice";
 export { ButtonComponent, Modal, Setting, SettingGroup } from "./settings";
 export { SettingTab } from "./core-settings";
 
@@ -34,7 +35,7 @@ export function configureTestEditorState(options: {
     editorInfo = { file: options.file };
   }
   if (options.livePreview !== undefined) {
-    livePreview = options.livePreview;
+    ({ livePreview } = options);
   }
 }
 
@@ -94,11 +95,13 @@ export class Component {
     if (!this.#loaded) {
       return;
     }
-    for (const child of [...this.#children].reverse()) {
-      child.unload();
+    const children = [...this.#children];
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      children[index]!.unload();
     }
-    for (const cleanup of [...this.#cleanup].reverse()) {
-      cleanup();
+    const cleanups = [...this.#cleanup];
+    for (let index = cleanups.length - 1; index >= 0; index -= 1) {
+      cleanups[index]!();
     }
     this.onunload();
     this.#loaded = false;
@@ -159,7 +162,7 @@ export class TFile extends TAbstractFile {
   readonly extension: string;
   readonly stat: { ctime: number; mtime: number; size: number };
 
-  constructor(path: string, size = 0) {
+  constructor(path = "", size = 0) {
     super(path);
     const segments = path.split(".");
     this.extension = segments[segments.length - 1] ?? "";
@@ -256,7 +259,9 @@ export class Plugin extends Component {
 
   constructor(app?: App) {
     super();
-    if (app !== undefined) this.app = app;
+    if (app !== undefined) {
+      this.app = app;
+    }
   }
 
   async loadData(): Promise<unknown> {
@@ -379,23 +384,6 @@ export class Menu extends Component {
   close(): void {}
 }
 
-export class Notice {
-  static readonly instances: Notice[] = [];
-  readonly message: string | DocumentFragment;
-  readonly messageEl: HTMLElement;
-  hidden = false;
-
-  constructor(message: string | DocumentFragment, _duration?: number) {
-    this.message = message;
-    this.messageEl = new TestNoticeElement() as unknown as HTMLElement;
-    Notice.instances.push(this);
-  }
-
-  hide(): void {
-    this.hidden = true;
-  }
-}
-
 export const testIconRegistry = new Map<string, string>();
 
 export function addIcon(iconId: string, svgContent: string): void {
@@ -420,78 +408,7 @@ export function setTooltip(
   options?: { readonly delay?: number },
 ): void {
   element.setAttribute("aria-label", label);
-  if (options?.delay) element.setAttribute("data-tooltip-delay", String(options.delay));
-}
-
-class TestNoticeElement {
-  readonly attributes = new Map<string, string>();
-  readonly children: TestNoticeElement[] = [];
-  disabled = false;
-  readonly listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
-  readonly ownerDocument = { defaultView: null };
-  removed = false;
-  readonly tagName: string;
-  textContent = "";
-
-  constructor(tagName = "div") {
-    this.tagName = tagName;
-  }
-
-  createEl(tag: string, options?: { readonly text?: string }): TestNoticeElement {
-    return this.createChild(tag, options);
-  }
-
-  createDiv(): TestNoticeElement {
-    return this.createChild("div");
-  }
-
-  createSpan(options?: { readonly text?: string }): TestNoticeElement {
-    return this.createChild("span", options);
-  }
-
-  private createChild(tagName: string, options?: { readonly text?: string }): TestNoticeElement {
-    const child = new TestNoticeElement(tagName);
-    child.textContent = options?.text ?? "";
-    this.children.push(child);
-    return child;
-  }
-
-  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-    const listeners = this.listeners.get(type) ?? new Set<EventListenerOrEventListenerObject>();
-    listeners.add(listener);
-    this.listeners.set(type, listeners);
-  }
-
-  dispatch(type: string): void {
-    for (const listener of this.listeners.get(type) ?? []) {
-      if (typeof listener === "function") listener({ type } as Event);
-      else listener.handleEvent({ type } as Event);
-    }
-  }
-
-  remove(): void {
-    this.removed = true;
-  }
-
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value);
-  }
-
-  getElementsByTagName(tag: string): {
-    readonly length: number;
-    item(index: number): TestNoticeElement | null;
-  } {
-    const matches = this.children.flatMap((child) => [
-      ...(child.tagName === tag ? [child] : []),
-      ...child.collectByTagName(tag),
-    ]);
-    return { length: matches.length, item: (index) => matches[index] ?? null };
-  }
-
-  private collectByTagName(tag: string): TestNoticeElement[] {
-    return this.children.flatMap((child) => [
-      ...(child.tagName === tag ? [child] : []),
-      ...child.collectByTagName(tag),
-    ]);
+  if (options?.delay) {
+    element.setAttribute("data-tooltip-delay", String(options.delay));
   }
 }

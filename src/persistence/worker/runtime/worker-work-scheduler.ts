@@ -50,7 +50,9 @@ export function createWorkerWorkScheduler(
 }
 
 function openWorkerTaskChannel(receive: () => void): HostTaskChannel | undefined {
-  if (typeof MessageChannel === "undefined") return undefined;
+  if (typeof MessageChannel === "undefined") {
+    return undefined;
+  }
   const channel = new MessageChannel();
   return createHostTaskChannel(channel.port1, channel.port2, receive);
 }

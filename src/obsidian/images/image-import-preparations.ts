@@ -1,13 +1,13 @@
+import {
+  type ImageRasterOptions,
+  type PreparedRasterImage,
+  prepareRasterImage,
+  rasterPreparationKey,
+} from "./image-import";
+import type { PdfImageResolution, PdfImageSource } from "./pdf-image-source";
 import { BoundedVersionLru } from "../../domain/cache/bounded-version-lru";
 import { IMAGE_LIMITS } from "../../domain/images/image-limits";
 import type { ImageRasterSize } from "../../domain/images/image-raster-size";
-import {
-  prepareRasterImage,
-  rasterPreparationKey,
-  type ImageRasterOptions,
-  type PreparedRasterImage,
-} from "./image-import";
-import type { PdfImageResolution, PdfImageSource } from "./pdf-image-source";
 
 export interface PreparedImportImage extends PreparedRasterImage {
   readonly resolution?: PdfImageResolution | undefined;
@@ -37,7 +37,9 @@ export class ImageImportPreparations {
     if (this.#sourceSize !== undefined) {
       const key = rasterPreparationKey(this.#sourceSize, options.maximumPixels);
       const retained = this.#entries.get(key, version);
-      if (retained !== undefined) return retained;
+      if (retained !== undefined) {
+        return retained;
+      }
     }
     const prepared = await prepareRasterImage(source, options);
     options.signal.throwIfAborted();
@@ -62,11 +64,15 @@ export class ImageImportPreparations {
     const version = this.#version;
     const key = `${page}:${options.scale}:${options.maximumPixels}`;
     const retained = this.#entries.get(key, version);
-    if (retained !== undefined) return retained;
+    if (retained !== undefined) {
+      return retained;
+    }
     const resource = await source.render(page, options);
     options.signal.throwIfAborted();
     const prepared = { resource, resolution: source.resolution };
-    if (version === this.#version) this.#remember(key, prepared, inserting);
+    if (version === this.#version) {
+      this.#remember(key, prepared, inserting);
+    }
     return prepared;
   }
 
@@ -81,7 +87,9 @@ export class ImageImportPreparations {
     if (inserting) {
       // A miss during insertion must not evict a reviewed page needed later in this batch.
       const { entries, bytes: retainedBytes } = this.#entries.statistics();
-      if (entries >= MAX_ENTRIES || retainedBytes + bytes > MAX_BYTES) return;
+      if (entries >= MAX_ENTRIES || retainedBytes + bytes > MAX_BYTES) {
+        return;
+      }
     }
     this.#entries.set(key, this.#version, value, bytes);
   }

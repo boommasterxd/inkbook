@@ -79,6 +79,8 @@ export function normalizeWheelDelta(
       return delta * lineHeight;
     case 2:
       return delta * pageHeight;
+    default:
+      throw new TypeError("Unsupported wheel delta mode.");
   }
 }
 

@@ -1,16 +1,16 @@
-import { MarkdownView, type App, type Editor } from "obsidian";
+import { type App, type Editor, MarkdownView } from "obsidian";
 
-import { findMarkdownInkbookEmbeds, MARKDOWN_EMBED_LIMITS } from "../embeds/markdown-embed";
+import { MARKDOWN_EMBED_LIMITS, findMarkdownInkbookEmbeds } from "../embeds/markdown-embed";
 import type {
   PresentationEmbedReference,
   PresentationRemoval,
 } from "../embeds/presentation/presentation-port";
+import {
+  type ResolvedEmbedRange,
+  resolvePresentationEmbedRange,
+} from "./embed-reference-resolution";
 import type { ObsidianLinkAdapter } from "../vault/links";
 import type { ObsidianVaultFileAdapter } from "../vault/file-adapter";
-import {
-  resolvePresentationEmbedRange,
-  type ResolvedEmbedRange,
-} from "./embed-reference-resolution";
 
 export type EmbedActionUnavailableReason =
   | "ambiguous-embed"
@@ -63,8 +63,10 @@ function uniqueStringTarget(
   const matches = findMarkdownInkbookEmbeds(content).filter(
     (embed) => links.resolveLinkTarget(embed.linkpath, sourcePath)?.path === targetPath,
   );
-  if (matches.length > 1) return "ambiguous-embed";
-  const match = matches[0];
+  if (matches.length > 1) {
+    return "ambiguous-embed";
+  }
+  const [match] = matches;
   return match === undefined
     ? undefined
     : { from: match.from, markdown: match.markdown, to: match.to };
@@ -75,7 +77,9 @@ async function currentContent(
   editor: Editor | undefined,
   files: ObsidianVaultFileAdapter,
 ): Promise<string | undefined> {
-  if (target.kind === "live-preview") return editor?.getValue();
+  if (target.kind === "live-preview") {
+    return editor?.getValue();
+  }
   try {
     return (await files.readWithMetadataGuard(target.sourcePath, MARKDOWN_EMBED_LIMITS.inputBytes))
       .content;
@@ -89,15 +93,25 @@ export async function resolveEmbedActionReference(
   ports: EmbedActionResolutionPorts,
 ): Promise<ResolvedEmbedActionReference | EmbedActionUnavailableReason> {
   const view = ports.app.workspace.getActiveViewOfType(MarkdownView);
-  if (view === null) return "no-active-markdown-view";
-  if (view.file === null) return "no-source-file";
+  if (view === null) {
+    return "no-active-markdown-view";
+  }
+  if (view.file === null) {
+    return "no-source-file";
+  }
   const sourcePath = typeof target === "string" ? view.file.path : target.sourcePath;
-  if (view.file.path !== sourcePath) return "embed-not-found";
+  if (view.file.path !== sourcePath) {
+    return "embed-not-found";
+  }
   const ownerWindow = ownerWindowOf(view);
-  if (ownerWindow === undefined) return "no-owner-window";
+  if (ownerWindow === undefined) {
+    return "no-owner-window";
+  }
   const targetPath = resolveTargetPath(target, ports.files);
-  if (targetPath === undefined) return "document-not-found";
-  const editor = view.editor;
+  if (targetPath === undefined) {
+    return "document-not-found";
+  }
+  const { editor } = view;
   if ((typeof target === "string" || target.kind === "live-preview") && editor === undefined) {
     return "no-active-markdown-view";
   }
@@ -105,13 +119,19 @@ export async function resolveEmbedActionReference(
     typeof target === "string"
       ? editor?.getValue()
       : await currentContent(target, editor, ports.files);
-  if (content === undefined) return "embed-not-found";
+  if (content === undefined) {
+    return "embed-not-found";
+  }
   const resolved =
     typeof target === "string"
       ? uniqueStringTarget(content, sourcePath, targetPath, ports.links)
       : resolvePresentationEmbedRange(content, target, ports.links);
-  if (resolved === "ambiguous-embed") return resolved;
-  if (resolved === undefined) return "embed-not-found";
+  if (resolved === "ambiguous-embed") {
+    return resolved;
+  }
+  if (resolved === undefined) {
+    return "embed-not-found";
+  }
   return {
     content,
     ...(typeof target === "string" || target.kind === "live-preview" ? { editor } : {}),
@@ -130,7 +150,9 @@ export async function removeResolvedEmbed(
 ): Promise<boolean> {
   if (reference.editor !== undefined) {
     try {
-      if (reference.editor.getValue() !== reference.content) return false;
+      if (reference.editor.getValue() !== reference.content) {
+        return false;
+      }
       const range = embedRemovalRange(reference.content, reference.match);
       const from = reference.editor.offsetToPos(range.from);
       const to = reference.editor.offsetToPos(range.to);
@@ -139,21 +161,29 @@ export async function removeResolvedEmbed(
       }
       const mutate = () => reference.editor?.replaceRange("", from, to);
       const handled = removal?.removeMarkdown?.(range, reference.content, mutate);
-      if (handled !== undefined) return handled;
+      if (handled !== undefined) {
+        return handled;
+      }
       mutate();
       return true;
     } catch {
       return false;
     }
   }
-  const presentation = reference.presentation;
-  if (presentation?.kind !== "reading-view") return false;
+  const { presentation } = reference;
+  if (presentation?.kind !== "reading-view") {
+    return false;
+  }
   let expectedOutput: string | undefined;
   try {
     const processed = await ports.files.process(reference.filePath, (current) => {
-      if (current !== reference.content) throw new Error("stale-reading-view-reference");
+      if (current !== reference.content) {
+        throw new Error("stale-reading-view-reference");
+      }
       const match = resolvePresentationEmbedRange(current, presentation, ports.links);
-      if (match === undefined) throw new Error("unresolved-reading-view-reference");
+      if (match === undefined) {
+        throw new Error("unresolved-reading-view-reference");
+      }
       const range = embedRemovalRange(current, match);
       expectedOutput = `${current.slice(0, range.from)}${current.slice(range.to)}`;
       return expectedOutput;
@@ -170,17 +200,24 @@ export function embedRemovalRange(content: string, match: ResolvedEmbedRange) {
   let to = newline < 0 ? content.length : newline;
   if (from > 0) {
     const previousFrom = from <= 1 ? 0 : content.lastIndexOf("\n", from - 2) + 1;
-    if (content.slice(previousFrom, from - 1).trim().length === 0) from = previousFrom;
+    if (content.slice(previousFrom, from - 1).trim().length === 0) {
+      from = previousFrom;
+    }
   }
   if (to < content.length) {
     const nextNewline = content.indexOf("\n", to + 1);
     const nextTo = nextNewline < 0 ? content.length : nextNewline;
-    if (content.slice(to + 1, nextTo).trim().length === 0) to = nextTo;
+    if (content.slice(to + 1, nextTo).trim().length === 0) {
+      to = nextTo;
+    }
   }
-  if (to < content.length) to += 1;
-  else if (from > 0) {
+  if (to < content.length) {
+    to += 1;
+  } else if (from > 0) {
     from -= 1;
-    if (content[from - 1] === "\r") from -= 1;
+    if (content[from - 1] === "\r") {
+      from -= 1;
+    }
   }
   return { from, to };
 }

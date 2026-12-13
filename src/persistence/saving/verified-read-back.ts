@@ -1,13 +1,13 @@
-import { SaveError } from "./save-errors";
 import type {
   ExistingFilePort,
   MetadataGuardedFileRead,
   PersistedOutputVerifier,
 } from "./save-ports";
-import { readGuardedFileWithinLimit } from "./bounded-file-read";
-import { VerifiedMetadataGuardedFileRead } from "./verified-file-read";
-import { utf8ByteLengthWithinLimit } from "../scheduling/utf8-byte-length";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
+import { SaveError } from "./save-errors";
+import { VerifiedMetadataGuardedFileRead } from "./verified-file-read";
+import { readGuardedFileWithinLimit } from "./bounded-file-read";
+import { utf8ByteLengthWithinLimit } from "../scheduling/utf8-byte-length";
 
 export interface ConfirmedSave {
   readonly content: string;
@@ -35,7 +35,9 @@ export async function confirmReadBack(
 ): Promise<ConfirmedSave> {
   const content = typeof readBack === "string" ? readBack : readBack.content;
   const guarded = typeof readBack !== "string";
-  if (guarded && readBack.isCurrent?.() === false) throw new SaveError("read-back-mismatch");
+  if (guarded && readBack.isCurrent?.() === false) {
+    throw new SaveError("read-back-mismatch");
+  }
   if (
     guarded &&
     verifier.verifyRead === undefined &&

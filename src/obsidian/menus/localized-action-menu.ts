@@ -1,10 +1,10 @@
 import {
-  createEnglishLocalization,
   type Localization,
   type MessageKey,
+  createEnglishLocalization,
 } from "../../domain/localization";
-import { setMenuItemTitle } from "./menu-dom";
 import type { MenuItemPort, MenuPort } from "./menu-ports";
+import { setMenuItemTitle } from "./menu-dom";
 
 /** Owns semantic action captions without changing the underlying item's capabilities. */
 export class LocalizedActionMenu {
@@ -21,13 +21,16 @@ export class LocalizedActionMenu {
     this.getPhoneNavigation =
       menu.getPhoneNavigation === undefined ? undefined : () => menu.getPhoneNavigation?.();
     const unsubscribe = localization?.subscribe(() => {
-      for (const update of this.#updates) update();
+      for (const update of this.#updates) {
+        update();
+      }
     });
-    if (unsubscribe !== undefined)
+    if (unsubscribe !== undefined) {
       menu.onHide(() => {
         unsubscribe();
         this.#updates.length = 0;
       });
+    }
   }
 
   public addItem(key: MessageKey, configure: (item: MenuItemPort) => void, caution = false): void {

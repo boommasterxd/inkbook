@@ -35,7 +35,9 @@ export class CssTextLineMeasurer {
 
   public measure(font: string): CssTextLineMetrics {
     const cached = this.#cache.get(font);
-    if (cached) return cached;
+    if (cached) {
+      return cached;
+    }
     this.#ensureProbe();
     const probe = this.#probe!;
     probe.style.setProperty("font", font);
@@ -49,8 +51,12 @@ export class CssTextLineMeasurer {
     let fragment: DocumentFragment | undefined;
     try {
       for (const font of fonts) {
-        if (this.#cache.has(font)) continue;
-        if (this.#pending.size >= MAX_FONT_METRICS) break;
+        if (this.#cache.has(font)) {
+          continue;
+        }
+        if (this.#pending.size >= MAX_FONT_METRICS) {
+          break;
+        }
         this.#ensureStylesheet();
         const entry = { font, ...this.#createProbe() };
         entry.probe.style.setProperty("font", font);
@@ -84,14 +90,17 @@ export class CssTextLineMeasurer {
       !Number.isFinite(box.height) ||
       ascent < 0 ||
       ascent > box.height
-    )
+    ) {
       throw new Error("Native text line measurement is unavailable.");
+    }
     return { ascent, descent: box.height - ascent, lineHeight: box.height };
   }
 
   #retain(font: string, result: CssTextLineMetrics): CssTextLineMetrics {
     this.#cache.delete(font);
-    if (this.#cache.size >= MAX_FONT_METRICS) this.#cache.delete(this.#cache.keys().next().value!);
+    if (this.#cache.size >= MAX_FONT_METRICS) {
+      this.#cache.delete(this.#cache.keys().next().value!);
+    }
     this.#cache.set(font, result);
     return result;
   }
@@ -107,12 +116,16 @@ export class CssTextLineMeasurer {
     this.#probe = undefined;
     this.#baseline = undefined;
     this.#stylesheet = undefined;
-    for (const probe of this.#pending) probe.remove();
+    for (const probe of this.#pending) {
+      probe.remove();
+    }
     this.#pending.clear();
   }
 
   #ensureProbe(): void {
-    if (this.#probe) return;
+    if (this.#probe) {
+      return;
+    }
     this.#ensureStylesheet();
     const { probe, baseline } = this.#createProbe();
     this.#document.body.append(probe);
@@ -121,15 +134,17 @@ export class CssTextLineMeasurer {
   }
 
   #ensureStylesheet(): void {
-    if (this.#stylesheet) return;
-    const stylesheet = this.#document.createElementNS(HTML_NAMESPACE, "style") as HTMLStyleElement;
+    if (this.#stylesheet) {
+      return;
+    }
+    const stylesheet = this.#document.createElement("style");
     stylesheet.textContent = PROBE_STYLES;
     this.#document.head.append(stylesheet);
     this.#stylesheet = stylesheet;
   }
 
   #createProbe(): { probe: HTMLDivElement; baseline: HTMLSpanElement } {
-    const probe = this.#document.createElementNS(HTML_NAMESPACE, "div") as HTMLDivElement;
+    const probe = this.#document.createElement("div");
     probe.setAttribute("class", "inkbook-text-line-probe");
     probe.setAttribute("aria-hidden", "true");
     const baseline = this.#document.createElementNS(HTML_NAMESPACE, "span");

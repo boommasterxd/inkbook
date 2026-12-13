@@ -1,5 +1,5 @@
-import type { SnappingSettingsV1 } from "../../../../domain/settings/types";
 import type { SelectionSnapFeatures } from "../../../../editor/selection/public";
+import type { SnappingSettingsV1 } from "../../../../domain/settings/types";
 
 const DEFAULT_SNAPPING: Readonly<SnappingSettingsV1> = Object.freeze({
   angles: true,
@@ -35,7 +35,9 @@ export function resolveSnappingPointerOverride(
   pointerId: number,
   inverted: boolean | null,
 ): SnappingPointerOverride | undefined {
-  if (inverted === null) return current?.pointerId === pointerId ? undefined : current;
+  if (inverted === null) {
+    return current?.pointerId === pointerId ? undefined : current;
+  }
   return current === undefined || current.pointerId === pointerId
     ? { pointerId, inverted }
     : current;

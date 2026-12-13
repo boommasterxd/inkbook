@@ -32,7 +32,9 @@ export class StrokeSampleEncodingCache {
   public resolve(stroke: StrokeElementV1): string {
     const steps = this.#resolveSteps(stroke, undefined, true);
     let step = steps.next();
-    while (!step.done) step = steps.next();
+    while (!step.done) {
+      step = steps.next();
+    }
     return step.value;
   }
 
@@ -60,8 +62,9 @@ export class StrokeSampleEncodingCache {
       : yield* encodeStrokeSamplesSteps(stroke.points, signal);
     signal?.throwIfAborted();
     this.#builds += 1;
-    if (this.ownsStroke(stroke)) this.retainDecoded(stroke.id, stroke.points, encoding);
-    else if (entry?.points === stroke.points && this.#entries.get(stroke.id) === entry) {
+    if (this.ownsStroke(stroke)) {
+      this.retainDecoded(stroke.id, stroke.points, encoding);
+    } else if (entry?.points === stroke.points && this.#entries.get(stroke.id) === entry) {
       this.remove(stroke.id);
     }
     return encoding;
@@ -71,7 +74,9 @@ export class StrokeSampleEncodingCache {
   public retainDecoded(id: string, points: ArrayLike<number>, encoding: string): void {
     this.remove(id);
     const bytes = 128 + id.length * 2 + encoding.length * 2 + points.length * 8;
-    if (bytes > MAX_CACHE_BYTES) return;
+    if (bytes > MAX_CACHE_BYTES) {
+      return;
+    }
     while (this.#bytes + bytes > MAX_CACHE_BYTES || this.#entries.size >= MAX_CACHE_ELEMENTS) {
       this.remove(this.#entries.keys().next().value!);
     }
@@ -85,7 +90,9 @@ export class StrokeSampleEncodingCache {
     sourceVersion: number,
   ): void {
     this.clear();
-    if (sourceVersion < 1) return;
+    if (sourceVersion < 1) {
+      return;
+    }
     for (const element of snapshot.elements) {
       const entry = source.#entries.get(element.id);
       if (element.kind === "stroke" && entry?.points === element.points) {
@@ -111,9 +118,12 @@ export class StrokeSampleEncodingCache {
     let visited = 0;
     for (const [id, entry] of this.#entries) {
       const element = active.get(id);
-      if (entry.retired || element?.kind !== "stroke" || element.points !== entry.points)
+      if (entry.retired || element?.kind !== "stroke" || element.points !== entry.points) {
         this.remove(id);
-      if (++visited % nodesPerStep === 0) yield;
+      }
+      if (++visited % nodesPerStep === 0) {
+        yield;
+      }
     }
   }
 
@@ -130,12 +140,16 @@ export class StrokeSampleEncodingCache {
 
   public reconcileElement(element: InkElementV1): void {
     const entry = this.#entries.get(element.id);
-    if (element.kind !== "stroke" || element.points !== entry?.points) this.remove(element.id);
+    if (element.kind !== "stroke" || element.points !== entry?.points) {
+      this.remove(element.id);
+    }
   }
 
   /** Call before removal, while exclusive immutable runtime ownership can still be proved. */
   public retire(stroke: InkElementV1 | undefined): void {
-    if (stroke === undefined) return;
+    if (stroke === undefined) {
+      return;
+    }
     const entry = this.#entries.get(stroke.id);
     if (
       stroke.kind === "stroke" &&
@@ -144,12 +158,16 @@ export class StrokeSampleEncodingCache {
       this.ownsStroke(stroke)
     ) {
       entry.retired = true;
-    } else this.remove(stroke.id);
+    } else {
+      this.remove(stroke.id);
+    }
   }
 
   public remove(id: string): void {
     const entry = this.#entries.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     this.#entries.delete(id);
     this.#bytes -= entry.bytes;
   }

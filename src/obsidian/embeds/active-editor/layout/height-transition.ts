@@ -85,7 +85,9 @@ export class ActiveHeightTransition {
         this.#phase = "running";
         this.#startedAt = this.#workScheduler.now();
         this.#scheduleTick();
-      } else this.#scheduleStartAfterPaint();
+      } else {
+        this.#scheduleStartAfterPaint();
+      }
     }
   }
 
@@ -106,7 +108,9 @@ export class ActiveHeightTransition {
 
   public finishImmediately(): void {
     const request = this.#request;
-    if (request === undefined) return;
+    if (request === undefined) {
+      return;
+    }
     if (this.#phase === "waiting-for-scene" || this.#phase === "waiting-for-final-scene") {
       this.#finishOnSceneCommit = true;
       return;
@@ -116,7 +120,9 @@ export class ActiveHeightTransition {
   }
 
   public cancelAtCurrent(): CancelledHeightTransition | undefined {
-    if (this.#request === undefined) return undefined;
+    if (this.#request === undefined) {
+      return undefined;
+    }
     const renderedHeight = this.#renderedHeight;
     const settleToTarget = this.#phase === "running" || this.#phase === "waiting-for-final-scene";
     this.cancel();
@@ -131,7 +137,9 @@ export class ActiveHeightTransition {
   #scheduleStartAfterPaint(): void {
     this.#frame = this.#workScheduler.requestFrame((time) => {
       this.#frame = undefined;
-      if (this.#request === undefined || this.#phase !== "waiting-for-paint") return;
+      if (this.#request === undefined || this.#phase !== "waiting-for-paint") {
+        return;
+      }
       this.#phase = "running";
       this.#startedAt = time;
       this.#scheduleTick();
@@ -145,12 +153,16 @@ export class ActiveHeightTransition {
   readonly #tick = (time: number): void => {
     this.#frame = undefined;
     const request = this.#request;
-    if (request === undefined || this.#phase !== "running") return;
+    if (request === undefined || this.#phase !== "running") {
+      return;
+    }
     const frame = this.#heightFrames?.next(Math.max(0, time - this.#startedAt));
     if (frame !== undefined && !frame.done) {
       this.#renderedHeight = frame.value;
       request.applyFrame(this.#renderedHeight);
-      if (this.#request === request) this.#scheduleTick();
+      if (this.#request === request) {
+        this.#scheduleTick();
+      }
       return;
     }
     this.#prepareFinalSurface();
@@ -168,7 +180,9 @@ export class ActiveHeightTransition {
 
   #prepareFinalSurface(): void {
     const request = this.#request;
-    if (request === undefined) return;
+    if (request === undefined) {
+      return;
+    }
     if (!this.#surfaceTargetApplied) {
       request.applySurfaceTarget();
       this.#surfaceTargetApplied = true;
@@ -182,14 +196,18 @@ export class ActiveHeightTransition {
 
   #applyTargetFrameAndComplete(): void {
     const request = this.#request;
-    if (request === undefined) return;
+    if (request === undefined) {
+      return;
+    }
     this.#renderedHeight = request.targetRenderedHeight;
     request.applyFrame(this.#renderedHeight);
     this.#complete();
   }
 
   #cancelFrame(): void {
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
   }
 

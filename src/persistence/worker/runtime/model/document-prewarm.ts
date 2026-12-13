@@ -25,7 +25,9 @@ export class DocumentPrewarm {
   }
 
   public schedule(): void {
-    if (!this.#requested || this.#controller !== undefined || !this.eligible()) return;
+    if (!this.#requested || this.#controller !== undefined || !this.eligible()) {
+      return;
+    }
     const controller = new AbortController();
     this.#controller = controller;
     void this.run(controller);
@@ -34,9 +36,12 @@ export class DocumentPrewarm {
   private async run(controller: AbortController): Promise<void> {
     try {
       const pending = this.checkpoint(controller.signal);
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        await pending;
+      }
       while (this.#requested && this.eligible()) {
         controller.signal.throwIfAborted();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Each completed operation advances the serializer cursor used by the next one.
         const hasMore = await this.model.prewarmOne({
           checkpoint: () => this.checkpoint(controller.signal),
           signal: controller.signal,
@@ -47,7 +52,9 @@ export class DocumentPrewarm {
         }
       }
     } catch {
-      if (!controller.signal.aborted) this.#requested = false;
+      if (!controller.signal.aborted) {
+        this.#requested = false;
+      }
     } finally {
       this.#controller = undefined;
       this.schedule();

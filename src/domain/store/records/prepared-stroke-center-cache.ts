@@ -1,8 +1,8 @@
+import type { StrokeCenter } from "../../geometry/stroke-path";
+import type { StrokeElementV1 } from "../../schema/public";
 import { VersionedCache } from "../../cache/versioned-cache";
 import { isStoredStroke } from "../../elements/stroke-replacement-proof";
 import { strokeLocalGeometry } from "../../geometry/stroke-position";
-import type { StrokeCenter } from "../../geometry/stroke-path";
-import type { StrokeElementV1 } from "../../schema/public";
 
 interface PreparedStrokeCenters {
   readonly samples: WeakRef<object>;
@@ -37,8 +37,9 @@ export class PreparedStrokeCenterCache extends VersionedCache<PreparedStrokeCent
       cached.smoothing === stroke.style.smoothing &&
       cached.tool === stroke.tool &&
       cached.pressureEnabled === stroke.style.pressureEnabled
-    )
+    ) {
       return cached;
+    }
     const entry: PreparedStrokeCenters = {
       samples: new WeakRef(stroke.points),
       rotation: local.rotation,
@@ -52,7 +53,9 @@ export class PreparedStrokeCenterCache extends VersionedCache<PreparedStrokeCent
       windows: new Map(),
       bytes: 192 + id.length * 2,
     };
-    if (cacheable) this.retainCached(id, 0, entry, entry.bytes);
+    if (cacheable) {
+      this.retainCached(id, 0, entry, entry.bytes);
+    }
     return entry;
   }
 
@@ -72,9 +75,13 @@ export class PreparedStrokeCenterCache extends VersionedCache<PreparedStrokeCent
     index: number,
     centers: readonly StrokeCenter[],
   ): void {
-    if (!this.retentionEnabled || !immutableSamples(stroke)) return;
+    if (!this.retentionEnabled || !immutableSamples(stroke)) {
+      return;
+    }
     const entry = this.resolve(id, version, stroke);
-    if (entry.windows.has(index)) return;
+    if (entry.windows.has(index)) {
+      return;
+    }
     const owned = Object.freeze(centers.map((center) => Object.freeze({ ...center })));
     entry.windows.set(index, owned);
     entry.bytes += 64 + owned.length * 64;

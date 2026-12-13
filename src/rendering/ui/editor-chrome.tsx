@@ -1,26 +1,37 @@
-import { editorLocalizationContext, useEditorLocalization } from "./localization";
-import { useId, useRef } from "react";
-import { createPortal } from "react-dom";
 import { AnimatePresence, LayoutGroup, MotionConfig } from "motion/react";
-
-import { InkbookToolbar } from "./toolbar";
-import type { InkbookEditorChromeProps } from "./editor-chrome-types";
+import { editorLocalizationContext, useEditorLocalization } from "./localization";
 import { toolbarMotionContext, useToolbarMotion } from "./toolbar-motion";
+import { useId, useMemo, useRef } from "react";
+
+import type { InkbookEditorChromeProps } from "./editor-chrome-types";
+import { InkbookToolbar } from "./toolbar";
 import { OnboardingInvitation } from "./onboarding-invitation";
+import type { ToolbarActionConfirmation } from "./toolbar-types";
+import { createPortal } from "react-dom";
 
 export type { InkbookEditorChromeProps } from "./editor-chrome-types";
+
+const confirmationLabels = {
+  copy: "editor.ui.copied",
+  cut: "editor.ui.cut",
+  paste: "editor.ui.pasted",
+} as const satisfies Record<ToolbarActionConfirmation["action"], string>;
 
 export function InkbookEditorChrome(props: InkbookEditorChromeProps) {
   const localization = useEditorLocalization(props.localization);
   const composition = useRef<HTMLDivElement>(null);
   const motionState = useToolbarMotion(composition);
+  const foreignWindow = props.ownerDocument.defaultView !== window;
+  const presentationMotion = useMemo(
+    () => ({ ...motionState, foreignWindow }),
+    [motionState, foreignWindow],
+  );
   const motionGroupId = useId();
+  const confirmation = props.toolbarState.actionConfirmation;
 
   return (
     <editorLocalizationContext.Provider value={localization}>
-      <toolbarMotionContext.Provider
-        value={{ ...motionState, foreignWindow: props.ownerDocument.defaultView !== window }}
-      >
+      <toolbarMotionContext.Provider value={presentationMotion}>
         <MotionConfig reducedMotion={motionState.reduced ? "always" : "never"}>
           <LayoutGroup id={motionGroupId}>
             <div className="inkbook-toolbar-shell">
@@ -37,19 +48,13 @@ export function InkbookEditorChrome(props: InkbookEditorChromeProps) {
                 styleIcon={props.styleIcon}
               />
             </div>
-            <span className="inkbook-menu-visually-hidden" role="status" aria-atomic="true">
-              {props.toolbarState.actionConfirmation == null ? null : (
-                <span key={props.toolbarState.actionConfirmation.sequence}>
-                  {localization.t(
-                    props.toolbarState.actionConfirmation.action === "copy"
-                      ? "editor.ui.copied"
-                      : props.toolbarState.actionConfirmation.action === "cut"
-                        ? "editor.ui.cut"
-                        : "editor.ui.pasted",
-                  )}
+            <output className="inkbook-menu-visually-hidden" aria-atomic="true">
+              {confirmation == null ? null : (
+                <span key={confirmation.sequence}>
+                  {localization.t(confirmationLabels[confirmation.action])}
                 </span>
               )}
-            </span>
+            </output>
             <AnimatePresence>
               {props.onboarding === undefined ? null : (
                 <PortalInvitation

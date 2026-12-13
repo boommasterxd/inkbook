@@ -1,6 +1,6 @@
-import { MAX_JSON_DEPTH } from "../../domain/schema/public";
 import { CLIPBOARD_LIMITS, INKBOOK_CLIPBOARD_TEXT_PREFIX } from "./constants";
 import type { ClipboardResult } from "./types";
+import { MAX_JSON_DEPTH } from "../../domain/schema/public";
 
 export const CLIPBOARD_JSON_LIMITS = {
   maximumContainerEntries: CLIPBOARD_LIMITS.pointsPerStroke * 3,
@@ -22,7 +22,7 @@ type Frame =
   | { readonly kind: "array"; readonly value: ArrayLike<unknown>; index: number }
   | {
       readonly kind: "object";
-      readonly value: Record<string, unknown>;
+      readonly value: object;
       readonly keys: string[];
       index: number;
     };
@@ -67,40 +67,52 @@ class ClipboardJsonWriter {
         this.#continueContainer(frame, stack);
         continue;
       }
-      if (++this.#nodes > CLIPBOARD_JSON_LIMITS.maximumNodes)
+      if (++this.#nodes > CLIPBOARD_JSON_LIMITS.maximumNodes) {
         return limitExceeded("Clipboard JSON value count exceeds the input limit.");
-      if (this.#nodes % this.profile.nodeLimit === 0) yield;
+      }
+      if (this.#nodes % this.profile.nodeLimit === 0) {
+        yield;
+      }
       const next = frame.value;
       if (next !== null && typeof next === "object") {
         if (
           stack.length + 1 > CLIPBOARD_JSON_LIMITS.maximumDepth ||
           !this.#openContainer(next, stack)
-        )
+        ) {
           return limitExceeded("Clipboard JSON container exceeds the input limits.");
+        }
       } else if (typeof next === "string" && next.length > this.profile.inputByteLimit) {
         yield* this.#writeString(next);
       } else {
         const serialized = JSON.stringify(next);
-        if (serialized === undefined) throw new TypeError("Clipboard payload is not serializable.");
+        if (serialized === undefined) {
+          throw new TypeError("Clipboard payload is not serializable.");
+        }
         this.#append(serialized);
       }
     }
     this.#flush();
-    if (this.#bytes > this.maximum)
+    if (this.#bytes > this.maximum) {
       return limitExceeded("Clipboard payload exceeds the 8 MiB input limit.");
+    }
     return { ok: true, value: { byteLength: this.#bytes, text: this.#chunks.join("") } };
   }
 
   #openContainer(value: object, stack: Frame[]): boolean {
     if (value instanceof Float64Array || Array.isArray(value)) {
-      if (value.length > CLIPBOARD_JSON_LIMITS.maximumContainerEntries) return false;
+      if (value.length > CLIPBOARD_JSON_LIMITS.maximumContainerEntries) {
+        return false;
+      }
       this.#append("[");
       stack.push({ index: 0, kind: "array", value });
     } else {
-      const keys = Object.keys(value).sort();
-      if (keys.length > CLIPBOARD_JSON_LIMITS.maximumContainerEntries) return false;
+      const keys = Object.keys(value);
+      keys.sort();
+      if (keys.length > CLIPBOARD_JSON_LIMITS.maximumContainerEntries) {
+        return false;
+      }
       this.#append("{");
-      stack.push({ index: 0, keys, kind: "object", value: value as Record<string, unknown> });
+      stack.push({ index: 0, keys, kind: "object", value });
     }
     return true;
   }
@@ -110,7 +122,9 @@ class ClipboardJsonWriter {
     for (let start = 0; start < value.length && this.#bytes <= this.maximum;) {
       let end = Math.min(value.length, start + Math.max(2, this.profile.inputByteLimit));
       const trailing = value.charCodeAt(end - 1);
-      if (end < value.length && trailing >= 0xd800 && trailing <= 0xdbff) end -= 1;
+      if (end < value.length && trailing >= 0xd800 && trailing <= 0xdbff) {
+        end -= 1;
+      }
       this.#append(JSON.stringify(value.slice(start, end)).slice(1, -1));
       start = end;
       yield;
@@ -124,25 +138,35 @@ class ClipboardJsonWriter {
       this.#append(frame.kind === "array" ? "]" : "}");
       return;
     }
-    if (frame.index > 0) this.#append(",");
+    if (frame.index > 0) {
+      this.#append(",");
+    }
     const index = frame.index++;
-    if (frame.kind === "array") stack.push(frame, { kind: "value", value: frame.value[index] });
-    else {
+    if (frame.kind === "array") {
+      stack.push(frame, { kind: "value", value: frame.value[index] });
+    } else {
       const key = frame.keys[index]!;
       this.#append(`${JSON.stringify(key)}:`);
-      stack.push(frame, { kind: "value", value: frame.value[key] });
+      const value: unknown = Reflect.get(frame.value, key);
+      stack.push(frame, { kind: "value", value });
     }
   }
 
   #append(value: string): void {
     this.#current += value;
-    if (this.#current.length >= this.profile.inputByteLimit) this.#flush();
+    if (this.#current.length >= this.profile.inputByteLimit) {
+      this.#flush();
+    }
   }
 
   #flush(): void {
-    if (this.#current.length === 0) return;
+    if (this.#current.length === 0) {
+      return;
+    }
     this.#bytes += encoder.encode(this.#current).byteLength;
-    if (this.#bytes <= this.maximum) this.#chunks.push(this.#current);
+    if (this.#bytes <= this.maximum) {
+      this.#chunks.push(this.#current);
+    }
     this.#current = "";
   }
 }

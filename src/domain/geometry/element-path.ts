@@ -1,4 +1,3 @@
-import type { PreparedPressureGeometryPort } from "./pressure/prepared-pressure-geometry";
 import type {
   ArrowNodeV1,
   BoxShapeElementV1,
@@ -8,7 +7,6 @@ import type {
   PointV1,
   TableElementV1,
 } from "../schema/types";
-import { shapeVertices, tableLineSegments } from "./creation";
 import {
   addPoints,
   normalizedVector,
@@ -17,11 +15,13 @@ import {
   scalePoint,
   subtractPoints,
 } from "./primitives";
-import { roundedArrowNodePath } from "./rounded-arrow-node";
-import { buildStrokePathParts } from "./stroke-path";
 import { arcTo, cubicTo, lineTo, moveTo, quadraticTo } from "./svg-format";
-
+import { shapeVertices, tableLineSegments } from "./creation";
+import type { PreparedPressureGeometryPort } from "./pressure/prepared-pressure-geometry";
 import type { SvgPathPart } from "./svg-path-part";
+import { buildStrokePathParts } from "./stroke-path";
+
+import { roundedArrowNodePath } from "./rounded-arrow-node";
 export type { SvgPathPart } from "./svg-path-part";
 
 export type ArrowNodeGeometry =
@@ -34,11 +34,15 @@ const ELLIPSE_KAPPA = 0.552_284_749_831;
 
 /** Identifies geometry collapsed to one point, independently of its paint width. */
 export function isPointElement(element: InkElementV1): boolean {
-  if (element.kind === "stroke") return false;
+  if (element.kind === "stroke") {
+    return false;
+  }
   if (element.kind === "coordinate-system") {
     return element.axes.every((axis) => axis.x === element.origin.x && axis.y === element.origin.y);
   }
-  if (element.kind === "table") return element.columnWidth === 0 && element.height === 0;
+  if (element.kind === "table") {
+    return element.columnWidth === 0 && element.height === 0;
+  }
   if ("start" in element) {
     return (
       element.start.x === element.end.x &&
@@ -54,12 +58,19 @@ export function buildElementPathParts(
   element: InkElementV1,
   pressureGeometry?: PreparedPressureGeometryPort,
 ): SvgPathPart[] {
-  if (element.kind === "stroke") return buildStrokePathParts(element, pressureGeometry);
+  if (element.kind === "stroke") {
+    return buildStrokePathParts(element, pressureGeometry);
+  }
   // Text uses its canonical rich layout, never the closed-shape path pipeline.
-  if (element.kind === "text" || element.kind === "image") return [];
-  if (element.kind === "coordinate-system")
+  if (element.kind === "text" || element.kind === "image") {
+    return [];
+  }
+  if (element.kind === "coordinate-system") {
     return [{ d: buildCoordinateSystemPath(element), paint: "stroke" }];
-  if (element.kind === "table") return [{ d: buildTablePath(element), paint: "stroke" }];
+  }
+  if (element.kind === "table") {
+    return [{ d: buildTablePath(element), paint: "stroke" }];
+  }
   if (
     element.kind === "line" ||
     element.kind === "arrow" ||
@@ -75,7 +86,9 @@ export function buildClosedShapePath(shape: BoxShapeElementV1): string {
     const point = rotatedFor(shape, { x: shape.x, y: shape.y });
     return lineSubpath(point, point);
   }
-  if (shape.kind === "ellipse") return buildEllipsePath(shape);
+  if (shape.kind === "ellipse") {
+    return buildEllipsePath(shape);
+  }
   const points = shapeVertices(shape).map((point) => rotatedFor(shape, point));
   return closedPolygonPath(points);
 }
@@ -93,7 +106,9 @@ export function buildCoordinateSystemPath(system: CoordinateSystemElementV1): st
     const endpoint = rotatedFor(system, endpointValue);
     commands.push(lineSubpath(origin, endpoint));
     const direction = normalizedVector(subtractPoints(endpoint, origin));
-    if (direction === null) continue;
+    if (direction === null) {
+      continue;
+    }
     const node = arrowNodeGeometry(
       endpoint,
       direction,
@@ -116,7 +131,9 @@ export function buildLinearPathParts(
   const bend = linear.bend === null ? null : rotatedFor(linear, linear.bend);
   const body =
     bend === null ? lineSubpath(start, end) : `${moveTo(start)}${quadraticTo(bend, end)}`;
-  if (linear.kind !== "arrow") return [{ d: body, paint: "stroke" }];
+  if (linear.kind !== "arrow") {
+    return [{ d: body, paint: "stroke" }];
+  }
 
   const directions = linearEndpointDirections(start, end, bend);
   const size = nodeSize(linear.style.outlineWidth, start, end);
@@ -131,7 +148,9 @@ export function buildLinearPathParts(
       filledNodePath(node, profile === "centerline" ? 0 : linear.style.outlineWidth / 2),
     );
   const parts: SvgPathPart[] = [{ d: [body, ...openPaths].join(""), paint: "stroke" }];
-  if (filledPaths.length > 0) parts.push({ d: filledPaths.join(""), paint: "fill" });
+  if (filledPaths.length > 0) {
+    parts.push({ d: filledPaths.join(""), paint: "fill" });
+  }
   return parts;
 }
 
@@ -141,9 +160,13 @@ export function arrowNodeGeometry(
   node: ArrowNodeV1,
   size: number,
 ): ArrowNodeGeometry {
-  if (node === "none" || size === 0) return { kind: "none" };
+  if (node === "none" || size === 0) {
+    return { kind: "none" };
+  }
   const normalized = normalizedVector(outwardDirection);
-  if (normalized === null) return { kind: "none" };
+  if (normalized === null) {
+    return { kind: "none" };
+  }
   const direction = { x: normalized.x, y: normalized.y };
   const perpendicular = { x: -direction.y, y: direction.x };
   if (node === "arrow") {
@@ -253,8 +276,12 @@ export function outlineDashPattern(
   style: "solid" | "dashed" | "dotted",
   outlineWidth: number,
 ): readonly number[] | null {
-  if (style === "solid") return null;
-  if (style === "dashed") return [4 * outlineWidth, 3 * outlineWidth];
+  if (style === "solid") {
+    return null;
+  }
+  if (style === "dashed") {
+    return [4 * outlineWidth, 3 * outlineWidth];
+  }
   return [0, 2.5 * outlineWidth];
 }
 

@@ -7,8 +7,9 @@ const { identifier, object, replacements, run, text } = require("./planner.cjs")
 
 /** @param {unknown} value @param {Policy} rules @returns {Replacement[]} */
 function receipts(value, rules) {
-  if (!Array.isArray(value) || value.length > 20)
+  if (!Array.isArray(value) || value.length > 20) {
     throw new Error("Invalid or oversized replacement receipts");
+  }
   const result = value.map((raw) => {
     const item = object(raw);
     return { family: text(item.family), key: text(item.key), prefix: text(item.prefix) };
@@ -26,26 +27,31 @@ function producerRuns(options, rules, base, head, exact) {
     ),
   );
   const rows = page.workflow_runs;
-  if (!Array.isArray(rows) || rows.length > 20) throw new Error("Invalid producer recovery page");
+  if (!Array.isArray(rows) || rows.length > 20) {
+    throw new Error("Invalid producer recovery page");
+  }
   const runs = rows
     .map(run)
     .filter(
-      (run) =>
-        run.status === "completed" &&
-        run.conclusion === "success" &&
-        (!exact || run.head_sha === head) &&
-        run.head_branch === rules.defaultBranch &&
-        ["push", "workflow_dispatch"].includes(run.event) &&
+      (workflow) =>
+        workflow.status === "completed" &&
+        workflow.conclusion === "success" &&
+        (!exact || workflow.head_sha === head) &&
+        workflow.head_branch === rules.defaultBranch &&
+        ["push", "workflow_dispatch"].includes(workflow.event) &&
         rules.producerWorkflows.some(
-          (w) => w.name === run.name && w.path === run.path.split("@")[0],
+          (w) => w.name === workflow.name && w.path === workflow.path.split("@")[0],
         ),
     );
-  return runs.sort((a, b) => b.id - a.id);
+  runs.sort((a, b) => b.id - a.id);
+  return runs;
 }
 
 /** @param {RecoveryOptions} options @param {Policy} rules @param {string} base @param {string} source @param {string} head */
 function unchangedInputs(options, rules, base, source, head) {
-  if (source === head) return true;
+  if (source === head) {
+    return true;
+  }
   const comparison = object(options.api.read(`${base}/compare/${source}...${head}?per_page=100`));
   const total = comparison.total_commits;
   if (
@@ -58,18 +64,22 @@ function unchangedInputs(options, rules, base, source, head) {
     comparison.commits.length !== total ||
     !Array.isArray(comparison.files) ||
     comparison.files.length >= 300
-  )
+  ) {
     return false;
+  }
   if (
     object(comparison.base_commit).sha !== source ||
     object(comparison.merge_base_commit).sha !== source ||
     object(comparison.commits.at(-1)).sha !== head
-  )
+  ) {
     return false;
+  }
   return comparison.files.every((raw) => {
     const file = object(raw);
     const paths = [text(file.filename)];
-    if (file.previous_filename !== undefined) paths.push(text(file.previous_filename));
+    if (file.previous_filename !== undefined) {
+      paths.push(text(file.previous_filename));
+    }
     return paths.every(
       (filename) =>
         !rules.producerInputs.some((input) =>
@@ -84,8 +94,12 @@ function recoverReceipts(options, rules, base, head) {
   const latest =
     producerRuns(options, rules, base, head, true)[0] ||
     producerRuns(options, rules, base, head, false)[0];
-  if (!latest) return [];
-  if (!unchangedInputs(options, rules, base, latest.head_sha, head)) return [];
+  if (!latest) {
+    return [];
+  }
+  if (!unchangedInputs(options, rules, base, latest.head_sha, head)) {
+    return [];
+  }
   const attempt = identifier(object(latest).run_attempt);
   const producer = rules.producerWorkflows.find(
     (w) => w.name === latest.name && w.path === latest.path.split("@")[0],

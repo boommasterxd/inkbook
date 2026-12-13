@@ -1,9 +1,9 @@
-import type { PointV1 } from "../schema/types";
 import {
   canonicalizeGeometryNumber,
   canonicalizeRotation,
   canonicalizeUnitIntervalNumber,
 } from "../schema/canonical";
+import type { PointV1 } from "../schema/types";
 
 export interface Bounds {
   minX: number;
@@ -20,8 +20,12 @@ const GEOMETRY_DECIMALS = 3;
 export const PAGE_WIDTH = 2048.6;
 
 export function roundCanonical(value: number, decimals = GEOMETRY_DECIMALS): number {
-  if (decimals === GEOMETRY_DECIMALS) return canonicalizeGeometryNumber(value);
-  if (decimals === 4) return canonicalizeUnitIntervalNumber(value);
+  if (decimals === GEOMETRY_DECIMALS) {
+    return canonicalizeGeometryNumber(value);
+  }
+  if (decimals === 4) {
+    return canonicalizeUnitIntervalNumber(value);
+  }
   throw new RangeError("Inkbook supports canonical precision of three or four decimals.");
 }
 
@@ -110,7 +114,9 @@ export function segmentDistanceSquared(
   rightEnd: PointV1,
   intersectionTolerance = 0,
 ): number {
-  if (segmentsIntersect(leftStart, leftEnd, rightStart, rightEnd, intersectionTolerance)) return 0;
+  if (segmentsIntersect(leftStart, leftEnd, rightStart, rightEnd, intersectionTolerance)) {
+    return 0;
+  }
   return Math.min(
     pointSegmentDistanceSquared(leftStart, rightStart, rightEnd),
     pointSegmentDistanceSquared(leftEnd, rightStart, rightEnd),
@@ -127,8 +133,9 @@ export function pointInPolygon(point: PointV1, vertices: readonly PointV1[]): bo
     if (
       left.y > point.y !== right.y > point.y &&
       point.x < ((right.x - left.x) * (point.y - left.y)) / (right.y - left.y) + left.x
-    )
+    ) {
       inside = !inside;
+    }
   }
   return inside;
 }
@@ -183,7 +190,7 @@ export function boundsContainPoint(bounds: Bounds, point: PointV1): boolean {
 }
 
 export function boundsFromPoints(points: readonly PointV1[]): Bounds {
-  const first = points[0];
+  const [first] = points;
   if (first === undefined) {
     throw new RangeError("Bounds require at least one point.");
   }
@@ -191,7 +198,9 @@ export function boundsFromPoints(points: readonly PointV1[]): Bounds {
   const bounds = { minX: first.x, minY: first.y, maxX: first.x, maxY: first.y };
   for (let index = 1; index < points.length; index += 1) {
     const point = points[index];
-    if (point === undefined) continue;
+    if (point === undefined) {
+      continue;
+    }
     includeBoundsPoint(bounds, point);
   }
 
@@ -262,9 +271,13 @@ function addQuadraticExtremum(
   axis: "x" | "y",
 ): void {
   const denominator = start[axis] - 2 * control[axis] + end[axis];
-  if (denominator === 0) return;
+  if (denominator === 0) {
+    return;
+  }
   const time = (start[axis] - control[axis]) / denominator;
-  if (time > 0 && time < 1) points.push(quadraticPoint(start, control, end, time));
+  if (time > 0 && time < 1) {
+    points.push(quadraticPoint(start, control, end, time));
+  }
 }
 
 export function segmentsIntersect(

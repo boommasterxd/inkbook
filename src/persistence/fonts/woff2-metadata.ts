@@ -1,6 +1,6 @@
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { invalidFont } from "./font-container";
 import { decodeBrotliFont } from "./brotli-decoder";
+import { invalidFont } from "./font-container";
 import { readWoff2Directory } from "./woff2-directory";
 
 export async function readWoff2MetadataTables(
@@ -14,8 +14,9 @@ export async function readWoff2MetadataTables(
   const retained = directory.tables
     .filter((table) => limits.has(table.tag))
     .map((table) => {
-      if (table.decodedLength !== table.length || table.length > limits.get(table.tag)!)
+      if (table.decodedLength !== table.length || table.length > limits.get(table.tag)!) {
         invalidFont();
+      }
       return { table, bytes: new Uint8Array(table.length) };
     });
   const input = bytes.subarray(
@@ -32,11 +33,12 @@ export async function readWoff2MetadataTables(
           offset + part.length,
           target.table.decodedOffset + target.bytes.length,
         );
-        if (end > start)
+        if (end > start) {
           target.bytes.set(
             part.subarray(start - offset, end - offset),
             start - target.table.decodedOffset,
           );
+        }
       }
     },
   });

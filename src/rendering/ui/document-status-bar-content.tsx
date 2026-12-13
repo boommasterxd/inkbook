@@ -1,10 +1,10 @@
-import { useEditorLocalization } from "./localization";
-import type { Localization } from "../../domain/localization";
-import { useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-
+import { type ChromeColors, createChromePalette, sameChromeColors } from "./chrome-palette";
 import { STANDARD_EASING, getTransitionDuration } from "../motion/transitions";
-import { createChromePalette, sameChromeColors, type ChromeColors } from "./chrome-palette";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+
+import type { Localization } from "../../domain/localization";
+import { useEditorLocalization } from "./localization";
 
 export interface DocumentStatusBarContentProps {
   readonly localization?: Localization | undefined;
@@ -18,36 +18,42 @@ export interface DocumentStatusBarContentProps {
   readonly title: string;
 }
 
+const visible = { opacity: 1 };
+const hidden = { opacity: 0 };
+const statusTransition = {
+  duration: getTransitionDuration("styleChange") / 1000,
+  ease: STANDARD_EASING,
+};
+const reducedStatusTransition = { ...statusTransition, duration: 0 };
+const spinningIconTransition = {
+  color: statusTransition,
+  rotate: { duration: 1, ease: "linear" as const, repeat: Infinity },
+};
+const idleIconTransition = { color: statusTransition, rotate: { duration: 0 } };
+const reducedIconTransition = { ...idleIconTransition, color: reducedStatusTransition };
+
 /** React owns the native item's content so Motion can animate natural layout changes. */
 export function DocumentStatusBarContent(props: DocumentStatusBarContentProps) {
   const { t } = useEditorLocalization(props.localization);
-  const rootRef = useRef<HTMLSpanElement>(null);
+  const rootRef = useRef<HTMLOutputElement>(null);
   const colors = useStatusColors(rootRef, props.paletteRevision);
-  const layoutTransition = {
-    duration: props.reduced ? 0 : getTransitionDuration("styleChange") / 1000,
-    ease: STANDARD_EASING,
-  };
+  const color = props.status === "failed" ? colors?.danger : colors?.muted;
+  const animate = useMemo(() => (color === undefined ? {} : { color }), [color]);
+  const style = useMemo(() => ({ color, originX: 1 }), [color]);
+  const layoutTransition = props.reduced ? reducedStatusTransition : statusTransition;
   return (
     <MotionConfig reducedMotion={props.reduced ? "always" : "never"}>
-      <motion.span
+      <motion.output
         aria-atomic="true"
         aria-label={t("editor.ui.save-status")}
         aria-live="polite"
         className="inkbook-status-bar"
-        animate={
-          colors === undefined
-            ? {}
-            : { color: props.status === "failed" ? colors.danger : colors.muted }
-        }
+        animate={animate}
         data-inkbook-motion={props.motionPreference}
         data-save-status={props.status}
         initial={false}
         layout
-        style={{
-          color: props.status === "failed" ? colors?.danger : colors?.muted,
-          originX: 1,
-        }}
-        role="status"
+        style={style}
         ref={rootRef}
         title={props.title}
         transition={layoutTransition}
@@ -64,9 +70,9 @@ export function DocumentStatusBarContent(props: DocumentStatusBarContentProps) {
             className="inkbook-status-bar-content"
             data-save-status={props.status}
             key={props.status}
-            initial={{ opacity: props.reduced ? 1 : 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            initial={props.reduced ? visible : hidden}
+            animate={visible}
+            exit={hidden}
             layout="position"
             layoutAnchor={false}
             transition={layoutTransition}
@@ -75,57 +81,54 @@ export function DocumentStatusBarContent(props: DocumentStatusBarContentProps) {
             <span className="inkbook-status-bar-label">{props.label}</span>
           </motion.span>
         </AnimatePresence>
-      </motion.span>
+      </motion.output>
     </MotionConfig>
   );
 }
 
-function StatusIcon(
-  props: DocumentStatusBarContentProps & { readonly colors: ChromeColors | undefined },
-) {
+function StatusIcon({
+  colors,
+  icon,
+  reduced,
+  renderIcon,
+  status,
+}: DocumentStatusBarContentProps & { readonly colors: ChromeColors | undefined }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const name = props.icon?.name;
-  const viewBox = props.icon?.viewBox;
+  const name = icon?.name;
+  const viewBox = icon?.viewBox;
   useLayoutEffect(() => {
-    if (ref.current !== null && name !== undefined && viewBox !== undefined)
-      props.renderIcon(ref.current, name, viewBox);
-  }, [name, viewBox, props.renderIcon]);
-  const spinning = name === "loader-circle" && !props.reduced;
-  return props.icon === null ? null : (
+    if (ref.current !== null && name !== undefined && viewBox !== undefined) {
+      renderIcon(ref.current, name, viewBox);
+    }
+  }, [name, viewBox, renderIcon]);
+  const spinning = name === "loader-circle" && !reduced;
+  const color = statusIconColor(status, colors);
+  const animate = useMemo(() => {
+    const rotate = spinning ? 360 : 0;
+    return color === undefined ? { rotate } : { rotate, color };
+  }, [color, spinning]);
+  const style = useMemo(() => ({ color }), [color]);
+  const stillTransition = reduced ? reducedIconTransition : idleIconTransition;
+  return icon === null ? null : (
     <motion.span
-      animate={{
-        rotate: spinning ? 360 : 0,
-        ...(props.colors === undefined
-          ? {}
-          : {
-              color:
-                props.status === "saved"
-                  ? props.colors.accent
-                  : props.status === "failed"
-                    ? props.colors.danger
-                    : props.colors.muted,
-            }),
-      }}
+      animate={animate}
       aria-hidden="true"
       className="inkbook-status-bar-icon"
-      style={{
-        color:
-          props.status === "saved"
-            ? props.colors?.accent
-            : props.status === "failed"
-              ? props.colors?.danger
-              : props.colors?.muted,
-      }}
+      style={style}
       ref={ref}
-      transition={{
-        color: {
-          duration: getTransitionDuration("styleChange", props.reduced) / 1000,
-          ease: STANDARD_EASING,
-        },
-        rotate: spinning ? { duration: 1, ease: "linear", repeat: Infinity } : { duration: 0 },
-      }}
+      transition={spinning ? spinningIconTransition : stillTransition}
     />
   );
+}
+
+function statusIconColor(status: string, colors: ChromeColors | undefined): string | undefined {
+  if (status === "saved") {
+    return colors?.accent;
+  }
+  if (status === "failed") {
+    return colors?.danger;
+  }
+  return colors?.muted;
 }
 
 function useStatusColors(
@@ -133,25 +136,34 @@ function useStatusColors(
   revision: number,
 ): ChromeColors | undefined {
   const [colors, setColors] = useState<ChromeColors>();
-  const refresh = useRef<() => void>(() => undefined);
+  const refresh = useRef<{ update: () => void; revision?: number } | null>(null);
   useLayoutEffect(() => {
-    if (ref.current === null) return;
+    if (ref.current === null) {
+      return undefined;
+    }
     const element = ref.current;
     const palette = createChromePalette(element);
     const update = (): void => {
       const next = palette.read();
       setColors((previous) => (sameChromeColors(previous, next) ? previous : next));
     };
-    refresh.current = update;
+    refresh.current = { update };
     const observer = new element.ownerDocument.defaultView!.MutationObserver(update);
-    for (const target of [element.ownerDocument.documentElement, element.ownerDocument.body])
+    for (const target of [element.ownerDocument.documentElement, element.ownerDocument.body]) {
       observer.observe(target, { attributes: true, attributeFilter: ["class", "style"] });
+    }
     return () => {
-      refresh.current = () => undefined;
+      refresh.current = null;
       observer.disconnect();
       palette.dispose();
     };
   }, [ref]);
-  useLayoutEffect(() => refresh.current(), [revision]);
+  useLayoutEffect(() => {
+    const palette = refresh.current;
+    if (palette !== null && palette.revision !== revision) {
+      palette.revision = revision;
+      palette.update();
+    }
+  }, [revision]);
   return colors;
 }

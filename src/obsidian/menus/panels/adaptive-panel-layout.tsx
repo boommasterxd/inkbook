@@ -1,9 +1,9 @@
 import { MotionConfig, motion, useAnimationControls } from "motion/react";
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from "react";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
-
+import { type Root, createRoot } from "react-dom/client";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import { STANDARD_EASING } from "../../../rendering/motion/transitions";
+
+import { flushSync } from "react-dom";
 import { menuDomWindow } from "../menu-dom";
 
 interface LayoutContentProps {
@@ -37,6 +37,8 @@ interface ViewportHeight {
 /** The viewport owns block size; the sheet keeps its independent swipe translation. */
 function LayerHeightMotion({ layer, height, durationMs, onComplete }: ViewportHeight) {
   const controls = useAnimationControls();
+  const layerRef = useRef<HTMLElement>(null);
+  const transition = useMemo(() => layoutTransition(durationMs), [durationMs]);
   useLayoutEffect(() => {
     let current = true;
     const target = { blockSize: `${String(height)}px` };
@@ -44,11 +46,15 @@ function LayerHeightMotion({ layer, height, durationMs, onComplete }: ViewportHe
       controls.stop();
       controls.set(target);
       // Motion schedules its style render; reduced motion must publish the target immediately.
-      layer.style.blockSize = target.blockSize;
+      if (layerRef.current === layer) {
+        layerRef.current.style.setProperty("block-size", target.blockSize);
+      }
       onComplete?.();
     } else {
       void controls.start(target).then(() => {
-        if (current) onComplete?.();
+        if (current) {
+          onComplete?.();
+        }
       });
     }
     return () => {
@@ -59,9 +65,10 @@ function LayerHeightMotion({ layer, height, durationMs, onComplete }: ViewportHe
   return (
     <MotionLayer
       element={layer}
+      ref={layerRef}
       initial={false}
       animate={controls}
-      transition={{ duration: durationMs / 1000, ease: STANDARD_EASING }}
+      transition={transition}
     />
   );
 }
@@ -76,11 +83,17 @@ function LayoutContent({
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = content.current;
-    if (node === null) return;
-    if (grabber.parentElement !== node) node.append(grabber);
-    if (scroll.parentElement !== node) node.append(scroll);
+    if (node === null) {
+      return;
+    }
+    if (grabber.parentElement !== node) {
+      node.append(grabber);
+    }
+    if (scroll.parentElement !== node) {
+      node.append(scroll);
+    }
     update();
-  }, [grabber, revision, scroll, update]);
+  });
   return (
     <motion.div
       className="inkbook-adaptive-panel-layout-content"
@@ -90,6 +103,10 @@ function LayoutContent({
       {...(suppressProjection ? staticLayout : {})}
     />
   );
+}
+
+function layoutTransition(durationMs: number) {
+  return { duration: durationMs / 1000, ease: STANDARD_EASING };
 }
 
 /** Lets Motion snapshot native menu content around an owned React commit. */
@@ -116,7 +133,9 @@ export class AdaptivePanelLayout {
   }
 
   public mutate(update: () => void, durationMs: number): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#revision += 1;
     this.#suppressProjection = durationMs === 0;
     this.#durationMs = durationMs;
@@ -129,7 +148,9 @@ export class AdaptivePanelLayout {
     durationMs: number,
     onComplete: () => void,
   ): void {
-    if (this.#disposed || this.#viewport?.height === height) return;
+    if (this.#disposed || this.#viewport?.height === height) {
+      return;
+    }
     const animate = this.#viewport !== undefined && durationMs > 0;
     this.#viewport = {
       layer,
@@ -141,12 +162,18 @@ export class AdaptivePanelLayout {
   }
 
   public finish(): void {
-    if (this.#viewport !== undefined) this.#viewport = { ...this.#viewport, durationMs: 0 };
-    if (!this.#disposed) this.mutate(() => undefined, 0);
+    if (this.#viewport !== undefined) {
+      this.#viewport = { ...this.#viewport, durationMs: 0 };
+    }
+    if (!this.#disposed) {
+      this.mutate(() => undefined, 0);
+    }
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#root.unmount();
     this.#host.remove();
@@ -154,9 +181,10 @@ export class AdaptivePanelLayout {
 
   #render(update: () => void, durationMs: number): void {
     const revision = this.#revision;
+    const transition = layoutTransition(durationMs);
     flushSync(() => {
       this.#root.render(
-        <MotionConfig transition={{ duration: durationMs / 1000, ease: STANDARD_EASING }}>
+        <MotionConfig transition={transition}>
           <motion.div
             className="inkbook-adaptive-panel-motion-surface"
             layout

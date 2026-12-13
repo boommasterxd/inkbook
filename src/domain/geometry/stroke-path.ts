@@ -1,11 +1,11 @@
-import type { PreparedPressureGeometryPort } from "./pressure/prepared-pressure-geometry";
-import { simplifyStrokeCenters } from "./stroke-simplification";
+import type { PointV1, StrokeElementV1 } from "../schema/types";
+import { lineTo, moveTo } from "./svg-format";
 import { MAX_STROKE_POINTS } from "../schema/constants";
+import type { PreparedPressureGeometryPort } from "./pressure/prepared-pressure-geometry";
 import type { SvgPathPart } from "./svg-path-part";
 import { buildPressureOutline } from "./pressure/pressure-outline";
-import type { PointV1, StrokeElementV1 } from "../schema/types";
+import { simplifyStrokeCenters } from "./stroke-simplification";
 import { strokeWorldPoint } from "./stroke-position";
-import { lineTo, moveTo } from "./svg-format";
 
 export interface RawStrokeSample extends PointV1 {
   pressure: number;
@@ -23,7 +23,7 @@ export interface StrokeCenter extends PointV1 {
   pressure: number;
 }
 
-export function smoothStrokeCenters(samples: readonly number[]): StrokeCenter[] {
+export function smoothStrokeCenters(samples: ArrayLike<number>): StrokeCenter[] {
   assertStrokeSamples(samples);
   const centers: StrokeCenter[] = [];
   const pointCount = samples.length / 3;
@@ -35,11 +35,13 @@ export function smoothStrokeCenters(samples: readonly number[]): StrokeCenter[] 
 
 export function transformedStrokeCenters(stroke: StrokeElementV1): StrokeCenter[] {
   const smoothed = smoothStrokeCenters(stroke.points);
-  if (stroke.rotation === 0 && stroke.offset === undefined) return smoothed;
-  return smoothed.map((center) => ({
-    ...strokeWorldPoint(stroke, center),
-    pressure: center.pressure,
-  }));
+  if (stroke.rotation === 0 && stroke.offset === undefined) {
+    return smoothed;
+  }
+  return smoothed.map((center) => {
+    const { x, y } = strokeWorldPoint(stroke, center);
+    return { x, y, pressure: center.pressure };
+  });
 }
 
 export function buildStrokePathParts(
@@ -58,7 +60,7 @@ export function buildStrokePathParts(
 }
 
 export function strokeCenterAt(
-  samples: readonly number[],
+  samples: ArrayLike<number>,
   pointIndex: number,
   pointCount: number,
 ): StrokeCenter {
@@ -74,21 +76,27 @@ export function strokeCenterAt(
 }
 
 export function buildCenterline(centers: readonly PointV1[]): string {
-  const first = centers[0];
-  if (first === undefined) throw new RangeError("A centerline requires at least one point.");
-  if (centers.length === 1) return `${moveTo(first)}${lineTo(first)}`;
+  const [first] = centers;
+  if (first === undefined) {
+    throw new RangeError("A centerline requires at least one point.");
+  }
+  if (centers.length === 1) {
+    return `${moveTo(first)}${lineTo(first)}`;
+  }
   return moveTo(first) + centers.slice(1).map(lineTo).join("");
 }
 
-function assertStrokeSampleCount(samples: readonly number[]): void {
+function assertStrokeSampleCount(samples: ArrayLike<number>): void {
   if (samples.length < 3 || samples.length % 3 !== 0 || samples.length > MAX_STROKE_POINTS * 3) {
     throw new RangeError(`Stroke samples must contain 1 through ${MAX_STROKE_POINTS} triples.`);
   }
 }
 
-function assertStrokeSamples(samples: readonly number[]): void {
+function assertStrokeSamples(samples: ArrayLike<number>): void {
   assertStrokeSampleCount(samples);
-  for (const value of samples) {
-    if (!Number.isFinite(value)) throw new RangeError("Stroke samples must be finite.");
+  for (let index = 0; index < samples.length; index += 1) {
+    if (!Number.isFinite(samples[index])) {
+      throw new RangeError("Stroke samples must be finite.");
+    }
   }
 }

@@ -1,19 +1,18 @@
-import type { InkElementV1 } from "../../../../domain/schema/public";
 import {
-  EraserSweep,
   type EraserFeedbackPort,
+  EraserSweep,
   type GesturePreview,
   type GesturePreviewStart,
 } from "../../../../editor/gestures/public";
-import type { EditableDocumentModel } from "../../document-session/vault-document-session";
-
-import { EraserFrameScheduler } from "./eraser-scheduler";
-import { registerAppliedDocumentMutation } from "../document-history";
 import type { ActiveEditorHistory } from "../history";
-import type { ElementSceneStore } from "../scene-store";
 import type { CoalescedCreationSample } from "../input/coalesced-input";
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
+
+import type { EditableDocumentModel } from "../../document-session/vault-document-session";
+import type { ElementSceneStore } from "../scene-store";
+import { EraserFrameScheduler } from "./eraser-scheduler";
 import { TRANSITION_DURATIONS } from "../../../../rendering/motion/transitions";
+import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
+import { commitDocumentRemoval } from "../document-history";
 
 interface EraserPreviewRenderer {
   clearElementFade(ids: readonly string[]): void;
@@ -55,7 +54,7 @@ export class EraserPreview implements GesturePreview {
       options.start.pointer,
       options.radius,
       {
-        getElement: (id) => options.model.store.get(id)?.element as InkElementV1 | undefined,
+        getElement: (id) => options.model.store.get(id)?.element,
         getTextGeometry: (id) => options.model.store.get(id)?.textPaintGeometry,
         beginQuery: (bounds) => options.sceneStore.beginQuery(bounds),
       },
@@ -73,9 +72,13 @@ export class EraserPreview implements GesturePreview {
   public commit(): boolean {
     this.#assertActive();
     this.#cancelWorkFrame();
-    if (this.#model.revision !== this.#expectedRevision) this.#cancelPending();
+    if (this.#model.revision !== this.#expectedRevision) {
+      this.#cancelPending();
+    }
     this.#finished = true;
-    if (this.#cancelled) return false;
+    if (this.#cancelled) {
+      return false;
+    }
     const generation = ++this.#generation;
     const scheduler = new EraserFrameScheduler(
       this.#workScheduler,
@@ -86,13 +89,17 @@ export class EraserPreview implements GesturePreview {
       .commit((ids) => this.#remove(ids, generation, scheduler), scheduler)
       .catch(() => false)
       .finally(() => {
-        if (generation === this.#generation) this.#scheduler = null;
+        if (generation === this.#generation) {
+          this.#scheduler = null;
+        }
       });
     return true;
   }
 
   public revert(): void {
-    if (this.#finished && this.#scheduler === null) return;
+    if (this.#finished && this.#scheduler === null) {
+      return;
+    }
     this.#finished = true;
     this.#cancelled = true;
     this.#generation += 1;
@@ -131,21 +138,26 @@ export class EraserPreview implements GesturePreview {
       this.#finished ||
       this.#workFrame !== null ||
       this.#sweep.retainedSweepCount === 0
-    )
+    ) {
       return;
+    }
     this.#workFrame = this.#workScheduler.requestFrame(() => {
       this.#workFrame = null;
       if (this.#model.revision !== this.#expectedRevision) {
         this.#cancelPending();
         return;
       }
-      if (this.#sweep.updateBatch([]) === "cancelled") this.#cancelled = true;
+      if (this.#sweep.updateBatch([]) === "cancelled") {
+        this.#cancelled = true;
+      }
       this.#scheduleWork();
     }, "frame");
   }
 
   #cancelWorkFrame(): void {
-    if (this.#workFrame === null) return;
+    if (this.#workFrame === null) {
+      return;
+    }
     this.#workScheduler.cancelFrame(this.#workFrame);
     this.#workFrame = null;
   }
@@ -161,15 +173,16 @@ export class EraserPreview implements GesturePreview {
       generation !== this.#generation ||
       this.#model.revision !== expectedRevision;
     const prepared = await this.#model.prepareElementRemoval(ids, { isCancelled: cancelled });
-    if (prepared.token === null || cancelled()) return false;
-    const applied = this.#model.commitPreparedElementMutation(prepared.token);
-    if (applied === null) return false;
-    registerAppliedDocumentMutation(this.#history, this.#model, applied);
-    return true;
+    if (prepared.token === null || cancelled()) {
+      return false;
+    }
+    return commitDocumentRemoval(this.#history, this.#model, prepared.token);
   }
 
   #assertActive(): void {
-    if (this.#finished) throw new Error("A completed eraser preview cannot be updated.");
+    if (this.#finished) {
+      throw new Error("A completed eraser preview cannot be updated.");
+    }
   }
 }
 

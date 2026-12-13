@@ -1,11 +1,11 @@
 import {
-  prepareTextPaintGeometrySteps,
   type TextPaintGeometry,
+  prepareTextPaintGeometrySteps,
 } from "../../domain/geometry/text-paint-geometry";
 import type { Bounds } from "../../domain/geometry/primitives";
-import type { TextPaintRegion } from "../../domain/geometry/text-paint-regions";
-import type { TextElementV2 } from "../../domain/schema/public";
 import type { NumericSegment } from "./eraser-segment";
+import type { TextElementV2 } from "../../domain/schema/public";
+import type { TextPaintRegion } from "../../domain/geometry/text-paint-regions";
 import { textRegionTouchesSweep } from "../../domain/geometry/text-paint-region-distance";
 
 /** One advancement admits one preparation/index step or tests one visible paint region. */
@@ -35,8 +35,11 @@ export class TextEraserCheck {
       maxX: Math.max(this.#sweep.startX, this.#sweep.endX) + radius,
       maxY: Math.max(this.#sweep.startY, this.#sweep.endY) + radius,
     };
-    if (geometry) this.#regions = geometry.querySteps(this.#bounds);
-    else this.#preparation = prepareTextPaintGeometrySteps(element);
+    if (geometry) {
+      this.#regions = geometry.querySteps(this.#bounds);
+    } else {
+      this.#preparation = prepareTextPaintGeometrySteps(element);
+    }
   }
 
   public advanceOne(): boolean | null {
@@ -49,7 +52,9 @@ export class TextEraserCheck {
       return null;
     }
     const step = this.#regions!.next();
-    if (step.done) return false;
+    if (step.done) {
+      return false;
+    }
     return step.value && textRegionTouchesSweep(step.value, this.#sweep, this.#radius)
       ? true
       : null;

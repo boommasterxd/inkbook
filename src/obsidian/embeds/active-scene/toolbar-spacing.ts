@@ -1,6 +1,6 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { TRANSITION_DURATIONS } from "../../../rendering/motion/transitions";
 import { ActiveHeightTransition } from "../active-editor/layout/height-transition";
+import { TRANSITION_DURATIONS } from "../../../rendering/motion/transitions";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 const SPACING_PROPERTY = "--inkbook-toolbar-spacing";
 
@@ -29,7 +29,9 @@ export class ToolbarSpacing {
   public setOpen(open: boolean, reduced: boolean): void {
     const target = open ? this.#expanded : 0;
     if (target === this.#target) {
-      if (reduced) this.finish();
+      if (reduced) {
+        this.finish();
+      }
       return;
     }
     this.#target = target;

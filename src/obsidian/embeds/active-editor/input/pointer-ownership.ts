@@ -33,7 +33,9 @@ export function interactionOwnsPointer(
   interaction: InputState["interaction"],
   pointerId: number,
 ): boolean {
-  if (interaction === undefined) return false;
+  if (interaction === undefined) {
+    return false;
+  }
   return interaction.phase === "pinch"
     ? interaction.pointers.some((pointer) => pointer.pointerId === pointerId)
     : interaction.pointerId === pointerId;

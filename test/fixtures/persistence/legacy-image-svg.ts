@@ -1,17 +1,17 @@
-import { derivePageExtent } from "../../../src/domain/geometry/public";
-import { serializeSvgEnvelope } from "../../../src/persistence/documents/svg-envelope";
-import { escapeXmlText } from "../../../src/persistence/documents/xml-text";
-import { serializeBackgroundPaths } from "../../../src/persistence/serialization/output/background";
-import { serializeElementPaths } from "../../../src/persistence/serialization/output/path-markup";
-import { serializeImageMarkup } from "../../../src/persistence/serialization/output/image-markup";
+import type { FontResourceV2, TextElementV2 } from "../../../src/domain/schema/public";
 import {
   canonicalMetadataText,
   metadataSha256,
 } from "../../../src/persistence/serialization/metadata/canonical-metadata";
+import { createTestStroke, createWorkerSnapshot } from "./worker-snapshot";
+import { derivePageExtent } from "../../../src/domain/geometry/public";
+import { escapeXmlText } from "../../../src/persistence/documents/xml-text";
 import { imageElement } from "../domain/images";
 import { rasterResource } from "./image-svg";
-import { createTestStroke, createWorkerSnapshot } from "./worker-snapshot";
-import type { FontResourceV2, TextElementV2 } from "../../../src/domain/schema/public";
+import { serializeBackgroundPaths } from "../../../src/persistence/serialization/output/background";
+import { serializeElementPaths } from "../../../src/persistence/serialization/output/path-markup";
+import { serializeImageMarkup } from "../../../src/persistence/serialization/output/image-markup";
+import { serializeSvgEnvelope } from "../../../src/persistence/documents/svg-envelope";
 
 /** Historical image envelopes retain their original metadata version and ordinary theme paint. */
 export function legacyImageDocument(
@@ -52,7 +52,7 @@ export function legacyImageDocument(
       `data-inkbook-snapshot-sha256="${metadataSha256(metadata)}"`,
     )
     .replace(
-      /(<metadata [^>]*>)[\s\S]*?(<\/metadata>)/u,
+      /(?<open><metadata [^>]*>)[\s\S]*?(?<close><\/metadata>)/u,
       (_match, opening: string, closing: string) => opening + escapeXmlText(metadata) + closing,
     );
   return { bytes: new TextEncoder().encode(svg), svg };

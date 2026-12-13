@@ -30,7 +30,9 @@ export class ConnectedPreviewCohort {
         this.#memberBytes = ids.length * 8;
       }
       while (this.#sourceCursor < ids.length) {
-        if (generation !== this.#generation) return [];
+        if (generation !== this.#generation) {
+          return [];
+        }
         const id = ids[this.#sourceCursor++]!;
         if (!this.#members.has(id)) {
           this.#members.add(id);
@@ -40,18 +42,24 @@ export class ConnectedPreviewCohort {
       }
       const selected: string[] = [];
       for (const id of mounted()) {
-        if (generation !== this.#generation) return [];
+        if (generation !== this.#generation) {
+          return [];
+        }
         if (this.#members.has(id)) {
           selected.push(id);
         }
         this.#preparationBytes = selected.length * 8;
         yield;
       }
-      if (generation !== this.#generation) return [];
+      if (generation !== this.#generation) {
+        return [];
+      }
       this.#mounted = selected;
       return selected;
     } finally {
-      if (generation === this.#generation) this.#preparationBytes = 0;
+      if (generation === this.#generation) {
+        this.#preparationBytes = 0;
+      }
     }
   }
 
@@ -64,7 +72,9 @@ export class ConnectedPreviewCohort {
   ): (id: string) => InkElementV1 | undefined {
     return (id) => {
       const element = connected.materialize(id);
-      if (element === undefined) return undefined;
+      if (element === undefined) {
+        return undefined;
+      }
       return element.kind === "line" || element.kind === "arrow" ? element : undefined;
     };
   }

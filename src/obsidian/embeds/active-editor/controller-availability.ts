@@ -24,7 +24,9 @@ export class ActiveEditorAvailability {
   }
 
   public setEnabled(enabled: boolean): void {
-    if (enabled === this.#enabled) return;
+    if (enabled === this.#enabled) {
+      return;
+    }
     this.#enabled = enabled;
     if (!enabled) {
       this.#restoreInputFocus = false;
@@ -34,7 +36,9 @@ export class ActiveEditorAvailability {
   }
 
   public setPending(pending: boolean): void {
-    if (pending === this.#pending) return;
+    if (pending === this.#pending) {
+      return;
+    }
     this.#pending = pending;
     this.#sync();
   }
@@ -46,16 +50,18 @@ export class ActiveEditorAvailability {
 
   #setInputInert(inert: boolean): void {
     const surface = this.#options.inputSurface;
-    const ownerDocument = surface.ownerDocument;
+    const { ownerDocument } = surface;
     if (inert) {
-      if (!surface.inert) this.#restoreInputFocus = ownerDocument.activeElement === surface;
+      if (!surface.inert) {
+        this.#restoreInputFocus = ownerDocument.activeElement === surface;
+      }
       surface.inert = true;
       return;
     }
     surface.inert = false;
     const restoreFocus = this.#restoreInputFocus;
     this.#restoreInputFocus = false;
-    const activeElement = ownerDocument.activeElement;
+    const { activeElement } = ownerDocument;
     if (
       restoreFocus &&
       (activeElement === null ||

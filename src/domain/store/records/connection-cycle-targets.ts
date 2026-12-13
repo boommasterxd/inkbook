@@ -13,11 +13,20 @@ export async function prepareConnectionCycleTargets(
     while (pending.length > 0) {
       cursor = beginDependents(pending.pop()!);
       for (;;) {
-        if (scheduler.isCancelled?.()) return null;
-        if (scheduler.shouldYield()) await scheduler.yieldControl();
-        if (scheduler.isCancelled?.()) return null;
+        if (scheduler.isCancelled?.()) {
+          return null;
+        }
+        if (scheduler.shouldYield()) {
+          // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+          await scheduler.yieldControl();
+        }
+        if (scheduler.isCancelled?.()) {
+          return null;
+        }
         const step = cursor.next();
-        if (step.done) break;
+        if (step.done) {
+          break;
+        }
         if (!forbidden.has(step.value.linearId)) {
           forbidden.add(step.value.linearId);
           pending.push(step.value.linearId);

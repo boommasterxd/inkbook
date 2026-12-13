@@ -1,27 +1,27 @@
 import {
+  type ConnectedLinear,
+  type ConnectedPreviewPlan,
+  connectedPreviewPlanSteps,
+} from "./connection-preview-plan";
+import {
+  type ElementStore,
+  LockedElementMutationError,
+  assertElementUnlocked,
+} from "../../domain/store/public";
+import type { EndpointConnectionV1, InkElementV1, PointV1 } from "../../domain/schema/public";
+import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
+
+import {
   canonicalPoint,
   isAnchorTarget,
   linearPivot,
   resolveShapeAnchor,
   rotatePointClockwise,
 } from "../../domain/geometry/public";
-import type { EndpointConnectionV1, InkElementV1, PointV1 } from "../../domain/schema/public";
-import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import {
-  assertElementUnlocked,
-  LockedElementMutationError,
-  type ElementStore,
-} from "../../domain/store/public";
-
 import type { SelectionPreviewTransform } from "./handle-types";
-import { transformSelectionPoint } from "./overlay-geometry";
 import { editLinearEndpointFromWorld } from "./transform/transforms";
 import { exceedsExactLinearPreviewWork } from "./selection-work-budget";
-import {
-  connectedPreviewPlanSteps,
-  type ConnectedPreviewPlan,
-  type ConnectedLinear,
-} from "./connection-preview-plan";
+import { transformSelectionPoint } from "./overlay-geometry";
 
 export interface ConnectedSelectionPreview {
   readonly elements: readonly ConnectedLinear[];
@@ -52,7 +52,9 @@ export class ConnectedSelectionPreviewSession {
     this.#selectedIds = selectedIds;
     this.#hasLockedElements = store.lockedCount > 0;
     for (const element of selectedElements) {
-      if (isAnchorTarget(element)) this.#selected.set(element.id, element);
+      if (isAnchorTarget(element)) {
+        this.#selected.set(element.id, element);
+      }
       if (isConnectedLinear(element)) {
         this.#selectedPreviewIds.add(element.id);
         this.#selectedPreviewOrder.push(element.id);
@@ -71,8 +73,12 @@ export class ConnectedSelectionPreviewSession {
     });
     // The existing exact-preview membership bound selects the synchronous path.
     let step = this.#steps.next();
-    while (!step.done && !exceedsExactLinearPreviewWork(step.value)) step = this.#steps.next();
-    if (step.done) this.#plan = step.value;
+    while (!step.done && !exceedsExactLinearPreviewWork(step.value)) {
+      step = this.#steps.next();
+    }
+    if (step.done) {
+      this.#plan = step.value;
+    }
   }
 
   public get selectedPreviewIds(): ReadonlySet<string> {
@@ -84,11 +90,18 @@ export class ConnectedSelectionPreviewSession {
   }
 
   public async prepare(scheduler: WorkScheduler, signal: FrameCancellation): Promise<boolean> {
-    if (this.#plan !== undefined) return false;
+    if (this.#plan !== undefined) {
+      return false;
+    }
     while (this.#valid && !signal.aborted) {
       const checkpoint = scheduler.checkpoint(signal, "input");
-      if (checkpoint !== undefined) await checkpoint;
-      if (!this.#valid || signal.aborted) return false;
+      if (checkpoint !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+        await checkpoint;
+      }
+      if (!this.#valid || signal.aborted) {
+        return false;
+      }
       const step = this.#steps.next();
       if (step.done) {
         this.#plan = step.value;
@@ -121,7 +134,9 @@ export class ConnectedSelectionPreviewSession {
   public updateTargets(elements: readonly InkElementV1[]): ConnectedSelectionPreview {
     const targets = new Map<string, InkElementV1>();
     for (const element of elements) {
-      if (isAnchorTarget(element)) targets.set(element.id, element);
+      if (isAnchorTarget(element)) {
+        targets.set(element.id, element);
+      }
     }
     return this.#preview(targets, null);
   }
@@ -134,18 +149,27 @@ export class ConnectedSelectionPreviewSession {
     const generation = ++this.#generation;
     const elements: ConnectedLinear[] = [];
     for (const element of targets.values()) {
-      if (element.kind === "line" || element.kind === "arrow") elements.push(element);
+      if (element.kind === "line" || element.kind === "arrow") {
+        elements.push(element);
+      }
     }
-    if (!this.#valid) return { elements: [], selectedPreviewIds: this.#selectedPreviewIds };
+    if (!this.#valid) {
+      return { elements: [], selectedPreviewIds: this.#selectedPreviewIds };
+    }
     const roots = new Map<EndpointConnectionV1, PointV1 | null>();
     const pointAt = (root: EndpointConnectionV1 | null): PointV1 | null => {
-      if (root === null) return null;
-      if (!roots.has(root))
+      if (root === null) {
+        return null;
+      }
+      if (!roots.has(root)) {
         roots.set(root, this.#rootPoint(root, targets, transform, materializeRoot));
+      }
       return roots.get(root) ?? null;
     };
     const plan = this.#plan;
-    if (plan === undefined && this.#hasLockedElements) throw new LockedElementMutationError();
+    if (plan === undefined && this.#hasLockedElements) {
+      throw new LockedElementMutationError();
+    }
     this.#assertLockedAnchors(pointAt);
     const selectedProgressive = exceedsExactLinearPreviewWork(this.#selectedPreviewIds.size);
     const ids = plan?.ids ?? (selectedProgressive ? this.#selectedPreviewOrder : []);
@@ -153,20 +177,33 @@ export class ConnectedSelectionPreviewSession {
       return { elements, selectedPreviewIds: this.#selectedPreviewIds };
     }
     const materialize = (id: string): ConnectedLinear | undefined => {
-      if (!this.#valid || generation !== this.#generation) return undefined;
-      if (this.#selectedPreviewIds.has(id))
+      if (!this.#valid || generation !== this.#generation) {
+        return undefined;
+      }
+      if (this.#selectedPreviewIds.has(id)) {
         return this.#selectedPreview(id, targets, transform, materializeRoot);
+      }
       const binding = plan?.bindings.get(id);
-      if (binding === undefined) return undefined;
+      if (binding === undefined) {
+        return undefined;
+      }
       let resolved = binding.element;
-      if (resolved.locked === true) return undefined;
+      if (resolved.locked === true) {
+        return undefined;
+      }
       for (const endpoint of ["start", "end"] as const) {
         const point = pointAt(binding[endpoint]);
-        if (point === null) continue;
+        if (point === null) {
+          continue;
+        }
         const connection = endpoint === "start" ? resolved.startConnection : resolved.endConnection;
-        resolved = editLinearEndpointFromWorld(resolved, endpoint, point, {
+        const replacement = editLinearEndpointFromWorld(resolved, endpoint, point, {
           connection,
-        }) as ConnectedLinear;
+        });
+        if (replacement.kind === "straight-highlighter") {
+          throw new Error("Connected endpoint editing must preserve the element kind.");
+        }
+        resolved = replacement;
       }
       return resolved;
     };
@@ -175,9 +212,13 @@ export class ConnectedSelectionPreviewSession {
       : targets.size;
     if (!exceedsExactLinearPreviewWork(ids.length + extraTargets)) {
       for (const id of ids) {
-        if (targets.has(id)) continue;
+        if (targets.has(id)) {
+          continue;
+        }
         const element = materialize(id);
-        if (element !== undefined) elements.push(element);
+        if (element !== undefined) {
+          elements.push(element);
+        }
       }
       return { elements, selectedPreviewIds: this.#selectedPreviewIds };
     }
@@ -192,14 +233,17 @@ export class ConnectedSelectionPreviewSession {
     for (const binding of this.#plan?.lockedBindings ?? []) {
       for (const endpoint of ["start", "end"] as const) {
         const point = pointAt(binding[endpoint]);
-        if (point === null) continue;
+        if (point === null) {
+          continue;
+        }
         const original = rotatePointClockwise(
           binding.element[endpoint],
           binding.element.pivot,
           binding.element.rotation,
         );
-        if (point.x !== original.x || point.y !== original.y)
+        if (point.x !== original.x || point.y !== original.y) {
           assertElementUnlocked(binding.element);
+        }
       }
     }
   }
@@ -211,16 +255,27 @@ export class ConnectedSelectionPreviewSession {
     materializeRoot?: (id: string) => InkElementV1 | undefined,
   ): ConnectedLinear | undefined {
     const existing = targets.get(id);
-    if (existing?.kind === "line" || existing?.kind === "arrow") return existing;
-    const element = this.#selected.get(id)! as ConnectedLinear;
+    if (existing?.kind === "line" || existing?.kind === "arrow") {
+      return existing;
+    }
+    const element = this.#selected.get(id);
+    if (element?.kind !== "arrow" && element?.kind !== "line") {
+      return undefined;
+    }
     const exact = materializeRoot?.(id);
-    const resolved =
-      exact?.kind === "line" || exact?.kind === "arrow"
-        ? exact
-        : transform === null
-          ? undefined
-          : transformLinear(element, this.#selectedIds, transform, true);
-    if (resolved !== undefined) targets.set(id, resolved);
+    let resolved;
+    if (exact?.kind === "line" || exact?.kind === "arrow") {
+      resolved = exact;
+    } else {
+      if (transform === null) {
+        resolved = undefined;
+      } else {
+        resolved = transformLinear(element, this.#selectedIds, transform, true);
+      }
+    }
+    if (resolved !== undefined) {
+      targets.set(id, resolved);
+    }
     return resolved;
   }
 
@@ -231,7 +286,9 @@ export class ConnectedSelectionPreviewSession {
     materializeRoot: ((id: string) => InkElementV1 | undefined) | undefined,
   ): PointV1 | null {
     let target = targets.get(root.targetId) ?? materializeRoot?.(root.targetId);
-    if (target !== undefined) targets.set(root.targetId, target);
+    if (target !== undefined) {
+      targets.set(root.targetId, target);
+    }
     const selected = this.#selected.get(root.targetId);
     if (
       target === undefined &&
@@ -242,9 +299,12 @@ export class ConnectedSelectionPreviewSession {
       target = transformLinear(selected, this.#selectedIds, transform, true);
       targets.set(target.id, target);
     }
-    if (target !== undefined)
+    if (target !== undefined) {
       return isAnchorTarget(target) ? resolveShapeAnchor(target, root.anchor) : null;
-    if (transform === null || selected === undefined || !isAnchorTarget(selected)) return null;
+    }
+    if (transform === null || selected === undefined || !isAnchorTarget(selected)) {
+      return null;
+    }
     const point = resolveShapeAnchor(selected, root.anchor);
     return point === null ? null : transformSelectionPoint(point, transform);
   }
@@ -259,12 +319,16 @@ function transformLinear(
   const world = (point: PointV1) => rotatePointClockwise(point, element.pivot, element.rotation);
   const start = transformEndpoint(element, "start", selectedIds, transform, selected, world);
   const end = transformEndpoint(element, "end", selectedIds, transform, selected, world);
-  const bend =
-    element.bend === null
-      ? null
-      : selected
-        ? transformSelectionPoint(world(element.bend), transform)
-        : canonicalPoint(world(element.bend));
+  let bend;
+  if (element.bend === null) {
+    bend = null;
+  } else {
+    if (selected) {
+      bend = transformSelectionPoint(world(element.bend), transform);
+    } else {
+      bend = canonicalPoint(world(element.bend));
+    }
+  }
   return {
     ...element,
     bend,

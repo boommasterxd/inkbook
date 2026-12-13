@@ -1,11 +1,11 @@
-import type { EditorView } from "@codemirror/view";
-import { localEditorMatrix } from "./text-background-coordinates";
 import {
+  type TextClientRect,
   inverseTextMatrix,
   textRectBounds,
-  type TextClientRect,
 } from "../../../rendering/scene/text-editing-geometry";
+import type { EditorView } from "@codemirror/view";
 import type { TextTableRowRange } from "./text-field-editor-types";
+import { localEditorMatrix } from "./text-background-coordinates";
 
 /** Owning clip plus all inverse-transformed viewport corners conservatively retain rotated rows. */
 export function visibleTextTableRows(
@@ -15,9 +15,13 @@ export function visibleTextTableRows(
   offsets: readonly number[],
 ): TextTableRowRange {
   const visible = visibleClientRect(node);
-  if (!visible || width <= 0) return { from: 0, to: 0 };
+  if (!visible || width <= 0) {
+    return { from: 0, to: 0 };
+  }
   const total = offsets[offsets.length - 1] ?? 0;
-  if (visible.right <= visible.left || visible.bottom <= visible.top) return { from: 0, to: 0 };
+  if (visible.right <= visible.left || visible.bottom <= visible.top) {
+    return { from: 0, to: 0 };
+  }
   const foreign = node.closest<SVGForeignObjectElement>("foreignObject");
   const linear = foreign?.getScreenCTM?.() ?? {
     a: view.scaleX,
@@ -31,8 +35,9 @@ export function visibleTextTableRows(
     localEditorMatrix(node.getBoundingClientRect(), linear, width, total),
   );
   const bounds = inverse && textRectBounds(visible, inverse);
-  if (!bounds || bounds.maxX < 0 || bounds.minX > width || bounds.maxY < 0 || bounds.minY > total)
+  if (!bounds || bounds.maxX < 0 || bounds.minX > width || bounds.maxY < 0 || bounds.minY > total) {
     return { from: 0, to: 0 };
+  }
   const first = Math.max(0, upperBound(offsets, bounds.minY) - 1);
   const last = Math.min(offsets.length - 1, upperBound(offsets, bounds.maxY));
   return { from: Math.max(0, first - 2), to: Math.min(offsets.length - 1, last + 2) };
@@ -40,7 +45,9 @@ export function visibleTextTableRows(
 
 function visibleClientRect(node: HTMLElement): TextClientRect | undefined {
   const window = node.ownerDocument.defaultView;
-  if (!window) return undefined;
+  if (!window) {
+    return undefined;
+  }
   const viewport = window.visualViewport;
   const left = viewport?.offsetLeft ?? 0;
   const top = viewport?.offsetTop ?? 0;
@@ -66,8 +73,11 @@ function upperBound(values: readonly number[], target: number): number {
   let to = values.length;
   while (from < to) {
     const middle = (from + to) >>> 1;
-    if (values[middle]! <= target) from = middle + 1;
-    else to = middle;
+    if (values[middle]! <= target) {
+      from = middle + 1;
+    } else {
+      to = middle;
+    }
   }
   return from;
 }

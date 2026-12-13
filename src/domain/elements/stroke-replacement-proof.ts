@@ -1,9 +1,9 @@
-import { sampleOffsetWithinRange } from "../schema/stroke-sample-extrema";
-import { canonicalizeGeometryNumber } from "../schema/canonical";
-import { MAX_ABSOLUTE_COORDINATE } from "../schema/constants";
-import { validateRuntimeInkElementV1 } from "../schema/element-validation";
-import { translatedStroke } from "../geometry/stroke-position";
 import type { PointV1, StrokeElementV1 } from "../schema/public";
+import { MAX_ABSOLUTE_COORDINATE } from "../schema/constants";
+import { canonicalizeGeometryNumber } from "../schema/canonical";
+import { sampleOffsetWithinRange } from "../schema/stroke-sample-extrema";
+import { translatedStroke } from "../geometry/stroke-position";
+import { validateRuntimeInkElementV1 } from "../schema/element-validation";
 
 export interface CanonicalStrokeReplacementProof {
   readonly source: object;
@@ -12,12 +12,12 @@ export interface CanonicalStrokeReplacementProof {
 
 const canonicalReplacementProofs = new WeakMap<object, CanonicalStrokeReplacementProof>();
 const validatedStyleReplacements = new WeakMap<object, WeakRef<object>>();
-const storedStrokeProofs = new WeakSet<object>();
+const storedStrokeProofs = new WeakMap<object, StrokeElementV1>();
 
-export function markStoredStroke<T extends { readonly points: ArrayLike<number> }>(stroke: T): T {
+export function markStoredStroke<T extends StrokeElementV1>(stroke: T): T {
   canonicalReplacementProofs.delete(stroke);
   validatedStyleReplacements.delete(stroke);
-  storedStrokeProofs.add(stroke);
+  storedStrokeProofs.set(stroke, stroke);
   return stroke;
 }
 
@@ -34,7 +34,8 @@ export function markCanonicalStrokeReplacement(
   replacement: StrokeElementV1,
   translation: Readonly<{ x: number; y: number }>,
 ): StrokeElementV1 {
-  if (storedStrokeProofs.has(source)) {
+  const stored = storedStrokeProofs.get(source);
+  if (stored) {
     if (
       !Object.isFrozen(replacement) ||
       !Object.isFrozen(replacement.pivot) ||
@@ -42,7 +43,7 @@ export function markCanonicalStrokeReplacement(
     ) {
       throw new TypeError("Canonical stroke replacements must be immutable.");
     }
-    assertCanonicalTranslation(source as StrokeElementV1, replacement, translation);
+    assertCanonicalTranslation(stored, replacement, translation);
     retainTranslation(source, replacement, translation);
   }
   return replacement;
@@ -55,15 +56,24 @@ export function translateStrokeForReplacement(
 ): StrokeElementV1 {
   const replacement = translatedStroke(source, delta);
   for (const point of [replacement.pivot, replacement.offset!]) {
-    if (Math.abs(point.x) > MAX_ABSOLUTE_COORDINATE || Math.abs(point.y) > MAX_ABSOLUTE_COORDINATE)
+    if (
+      Math.abs(point.x) > MAX_ABSOLUTE_COORDINATE ||
+      Math.abs(point.y) > MAX_ABSOLUTE_COORDINATE
+    ) {
       throw new RangeError("Transformed stroke coordinates exceed the supported range.");
+    }
     Object.freeze(point);
   }
   Object.freeze(replacement);
-  if (!isStoredStroke(source)) return replacement;
-  if (!Object.isFrozen(source)) return markCanonicalStrokeReplacement(source, replacement, delta);
-  if (!storedStrokeOffsetWithinRange(replacement))
+  if (!isStoredStroke(source)) {
+    return replacement;
+  }
+  if (!Object.isFrozen(source)) {
+    return markCanonicalStrokeReplacement(source, replacement, delta);
+  }
+  if (!storedStrokeOffsetWithinRange(replacement)) {
     throw new RangeError("Invalid canonical stroke translation.");
+  }
   retainTranslation(source, replacement, delta);
   return replacement;
 }
@@ -130,17 +140,22 @@ export function inferStoredStrokeTranslation(
   replacement: StrokeElementV1,
 ): CanonicalStrokeReplacementProof | undefined {
   const existing = getCanonicalStrokeReplacementProof(replacement);
-  if (existing?.source === source) return existing;
-  if (!isStoredStroke(source) || !isStoredStroke(replacement)) return undefined;
-  const current = source as StrokeElementV1;
+  if (existing?.source === source) {
+    return existing;
+  }
+  const current = storedStrokeProofs.get(source);
+  if (!current || !isStoredStroke(replacement)) {
+    return undefined;
+  }
   if (
     current.points !== replacement.points ||
     current.style !== replacement.style ||
     current.rotation !== replacement.rotation ||
     current.tool !== replacement.tool ||
     current.locked !== replacement.locked
-  )
+  ) {
     return undefined;
+  }
   const translation = {
     x: canonicalizeGeometryNumber((replacement.offset?.x ?? 0) - (current.offset?.x ?? 0)),
     y: canonicalizeGeometryNumber((replacement.offset?.y ?? 0) - (current.offset?.y ?? 0)),
@@ -148,8 +163,9 @@ export function inferStoredStrokeTranslation(
   if (
     !translatedCoordinate(current.pivot.x, replacement.pivot.x, translation.x) ||
     !translatedCoordinate(current.pivot.y, replacement.pivot.y, translation.y)
-  )
+  ) {
     return undefined;
+  }
   markCanonicalStrokeReplacement(source, replacement, translation);
   return getCanonicalStrokeReplacementProof(replacement);
 }

@@ -1,13 +1,13 @@
-import { createEnglishLocalization, type Localization } from "../../../domain/localization";
-import type { Keymap } from "obsidian";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { type CoachStep, OnboardingCoach } from "./onboarding-coach";
+import { type Localization, createEnglishLocalization } from "../../../domain/localization";
+import type { BrowserScrollElement } from "../../scrolling/index";
 import type { FocusTargetPort } from "../../menus/menu-ports";
-import { OnboardingCoach, type CoachStep } from "./onboarding-coach";
+import type { Keymap } from "obsidian";
+import type { OnboardingBackgroundPort } from "./onboarding-background";
 import { OnboardingPageSpace } from "./onboarding-page-space";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { createOnboardingSteps } from "./onboarding-steps";
 import { revealOnboardingTarget } from "./onboarding-target";
-import type { OnboardingBackgroundPort } from "./onboarding-background";
-import type { BrowserScrollElement } from "../../scrolling/index";
 
 interface OnboardingTourOptions {
   readonly localization?: Localization | undefined;
@@ -38,19 +38,22 @@ export class OnboardingTour {
   public constructor(options: OnboardingTourOptions) {
     this.#options = options;
     this.#unsubscribeLocale = options.localization?.subscribe(() => {
-      const actions = this.#steps.map((step) => step.action);
+      const actions = new Set(this.#steps.map((step) => step.action));
       this.#steps = createOnboardingSteps(options.localization!.t).filter((step) =>
-        actions.includes(step.action),
+        actions.has(step.action),
       );
-      if (this.#session !== undefined) this.#show(true);
+      if (this.#session !== undefined) {
+        this.#show(true);
+      }
     });
     this.#space = new OnboardingPageSpace(options.root, options.workScheduler, options.background);
   }
 
   public showInvitation(visible: boolean): void {
     this.#invitation = visible;
-    if (this.#session === undefined && this.#exiting === undefined)
+    if (this.#session === undefined && this.#exiting === undefined) {
       this.#space.setMinimum(visible ? 220 : 0);
+    }
   }
 
   public get contextPreview(): boolean {
@@ -58,7 +61,9 @@ export class OnboardingTour {
   }
 
   public open(returnFocus?: HTMLElement): void {
-    if (this.#disposed || !this.#options.root.isConnected) return;
+    if (this.#disposed || !this.#options.root.isConnected) {
+      return;
+    }
     this.#session?.dispose();
     this.#exiting?.dispose();
     this.#exiting = undefined;
@@ -76,7 +81,9 @@ export class OnboardingTour {
       ...this.#options,
       onClose: (restoreFocus = true) => this.close(restoreFocus),
       onSpaceRequired: (height) => {
-        if (height === minimum) return;
+        if (height === minimum) {
+          return;
+        }
         minimum = height;
         this.#space.setMinimum(height, false, () => this.#session?.revealIfNeeded());
       },
@@ -87,7 +94,9 @@ export class OnboardingTour {
     });
     const session = this.#session;
     this.#space.setMinimum(360, false, () => {
-      if (this.#session === session) session.revealIfNeeded();
+      if (this.#session === session) {
+        session.revealIfNeeded();
+      }
     });
     this.#show();
     session.revealIfNeeded();
@@ -100,13 +109,18 @@ export class OnboardingTour {
     if (session !== undefined) {
       this.#exiting = session;
       session.close(() => {
-        if (this.#exiting !== session) return;
+        if (this.#exiting !== session) {
+          return;
+        }
         this.#exiting = undefined;
         this.#space.setMinimum(this.#invitation ? 220 : 0);
       });
     }
-    if (session !== undefined && restoreFocus) this.#restoreFocus();
-    else this.#returnFocus = undefined;
+    if (session !== undefined && restoreFocus) {
+      this.#restoreFocus();
+    } else {
+      this.#returnFocus = undefined;
+    }
   }
 
   public dispose(): void {
@@ -122,13 +136,17 @@ export class OnboardingTour {
 
   #show(localeUpdate = false): void {
     const step = this.#steps[this.#index];
-    if (step === undefined) return;
+    if (step === undefined) {
+      return;
+    }
     this.#setPreview(step.previewContext === true);
     this.#session?.show(step, this.#index, this.#steps.length, localeUpdate);
   }
 
   #setPreview(preview: boolean): void {
-    if (preview === this.#contextPreview) return;
+    if (preview === this.#contextPreview) {
+      return;
+    }
     this.#contextPreview = preview;
     this.#options.onStateChanged?.();
   }
@@ -144,9 +162,12 @@ export class OnboardingTour {
       active !== document.documentElement &&
       active !== target &&
       active.closest('.inkbook-onboarding-layer[aria-hidden="true"]') === null
-    )
+    ) {
       return;
-    if (target?.isConnected) revealOnboardingTarget(target);
+    }
+    if (target?.isConnected) {
+      revealOnboardingTarget(target);
+    }
     (target?.isConnected ? target : this.#options.canvasInputSurface).focus({
       preventScroll: true,
     });

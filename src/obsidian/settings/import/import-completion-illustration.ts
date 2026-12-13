@@ -1,8 +1,8 @@
 import { MOTION_TOKENS, STANDARD_EASING } from "../../../rendering/motion/transitions";
-import { animateOwnedElements } from "../../runtime/element-motion";
-import { observeEffectiveMotion } from "../../runtime/effective-motion";
 import type { ImportViewContext } from "./import-findings";
+import { animateOwnedElements } from "../../runtime/element-motion";
 import { createImportIllustration } from "./import-illustration";
+import { observeEffectiveMotion } from "../../runtime/effective-motion";
 
 /** One finite, decorative confirmation; semantic results never wait for motion. */
 export function renderImportCompletion(
@@ -22,7 +22,7 @@ export function renderImportCompletion(
   check.setAttribute("stroke-dasharray", "1");
   check.classList.add("inkbook-import-completion-check");
   graphic.append(circle, check);
-  const ownerDocument = container.ownerDocument;
+  const { ownerDocument } = container;
   let animation: ReturnType<typeof animateOwnedElements> | undefined;
   let settled = false;
   const finish = (): void => {
@@ -55,7 +55,9 @@ export function renderImportCompletion(
     context.observeMotion,
   );
   const visibilityChanged = (): void => {
-    if (ownerDocument.hidden) finish();
+    if (ownerDocument.hidden) {
+      finish();
+    }
   };
   ownerDocument.addEventListener("visibilitychange", visibilityChanged);
   context.own(() => {

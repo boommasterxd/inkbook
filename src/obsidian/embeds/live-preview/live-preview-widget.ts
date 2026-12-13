@@ -1,20 +1,20 @@
 import { type EditorView, WidgetType } from "@codemirror/view";
 
 import {
-  createInkbookLockedPreview,
   type InkbookLockedPreviewGeometry,
+  createInkbookLockedPreview,
 } from "../preview/locked-preview";
 import {
   observeEmbedDescriptionLanguage,
   updateEmbedDescription,
 } from "../presentation/embed-description";
-import { removeLivePreviewMarkdown } from "./live-preview-removal";
+import type { EmbedIntegrationPorts } from "../presentation/presentation-port";
 import { LivePreviewWidgetHeight } from "./live-preview-widget-height";
 import { LivePreviewZoomScrollBinding } from "./live-preview-zoom-scroll";
 import { PresentationController } from "../presentation/presentation-controller";
-import type { EmbedIntegrationPorts } from "../presentation/presentation-port";
 import type { PresentationEntranceState } from "../presentation/presentation-entrance";
 import type { ResolvedInkbookDocument } from "../presentation/presentation-port";
+import { removeLivePreviewMarkdown } from "./live-preview-removal";
 
 export interface VisibleEmbed {
   readonly description?: string;
@@ -74,7 +74,7 @@ export class InkbookLivePreviewWidget extends WidgetType {
   }
 
   #samePreviewGeometry(other: InkbookLivePreviewWidget): boolean {
-    const preview = this.#embed.preview;
+    const { preview } = this.#embed;
     const next = other.#embed.preview;
     // Keep the lightweight identity stable across wrappers. A fresh validation can also retry a failed mount.
     return (
@@ -95,13 +95,18 @@ export class InkbookLivePreviewWidget extends WidgetType {
 
   override updateDOM(dom: HTMLElement): boolean {
     const mounted = mountedControllers.get(dom);
-    if (mounted === undefined || !this.#sameAttachment(mounted.widget)) return false;
-    if (!mounted.controller.updateLivePreviewRange(this.#embed.from, this.#embed.to)) return false;
+    if (mounted === undefined || !this.#sameAttachment(mounted.widget)) {
+      return false;
+    }
+    if (!mounted.controller.updateLivePreviewRange(this.#embed.from, this.#embed.to)) {
+      return false;
+    }
     updateEmbedDescription(dom, undefined, this.#embed.description, this.#ports.localization?.t);
     this.#applyWidth(dom);
     mountedControllers.set(dom, { controller: mounted.controller, widget: this });
-    if (!this.#samePreviewGeometry(mounted.widget))
+    if (!this.#samePreviewGeometry(mounted.widget)) {
       mounted.controller.updatePreview(this.#embed.preview);
+    }
     return true;
   }
 
@@ -210,7 +215,9 @@ export class InkbookLivePreviewWidget extends WidgetType {
       controller.dispose();
     };
     const releaseLifecycle = this.#ports.lifecycle.register(root, dispose, preview.refresh);
-    if (releaseLifecycle === undefined) dispose();
+    if (releaseLifecycle === undefined) {
+      dispose();
+    }
     return root;
   }
 
@@ -230,7 +237,10 @@ export class InkbookLivePreviewWidget extends WidgetType {
   }
 
   #applyWidth(root: HTMLElement): void {
-    if (this.#embed.width === undefined) root.style.removeProperty("--inkbook-embed-inline-size");
-    else root.style.setProperty("--inkbook-embed-inline-size", `${String(this.#embed.width)}px`);
+    if (this.#embed.width === undefined) {
+      root.style.removeProperty("--inkbook-embed-inline-size");
+    } else {
+      root.style.setProperty("--inkbook-embed-inline-size", `${String(this.#embed.width)}px`);
+    }
   }
 }

@@ -1,5 +1,5 @@
-import type { SpatialBounds } from "./bounds";
 import type { BottomHeapEntry } from "./max-bottom-heap";
+import type { SpatialBounds } from "./bounds";
 import type { SpatialMap } from "./spatial-map";
 import type { SpatialSet } from "./spatial-set";
 
@@ -19,15 +19,6 @@ export interface CellRange {
   overflow: boolean;
 }
 
-export interface ExtentRebuild<Id> {
-  readonly batchHeapCount: number;
-  deltaHeap: BottomHeapEntry<Id>[] | undefined;
-  readonly heap: BottomHeapEntry<Id>[];
-  nextSlot: number;
-  readonly slotLimit: number;
-  readonly versions: Map<Id, number>;
-}
-
 export interface PreparedReplacement<Id> {
   readonly membershipChanged: boolean;
   readonly current: IndexedEntry<Id>;
@@ -35,17 +26,16 @@ export interface PreparedReplacement<Id> {
   readonly range: CellRange;
 }
 
-export interface PreparedSpatialState<Id, Owner> {
+export interface PreparedSpatialState<Id> {
   consumed: boolean;
   readonly extentHeap: BottomHeapEntry<Id>[];
   readonly generation: number;
-  readonly owner: Owner;
+  readonly owner: object;
   readonly replacements: readonly PreparedReplacement<Id>[];
   readonly recordVersion: number;
 }
 
 export const PREPARED_REPLACEMENTS = Symbol("prepared-spatial-replacements");
-declare const PREPARED_REPLACEMENT_ID: unique symbol;
 
 export interface SpatialReplacement<Id> {
   readonly bounds: SpatialBounds;
@@ -54,8 +44,7 @@ export interface SpatialReplacement<Id> {
 
 export type PreparedSpatialReplacements<Id> = Readonly<{
   readonly replacementCount: number;
-  readonly [PREPARED_REPLACEMENTS]: unknown;
-  readonly [PREPARED_REPLACEMENT_ID]?: Id;
+  readonly [PREPARED_REPLACEMENTS]: PreparedSpatialState<Id>;
 }>;
 
 export type SpatialMapSource<Key, Value> = Pick<

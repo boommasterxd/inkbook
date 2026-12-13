@@ -1,4 +1,3 @@
-import type { InkElementV1 } from "../../schema/public";
 import type {
   DeltaDomain,
   ElementRecord,
@@ -6,6 +5,7 @@ import type {
   StoreDelta,
   StoreSliceScheduler,
 } from "../types";
+import type { InkElementV1 } from "../../schema/public";
 import { MutationPreparationScheduler } from "../mutations/mutation-preparation-scheduler";
 
 const lockSources = new WeakMap<InkElementV1, ImmutableInkElement>();
@@ -21,8 +21,8 @@ export class LockedElementMutationError extends RangeError {
 export function withElementLock(element: ImmutableInkElement, locked: boolean): InkElementV1 {
   const { locked: _previous, ...fields } = element;
   const replacement = Object.freeze({ ...fields, ...(locked ? { locked: true } : {}) });
-  lockSources.set(replacement as InkElementV1, element);
-  return replacement as InkElementV1;
+  lockSources.set(replacement, element);
+  return replacement;
 }
 
 export function isElementLockReplacement(
@@ -49,7 +49,9 @@ export function elementLockCandidate(
 }
 
 export function assertElementUnlocked(element: Pick<InkElementV1, "locked">): void {
-  if (element.locked === true) throw new LockedElementMutationError();
+  if (element.locked === true) {
+    throw new LockedElementMutationError();
+  }
 }
 
 /** Rank changes caused by editable neighbors do not mutate the locked record itself. */
@@ -67,7 +69,9 @@ export async function protectElementDelta(
   scheduler: StoreSliceScheduler,
   historyReplay = false,
 ): Promise<boolean> {
-  if (historyReplay || scheduler.protectLocked !== true) return true;
+  if (historyReplay || scheduler.protectLocked !== true) {
+    return true;
+  }
   const pending = new MutationPreparationScheduler(scheduler).run(assertUnlockedDeltaSteps(delta));
   const result = pending instanceof Promise ? await pending : pending;
   return result !== "cancelled" && !(scheduler.isCancelled?.() ?? false);

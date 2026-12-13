@@ -11,11 +11,18 @@ export async function exactStringEqualScheduled(
   right: string,
   workScheduler: WorkScheduler,
 ): Promise<boolean> {
-  if (left.length !== right.length) return false;
+  if (left.length !== right.length) {
+    return false;
+  }
   for (let offset = 0; offset < left.length; offset += COMPARISON_CHUNK_CODE_UNITS) {
     const admission = workScheduler.checkpoint();
-    if (admission !== undefined) await admission;
-    if (!equalChunk(left, right, offset)) return false;
+    if (admission !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+      await admission;
+    }
+    if (!equalChunk(left, right, offset)) {
+      return false;
+    }
   }
   return true;
 }

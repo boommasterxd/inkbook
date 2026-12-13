@@ -1,10 +1,10 @@
-import { boundsFromPoints, type Bounds } from "../../../../domain/geometry/public";
-import type { SelectionPreviewTransform } from "../../../../editor/selection/public";
+import { type Bounds, boundsFromPoints } from "../../../../domain/geometry/public";
 import {
   selectionFrameBoundsPoints,
   transformSelectionPoint,
 } from "../../../../editor/selection/selection-frame";
 import type { PreviewBoundsTransform } from "../../../../rendering/scene/types";
+import type { SelectionPreviewTransform } from "../../../../editor/selection/public";
 
 /** Adapts the editor's affine preview to conservative scene bounds without reading samples. */
 export function selectionPreviewBounds(

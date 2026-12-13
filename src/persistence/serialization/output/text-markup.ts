@@ -1,14 +1,14 @@
 import type { ColorV1, TextElementV2, TextStyleV2 } from "../../../domain/schema/public";
+import { serializeSvgNumber as number, serializeSvgOpacity } from "../../documents/svg-number";
 import {
   textBackgroundBoxPath,
   textBackgroundRadius,
 } from "../../../domain/geometry/rounded-background-path";
-import { buildClosedShapePath } from "../../../domain/geometry/element-path";
-import { fontCssFamily } from "../../fonts/font-resources";
-import { DOCUMENT_PALETTE } from "../../documents/svg-theme";
-import { serializeSvgNumber as number, serializeSvgOpacity } from "../../documents/svg-number";
-import { escapeXmlText } from "../../documents/xml-text";
 import { textStyleAt, textStyleSegmentsSteps } from "../../../domain/text/text-style-segments";
+import { DOCUMENT_PALETTE } from "../../documents/svg-theme";
+import { buildClosedShapePath } from "../../../domain/geometry/element-path";
+import { escapeXmlText } from "../../documents/xml-text";
+import { fontCssFamily } from "../../fonts/font-resources";
 import { fontResourceCssFamily } from "../../../domain/text/font-family";
 import { textBackgroundGeometrySteps } from "../../../domain/geometry/text-backgrounds";
 import { textTableGridPathSteps } from "../../../domain/geometry/text-table-grid-path";
@@ -21,7 +21,9 @@ export interface TextMarkupFragment {
 }
 
 export function* serializeTextMarkup(element: TextElementV2): Iterable<string> {
-  for (const fragment of serializeTextMarkupFragments(element)) yield fragment.text;
+  for (const fragment of serializeTextMarkupFragments(element)) {
+    yield fragment.text;
+  }
 }
 
 export function* serializeTextMarkupFragments(
@@ -29,8 +31,9 @@ export function* serializeTextMarkupFragments(
   compareLegacyBackground = false,
 ): Iterable<TextMarkupFragment> {
   const rotation = rotationTransform(element);
-  if (compareLegacyBackground) yield* comparableBackgroundFragments(element, rotation);
-  else {
+  if (compareLegacyBackground) {
+    yield* comparableBackgroundFragments(element, rotation);
+  } else {
     yield* serializeBackgroundFragments(element, rotation);
     yield { text: "<text" };
   }
@@ -38,15 +41,16 @@ export function* serializeTextMarkupFragments(
   for (const line of element.layout.lines) {
     for (const run of line.runs) {
       const style = { ...element.style, ...run.style };
-      const text = run.text;
+      const { text } = run;
       const x = number(element.x + line.x + run.x);
       const y = number(element.y + line.y + line.baseline);
       yield { text: `<tspan x="${x}" y="${y}"${styleAttributes(style, run.fontResourceId)}` };
-      if (text.length > 0 && run.width > 0)
+      if (text.length > 0 && run.width > 0) {
         yield {
           text: ` textLength="${number(run.width)}" lengthAdjust="spacingAndGlyphs"`,
           legacyOptional: true,
         };
+      }
       yield { text: ">" };
       for (let start = 0; start < text.length; start += 16 * 1024) {
         yield { text: escapeXmlText(text.slice(start, start + 16 * 1024)) };
@@ -56,7 +60,9 @@ export function* serializeTextMarkupFragments(
   }
   yield { text: "</text>" };
   yield* serializeTableFragments(element, rotation);
-  if (!element.layout.math?.length) return;
+  if (!element.layout.math?.length) {
+    return;
+  }
   const styleSteps = textStyleSegmentsSteps(element.ranges, element.source.length);
   let step = styleSteps.next();
   while (!step.done) {
@@ -86,7 +92,9 @@ function* serializeTableFragments(
       yield { text: "" };
       step = steps.next();
     }
-    if (step.value === "") continue;
+    if (step.value === "") {
+      continue;
+    }
     const transform = `${rotation === "" ? "" : `${rotation} `}translate(${number(element.x)} ${number(element.y)})`;
     yield {
       text: `<path d="${step.value}"${paintAttributes(element.style.color, element.style.opacity)} transform="${transform}"/>`,
@@ -118,15 +126,17 @@ function* serializeBackgroundFragments(
     const d =
       background.value.basePath ??
       (roundCorners ? textBackgroundBoxPath(element, radius) : legacyBoxPath(element));
-    if (d !== "")
+    if (d !== "") {
       yield {
         text: `<path d="${d}"${paintAttributes(element.backgroundColor, element.backgroundOpacity)}${!roundCorners && background.value.basePath === undefined ? "" : transform}/>`,
       };
+    }
   }
-  for (const paint of background.value.paints)
+  for (const paint of background.value.paints) {
     yield {
       text: `<path d="${paint.d}"${paintAttributes(paint.color, paint.opacity)}${transform}/>`,
     };
+  }
 }
 
 function* comparableBackgroundFragments(

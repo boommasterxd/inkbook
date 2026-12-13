@@ -1,29 +1,29 @@
-import type { InkbookFeedbackCode } from "../../../feedback/feedback-catalog";
+import {
+  type GesturePreviewStart,
+  screenPixelsToPageUnits,
+} from "../../../../editor/gestures/public";
 import type {
   HoldToShapeSettingsV1,
   SnappingSettingsV1,
   ToolDefaultsV1,
 } from "../../../../domain/settings/types";
-import {
-  screenPixelsToPageUnits,
-  type GesturePreviewStart,
-} from "../../../../editor/gestures/public";
-import type { SvgSceneRenderer } from "../../../../rendering/scene/index";
-import { CreationPreview } from "./creation-preview";
-import { EraserPreview } from "./eraser-preview";
-import { ActiveEditorHistory } from "../history";
-import type { PreparedElementHistory } from "../prepared-element-history";
 import { LassoPreview, MovePreview, type SelectionEdgeDragPort } from "./selection-preview";
-import type { ElementSceneStore } from "../scene-store";
-import type { EditableDocumentModel } from "../../document-session/vault-document-session";
-import type { PointV1 } from "../../../../domain/schema/public";
 import type {
-  SelectionFrameSession,
   SelectedElementGeometry,
+  SelectionFrameSession,
 } from "../../../../editor/selection/public";
-import { activeSnapFeatures } from "./snapping-settings";
-import { TextCreationPreview, type TextCreationBox } from "./text-creation-preview";
+import { type TextCreationBox, TextCreationPreview } from "./text-creation-preview";
+import { ActiveEditorHistory } from "../history";
+import { CreationPreview } from "./creation-preview";
+import type { EditableDocumentModel } from "../../document-session/vault-document-session";
+import type { ElementSceneStore } from "../scene-store";
+import { EraserPreview } from "./eraser-preview";
+import type { InkbookFeedbackCode } from "../../../feedback/feedback-catalog";
+import type { PointV1 } from "../../../../domain/schema/public";
+import type { PreparedElementHistory } from "../prepared-element-history";
+import type { SvgSceneRenderer } from "../../../../rendering/scene/index";
 import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
+import { activeSnapFeatures } from "./snapping-settings";
 
 export interface ActiveEditorPreviewOptions {
   readonly createText?: (box: TextCreationBox) => void;
@@ -59,7 +59,9 @@ export function createActiveEditorPreview(
   options: ActiveEditorPreviewOptions,
 ) {
   if (start.tool === "text" && start.kind === "tool-gesture") {
-    if (options.createText === undefined) throw new Error("Text creation is unavailable.");
+    if (options.createText === undefined) {
+      throw new Error("Text creation is unavailable.");
+    }
     return new TextCreationPreview({
       start,
       defaults: options.defaults.text,
@@ -81,33 +83,11 @@ export function createActiveEditorPreview(
   }
   const snapFeatures = (toolEnabled = true) =>
     activeSnapFeatures(options.snapping, options.snappingInverted?.() ?? false, toolEnabled);
-  const selectionOptions = {
-    ...(options.selectionSignal === undefined ? {} : { selectionSignal: options.selectionSignal }),
-    connectionSnapping: () => snapFeatures().connections,
-    frameScheduler: options.workScheduler,
-    workScheduler: options.workScheduler,
-    history: options.history,
-    pageToScreen: options.pageToScreen,
-    ...(options.pageToViewport === undefined ? {} : { pageToViewport: options.pageToViewport }),
-    ...(options.viewportToPage === undefined ? {} : { viewportToPage: options.viewportToPage }),
-    preparedHistory: options.preparedHistory,
-    renderer: options.renderer,
-    sceneStore: options.sceneStore,
-    selection: options.selection,
-    editableSelection: options.editableSelection,
-    ...(options.selectionGeometry === undefined
-      ? {}
-      : { selectionGeometry: options.selectionGeometry }),
-    selectionFrames: options.selectionFrames,
-    selectionDefaults: structuredClone(options.defaults.select),
-    ...(options.selectionEdgeDrag === undefined
-      ? {}
-      : { selectionEdgeDrag: options.selectionEdgeDrag }),
-    setSelection: options.setSelection,
+  const selectionOptions = selectionPreviewOptions(
     start,
-    store: options.model.store,
-    zoom: () => previewZoom(options),
-  };
+    options,
+    () => snapFeatures().connections,
+  );
   if (start.kind === "lasso") {
     return new LassoPreview(selectionOptions);
   }
@@ -115,12 +95,16 @@ export function createActiveEditorPreview(
     return new MovePreview(selectionOptions);
   }
   const zoom = previewZoom(options);
-  const toolSnapping =
-    start.tool === "line"
-      ? options.defaults.line.snappingEnabled
-      : start.tool === "arrow"
-        ? options.defaults.arrow.snappingEnabled
-        : true;
+  let toolSnapping;
+  if (start.tool === "line") {
+    toolSnapping = options.defaults.line.snappingEnabled;
+  } else {
+    if (start.tool === "arrow") {
+      toolSnapping = options.defaults.arrow.snappingEnabled;
+    } else {
+      toolSnapping = true;
+    }
+  }
   return new CreationPreview({
     ...(options.holdToShape === undefined ? {} : { holdToShape: options.holdToShape }),
     ownerWindow: options.ownerWindow,
@@ -155,9 +139,45 @@ export function createActiveEditorPreview(
   });
 }
 
+function selectionPreviewOptions(
+  start: GesturePreviewStart,
+  options: ActiveEditorPreviewOptions,
+  connectionSnapping: () => boolean,
+) {
+  return {
+    ...(options.selectionSignal === undefined ? {} : { selectionSignal: options.selectionSignal }),
+    connectionSnapping,
+    frameScheduler: options.workScheduler,
+    workScheduler: options.workScheduler,
+    history: options.history,
+    pageToScreen: options.pageToScreen,
+    ...(options.pageToViewport === undefined ? {} : { pageToViewport: options.pageToViewport }),
+    ...(options.viewportToPage === undefined ? {} : { viewportToPage: options.viewportToPage }),
+    preparedHistory: options.preparedHistory,
+    renderer: options.renderer,
+    sceneStore: options.sceneStore,
+    selection: options.selection,
+    editableSelection: options.editableSelection,
+    ...(options.selectionGeometry === undefined
+      ? {}
+      : { selectionGeometry: options.selectionGeometry }),
+    selectionFrames: options.selectionFrames,
+    selectionDefaults: structuredClone(options.defaults.select),
+    ...(options.selectionEdgeDrag === undefined
+      ? {}
+      : { selectionEdgeDrag: options.selectionEdgeDrag }),
+    setSelection: options.setSelection,
+    start,
+    store: options.model.store,
+    zoom: () => previewZoom(options),
+  };
+}
+
 function previewZoom(options: ActiveEditorPreviewOptions): number {
   const configured = options.zoom?.();
-  if (configured !== undefined && Number.isFinite(configured) && configured > 0) return configured;
+  if (configured !== undefined && Number.isFinite(configured) && configured > 0) {
+    return configured;
+  }
   const origin = options.pageToScreen({ x: 0, y: 0 });
   const unit = options.pageToScreen({ x: 1, y: 0 });
   const inferred = Math.hypot(unit.x - origin.x, unit.y - origin.y);

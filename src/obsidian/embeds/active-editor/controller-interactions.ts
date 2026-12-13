@@ -1,31 +1,31 @@
-import type { NavigationCursorLayout } from "./navigation/navigation-layout";
-import { activeSceneViewportFromBounds } from "../active-scene/active-scene-viewport";
 import * as Scrolling from "../../scrolling/index";
-import { createInputState, type InputState } from "../../../editor/input/index";
-import type { PointerSample } from "../../../editor/input/index";
-import { derivePageExtent } from "../../../domain/geometry/public";
-
-import { CoalescedPointerInput } from "./input/coalesced-input";
-import { ActiveEditorActions } from "./controller-actions";
-import type { ActiveEditorControllerOptions } from "./controller-types";
-import { ActiveEditorHandleInteraction } from "./previews/handle-interaction";
-import type { ActiveEditorHistory } from "./history";
-import { ActiveEditorMenuController } from "./controller-menu";
 import {
   ActiveEditorNavigation,
   type ActiveEditorNavigationOptions,
 } from "./navigation/navigation";
-import { PreparedElementHistory } from "./prepared-element-history";
-import { visibleSelectionCenter } from "./controller-elements";
+import { ActiveEditorStyleSession, type ActiveEditorStyleSessionOptions } from "./style-session";
+import { type InputState, createInputState } from "../../../editor/input/index";
+import { ActiveEditorActions } from "./controller-actions";
+import { ActiveEditorBackgroundSession } from "./background-session";
+
 import type { ActiveEditorChromeState } from "./controller-chrome-state";
+import type { ActiveEditorControllerOptions } from "./controller-types";
+import { ActiveEditorHandleInteraction } from "./previews/handle-interaction";
+import type { ActiveEditorHistory } from "./history";
+import { ActiveEditorHistoryTraversal } from "./history-traversal";
+import { ActiveEditorMenuController } from "./controller-menu";
 import type { ActivePointerCaptureOwner } from "./input/pointer-capture";
+import { CoalescedPointerInput } from "./input/coalesced-input";
 import type { GestureController } from "../../../editor/gestures/public";
+import type { NavigationCursorLayout } from "./navigation/navigation-layout";
+import type { PointerSample } from "../../../editor/input/index";
+import { PreparedElementHistory } from "./prepared-element-history";
 import type { SelectionFrameSession } from "../../../editor/selection/public";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { ActiveEditorBackgroundSession } from "./background-session";
-import { ActiveEditorHistoryTraversal } from "./history-traversal";
-import { ActiveEditorStyleSession, type ActiveEditorStyleSessionOptions } from "./style-session";
+import { activeSceneViewportFromBounds } from "../active-scene/active-scene-viewport";
 import { createCanvasImageCropOpening } from "./controller-image-crop";
+import { derivePageExtent } from "../../../domain/geometry/public";
+import { visibleSelectionCenter } from "./controller-elements";
 
 export interface ActiveEditorInteractionsOptions {
   readonly finishText?: () => Promise<boolean>;
@@ -83,7 +83,7 @@ export function createControllerHistorySessions(options: {
   readonly history: ActiveEditorHistory;
   readonly onPendingChanged: (pending: boolean) => void;
 }): readonly [ActiveEditorBackgroundSession, ActiveEditorHistoryTraversal] {
-  const controller = options.controller;
+  const { controller } = options;
   return [
     new ActiveEditorBackgroundSession({
       backgroundSpacing: controller.backgroundSpacing,
@@ -103,7 +103,7 @@ export function createControllerHistorySessions(options: {
 }
 
 export function createActiveEditorInteractions(options: ActiveEditorInteractionsOptions) {
-  const controller = options.controller;
+  const { controller } = options;
   const preparedHistory = new PreparedElementHistory({
     history: options.history,
     isAttached: options.isAttached,
@@ -203,7 +203,7 @@ export function createControllerNavigation(options: {
   readonly scrollOwner: ActiveEditorNavigationOptions["scrollOwner"];
   readonly setInput: ActiveEditorNavigationOptions["setInput"];
 }): ActiveEditorNavigation {
-  const controller = options.controller;
+  const { controller } = options;
   let appliedZoom = options.getInput().zoom;
   return new ActiveEditorNavigation({
     workScheduler: controller.workScheduler,
@@ -252,7 +252,9 @@ export function resetActiveEditorForDisable(
   ],
   [dispatchReset, releasePointer]: readonly [() => void, (pointerId: number) => void],
 ): void {
-  if (chrome.closeFlyout()) menus.closeToolbar();
+  if (chrome.closeFlyout()) {
+    menus.closeToolbar();
+  }
   dispatchReset();
   const handlePointerId = handles.activePointerId;
   if (handlePointerId !== undefined && handles.cancel(handlePointerId)) {

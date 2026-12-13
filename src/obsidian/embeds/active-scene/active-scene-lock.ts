@@ -1,15 +1,15 @@
-import { cubicBezier, keyframes, mix } from "motion";
-import { derivePageExtent, PAGE_WIDTH } from "../../../domain/geometry/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { PageV1 } from "../../../domain/schema/public";
+import { PAGE_WIDTH, derivePageExtent } from "../../../domain/geometry/public";
 import {
+  type ScrollBounds,
   applyAnchoredZoom,
   calculateZoomLimits,
-  type ScrollBounds,
 } from "../../../editor/zoom/index";
-import { TRANSITION_DURATIONS } from "../../../rendering/motion/transitions";
-import { measureElementBox } from "../active-editor/layout/element-content-box";
+import { cubicBezier, keyframes, mix } from "motion";
 import type { ActiveEditorViewState } from "../active-editor/navigation/navigation";
+import type { PageV1 } from "../../../domain/schema/public";
+import { TRANSITION_DURATIONS } from "../../../rendering/motion/transitions";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { measureElementBox } from "../active-editor/layout/element-content-box";
 
 const LOCK_LAYOUT_DURATION_MS = 240;
 const lockLayoutEase = cubicBezier(1 / 3, 0, 2 / 3, 1);
@@ -48,7 +48,7 @@ export function applyLockedFitLayout(options: LockedFitLayoutOptions): LockedFit
   const measurement = measureElementBox(options.container);
   const width = Math.max(1, measurement.contentBox.width);
   const fitZoom = width / PAGE_WIDTH;
-  const lockedHeight = derivePageExtent(options.page, options.maximumBottom ?? null).lockedHeight;
+  const { lockedHeight } = derivePageExtent(options.page, options.maximumBottom ?? null);
   const transition = new LockLayoutTransition(options, {
     fitZoom,
     lockedHeight,
@@ -137,7 +137,9 @@ class LockLayoutTransition implements LockedFitTransition {
 
   public constructor(options: LockedFitLayoutOptions, target: LockTarget) {
     const ownerWindow = options.container.ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The lock transition requires an owning window.");
+    if (ownerWindow === null) {
+      throw new Error("The lock transition requires an owning window.");
+    }
     this.#options = options;
     this.#workScheduler = options.workScheduler;
     this.#startTime = options.workScheduler.now();
@@ -151,18 +153,24 @@ class LockLayoutTransition implements LockedFitTransition {
   }
 
   public start(): void {
-    if (!this.#options.reducedMotion) this.#scheduleFrame();
+    if (!this.#options.reducedMotion) {
+      this.#scheduleFrame();
+    }
   }
 
   public finish(): void {
-    if (this.#settled) return;
+    if (this.#settled) {
+      return;
+    }
     this.#cancelFrame();
     this.#apply(1);
     this.#settle();
   }
 
   public cancel(): void {
-    if (this.#settled) return;
+    if (this.#settled) {
+      return;
+    }
     this.#cancelFrame();
     this.#settle();
   }
@@ -179,14 +187,17 @@ class LockLayoutTransition implements LockedFitTransition {
 
   readonly #tick = (time: number): void => {
     this.#frame = undefined;
-    if (this.#options.container.isConnected === false) {
+    if (!this.#options.container.isConnected) {
       this.cancel();
       return;
     }
     const frame = this.#progressFrames.next(Math.max(0, time - this.#startTime));
     this.#apply(frame.value);
-    if (!frame.done) this.#scheduleFrame();
-    else this.#settle();
+    if (!frame.done) {
+      this.#scheduleFrame();
+    } else {
+      this.#settle();
+    }
   };
 
   #apply(progress: number): void {
@@ -216,7 +227,9 @@ class LockLayoutTransition implements LockedFitTransition {
   }
 
   #cancelFrame(): void {
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
   }
 
@@ -248,8 +261,10 @@ function resolveAnchoredLayout(
   contentWidth: number,
   oldBlockSize: number,
 ): SceneLayoutUpdate | undefined {
-  const anchor = options.anchor;
-  if (anchor === undefined) return undefined;
+  const { anchor } = options;
+  if (anchor === undefined) {
+    return undefined;
+  }
   const width = Math.max(1, contentWidth);
   const fitZoom = width / PAGE_WIDTH;
   const anchored = applyAnchoredZoom({
@@ -282,7 +297,9 @@ function applyResolvedLayout(
   target: ActiveEditorViewState,
   update: SceneLayoutUpdate | undefined,
 ): void {
-  if (update === undefined || !options.applyResize(update)) options.restoreViewState(target);
+  if (update === undefined || !options.applyResize(update)) {
+    options.restoreViewState(target);
+  }
 }
 
 export { LOCK_PRESENTATION_DURATION_MS };

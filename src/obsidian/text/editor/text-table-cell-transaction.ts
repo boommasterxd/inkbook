@@ -1,4 +1,4 @@
-import { ChangeSet, Transaction, type ChangeSpec, type TransactionSpec } from "@codemirror/state";
+import { ChangeSet, type ChangeSpec, Transaction, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { TextMarkdownBlock } from "../../../domain/text/text-types";
 import { textTableCellInputChanges } from "../../../domain/text/text-table-cell-input";

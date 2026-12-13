@@ -1,15 +1,8 @@
-import type { ObsidianInkWarningCode } from "./warnings";
+import type { BoxShapeElementV1, PointV1 } from "../../../domain/schema/types";
 import { FILE_SCHEMA_LIMITS, PAGE_MARGIN } from "../../../domain/schema/constants";
-import type { InkElementV1, PointV1 } from "../../../domain/schema/types";
-import type { SourceStrokeCurveSegment } from "./source-stroke-curve";
-import { sampleSourceStrokeCurveSteps } from "./stroke-geometry";
+import type { ImportedElement, ImportedShape } from "./target-elements";
 import {
-  tldrawArrowNode,
-  tldrawOutlineStyle,
-  tldrawShapeStyle,
-  tldrawStrokeStyle,
-} from "./tldraw-style";
-import {
+  type SourceRecord,
   array,
   finite,
   invalid,
@@ -21,8 +14,16 @@ import {
   text,
   unit,
   unsupported,
-  type SourceRecord,
 } from "./source-values";
+import {
+  tldrawArrowNode,
+  tldrawOutlineStyle,
+  tldrawShapeStyle,
+  tldrawStrokeStyle,
+} from "./tldraw-style";
+import type { ObsidianInkWarningCode } from "./warnings";
+import type { SourceStrokeCurveSegment } from "./source-stroke-curve";
+import { sampleSourceStrokeCurveSteps } from "./stroke-geometry";
 
 export interface TldrawElementContext {
   readonly timestamp: number;
@@ -42,9 +43,11 @@ export function* tldrawElementSteps(
   shape: SourceRecord,
   index: number,
   context: TldrawElementContext,
-): Generator<void, InkElementV1> {
+): Generator<void, ImportedElement> {
   const props = record(shape.props, "Tldraw shape properties");
-  if (props.text !== undefined && props.text !== "") unsupported("Shape text cannot be imported.");
+  if (props.text !== undefined && props.text !== "") {
+    unsupported("Shape text cannot be imported.");
+  }
   const transform = shapeTransform(shape, context.byId);
   const base = {
     id: targetId(index),
@@ -56,7 +59,9 @@ export function* tldrawElementSteps(
     const sourcePoints = yield* drawPointsSteps(props);
     const points = yield* legacyStrokePointsSteps(sourcePoints, context.pointBudget.remaining);
     context.pointBudget.remaining -= points.length / 3;
-    if (props.isClosed === true) context.warnings.add("openStrokeCaps");
+    if (props.isClosed === true) {
+      context.warnings.add("openStrokeCaps");
+    }
     return {
       ...base,
       kind: "stroke",
@@ -74,7 +79,9 @@ export function* tldrawElementSteps(
   if (shape.type === "line" || shape.type === "arrow") {
     return tldrawLinear(shape, props, base, transform, context);
   }
-  if (shape.type !== "geo") unsupported(`Unsupported tldraw shape type: ${String(shape.type)}.`);
+  if (shape.type !== "geo") {
+    unsupported(`Unsupported tldraw shape type: ${String(shape.type)}.`);
+  }
   return tldrawBox(props, base, transform, context);
 }
 
@@ -104,8 +111,9 @@ function* drawPointsSteps(props: SourceRecord): Generator<void, number[]> {
   const scale = optionalNumber(props.scale, 1, "Stroke scale");
   for (const item of array(props.segments, "Stroke segments")) {
     const segment = record(item, "Stroke segment");
-    if (segment.type !== "free" && segment.type !== "straight")
+    if (segment.type !== "free" && segment.type !== "straight") {
       unsupported("Unsupported stroke segment type.");
+    }
     for (const value of array(segment.points, "Segment points")) {
       const sample = record(value, "Stroke sample");
       const x = finite(sample.x, "Sample x") * scale;
@@ -119,12 +127,15 @@ function* drawPointsSteps(props: SourceRecord): Generator<void, number[]> {
         invalid("A legacy stroke point exceeds Inkbook's coordinate capacity.");
       }
       points.push(x, y, unit(sample.z, 0.5));
-      if (points.length / 3 > FILE_SCHEMA_LIMITS.pointsPerStroke)
+      if (points.length / 3 > FILE_SCHEMA_LIMITS.pointsPerStroke) {
         unsupported("A legacy stroke exceeds Inkbook's point capacity.");
+      }
       yield;
     }
   }
-  if (points.length === 0) invalid("A legacy stroke has no points.");
+  if (points.length === 0) {
+    invalid("A legacy stroke has no points.");
+  }
   return points;
 }
 
@@ -133,7 +144,9 @@ function shapeTransform(
   byId: ReadonlyMap<string, SourceRecord>,
   depth = 0,
 ): Transform {
-  if (depth > 32) invalid("Cyclic or excessive shape parent hierarchy.");
+  if (depth > 32) {
+    invalid("Cyclic or excessive shape parent hierarchy.");
+  }
   const local = {
     x: finite(shape.x, "Shape x"),
     y: finite(shape.y, "Shape y"),
@@ -141,9 +154,13 @@ function shapeTransform(
     opacity: unit(shape.opacity, 1),
   };
   const parentId = text(shape.parentId, "Shape parent");
-  if (parentId.startsWith("page:")) return local;
+  if (parentId.startsWith("page:")) {
+    return local;
+  }
   const parent = byId.get(parentId);
-  if (parent === undefined || parent.type !== "group") unsupported("Unsupported shape parent.");
+  if (parent === undefined || parent.type !== "group") {
+    unsupported("Unsupported shape parent.");
+  }
   const ancestor = shapeTransform(parent, byId, depth + 1);
   const position = worldPoint(local, ancestor);
   return {
@@ -168,7 +185,7 @@ function tldrawLinear(
   base: Base,
   transform: Transform,
   context: TldrawElementContext,
-): InkElementV1 {
+): ImportedShape {
   const local = shape.type === "arrow" ? undefined : linearPoints(props);
   const first =
     local === undefined
@@ -184,26 +201,34 @@ function tldrawLinear(
   let bend: PointV1 | null = null;
   if (bendValue !== 0) {
     const length = Math.hypot(end.x - start.x, end.y - start.y);
-    if (length === 0) invalid("A bent arrow has coincident endpoints.");
+    if (length === 0) {
+      invalid("A bent arrow has coincident endpoints.");
+    }
     bend = {
       x: (start.x + end.x) / 2 + ((end.y - start.y) / length) * bendValue,
       y: (start.y + end.y) / 2 - ((end.x - start.x) / length) * bendValue,
     };
     context.warnings.add("arrowBend");
   }
-  return {
+  const linear = {
     ...base,
-    kind: shape.type,
     rotation: 0,
     start,
     end,
     bend,
     startConnection: null,
     endConnection: null,
-    startNode: shape.type === "arrow" ? tldrawArrowNode(props.arrowheadStart) : "none",
-    endNode: shape.type === "arrow" ? tldrawArrowNode(props.arrowheadEnd ?? "arrow") : "none",
     style: tldrawOutlineStyle(props, transform.opacity, context.warnings),
-  } as InkElementV1;
+  };
+  if (shape.type === "arrow") {
+    return {
+      ...linear,
+      kind: "arrow",
+      startNode: tldrawArrowNode(props.arrowheadStart),
+      endNode: tldrawArrowNode(props.arrowheadEnd ?? "arrow"),
+    };
+  }
+  return { ...linear, kind: "line", startNode: "none", endNode: "none" };
 }
 
 function arrowTerminal(
@@ -212,10 +237,16 @@ function arrowTerminal(
   context: TldrawElementContext,
 ): PointV1 {
   const terminal = record(value, "Arrow terminal");
-  if (terminal.type === "point") return worldPoint(point(terminal), transform);
-  if (terminal.type !== "binding") unsupported("Unsupported arrow terminal.");
+  if (terminal.type === "point") {
+    return worldPoint(point(terminal), transform);
+  }
+  if (terminal.type !== "binding") {
+    unsupported("Unsupported arrow terminal.");
+  }
   const target = context.byId.get(text(terminal.boundShapeId, "Bound shape id"));
-  if (target === undefined) invalid("Arrow binding target is missing.");
+  if (target === undefined) {
+    invalid("Arrow binding target is missing.");
+  }
   const props = record(target.props, "Bound shape properties");
   const anchor = point(terminal.normalizedAnchor);
   const width = finite(props.w, "Bound shape width");
@@ -230,12 +261,14 @@ function arrowTerminal(
 
 function linearPoints(props: SourceRecord): PointV1[] {
   const handles = Object.values(record(props.handles ?? props.points, "Line handles"));
-  if (handles.length !== 2) unsupported("Only two-endpoint legacy lines are supported.");
-  const sorted = handles
-    .map((value) => record(value, "Line handle"))
-    .sort((a, b) => String(a.index).localeCompare(String(b.index)));
-  if (props.spline !== undefined && props.spline !== "line")
+  if (handles.length !== 2) {
+    unsupported("Only two-endpoint legacy lines are supported.");
+  }
+  const sorted = handles.map((value) => record(value, "Line handle"));
+  sorted.sort((a, b) => String(a.index).localeCompare(String(b.index)));
+  if (props.spline !== undefined && props.spline !== "line") {
     unsupported("Unsupported legacy line spline.");
+  }
   return sorted.map(point);
 }
 
@@ -244,7 +277,7 @@ function tldrawBox(
   base: Base,
   transform: Transform,
   context: TldrawElementContext,
-): InkElementV1 {
+): BoxShapeElementV1 {
   const kinds = new Map<
     string,
     "rectangle" | "ellipse" | "triangle" | "diamond" | "octagon" | "parallelogram"
@@ -257,7 +290,9 @@ function tldrawBox(
     ["rhombus", "parallelogram"],
   ]);
   const kind = kinds.get(text(props.geo, "Geometry type"));
-  if (kind === undefined) unsupported("Unsupported legacy geometry type.");
+  if (kind === undefined) {
+    unsupported("Unsupported legacy geometry type.");
+  }
   const width = finite(props.w, "Shape width");
   const height = finite(props.h, "Shape height") + optionalNumber(props.growY, 0, "Shape growth");
   const center = worldPoint({ x: width / 2, y: height / 2 }, transform);

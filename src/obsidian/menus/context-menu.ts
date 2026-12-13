@@ -1,7 +1,7 @@
-import { LocalizedActionMenu } from "./localized-action-menu";
+import type { FocusTargetPort, MenuFactoryPort, MenuPort, MenuPosition } from "./menu-ports";
 import { type Localization, type MessageKey } from "../../domain/localization";
 import { CAUTION_ERASER_ICON_ID } from "../../rendering/ui/icon-ids";
-import type { FocusTargetPort, MenuFactoryPort, MenuPort, MenuPosition } from "./menu-ports";
+import { LocalizedActionMenu } from "./localized-action-menu";
 
 const CONTEXT_MENU_ICONS = {
   bringForward: "arrow-up",
@@ -121,9 +121,15 @@ function configureItem(
     title,
     (item) => {
       item.setIcon(icon);
-      if (options.disabled === true) item.setDisabled(true);
-      if (options.warning === true) item.setWarning(true);
-      if (options.disabled !== true) item.onClick(callback);
+      if (options.disabled === true) {
+        item.setDisabled(true);
+      }
+      if (options.warning === true) {
+        item.setWarning(true);
+      }
+      if (options.disabled !== true) {
+        item.onClick(callback);
+      }
     },
     options.caution === true,
   );
@@ -134,12 +140,16 @@ function configureSelectionItems(
   state: ContextMenuState,
   handlers: ContextMenuHandlers,
 ): void {
-  const lock =
-    state.selectionLock === "lock"
-      ? handlers.lockSelection
-      : state.selectionLock === "unlock"
-        ? handlers.unlockSelection
-        : undefined;
+  let lock;
+  if (state.selectionLock === "lock") {
+    lock = handlers.lockSelection;
+  } else {
+    if (state.selectionLock === "unlock") {
+      lock = handlers.unlockSelection;
+    } else {
+      lock = undefined;
+    }
+  }
   if (lock !== undefined) {
     configureItem(
       menu,
@@ -293,16 +303,22 @@ function canFocus(
   target: FocusTargetPort | undefined,
   ownerDocument: Document,
 ): target is FocusTargetPort {
-  if (target === undefined || target.isConnected === false) return false;
+  if (target === undefined || target.isConnected === false) {
+    return false;
+  }
   return target.ownerDocument === undefined || target.ownerDocument === ownerDocument;
 }
 
 function focusAfterClose(invocation: ContextMenuInvocation): void {
-  if (invocation.restoreFocus === false) return;
+  if (invocation.restoreFocus === false) {
+    return;
+  }
   const target = canFocus(invocation.returnFocus, invocation.ownerDocument)
     ? invocation.returnFocus
     : invocation.canvasInputSurface;
-  if (canFocus(target, invocation.ownerDocument)) target.focus({ preventScroll: true });
+  if (canFocus(target, invocation.ownerDocument)) {
+    target.focus({ preventScroll: true });
+  }
 }
 
 /**
@@ -320,7 +336,9 @@ export function openContextMenu(
   let closed = false;
   let closing = false;
   menu.onHide(() => {
-    if (closed) return;
+    if (closed) {
+      return;
+    }
     closed = true;
     focusAfterClose(invocation);
     invocation.onClosed?.();
@@ -368,7 +386,9 @@ export function openContextMenu(
   }
   return {
     close: (mode = "animated") => {
-      if (closed || (closing && mode === "animated")) return;
+      if (closed || (closing && mode === "animated")) {
+        return;
+      }
       closing = true;
       menu.close(mode);
     },

@@ -12,20 +12,26 @@ export function bindImagePaintInstrumentation(
 }
 
 export function writeImageOpacity(node: SVGElement, value: string): void {
-  if (node.style.getPropertyValue("opacity") === value) return;
+  if (node.style.getPropertyValue("opacity") === value) {
+    return;
+  }
   node.style.setProperty("opacity", value);
   record(node);
 }
 
 export function clearImageOpacity(node: SVGElement): void {
-  if (!node.style.getPropertyValue("opacity")) return;
+  if (!node.style.getPropertyValue("opacity")) {
+    return;
+  }
   node.style.removeProperty("opacity");
   record(node);
 }
 
 function record(node: SVGElement): void {
   const value = (node as ImagePaintNode).inkbookImageInstrumentation;
-  if (value === undefined) return;
+  if (value === undefined) {
+    return;
+  }
   value.attributeWrites += 1;
   value.contentAttributeWrites += 1;
 }

@@ -15,9 +15,13 @@ export function recordPressureAddition(
   middle: PointV1,
   last: PointV1,
 ): void {
-  if (Array.isArray(target)) target.push([first, middle, last]);
-  else if (typeof target === "function") target([first, middle, last]);
-  else if (target !== undefined) target.count += 1;
+  if (Array.isArray(target)) {
+    target.push([first, middle, last]);
+  } else if (typeof target === "function") {
+    target([first, middle, last]);
+  } else if (target !== undefined) {
+    target.count += 1;
+  }
 }
 
 export function pressureAdditionCount(target: PressureAdditions): number {

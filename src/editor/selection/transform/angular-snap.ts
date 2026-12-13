@@ -1,5 +1,5 @@
-import { canonicalPoint } from "../../../domain/geometry/public";
 import type { PointV1 } from "../../../domain/schema/public";
+import { canonicalPoint } from "../../../domain/geometry/public";
 
 export const ANGULAR_SNAP_MINIMUM_LENGTH_CSS_PIXELS = 8;
 

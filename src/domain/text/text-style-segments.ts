@@ -1,4 +1,4 @@
-import type { TextStyleRangeV2, TextRangeStyleV2 } from "../schema/public";
+import type { TextRangeStyleV2, TextStyleRangeV2 } from "../schema/public";
 
 export interface TextStyleSegment {
   readonly start: number;
@@ -14,8 +14,11 @@ export function textStyleAt(
   let upper = segments.length;
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
-    if (segments[middle]!.start <= position) lower = middle + 1;
-    else upper = middle;
+    if (segments[middle]!.start <= position) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
   }
   const segment = segments[lower - 1];
   return segment && position >= segment.start && position < segment.end ? segment.style : {};
@@ -51,11 +54,20 @@ export function* textStyleSegmentsSteps(
     }
     yield;
   }
-  const positions = [...events.keys()].sort((a, b) => a - b);
-  const heaps = Object.fromEntries(PROPERTIES.map((key) => [key, [] as number[]])) as Record<
-    (typeof PROPERTIES)[number],
-    number[]
-  >;
+  const positions = [...events.keys()];
+  positions.sort((a, b) => a - b);
+  const heaps: Record<(typeof PROPERTIES)[number], number[]> = {
+    fontFamily: [],
+    fontSize: [],
+    color: [],
+    opacity: [],
+    bold: [],
+    italic: [],
+    underline: [],
+    strikethrough: [],
+    backgroundColor: [],
+    backgroundOpacity: [],
+  };
   const active = new Set<number>();
   const result: TextStyleSegment[] = [];
   for (let positionIndex = 0; positionIndex < positions.length - 1; positionIndex += 1) {
@@ -67,9 +79,13 @@ export function* textStyleSegmentsSteps(
     const style: TextRangeStyleV2 = {};
     for (const property of PROPERTIES) {
       const heap = heaps[property];
-      while (heap.length && !active.has(heap[0]!)) heapPop(heap);
+      while (heap.length && !active.has(heap[0]!)) {
+        heapPop(heap);
+      }
       const value = heap.length ? ranges[heap[0]!]!.style[property] : undefined;
-      if (value !== undefined) Object.assign(style, { [property]: value });
+      if (value !== undefined) {
+        Object.assign(style, { [property]: value });
+      }
     }
     result.push({ start, end: positions[positionIndex + 1]!, style });
     yield;
@@ -89,7 +105,9 @@ function updateActiveStyle(
   }
   active.add(event.index);
   for (const property of PROPERTIES) {
-    if (ranges[event.index]!.style[property] !== undefined) heapPush(heaps[property], event.index);
+    if (ranges[event.index]!.style[property] !== undefined) {
+      heapPush(heaps[property], event.index);
+    }
   }
 }
 
@@ -108,7 +126,9 @@ function heapPush(heap: number[], value: number): void {
   heap.push(value);
   while (index > 0) {
     const parent = Math.floor((index - 1) / 2);
-    if (heap[parent]! >= value) break;
+    if (heap[parent]! >= value) {
+      break;
+    }
     heap[index] = heap[parent]!;
     index = parent;
   }
@@ -117,13 +137,17 @@ function heapPush(heap: number[], value: number): void {
 
 function heapPop(heap: number[]): void {
   const last = heap.pop();
-  if (!heap.length || last === undefined) return;
+  if (!heap.length || last === undefined) {
+    return;
+  }
   let index = 0;
   while (index * 2 + 1 < heap.length) {
     const left = index * 2 + 1;
     const right = left + 1;
     const child = right < heap.length && heap[right]! > heap[left]! ? right : left;
-    if (heap[child]! <= last) break;
+    if (heap[child]! <= last) {
+      break;
+    }
     heap[index] = heap[child]!;
     index = child;
   }

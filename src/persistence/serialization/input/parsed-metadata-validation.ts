@@ -1,21 +1,66 @@
+import {
+  ChunkedJsonCancelledError,
+  ChunkedJsonParseError,
+  parseChunkedJsonWithProof,
+} from "./chunked-json-parser";
+import { FILE_SCHEMA_LIMITS, MAX_JSON_DEPTH } from "../../../domain/schema/public";
+import {
+  type MigratedSnapshot,
+  migrateAndValidateDocumentSnapshotSteps,
+} from "../metadata/document-migration";
+import { jsonContainerBudget, jsonNodeBudget } from "../../../domain/schema/validation-internals";
+import { COMPACT_METADATA_ENCODING } from "../metadata/stroke-sample-codec";
+import type { ChunkedInputCheckpoint } from "./chunked-input-types";
+import type { DocumentCodecResult } from "../types";
 import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
 import type { SafeSvgPrelude } from "../../documents/safe-svg-validator";
-import { validateCurrentMetadataIntegrity } from "../metadata/canonical-metadata";
-import { sha256TextChunked } from "../sha256";
-import { decodeCompactSnapshotSteps } from "../metadata/compact-snapshot";
-import { COMPACT_METADATA_ENCODING } from "../metadata/stroke-sample-codec";
-import {
-  migrateAndValidateDocumentSnapshotSteps,
-  type MigratedSnapshot,
-} from "../metadata/document-migration";
-import type { DocumentCodecResult } from "../types";
-import type { ChunkedInputCheckpoint } from "./chunked-input-types";
 import type { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
-import { validateFontResourceSteps } from "../../fonts/font-resources";
+import { decodeCompactSnapshotSteps } from "../metadata/compact-snapshot";
+import { metadataJsonFailure } from "./chunked-input-utils";
 import { restoreCompactFontResourcesSteps } from "../metadata/compact-font-resources";
-import { usedFontResourcesSteps } from "../../fonts/used-font-resources";
-import { validateImageResourceSteps } from "../../images/image-resources";
 import { restoreCompactImageResourcesSteps } from "../metadata/compact-image-resources";
+import { sha256TextChunked } from "../sha256";
+import { usedFontResourcesSteps } from "../../fonts/used-font-resources";
+import { validateCurrentMetadataIntegrity } from "../metadata/canonical-metadata";
+import { validateFontResourceSteps } from "../../fonts/font-resources";
+import { validateImageResourceSteps } from "../../images/image-resources";
+
+const JSON_STRING_SCRATCH_CHARACTERS = 16 * 1024;
+const METADATA_INPUT_CODE_UNITS_PER_STEP = 16 * 1024;
+
+export async function parseDocumentMetadataJson(
+  metadataText: string,
+  context: {
+    readonly checkpoint: ChunkedInputCheckpoint | undefined;
+    readonly inputSliceBytes: number;
+    readonly signal: AbortSignal | undefined;
+    onCancelled(): void;
+  },
+): Promise<DocumentCodecResult<Awaited<ReturnType<typeof parseChunkedJsonWithProof>>>> {
+  try {
+    const value = await parseChunkedJsonWithProof(metadataText, {
+      batchCharacters: Math.min(context.inputSliceBytes, METADATA_INPUT_CODE_UNITS_PER_STEP),
+      ...(context.checkpoint === undefined ? {} : { checkpoint: context.checkpoint }),
+      limits: {
+        maximumContainerEntries: jsonContainerBudget(FILE_SCHEMA_LIMITS),
+        maximumDepth: MAX_JSON_DEPTH,
+        maximumNodes: jsonNodeBudget(FILE_SCHEMA_LIMITS),
+        maximumOutputCharacters: metadataText.length,
+        maximumStringScratchCharacters: JSON_STRING_SCRATCH_CHARACTERS,
+      },
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    });
+    return { ok: true, value };
+  } catch (error) {
+    if (error instanceof ChunkedJsonCancelledError) {
+      context.onCancelled();
+    }
+    if (error instanceof ChunkedJsonParseError) {
+      return metadataJsonFailure(error.code);
+    }
+    throw error;
+  }
+}
 
 interface MetadataValidationContext {
   readonly checkpoint: ChunkedInputCheckpoint;
@@ -48,7 +93,9 @@ export async function validateParsedMetadata(
   }
   const compact = context.prelude?.metadataEncoding === COMPACT_METADATA_ENCODING;
   const restored = await restoreParsedResources(parsed.value, context);
-  if (!restored.ok) return restored;
+  if (!restored.ok) {
+    return restored;
+  }
   if (compact) {
     try {
       await runSteps(
@@ -61,7 +108,9 @@ export async function validateParsedMetadata(
         context.checkpoint,
       );
     } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
+      if (!(error instanceof RangeError)) {
+        throw error;
+      }
       return {
         ok: false,
         error: { code: "snapshot-invalid", message: "Invalid compact snapshot metadata." },
@@ -77,9 +126,13 @@ export async function validateParsedMetadata(
     }),
     context.checkpoint,
   );
-  if (!migrated.ok) return migrated;
+  if (!migrated.ok) {
+    return migrated;
+  }
   const resources = await validateParsedResources(migrated.value, context);
-  if (!resources.ok) return resources;
+  if (!resources.ok) {
+    return resources;
+  }
   const integrity = validateCurrentMetadataIntegrity(
     context.metadataText,
     context.prelude?.snapshotHash ?? null,
@@ -105,7 +158,9 @@ async function restoreParsedFonts(
     };
   } catch (error) {
     context.signal?.throwIfAborted();
-    if (!(error instanceof RangeError)) throw error;
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
     return {
       ok: false,
       error: { code: "snapshot-invalid", message: "Embedded font descriptors are invalid." },
@@ -119,6 +174,7 @@ async function validateParsedFonts(
 ): Promise<DocumentCodecResult<undefined>> {
   try {
     for (const resource of migrated.snapshot.fontResources ?? []) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
       await runSteps(validateFontResourceSteps(resource, context.signal), context.checkpoint);
     }
     await runSteps(
@@ -127,7 +183,9 @@ async function validateParsedFonts(
     );
   } catch (error) {
     context.signal?.throwIfAborted();
-    if (!(error instanceof RangeError)) throw error;
+    if (!(error instanceof RangeError)) {
+      throw error;
+    }
     return {
       ok: false,
       error: { code: "snapshot-invalid", message: "Font resource content is invalid." },
@@ -143,7 +201,10 @@ async function runSteps<T>(
   let step = iterator.next();
   while (!step.done) {
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     step = iterator.next();
   }
   return step.value;
@@ -174,8 +235,10 @@ async function validateParsedImages(
   context: MetadataValidationContext,
 ): Promise<DocumentCodecResult<void>> {
   try {
-    for (const image of snapshot.imageResources ?? [])
+    for (const image of snapshot.imageResources ?? []) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
       await runSteps(validateImageResourceSteps(image, context.signal), context.checkpoint);
+    }
     return { ok: true, value: undefined };
   } catch {
     context.signal?.throwIfAborted();
@@ -191,7 +254,9 @@ async function restoreParsedResources(
   context: MetadataValidationContext,
 ): Promise<DocumentCodecResult<boolean>> {
   const fonts = await restoreParsedFonts(value, context);
-  if (!fonts.ok) return fonts;
+  if (!fonts.ok) {
+    return fonts;
+  }
   const images = await restoreParsedImages(value, context);
   return images.ok ? { ok: true, value: fonts.value || images.value } : images;
 }

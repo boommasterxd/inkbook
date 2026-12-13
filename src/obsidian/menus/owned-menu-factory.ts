@@ -1,21 +1,21 @@
-import { bindElementLanguage } from "../../rendering/localization/element-language";
-import { createEnglishLocalization, type Localization } from "../../domain/localization";
-import { registerMenuPointerDismissal } from "./menu-pointer-dismissal";
+import { type AdaptivePanelCloseMode, AdaptivePanelSession } from "./panels/adaptive-panel";
+import { Component, type Keymap, Platform, setIcon } from "obsidian";
+import { type Localization, createEnglishLocalization } from "../../domain/localization";
+import type { MenuFactoryPort, MenuItemPort, MenuPort, MenuPosition } from "./menu-ports";
+import { OwnedMenuItem, navigateOwnedMenu, renderOwnedMenuItems } from "./owned-menu-item";
+import { animateWideMenuEntry, animateWideMenuExit } from "./feedback/wide-menu-motion";
+import { configureMenuTooltips, isMenuNode, menuDomWindow, setMenuSurfaceLabel } from "./menu-dom";
+
+import type { PhoneSheetHostPort } from "./panels/phone-sheet-host";
 import type { PhoneSheetNavigation } from "./panels/panel-page";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { Component, Platform, setIcon, type Keymap } from "obsidian";
-import { installMenuEscapeScope } from "./menu-escape-scope";
-
+import { bindElementLanguage } from "../../rendering/localization/element-language";
 import { effectiveTransitionDuration } from "../runtime/effective-motion";
-import { AdaptivePanelSession, type AdaptivePanelCloseMode } from "./panels/adaptive-panel";
-import type { MenuFactoryPort, MenuItemPort, MenuPort, MenuPosition } from "./menu-ports";
-import type { PhoneSheetHostPort } from "./panels/phone-sheet-host";
-import { animateWideMenuEntry, animateWideMenuExit } from "./feedback/wide-menu-motion";
+import { installMenuEscapeScope } from "./menu-escape-scope";
 import { observeMenuMotionPreference } from "./feedback/menu-motion";
-import { registerMenuFeedback } from "./feedback/menu-feedback";
-import { configureMenuTooltips, menuDomWindow, setMenuSurfaceLabel } from "./menu-dom";
 import { readMenuViewport } from "./panels/menu-viewport";
-import { navigateOwnedMenu, OwnedMenuItem, renderOwnedMenuItems } from "./owned-menu-item";
+import { registerMenuFeedback } from "./feedback/menu-feedback";
+import { registerMenuPointerDismissal } from "./menu-pointer-dismissal";
 
 export interface OwnedMenuFactoryOptions {
   readonly localization?: Localization | undefined;
@@ -72,18 +72,25 @@ class OwnedMenu extends Component implements MenuPort {
   }
 
   public showAtPosition(position: MenuPosition, ownerDocument: Document): this {
-    if (this.#closed || this.#shown) return this;
+    if (this.#closed || this.#shown) {
+      return this;
+    }
     if (this.#items.every((item) => item === null)) {
       this.#finish();
       return this;
     }
     const ownerWindow = ownerDocument.defaultView;
-    if (ownerWindow === null) return this;
+    if (ownerWindow === null) {
+      return this;
+    }
     this.#shown = true;
     this.load();
     this.registerDomEvent(ownerWindow, "pagehide", () => this.close("immediate"));
-    if (Platform.isPhone) this.#showPhone(ownerDocument, ownerWindow);
-    else this.#showPopup(position, ownerDocument, ownerWindow);
+    if (Platform.isPhone) {
+      this.#showPhone(ownerDocument, ownerWindow);
+    } else {
+      this.#showPopup(position, ownerDocument, ownerWindow);
+    }
     return this;
   }
 
@@ -103,7 +110,9 @@ class OwnedMenu extends Component implements MenuPort {
       this.#finish();
       return;
     }
-    if (wasClosing || this.#closed) return;
+    if (wasClosing || this.#closed) {
+      return;
+    }
     this.#surface.inert = true;
     this.#surface.setAttribute("aria-hidden", "true");
     this.#surface.dataset.state = "closing";
@@ -121,12 +130,14 @@ class OwnedMenu extends Component implements MenuPort {
   public schedule(event: MouseEvent | PointerEvent): void {
     this.load();
     event.preventDefault();
-    const ownerDocument =
-      event.target !== null && "ownerDocument" in event.target
-        ? ((event.target as Node).ownerDocument ?? this.#anchor.ownerDocument)
-        : this.#anchor.ownerDocument;
+    const document = event.view?.document ?? this.#anchor.ownerDocument;
+    const ownerDocument = isMenuNode(document, event.target)
+      ? (event.target.ownerDocument ?? document)
+      : document;
     const ownerWindow = ownerDocument.defaultView;
-    if (ownerWindow === null) return;
+    if (ownerWindow === null) {
+      return;
+    }
     const frame = this.#options.workScheduler.requestFrame(() => {
       this.showAtPosition({ x: event.clientX, y: event.clientY }, ownerDocument);
     });
@@ -155,12 +166,16 @@ class OwnedMenu extends Component implements MenuPort {
       ),
     );
     this.#buttons = renderOwnedMenuItems(content, this.#items, (item, event) => {
-      if (this.#closing || this.#closed || !content.isConnected) return;
+      if (this.#closing || this.#closed || !content.isConnected) {
+        return;
+      }
       this.#closing = !item.keepOpen;
       try {
         item.callback?.(event);
       } finally {
-        if (!item.keepOpen) this.close("handoff");
+        if (!item.keepOpen) {
+          this.close("handoff");
+        }
       }
     });
     configureMenuTooltips(content);
@@ -168,14 +183,18 @@ class OwnedMenu extends Component implements MenuPort {
       ownerDocument,
       "keydown",
       (event) => {
-        if (event.defaultPrevented || this.#closing || this.#closed || !content.isConnected) return;
+        if (event.defaultPrevented || this.#closing || this.#closed || !content.isConnected) {
+          return;
+        }
         if (event.key === "Tab") {
           event.preventDefault();
           event.stopPropagation();
           this.close();
           return;
         }
-        if (!navigateOwnedMenu(event, this.#buttons, (button) => button.click())) return;
+        if (!navigateOwnedMenu(event, this.#buttons, (button) => button.click())) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
       },
@@ -235,7 +254,8 @@ class OwnedMenu extends Component implements MenuPort {
     surface.className = "inkbook-owned-menu";
     surface.dataset.mobile = String(Platform.isMobile);
     surface.tabIndex = -1;
-    surface.append(this.#createContent(ownerDocument));
+    const content = this.#createContent(ownerDocument);
+    surface.append(content);
     this.#ownerWindow = ownerWindow;
     const duration = effectiveTransitionDuration(this.#anchor, ownerWindow, "nativeModalEnterExit");
     ownerDocument.body.append(surface);
@@ -276,7 +296,6 @@ class OwnedMenu extends Component implements MenuPort {
       `${String(position.centered === true ? centeredX : x)}px`,
     );
     surface.style.setProperty("inset-block-start", `${String(y)}px`);
-    const content = surface.firstElementChild as HTMLElement;
     content.tabIndex = -1;
     content.focus({ preventScroll: true });
     this.register(installMenuEscapeScope(this.#options.keymap, () => this.close()));
@@ -287,7 +306,9 @@ class OwnedMenu extends Component implements MenuPort {
       ownerDocument,
       "keydown",
       (event) => {
-        if (event.key !== "Escape" && event.key !== "Tab") return;
+        if (event.key !== "Escape" && event.key !== "Tab") {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         this.close();
@@ -300,12 +321,9 @@ class OwnedMenu extends Component implements MenuPort {
       ownerDocument,
       "scroll",
       (event) => {
-        if (
-          event.target !== null &&
-          "nodeType" in event.target &&
-          surface.contains(event.target as Node)
-        )
+        if (isMenuNode(ownerDocument, event.target) && surface.contains(event.target)) {
           return;
+        }
         this.close();
       },
       true,
@@ -313,10 +331,14 @@ class OwnedMenu extends Component implements MenuPort {
   }
 
   #dismissFromPointer(event: PointerEvent, surface: HTMLElement): void {
-    const target = event.target;
-    if (target === null || !("nodeType" in target) || surface.contains(target as Node)) return;
-    const onAnchor = this.#anchor.contains(target as Node);
-    if (this.#kind === "menu" && onAnchor) return;
+    const { target } = event;
+    if (!isMenuNode(surface.ownerDocument, target) || surface.contains(target)) {
+      return;
+    }
+    const onAnchor = this.#anchor.contains(target);
+    if (this.#kind === "menu" && onAnchor) {
+      return;
+    }
     const startsCanvasDrag =
       this.#kind === "context" &&
       onAnchor &&
@@ -331,21 +353,27 @@ class OwnedMenu extends Component implements MenuPort {
   }
 
   #finish(): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     this.#closed = true;
     this.#closing = true;
     this.#entryStop?.();
     this.#exitStop?.();
     this.unload();
     this.#surface?.remove();
-    for (const callback of this.#callbacks) callback();
+    for (const callback of this.#callbacks) {
+      callback();
+    }
   }
 
   #observeReducedMotion(ownerWindow: Window): void {
     this.register(
       observeMenuMotionPreference(this.#anchor, ownerWindow, () => {
         if (this.#closing) {
-          if (this.#exitStop !== undefined) this.#finish();
+          if (this.#exitStop !== undefined) {
+            this.#finish();
+          }
           return;
         }
         this.#entryStop?.();
@@ -355,7 +383,9 @@ class OwnedMenu extends Component implements MenuPort {
   }
 
   #popupDuration(): number {
-    if (this.#ownerWindow === undefined) return 0;
+    if (this.#ownerWindow === undefined) {
+      return 0;
+    }
     return effectiveTransitionDuration(this.#anchor, this.#ownerWindow, "nativeModalEnterExit");
   }
 }
@@ -366,7 +396,9 @@ export function createOwnedMenuFactory(options: OwnedMenuFactoryOptions): MenuFa
     create: (kind = "menu") => new OwnedMenu(options, kind),
     forEvent: (event) => {
       const existing = events.get(event);
-      if (existing !== undefined) return existing;
+      if (existing !== undefined) {
+        return existing;
+      }
       const menu = new OwnedMenu(options, "context");
       events.set(event, menu);
       menu.schedule(event);

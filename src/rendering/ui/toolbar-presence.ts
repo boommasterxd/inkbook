@@ -1,6 +1,6 @@
-import { useState } from "react";
-
 import type { ToolbarAction } from "./toolbar-types";
+
+import { useState } from "react";
 
 export interface ToolbarPresenceOrder {
   readonly entering: readonly ToolbarAction[];
@@ -17,11 +17,13 @@ export function useToolbarPresenceOrder(actions: readonly ToolbarAction[]): Tool
     exiting: [] as readonly ToolbarAction[],
   }));
   if (state.key !== key) {
+    const exiting = state.actions.filter((action) => !actions.includes(action));
+    exiting.reverse();
     const next = {
       actions,
       key,
       entering: actions.filter((action) => !state.actions.includes(action)),
-      exiting: state.actions.filter((action) => !actions.includes(action)).reverse(),
+      exiting,
     };
     setState(next);
     return next;

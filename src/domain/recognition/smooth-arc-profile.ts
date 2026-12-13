@@ -7,7 +7,9 @@ export function hasSmoothArcProfile(points: readonly PointV1[], times: readonly 
   // Ignore only the outer 2.5% of path distance when estimating tangents, not fit residuals.
   for (let index = 0; index <= 16; index += 1) {
     const target = 0.025 + (0.95 * index) / 16;
-    while (segment < points.length - 1 && times[segment]! < target) segment += 1;
+    while (segment < points.length - 1 && times[segment]! < target) {
+      segment += 1;
+    }
     const before = times[segment - 1]!;
     const t = (target - before) / (times[segment]! - before);
     const a = points[segment - 1]!;
@@ -25,7 +27,9 @@ export function hasSmoothArcProfile(points: readonly PointV1[], times: readonly 
     const vx = c.x - b.x;
     const vy = c.y - b.y;
     const angle = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
-    if (Math.abs(angle) > 0.5) return false;
+    if (Math.abs(angle) > 0.5) {
+      return false;
+    }
     turn += angle;
     absoluteTurn += Math.abs(angle);
   }

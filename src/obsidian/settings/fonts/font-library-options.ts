@@ -1,7 +1,7 @@
-import type { Localization } from "../../../domain/localization";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { LibraryFontFace, VaultFontLibrary } from "../../fonts/vault-font-library";
+import type { Localization } from "../../../domain/localization";
 import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export interface FontLibrarySettingsOptions extends NativeControlFeedbackOptions {
   readonly localization: Localization;
@@ -18,6 +18,9 @@ export function mutateFontLibraryDialog(
   options: Pick<FontLibrarySettingsOptions, "mutateDialogLayout">,
   update: () => void,
 ): void {
-  if (options.mutateDialogLayout === undefined) update();
-  else options.mutateDialogLayout(update);
+  if (options.mutateDialogLayout === undefined) {
+    update();
+  } else {
+    options.mutateDialogLayout(update);
+  }
 }

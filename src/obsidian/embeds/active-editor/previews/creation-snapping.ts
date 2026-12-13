@@ -1,12 +1,12 @@
-import type { PointV1 } from "../../../../domain/schema/public";
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
-import type { GesturePreviewStart } from "../../../../editor/gestures/public";
 import type {
   SnapCandidate,
   SnapTargetReader,
   SpatialCandidateQuery,
 } from "../../../../editor/snapping/snap-candidate";
+import type { GesturePreviewStart } from "../../../../editor/gestures/public";
+import type { PointV1 } from "../../../../domain/schema/public";
 import { ScheduledSnapCandidate } from "../../../../editor/snapping/scheduled-snap-candidate";
+import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
 
 export interface CreationSnapPorts {
   readonly angles?: boolean | (() => boolean);
@@ -93,8 +93,12 @@ export class CreationSnapping {
     }
     const { snap } = this.#options;
     const start = { ...origin, pointerType: this.#options.start.pointerType };
-    if (endpoints !== undefined) this.#endSharesStart = true;
-    if (pointer.x !== start.x || pointer.y !== start.y) this.#endSharesStart = false;
+    if (endpoints !== undefined) {
+      this.#endSharesStart = true;
+    }
+    if (pointer.x !== start.x || pointer.y !== start.y) {
+      this.#endSharesStart = false;
+    }
     const ready = () => {
       this.#sync();
       this.#options.onReady();
@@ -116,18 +120,23 @@ export class CreationSnapping {
         { current: this.end, pointer, pointerType: start.pointerType, zoom: snap.zoom },
         ready,
       );
-    } else this.#endLookup.cancel();
+    } else {
+      this.#endLookup.cancel();
+    }
     this.#sync();
   }
 
   public async settle(): Promise<boolean> {
     while (this.#options.isCurrent()) {
       const revision = this.#revision;
+      // oxlint-disable-next-line no-await-in-loop -- A new lookup revision depends on the settled results.
       const [start, end] = await Promise.all([
         this.#startLookup.settle(),
         (this.#endSharesStart ? this.#startLookup : this.#endLookup).settle(),
       ]);
-      if (!this.#options.isCurrent()) return false;
+      if (!this.#options.isCurrent()) {
+        return false;
+      }
       if (revision !== this.#options.readRevision()) {
         this.update(this.#pointer, this.#enabled, true, {
           start: this.#origin,
@@ -135,7 +144,9 @@ export class CreationSnapping {
         });
         continue;
       }
-      if (start === "cancelled" || end === "cancelled") return false;
+      if (start === "cancelled" || end === "cancelled") {
+        return false;
+      }
       this.start = start;
       this.end = this.#endEnabled ? end : null;
       return true;
@@ -150,6 +161,10 @@ export class CreationSnapping {
 
   #sync(): void {
     this.start = this.#startLookup.value;
-    this.end = !this.#endEnabled ? null : this.#endSharesStart ? this.start : this.#endLookup.value;
+    if (this.#endEnabled) {
+      this.end = this.#endSharesStart ? this.start : this.#endLookup.value;
+    } else {
+      this.end = null;
+    }
   }
 }

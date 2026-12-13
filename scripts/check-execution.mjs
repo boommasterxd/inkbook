@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
-import { createServer } from "node:net";
-import { constants } from "node:os";
 import { clearTimeout as cancelTimer, setTimeout as scheduleTimer } from "node:timers";
+import { readFile, readdir } from "node:fs/promises";
+import { constants } from "node:os";
+import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { spawn } from "node:child_process";
 
 const DEFAULT_CHECK_PORT = 47839;
 
@@ -52,7 +52,9 @@ export async function executeCommands(commands, cwd, options = {}) {
     if (interrupted === undefined) {
       shutdownDeadline = performance.now() + shutdownGraceMs + 1_000;
       killTimer = scheduleTimer(() => {
-        if (activeChild !== undefined) forwardSignal(activeChild, "SIGKILL");
+        if (activeChild !== undefined) {
+          forwardSignal(activeChild, "SIGKILL");
+        }
       }, shutdownGraceMs);
       stopTimer = scheduleTimer(() => {
         activeChild?.unref();
@@ -60,7 +62,9 @@ export async function executeCommands(commands, cwd, options = {}) {
       }, shutdownGraceMs + 1_000);
     }
     interrupted ??= signal;
-    if (activeChild !== undefined) forwardSignal(activeChild, signal);
+    if (activeChild !== undefined) {
+      forwardSignal(activeChild, signal);
+    }
   };
   const interruptHandler = () => interrupt("SIGINT");
   const terminateHandler = () => interrupt("SIGTERM");
@@ -75,18 +79,28 @@ export async function executeCommands(commands, cwd, options = {}) {
         }, options.timeoutMs);
   try {
     for (const { label, command, args } of commands) {
-      if (interrupted) return signalStatus(interrupted);
+      if (interrupted) {
+        return signalStatus(interrupted);
+      }
       process.stdout.write(`\nRunning ${label}...\n`);
       activeChild = spawn(command, args, {
         cwd,
         detached: process.platform !== "win32",
         stdio: "inherit",
       });
+      // oxlint-disable-next-line no-await-in-loop -- Each gate starts only after its predecessor succeeds.
       const status = await Promise.race([childStatus(activeChild), timeout]);
-      if (interrupted && !(await waitForShutdown(activeChild, shutdownDeadline))) return 1;
+      // oxlint-disable-next-line no-await-in-loop -- Confirm shutdown before releasing the exclusive check guard.
+      if (interrupted && !(await waitForShutdown(activeChild, shutdownDeadline))) {
+        return 1;
+      }
       activeChild = undefined;
-      if (status !== 0) return status;
-      if (interrupted) return signalStatus(interrupted);
+      if (status !== 0) {
+        return status;
+      }
+      if (interrupted) {
+        return signalStatus(interrupted);
+      }
     }
     return 0;
   } finally {
@@ -99,13 +113,17 @@ export async function executeCommands(commands, cwd, options = {}) {
 }
 
 export async function waitForShutdown(child, deadline) {
-  if (process.platform === "win32" || child.pid === undefined) return true;
+  if (process.platform === "win32" || child.pid === undefined) {
+    return true;
+  }
   try {
+    // oxlint-disable-next-line no-await-in-loop -- Sample the process group again only after the previous observation.
     while (await groupIsRunning(child.pid)) {
       if (performance.now() >= deadline) {
         process.stderr.write("Check process group did not stop after SIGKILL; shutdown failed.\n");
         return false;
       }
+      // oxlint-disable-next-line no-await-in-loop -- Wait between shutdown probes.
       await delay(25);
     }
   } catch (error) {
@@ -120,13 +138,20 @@ async function groupIsRunning(groupId) {
   if (process.platform === "linux") {
     // Orphaned zombies may survive under container PID 1, but cannot run checks.
     for (const entry of await readdir("/proc")) {
-      if (!/^\d+$/.test(entry)) continue;
+      if (!/^\d+$/.test(entry)) {
+        continue;
+      }
       try {
+        // oxlint-disable-next-line no-await-in-loop -- Stop at the first live child without opening every process file.
         const stat = await readFile(`/proc/${entry}/stat`, "utf8");
         const [state, , group] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-        if (Number(group) === groupId && state !== "Z" && state !== "X") return true;
+        if (Number(group) === groupId && state !== "Z" && state !== "X") {
+          return true;
+        }
       } catch (error) {
-        if (error.code !== "ENOENT" && error.code !== "ESRCH") throw error;
+        if (error.code !== "ENOENT" && error.code !== "ESRCH") {
+          throw error;
+        }
       }
     }
     return false;
@@ -135,7 +160,9 @@ async function groupIsRunning(groupId) {
     process.kill(-groupId, 0);
     return true;
   } catch (error) {
-    if (error.code !== "ESRCH") throw error;
+    if (error.code !== "ESRCH") {
+      throw error;
+    }
     return false;
   }
 }
@@ -145,11 +172,15 @@ export function forwardSignal(child, signal) {
     child.kill(signal);
     return;
   }
-  if (child.pid === undefined) return;
+  if (child.pid === undefined) {
+    return;
+  }
   try {
     process.kill(-child.pid, signal);
   } catch (error) {
-    if (error.code !== "ESRCH") throw error;
+    if (error.code !== "ESRCH") {
+      throw error;
+    }
   }
 }
 

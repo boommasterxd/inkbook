@@ -1,6 +1,6 @@
-import { type ResolvedShapeAnchor } from "../../domain/geometry/anchors";
-import type { Bounds } from "../../domain/geometry/primitives";
 import type { PointV1, ShapeAnchorV1 } from "../../domain/schema/public";
+import type { Bounds } from "../../domain/geometry/primitives";
+import { type ResolvedShapeAnchor } from "../../domain/geometry/anchors";
 import type { SpatialQueryCursor } from "../../domain/spatial/query-cursor";
 
 export const SNAP_RADIUS = { mouse: 12, pen: 12, touch: 16 } as const;
@@ -29,7 +29,7 @@ export interface SpatialCandidateSink {
 
 export class SnapCandidateScratch implements SpatialCandidateSink {
   #allocationCount = 0;
-  #ids: (string | undefined)[] = new Array<string | undefined>(16);
+  #ids: (string | undefined)[] = allocateIds(16);
   #count = 0;
 
   public get allocationCount(): number {
@@ -44,7 +44,7 @@ export class SnapCandidateScratch implements SpatialCandidateSink {
     if (!Number.isInteger(index) || index < 0 || index >= this.#count) {
       throw new RangeError("Snap candidate scratch index is out of range.");
     }
-    return this.#ids[index] as string;
+    return this.#ids[index]!;
   }
 
   public add(id: string): void {
@@ -54,17 +54,29 @@ export class SnapCandidateScratch implements SpatialCandidateSink {
   }
 
   public clear(): void {
-    for (let index = 0; index < this.#count; index += 1) this.#ids[index] = undefined;
+    for (let index = 0; index < this.#count; index += 1) {
+      this.#ids[index] = undefined;
+    }
     this.#count = 0;
   }
 
   #ensureCapacity(required: number): void {
-    if (required <= this.#ids.length) return;
-    const ids = new Array<string | undefined>(Math.max(required, this.#ids.length * 2));
-    for (let index = 0; index < this.#count; index += 1) ids[index] = this.#ids[index];
+    if (required <= this.#ids.length) {
+      return;
+    }
+    const ids = allocateIds(Math.max(required, this.#ids.length * 2));
+    for (let index = 0; index < this.#count; index += 1) {
+      ids[index] = this.#ids[index];
+    }
     this.#ids = ids;
     this.#allocationCount += 1;
   }
+}
+
+function allocateIds(capacity: number): (string | undefined)[] {
+  const ids: (string | undefined)[] = [];
+  ids.length = capacity;
+  return ids;
 }
 
 export interface SnapTargetReader {
@@ -127,9 +139,12 @@ export function anchorInSnapSquare(
 }
 
 export function candidatePrecedes(left: SnapCandidate, right: SnapCandidate): boolean {
-  if (left.distancePixels !== right.distancePixels)
+  if (left.distancePixels !== right.distancePixels) {
     return left.distancePixels < right.distancePixels;
-  if (left.rank !== right.rank) return left.rank > right.rank;
+  }
+  if (left.rank !== right.rank) {
+    return left.rank > right.rank;
+  }
   const targetComparison = left.targetId.localeCompare(right.targetId);
   return targetComparison !== 0 ? targetComparison < 0 : left.anchorOrder < right.anchorOrder;
 }
@@ -139,11 +154,17 @@ export function retainCurrent(
   targets: SnapTargetReader,
   releaseRadius: number,
 ): SnapCandidate | null {
-  if (input.current === null) return null;
+  if (input.current === null) {
+    return null;
+  }
   const target = targets.get(input.current.targetId);
-  if (target === null) return null;
+  if (target === null) {
+    return null;
+  }
   const anchor = target.anchors.find((entry) => entry.order === input.current?.anchorOrder);
-  if (anchor === undefined) return null;
+  if (anchor === undefined) {
+    return null;
+  }
   const candidate = candidateFromAnchor(
     input.current.targetId,
     target.rank,
@@ -160,10 +181,14 @@ export function findSnapCandidate(
   targets: SnapTargetReader,
   scratch: SnapCandidateScratch,
 ): SnapCandidate | null {
-  if (!Number.isFinite(input.zoom) || input.zoom <= 0) return null;
+  if (!Number.isFinite(input.zoom) || input.zoom <= 0) {
+    return null;
+  }
   const radius = SNAP_RADIUS[input.pointerType];
   const retained = retainCurrent(input, targets, radius + HYSTERESIS_PIXELS);
-  if (retained !== null) return retained;
+  if (retained !== null) {
+    return retained;
+  }
 
   let best: SnapCandidate | null = null;
   const bounds = pageQueryBounds(input.pointer, radius, input.zoom);
@@ -173,9 +198,13 @@ export function findSnapCandidate(
     for (let index = 0; index < scratch.count; index += 1) {
       const targetId = scratch.at(index);
       const target = targets.get(targetId, bounds);
-      if (target === null) continue;
+      if (target === null) {
+        continue;
+      }
       for (const anchor of target.anchors) {
-        if (!anchorInSnapSquare(anchor, input.pointer, radius, input.zoom)) continue;
+        if (!anchorInSnapSquare(anchor, input.pointer, radius, input.zoom)) {
+          continue;
+        }
         const candidate = candidateFromAnchor(
           targetId,
           target.rank,

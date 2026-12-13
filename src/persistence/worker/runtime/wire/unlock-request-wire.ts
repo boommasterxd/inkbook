@@ -1,7 +1,7 @@
+import type { UnlockRuntimeBatch, UnlockRuntimeRequest } from "../types";
 import { SafeStaticProof } from "../../../serialization/input/safe-static-proof";
-import { isNativeUint8Array } from "../../../serialization/transfer-array";
 import { exclusiveTransferBytes } from "./transferable-bytes";
-import type { UnlockRuntimeRequest, UnlockRuntimeBatch } from "../types";
+import { isNativeUint8Array } from "../../../serialization/transfer-array";
 
 export interface UnlockWireRequest extends Omit<UnlockRuntimeRequest, "safeStaticProof"> {
   readonly trustedSafeStatic?: {
@@ -43,7 +43,9 @@ export function encodeUnlockRequest(request: UnlockRuntimeRequest) {
 /** The owned worker channel is an internal producer, never a persisted-file codec. */
 export function decodeUnlockRequest(request: UnlockWireRequest): UnlockRuntimeRequest {
   const { trustedSafeStatic, ...remaining } = request;
-  if ("safeStaticProof" in request) throw new TypeError("Unlock wire proof is malformed.");
+  if ("safeStaticProof" in request) {
+    throw new TypeError("Unlock wire proof is malformed.");
+  }
   return {
     ...remaining,
     ...(trustedSafeStatic === undefined
@@ -59,14 +61,22 @@ export function decodeUnlockRequest(request: UnlockWireRequest): UnlockRuntimeRe
 }
 
 export function isUnlockPurposeIdentity(value: unknown): value is UnlockRuntimeBatch["identity"] {
-  if (typeof value !== "object" || value === null) return false;
-  const identity = value as Record<string, unknown>;
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("sessionId" in value) ||
+    !("workerEpoch" in value) ||
+    !("operationId" in value) ||
+    !("purpose" in value)
+  ) {
+    return false;
+  }
   return (
-    typeof identity.sessionId === "string" &&
-    typeof identity.workerEpoch === "number" &&
-    Number.isSafeInteger(identity.workerEpoch) &&
-    typeof identity.operationId === "number" &&
-    Number.isSafeInteger(identity.operationId) &&
-    (identity.purpose === "recovery" || identity.purpose === "unlock")
+    typeof value.sessionId === "string" &&
+    typeof value.workerEpoch === "number" &&
+    Number.isSafeInteger(value.workerEpoch) &&
+    typeof value.operationId === "number" &&
+    Number.isSafeInteger(value.operationId) &&
+    (value.purpose === "recovery" || value.purpose === "unlock")
   );
 }

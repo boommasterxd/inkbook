@@ -1,6 +1,3 @@
-import { createTextStyleControls } from "./text-style-controls";
-import { Localization, type Translator } from "../../domain/localization";
-import type { ArrowNodeV1, OutlineStyleV1 } from "../../domain/schema/public";
 import {
   ARROW_NODES,
   OUTLINE_STYLES,
@@ -9,8 +6,16 @@ import {
   type StartupToolV1,
   type ToolDefaultsV1,
 } from "../../domain/settings/types";
-import { summarizeActiveToolStyle, type ActiveToolStyleSummary } from "../../editor/tools/public";
+import { type ActiveToolStyleSummary, summarizeActiveToolStyle } from "../../editor/tools/public";
+import type { ArrowNodeV1, OutlineStyleV1 } from "../../domain/schema/public";
+import { Localization, type Translator } from "../../domain/localization";
 import type { StyleChoiceOption, StyleControl } from "./editor-menu-types";
+import {
+  colorStyleOptions,
+  fillColorStyleOptions,
+  serializeNullableStyleColor,
+  serializeStyleColor,
+} from "./style-color-options";
 import { createStructuralStyleControls } from "./structural-style-controls";
 
 export {
@@ -19,12 +24,7 @@ export {
   serializeStyleColor,
   serializeNullableStyleColor,
 } from "./style-color-options";
-import {
-  colorStyleOptions,
-  fillColorStyleOptions,
-  serializeStyleColor,
-  serializeNullableStyleColor,
-} from "./style-color-options";
+import { createTextStyleControls } from "./text-style-controls";
 
 export const PEN_WIDTH_STYLE_OPTIONS: readonly StyleChoiceOption[] = PEN_WIDTHS.map(
   (width, index) => ({
@@ -54,7 +54,9 @@ export function createToolStyleControls(
   t: Translator = new Localization().t,
   fontOptions?: readonly StyleChoiceOption[],
 ): readonly StyleControl[] {
-  if (tool === "text") return createTextStyleControls(defaults.text, t, fontOptions);
+  if (tool === "text") {
+    return createTextStyleControls(defaults.text, t, fontOptions);
+  }
   return controlsForSummary(summarizeActiveToolStyle(defaults, tool), t);
 }
 
@@ -62,15 +64,23 @@ function controlsForSummary(
   summary: ActiveToolStyleSummary,
   t: Translator,
 ): readonly StyleControl[] {
-  if (summary === null) return [];
-  if (summary.kind === "text") return createTextStyleControls(summary.values, t);
-  if (summary.kind === "select") return selectControls(summary.values, t);
+  if (summary === null) {
+    return [];
+  }
+  if (summary.kind === "text") {
+    return createTextStyleControls(summary.values, t);
+  }
+  if (summary.kind === "select") {
+    return selectControls(summary.values, t);
+  }
   if (summary.kind === "eraser") {
     return [
       numberControl("eraser-radius", t("editor.control.eraser-radius"), summary.radius, 8, 64, 4),
     ];
   }
-  if (summary.kind === "stroke") return strokeControls(summary, t);
+  if (summary.kind === "stroke") {
+    return strokeControls(summary, t);
+  }
   return outlineControls(summary, t);
 }
 
@@ -153,7 +163,9 @@ function outlineControls(
       ),
     );
   }
-  if (summary.arrowNodes !== null) controls.push(...arrowControls(summary.arrowNodes, t));
+  if (summary.arrowNodes !== null) {
+    controls.push(...arrowControls(summary.arrowNodes, t));
+  }
   if (summary.structural?.kind === "coordinate-system") {
     controls.push(
       ...createStructuralStyleControls({ coordinateDimension: summary.structural.dimension }, t),

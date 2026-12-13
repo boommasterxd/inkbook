@@ -1,6 +1,6 @@
 import { STANDARD_EASING } from "../../../rendering/motion/transitions";
-import { effectiveTransitionDuration } from "../../runtime/effective-motion";
 import { animateOwnedElement } from "../../runtime/element-motion";
+import { effectiveTransitionDuration } from "../../runtime/effective-motion";
 
 /** Owns one decorative feedback layer through interruption and teardown. */
 export class OperationFeedbackLayer {
@@ -12,7 +12,9 @@ export class OperationFeedbackLayer {
   public constructor(private readonly root: HTMLElement) {}
 
   public show(): HTMLElement {
-    if (this.#element !== undefined && !this.#exiting) return this.#element;
+    if (this.#element !== undefined && !this.#exiting) {
+      return this.#element;
+    }
     this.dispose();
     this.#element = this.root.createDiv({ cls: "inkbook-operation-backdrop" });
     this.#element.setAttribute("aria-hidden", "true");
@@ -40,12 +42,16 @@ export class OperationFeedbackLayer {
       element === undefined ||
       ownerWindow === null ||
       effectiveTransitionDuration(element, ownerWindow, "conditionalToolbarControl") > 0
-    )
+    ) {
       return;
+    }
     this.#motion?.cancel();
     this.#motion = undefined;
-    if (this.#exiting) this.dispose();
-    else element.style.removeProperty("opacity");
+    if (this.#exiting) {
+      this.dispose();
+    } else {
+      element.style.removeProperty("opacity");
+    }
   }
 
   public dispose(): void {
@@ -62,7 +68,9 @@ export class OperationFeedbackLayer {
   #animate(from: number, to: number, onComplete?: () => void): void {
     const element = this.#element;
     const ownerWindow = this.root.ownerDocument.defaultView;
-    if (element === undefined || ownerWindow === null) return;
+    if (element === undefined || ownerWindow === null) {
+      return;
+    }
     const duration = effectiveTransitionDuration(element, ownerWindow, "conditionalToolbarControl");
     this.#motion?.cancel();
     this.#motion = undefined;

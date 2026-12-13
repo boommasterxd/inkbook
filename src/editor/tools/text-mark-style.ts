@@ -1,9 +1,9 @@
+import {
+  type TextSourceRangeMapper,
+  applyTextEditsSteps,
+} from "../../domain/text/text-source-edits";
 import type { TextElementV2 } from "../../domain/schema/public";
 import { formatTextMarkdownStyle } from "../../domain/text/text-mark-formatting";
-import {
-  applyTextEditsSteps,
-  type TextSourceRangeMapper,
-} from "../../domain/text/text-source-edits";
 
 export function changeWholeTextMark(
   element: TextElementV2,
@@ -19,15 +19,20 @@ export function changeWholeTextMark(
     !formatted.changes.length &&
     element.style[mark] === value &&
     equalRanges(element.ranges, formatted.stateBeforeChanges.ranges)
-  )
+  ) {
     return element;
+  }
   let mapRange: TextSourceRangeMapper | undefined;
   const steps = applyTextEditsSteps(formatted.stateBeforeChanges, formatted.changes, (mapper) => {
     mapRange = mapper;
   });
   let step = steps.next();
-  while (!step.done) step = steps.next();
-  if (mapRange === undefined) throw new Error("Text source edits did not provide a range mapper.");
+  while (!step.done) {
+    step = steps.next();
+  }
+  if (mapRange === undefined) {
+    throw new Error("Text source edits did not provide a range mapper.");
+  }
   return {
     ...element,
     style: { ...element.style, [mark]: value },
@@ -46,12 +51,13 @@ function equalRanges(
     left.length === right.length &&
     left.every((range, index) => {
       const other = right[index]!;
-      const keys = Object.keys(range.style) as (keyof typeof range.style)[];
+      const entries: [string, unknown][] = Object.entries(range.style);
+      const otherStyle = new Map<string, unknown>(Object.entries(other.style));
       return (
         range.start === other.start &&
         range.end === other.end &&
-        keys.length === Object.keys(other.style).length &&
-        keys.every((key) => range.style[key] === other.style[key])
+        entries.length === otherStyle.size &&
+        entries.every(([key, value]) => value === otherStyle.get(key))
       );
     })
   );

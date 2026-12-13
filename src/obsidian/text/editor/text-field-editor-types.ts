@@ -1,16 +1,16 @@
-import type { EditorView } from "@codemirror/view";
 import type { ChangeDesc, Text } from "@codemirror/state";
-import type { Localization } from "../../../domain/localization";
 import type { TextElementV2, TextLayoutV2, TextStyleV2 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { TextTableUiPort } from "./text-table-controls";
-import type { TextEditingCoordinates } from "../../../rendering/scene/text-editing-geometry";
 import type {
-  TextMarkdownDocument,
   TextMarkdownBlock,
+  TextMarkdownDocument,
   TextSourceRange,
   TextSourceState,
 } from "../../../domain/text/text-types";
+import type { EditorView } from "@codemirror/view";
+import type { Localization } from "../../../domain/localization";
+import type { TextEditingCoordinates } from "../../../rendering/scene/text-editing-geometry";
+import type { TextTableUiPort } from "./text-table-controls";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export type TextFontResourceResolver = (
   style: TextStyleV2,

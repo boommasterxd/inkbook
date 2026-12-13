@@ -1,4 +1,4 @@
-import type { TextStyleV2, TextParagraphStyleV2 } from "../schema/public";
+import type { TextParagraphStyleV2, TextStyleV2 } from "../schema/public";
 
 export const STARTUP_TOOLS = [
   "select",

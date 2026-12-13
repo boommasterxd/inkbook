@@ -1,9 +1,9 @@
-import { VersionedCache } from "../../cache/versioned-cache";
 import {
-  measurePressureWindow,
   type PressureWindow,
+  measurePressureWindow,
 } from "../../geometry/pressure/pressure-window";
 import type { PressureWindowMeasurement } from "../../geometry/pressure/prepared-pressure-geometry";
+import { VersionedCache } from "../../cache/versioned-cache";
 
 const MAXIMUM_ENTRIES = 4096;
 const MAXIMUM_BYTES = 8 * 1024 * 1024;
@@ -33,10 +33,14 @@ export class PreparedPressureWindowCache extends VersionedCache<CachedWindow> {
     super(maximumEntries, maximumBytes, (key, value) => {
       const strokeKeys = keys.get(value.strokeId);
       strokeKeys?.delete(key);
-      if (strokeKeys?.size === 0) keys.delete(value.strokeId);
+      if (strokeKeys?.size === 0) {
+        keys.delete(value.strokeId);
+      }
       const retained = measurements.get(value.measurement.window)!;
       retained.references -= 1;
-      if (retained.references === 0) measurements.delete(value.measurement.window);
+      if (retained.references === 0) {
+        measurements.delete(value.measurement.window);
+      }
     });
     this.#keys = keys;
     this.#maximumBytes = maximumBytes;
@@ -71,13 +75,17 @@ export class PreparedPressureWindowCache extends VersionedCache<CachedWindow> {
     window: PressureWindow,
   ): PressureWindowMeasurement | undefined {
     assertWindowIndex(index);
-    if (!this.retentionEnabled) return;
+    if (!this.retentionEnabled) {
+      return undefined;
+    }
     const key = `${id}:${String(index)}`;
     const measurement =
       this.#measurements.get(window)?.measurement ??
       Object.freeze(measurePressureWindow(window, true));
     const bytes = key.length * 2 + measurement.retainedBytes + MEASUREMENT_ENTRY_BYTES;
-    if (bytes > this.#maximumBytes) return measurement;
+    if (bytes > this.#maximumBytes) {
+      return measurement;
+    }
     // An exact retained identity is the only reusable immutability witness.
     this.invalidateWindow(key);
     const keys = this.#keys.get(id) ?? new Set<string>();
@@ -93,8 +101,12 @@ export class PreparedPressureWindowCache extends VersionedCache<CachedWindow> {
 
   public override invalidate(id: string): void {
     const keys = this.#keys.get(id);
-    if (keys === undefined) return;
-    for (const key of keys) this.invalidateWindow(key);
+    if (keys === undefined) {
+      return;
+    }
+    for (const key of keys) {
+      this.invalidateWindow(key);
+    }
   }
 
   private invalidateWindow(key: string): void {
@@ -103,6 +115,7 @@ export class PreparedPressureWindowCache extends VersionedCache<CachedWindow> {
 }
 
 function assertWindowIndex(index: number): void {
-  if (!Number.isSafeInteger(index) || index < 0)
+  if (!Number.isSafeInteger(index) || index < 0) {
     throw new RangeError("Invalid pressure window index.");
+  }
 }

@@ -14,11 +14,17 @@ export function bindFeedbackCanvas(
   const retarget = (): HTMLElement => {
     const next = resolveFeedbackCanvas(presentation);
     if (next !== canvas) {
-      if (canvas !== presentation) resize?.unobserve(canvas);
+      if (canvas !== presentation) {
+        resize?.unobserve(canvas);
+      }
       canvas = next;
-      if (canvas !== presentation) resize?.observe(canvas);
+      if (canvas !== presentation) {
+        resize?.observe(canvas);
+      }
     }
-    if (backdrop.parentElement !== canvas) canvas.appendChild(backdrop);
+    if (backdrop.parentElement !== canvas) {
+      canvas.appendChild(backdrop);
+    }
     return canvas;
   };
   const observe = (): void => {
@@ -28,21 +34,28 @@ export function bindFeedbackCanvas(
     const nextChrome = [...presentation.children].find((child) =>
       child.classList.contains("inkbook-editor-chrome"),
     );
-    if (next === preview && nextChrome === chrome) return;
+    if (next === preview && nextChrome === chrome) {
+      return;
+    }
     preview = next;
     chrome = nextChrome;
     mutations?.disconnect();
     mutations?.observe(presentation, { childList: true });
-    if (preview !== undefined)
+    if (preview !== undefined) {
       mutations?.observe(preview, { attributes: true, attributeFilter: ["hidden"] });
-    if (chrome !== undefined) mutations?.observe(chrome, { childList: true });
+    }
+    if (chrome !== undefined) {
+      mutations?.observe(chrome, { childList: true });
+    }
   };
   const ownerWindow = presentation.ownerDocument.defaultView;
   const mutations =
     ownerWindow === null || !("MutationObserver" in ownerWindow)
       ? undefined
       : new ownerWindow.MutationObserver(() => {
-          if (!active) return;
+          if (!active) {
+            return;
+          }
           // Parent ownership changes before paint; geometry remains frame-coalesced.
           retarget();
           observe();
@@ -66,7 +79,9 @@ export function clipCanvasFeedbackBoundary(
   canvas: HTMLElement,
   boundary: VisibleOwnerBoundary,
 ): VisibleOwnerBoundary {
-  if (canvas === presentation) return boundary;
+  if (canvas === presentation) {
+    return boundary;
+  }
   const clip = presentation.getBoundingClientRect();
   return {
     left: Math.max(boundary.left, clip.left),
@@ -78,14 +93,24 @@ export function clipCanvasFeedbackBoundary(
 
 /** Only owned direct children are inspected; retained SVG ink is never traversed. */
 function resolveFeedbackCanvas(presentation: HTMLElement): HTMLElement {
+  const HtmlElement = presentation.ownerDocument.defaultView?.HTMLElement ?? HTMLElement;
   let canvas: HTMLElement | undefined;
   for (const child of presentation.children) {
-    if (child.classList.contains("inkbook-locked-preview") && !(child as HTMLElement).hidden)
-      return child as HTMLElement;
+    if (
+      child instanceof HtmlElement &&
+      child.classList.contains("inkbook-locked-preview") &&
+      !child.hidden
+    ) {
+      return child;
+    }
     if (child.classList.contains("inkbook-editor-chrome")) {
       for (const surface of child.children) {
-        if (surface.classList.contains("inkbook-background-container"))
-          canvas = surface as HTMLElement;
+        if (
+          surface instanceof HtmlElement &&
+          surface.classList.contains("inkbook-background-container")
+        ) {
+          canvas = surface;
+        }
       }
     }
   }

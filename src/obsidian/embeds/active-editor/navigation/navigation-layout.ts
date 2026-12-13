@@ -1,14 +1,14 @@
-import type { InputPoint } from "../../../../editor/input/index";
-import type { Bounds } from "../../../../domain/geometry/public";
-import type { ZoomAnchor } from "../../../../editor/zoom/index";
-import { clampScrollTop, type ScrollBounds } from "../../../../editor/zoom/index";
-import { browserScrollMetrics, type BrowserScrollElement } from "../../../scrolling/index";
-import { readScrollOwnerViewport } from "../../active-scene/active-scene-viewport";
+import { type BrowserScrollElement, browserScrollMetrics } from "../../../scrolling/index";
 import {
-  measureElementBox,
   type ElementBoxMeasurement,
   type ElementContentBox,
+  measureElementBox,
 } from "../layout/element-content-box";
+import { type ScrollBounds, clampScrollTop } from "../../../../editor/zoom/index";
+import type { Bounds } from "../../../../domain/geometry/public";
+import type { InputPoint } from "../../../../editor/input/index";
+import type { ZoomAnchor } from "../../../../editor/zoom/index";
+import { readScrollOwnerViewport } from "../../active-scene/active-scene-viewport";
 
 interface ViewportRect {
   readonly bottom: number;
@@ -60,7 +60,9 @@ export function readNavigationLayout(
   measurement: ElementBoxMeasurement = measureElementBox(container),
 ): NavigationLayoutRead | undefined {
   const { borderBox, contentBox: containerBounds } = measurement;
-  if (!Number.isFinite(containerBounds.width) || containerBounds.width <= 0) return undefined;
+  if (!Number.isFinite(containerBounds.width) || containerBounds.width <= 0) {
+    return undefined;
+  }
   const ownerViewport = readScrollOwnerViewport(scrollOwner);
   const scrollTop = browserScrollMetrics.getScrollTop(scrollOwner);
   return {
@@ -219,6 +221,8 @@ function intersectionCenter(
 ): number {
   const visibleStart = Math.max(start, clipStart);
   const visibleEnd = Math.min(end, clipEnd);
-  if (visibleStart <= visibleEnd) return (visibleStart + visibleEnd) / 2;
+  if (visibleStart <= visibleEnd) {
+    return (visibleStart + visibleEnd) / 2;
+  }
   return start < clipStart ? clipStart : clipEnd;
 }

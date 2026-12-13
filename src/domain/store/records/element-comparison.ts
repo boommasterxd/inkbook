@@ -1,6 +1,6 @@
-import type { InkElementV1 } from "../../schema/public";
-
 import type { DeltaDomain, ImmutableInkElement } from "../types";
+
+import type { InkElementV1 } from "../../schema/public";
 
 export function elementsEqual(left: ImmutableInkElement, right: InkElementV1): boolean {
   return drain(elementsEqualSteps(left, right));
@@ -33,10 +33,18 @@ export function* classifyReplacementSteps(
 ): Generator<void, DeltaDomain[]> {
   const progress = comparisonProgress(samplesPerStep);
   const domains: DeltaDomain[] = [];
-  if (!(yield* geometryEqualSteps(previous, next, progress))) domains.push("geometry");
-  if (!paintEqual(previous, next)) domains.push("paint");
-  if (!connectionsEqual(previous, next)) domains.push("connection");
-  if ((previous.locked === true) !== (next.locked === true)) domains.push("interaction");
+  if (!(yield* geometryEqualSteps(previous, next, progress))) {
+    domains.push("geometry");
+  }
+  if (!paintEqual(previous, next)) {
+    domains.push("paint");
+  }
+  if (!connectionsEqual(previous, next)) {
+    domains.push("connection");
+  }
+  if ((previous.locked === true) !== (next.locked === true)) {
+    domains.push("interaction");
+  }
   return domains;
 }
 
@@ -68,9 +76,23 @@ function* geometryEqualSteps(
   right: InkElementV1,
   progress: ComparisonProgress,
 ): Generator<void, boolean> {
-  if (left.kind !== right.kind) return false;
-  if (!valuesEqual(left.pivot, right.pivot) || left.rotation !== right.rotation) return false;
-  if (!geometryStyleEqual(left, right)) return false;
+  if (left.kind !== right.kind) {
+    return false;
+  }
+  if (!valuesEqual(left.pivot, right.pivot) || left.rotation !== right.rotation) {
+    return false;
+  }
+  if (!geometryStyleEqual(left, right)) {
+    return false;
+  }
+  return yield* elementGeometryEqualSteps(left, right, progress);
+}
+
+function* elementGeometryEqualSteps(
+  left: ImmutableInkElement,
+  right: InkElementV1,
+  progress: ComparisonProgress,
+): Generator<void, boolean> {
   switch (left.kind) {
     case "stroke":
       return yield* strokeGeometryEqualSteps(left, right, progress);
@@ -84,17 +106,33 @@ function* geometryEqualSteps(
     case "table":
       return yield* tableGeometryEqualSteps(left, right, progress);
     case "text":
-      return (
-        right.kind === "text" &&
-        boxGeometryEqual(left, right) &&
-        left.source === right.source &&
-        (yield* valuesEqualSteps(left.layout, right.layout, progress)) &&
-        (yield* valuesEqualSteps(left.ranges, right.ranges, progress)) &&
-        (yield* valuesEqualSteps(left.paragraphs, right.paragraphs, progress))
-      );
-    default:
+      return right.kind === "text" && (yield* textGeometryEqualSteps(left, right, progress));
+    case "diamond":
+    case "ellipse":
+    case "image":
+    case "octagon":
+    case "parallelogram":
+    case "rectangle":
+    case "star":
+    case "triangle":
       return boxGeometryEqual(left, right);
+    default:
+      return false;
   }
+}
+
+function* textGeometryEqualSteps(
+  left: Extract<ImmutableInkElement, { kind: "text" }>,
+  right: Extract<InkElementV1, { kind: "text" }>,
+  progress: ComparisonProgress,
+): Generator<void, boolean> {
+  return (
+    boxGeometryEqual(left, right) &&
+    left.source === right.source &&
+    (yield* valuesEqualSteps(left.layout, right.layout, progress)) &&
+    (yield* valuesEqualSteps(left.ranges, right.ranges, progress)) &&
+    (yield* valuesEqualSteps(left.paragraphs, right.paragraphs, progress))
+  );
 }
 
 function* strokeGeometryEqualSteps(
@@ -189,14 +227,18 @@ function geometryStyleEqual(left: ImmutableInkElement, right: InkElementV1): boo
     return left.kind === "text" && right.kind === "text" && valuesEqual(left.style, right.style);
   }
   if (left.kind === "stroke" || left.kind === "straight-highlighter") {
-    if (right.kind !== "stroke" && right.kind !== "straight-highlighter") return false;
+    if (right.kind !== "stroke" && right.kind !== "straight-highlighter") {
+      return false;
+    }
     return (
       left.style.width === right.style.width &&
       left.style.pressureEnabled === right.style.pressureEnabled &&
       left.style.smoothing === right.style.smoothing
     );
   }
-  if (right.kind === "stroke" || right.kind === "straight-highlighter") return false;
+  if (right.kind === "stroke" || right.kind === "straight-highlighter") {
+    return false;
+  }
   return left.style.outlineWidth === right.style.outlineWidth;
 }
 
@@ -208,18 +250,23 @@ function paintEqual(left: ImmutableInkElement, right: InkElementV1): boolean {
     return textPaintEqual(left, right);
   }
   if (left.kind === "stroke" || left.kind === "straight-highlighter") {
-    if (right.kind !== "stroke" && right.kind !== "straight-highlighter") return false;
+    if (right.kind !== "stroke" && right.kind !== "straight-highlighter") {
+      return false;
+    }
     return (
       valuesEqual(left.style.color, right.style.color) && left.style.opacity === right.style.opacity
     );
   }
-  if (right.kind === "stroke" || right.kind === "straight-highlighter") return false;
+  if (right.kind === "stroke" || right.kind === "straight-highlighter") {
+    return false;
+  }
   if (
     !valuesEqual(left.style.outlineColor, right.style.outlineColor) ||
     left.style.outlineOpacity !== right.style.outlineOpacity ||
     left.style.outlineStyle !== right.style.outlineStyle
-  )
+  ) {
     return false;
+  }
   if (!("fillColor" in left.style) || !("fillColor" in right.style)) {
     return !("fillColor" in left.style) && !("fillColor" in right.style);
   }
@@ -253,7 +300,9 @@ function connectionsEqual(left: ImmutableInkElement, right: InkElementV1): boole
   if (left.kind !== "line" && left.kind !== "arrow") {
     return right.kind !== "line" && right.kind !== "arrow";
   }
-  if (right.kind !== left.kind) return false;
+  if (right.kind !== left.kind) {
+    return false;
+  }
   return (
     valuesEqual(left.startConnection, right.startConnection) &&
     valuesEqual(left.endConnection, right.endConnection)
@@ -269,7 +318,9 @@ function* valuesEqualSteps(
   right: unknown,
   progress: ComparisonProgress,
 ): Generator<void, boolean> {
-  if (Object.is(left, right)) return true;
+  if (Object.is(left, right)) {
+    return true;
+  }
   if (left instanceof Float64Array && right instanceof Float64Array) {
     return yield* typedSamplesEqualSteps(left, right, progress);
   }
@@ -287,20 +338,28 @@ function* recordValuesEqualSteps(
   right: object,
   progress: ComparisonProgress,
 ): Generator<void, boolean> {
-  const leftRecord = left as Record<string, unknown>;
-  const rightRecord = right as Record<string, unknown>;
   let rightCount = 0;
-  for (const key in rightRecord) {
-    if (Object.prototype.hasOwnProperty.call(rightRecord, key)) rightCount += 1;
-    if (++progress.samples % progress.samplesPerStep === 0) yield;
+  for (const key in right) {
+    if (Object.prototype.hasOwnProperty.call(right, key)) {
+      rightCount += 1;
+    }
+    if (++progress.samples % progress.samplesPerStep === 0) {
+      yield;
+    }
   }
   let leftCount = 0;
-  for (const key in leftRecord) {
-    if (Object.prototype.hasOwnProperty.call(leftRecord, key)) {
+  for (const key in left) {
+    if (Object.prototype.hasOwnProperty.call(left, key)) {
       leftCount += 1;
-      if (!(yield* valuesEqualSteps(leftRecord[key], rightRecord[key], progress))) return false;
+      const leftValue: unknown = Reflect.get(left, key);
+      const rightValue: unknown = Reflect.get(right, key);
+      if (!(yield* valuesEqualSteps(leftValue, rightValue, progress))) {
+        return false;
+      }
     }
-    if (++progress.samples % progress.samplesPerStep === 0) yield;
+    if (++progress.samples % progress.samplesPerStep === 0) {
+      yield;
+    }
   }
   return leftCount === rightCount;
 }
@@ -310,10 +369,16 @@ function* typedSamplesEqualSteps(
   right: Float64Array,
   progress: ComparisonProgress,
 ): Generator<void, boolean> {
-  if (left.length !== right.length) return false;
+  if (left.length !== right.length) {
+    return false;
+  }
   for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-    if (++progress.samples % progress.samplesPerStep === 0) yield;
+    if (left[index] !== right[index]) {
+      return false;
+    }
+    if (++progress.samples % progress.samplesPerStep === 0) {
+      yield;
+    }
   }
   return true;
 }
@@ -323,11 +388,16 @@ function* arrayValuesEqualSteps(
   right: readonly unknown[],
   progress: ComparisonProgress,
 ): Generator<void, boolean> {
-  if (left.length !== right.length) return false;
+  if (left.length !== right.length) {
+    return false;
+  }
   for (let index = 0; index < left.length; index += 1) {
-    if (index in left && !(yield* valuesEqualSteps(left[index], right[index], progress)))
+    if (index in left && !(yield* valuesEqualSteps(left[index], right[index], progress))) {
       return false;
-    if (++progress.samples % progress.samplesPerStep === 0) yield;
+    }
+    if (++progress.samples % progress.samplesPerStep === 0) {
+      yield;
+    }
   }
   return true;
 }
@@ -341,6 +411,8 @@ function comparisonProgress(samplesPerStep: number): ComparisonProgress {
 
 function drain<T>(steps: Generator<void, T>): T {
   let result = steps.next();
-  while (!result.done) result = steps.next();
+  while (!result.done) {
+    result = steps.next();
+  }
   return result.value;
 }

@@ -1,18 +1,18 @@
-import type { ImageResourceV3 } from "../../../domain/schema/public";
-import { parseSafeImageInstance } from "../../documents/safe-svg-images";
-import { parseOpeningTag, skipWhitespace } from "../../documents/svg-tag";
-import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/public";
 import {
   MAXIMUM_TEXT_MARKUP_CHARACTERS,
   validateTextElementSteps,
 } from "../../documents/safe-svg-text";
 import {
+  type SvgTotals,
   accountPath,
   isBandGroup,
   validPressureGroup,
   validatePathAttributesSteps,
-  type SvgTotals,
 } from "../../documents/safe-svg-validator";
+import { parseOpeningTag, skipWhitespace } from "../../documents/svg-tag";
+import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/public";
+import type { ImageResourceV3 } from "../../../domain/schema/public";
+import { parseSafeImageInstance } from "../../documents/safe-svg-images";
 
 const BANDS = ["inkbook-background", "inkbook-highlights", "inkbook-content"];
 // One legal path can contain 16 MiB of data; attributes have a separate bounded allowance.
@@ -49,12 +49,17 @@ export class StreamingSafeStaticValidator {
   }
 
   public async write(input: string): Promise<boolean> {
-    if (!this.#valid) return false;
+    if (!this.#valid) {
+      return false;
+    }
     let cursor = 0;
     while (cursor < input.length) {
-      if (this.#pending.length === 0 && this.#text.length === 0)
+      if (this.#pending.length === 0 && this.#text.length === 0) {
         cursor = skipWhitespace(input, cursor);
-      if (cursor === input.length) break;
+      }
+      if (cursor === input.length) {
+        break;
+      }
       const end = input.indexOf(">", cursor);
       const next = end < 0 ? input.length : end + 1;
       this.#pending += input.slice(cursor, next);
@@ -63,21 +68,30 @@ export class StreamingSafeStaticValidator {
         this.#maximumPendingCharacters,
         this.#pending.length + this.#text.length + this.#image.length,
       );
-      if (this.#pending.length > MAXIMUM_TAG_CHARACTERS) return this.#reject();
+      if (this.#pending.length > MAXIMUM_TAG_CHARACTERS) {
+        return this.#reject();
+      }
       if (
         this.#bands[this.#band] === "inkbook-images-band" &&
         this.#pending.length + this.#image.length > 4096
-      )
+      ) {
         return this.#reject();
+      }
       if (
         this.#text.length > 0 &&
         this.#pending.length + this.#text.length > MAXIMUM_TEXT_MARKUP_CHARACTERS
-      )
+      ) {
         return this.#reject();
-      if (end < 0) break;
+      }
+      if (end < 0) {
+        break;
+      }
       const token = this.#pending;
       this.#pending = "";
-      if (!(await this.#consume(token))) return this.#reject();
+      // oxlint-disable-next-line no-await-in-loop -- Each token advances the parser state for the next token.
+      if (!(await this.#consume(token))) {
+        return this.#reject();
+      }
     }
     return true;
   }
@@ -99,9 +113,15 @@ export class StreamingSafeStaticValidator {
   }
 
   async #consume(token: string): Promise<boolean> {
-    if (this.#closed) return false;
-    if (this.#text.length > 0) return this.#consumeText(token);
-    if (this.#image.length > 0) return this.#consumeImage(token);
+    if (this.#closed) {
+      return false;
+    }
+    if (this.#text.length > 0) {
+      return this.#consumeText(token);
+    }
+    if (this.#image.length > 0) {
+      return this.#consumeImage(token);
+    }
     if (!this.#insideBand) {
       if (this.#band === this.#bands.length) {
         this.#closed = token === "</svg>";
@@ -111,9 +131,13 @@ export class StreamingSafeStaticValidator {
       this.#insideBand = isBandGroup(tag, this.#bands[this.#band]!) && tag?.next === token.length;
       return this.#insideBand;
     }
-    if (token === "</g>") return this.#closeGroup();
+    if (token === "</g>") {
+      return this.#closeGroup();
+    }
     const tag = parseOpeningTag(token, 0);
-    if (tag === null || tag.next !== token.length) return false;
+    if (tag === null || tag.next !== token.length) {
+      return false;
+    }
     return this.#consumeBandTag(tag, token);
   }
 
@@ -122,7 +146,9 @@ export class StreamingSafeStaticValidator {
     token: string,
   ): Promise<boolean> {
     if (this.#bands[this.#band] === "inkbook-images-band") {
-      if (tag.name !== "g") return false;
+      if (tag.name !== "g") {
+        return false;
+      }
       this.#image = token;
       return true;
     }
@@ -130,17 +156,24 @@ export class StreamingSafeStaticValidator {
       return this.#openText(tag, token);
     }
     if (tag.name === "g") {
-      if (!validPressureGroup(tag, this.#bands[this.#band]!, this.#pressurePaths, this.#totals))
+      if (!validPressureGroup(tag, this.#bands[this.#band]!, this.#pressurePaths, this.#totals)) {
         return false;
+      }
       this.#pressurePaths = 0;
       return true;
     }
-    if (tag.name !== "path" || !tag.selfClosing) return false;
+    if (tag.name !== "path" || !tag.selfClosing) {
+      return false;
+    }
     const commands = await this.#runValidation(
       validatePathAttributesSteps(tag.attributes, undefined, undefined, this.#version),
     );
-    if (commands === null) return false;
-    if (this.#pressurePaths !== null && ++this.#pressurePaths > 1) return false;
+    if (commands === null) {
+      return false;
+    }
+    if (this.#pressurePaths !== null && ++this.#pressurePaths > 1) {
+      return false;
+    }
     return accountPath(this.#totals, commands, tag.attributes.get("d")!);
   }
 
@@ -150,15 +183,18 @@ export class StreamingSafeStaticValidator {
       this.#bands[this.#band] !== "inkbook-content" ||
       this.#pressurePaths !== null ||
       tag.selfClosing
-    )
+    ) {
       return false;
+    }
     this.#text = token;
     return true;
   }
 
   async #consumeText(token: string): Promise<boolean> {
     this.#text += token;
-    if (!token.endsWith("</text>")) return true;
+    if (!token.endsWith("</text>")) {
+      return true;
+    }
     const next = await this.#runValidation(
       validateTextElementSteps(this.#text, 0, {
         open: () => undefined,
@@ -175,8 +211,12 @@ export class StreamingSafeStaticValidator {
 
   #consumeImage(token: string): boolean {
     this.#image += token;
-    if (this.#image.length > 4096) return false;
-    if (token !== "</g>") return true;
+    if (this.#image.length > 4096) {
+      return false;
+    }
+    if (token !== "</g>") {
+      return true;
+    }
     const image = parseSafeImageInstance(this.#image, 0, this.#imageResources);
     const valid =
       image !== null &&
@@ -190,7 +230,10 @@ export class StreamingSafeStaticValidator {
     let step = validation.next();
     while (!step.done) {
       const pending = this.#checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
       step = validation.next();
     }
     return step.value;
@@ -198,7 +241,9 @@ export class StreamingSafeStaticValidator {
 
   #closeGroup(): boolean {
     if (this.#pressurePaths !== null) {
-      if (this.#pressurePaths === 0) return false;
+      if (this.#pressurePaths === 0) {
+        return false;
+      }
       this.#pressurePaths = null;
     } else {
       this.#insideBand = false;

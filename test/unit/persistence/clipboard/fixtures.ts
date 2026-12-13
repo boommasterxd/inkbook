@@ -1,13 +1,13 @@
 import type {
   ArrowElementV1,
   BoxShapeElementV1,
+  FontResourceV2,
   PageV1,
   TextElementV2,
-  FontResourceV2,
 } from "../../../../src/domain/schema/public";
-import { createFontResource } from "../../../../src/persistence/fonts/font-resources";
-import { TestWorkScheduler } from "../../../fixtures/persistence/work-scheduler";
 import { Platform } from "obsidian";
+import { TestWorkScheduler } from "../../../fixtures/persistence/work-scheduler";
+import { createFontResource } from "../../../../src/persistence/fonts/font-resources";
 import { textElement as schemaTextElement } from "../../domain/schema/fixtures";
 
 export const RECTANGLE_ID = "11111111-1111-4111-8111-111111111111";
@@ -66,7 +66,9 @@ export async function validFontResource(
 }
 
 async function loadFont(weight: number, style: "normal" | "italic"): Promise<FontResourceV2> {
-  if (!Platform.isDesktop) throw new Error("Asset fixtures require desktop test runtime.");
+  if (!Platform.isDesktop) {
+    throw new Error("Asset fixtures require desktop test runtime.");
+  }
   const { readFile } = await import("node:fs/promises");
   const root = new URL("../../../../src/persistence/fonts/assets/", import.meta.url);
   const bytes = new Uint8Array(await readFile(new URL(`inter-${weight}-${style}.woff2`, root)));

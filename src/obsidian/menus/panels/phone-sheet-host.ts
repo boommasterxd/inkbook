@@ -1,4 +1,4 @@
-import { Modal, type App } from "obsidian";
+import { type App, Modal } from "obsidian";
 
 /** Public host lifecycle needed by the shared sheet without exposing the application. */
 export interface PhoneSheetHostPort {
@@ -33,7 +33,9 @@ class PhoneSheetModal extends Modal {
   }
 
   public dispose(): void {
-    if (!this.#opened) return;
+    if (!this.#opened) {
+      return;
+    }
     this.#opened = false;
     this.#requestClose = undefined;
     // Native close releases history and keymap synchronously; the sheet owns its visual exit.

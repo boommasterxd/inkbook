@@ -1,7 +1,4 @@
 /** Statically included glyph ranges keep math conversion offline on desktop and mobile. */
-import { MathJaxNewcmFont } from "@mathjax/mathjax-newcm-font/js/svg.js";
-import type { DynamicFile } from "@mathjax/src/js/output/common/FontData.js";
-import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/PUA.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/accents-b-i.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/accents.js";
@@ -42,6 +39,9 @@ import "@mathjax/mathjax-newcm-font/js/svg/dynamic/shapes.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/symbols-b-i.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/symbols.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/variants.js";
+import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import type { DynamicFile } from "@mathjax/src/js/output/common/FontData.js";
+import { MathJaxNewcmFont } from "@mathjax/mathjax-newcm-font/js/svg.js";
 
 /** Dynamic ranges are already bundled; MathJax's normal setup needs no loader or global mutation. */
 export class OfflineMathFont extends MathJaxNewcmFont {
@@ -56,7 +56,9 @@ export class OfflineMathFont extends MathJaxNewcmFont {
 
   public override async loadDynamicFile(dynamic: DynamicFile): Promise<void> {
     const handoff = this.#scheduler.checkpoint(this.#signal, "frame");
-    if (handoff) await handoff;
+    if (handoff) {
+      await handoff;
+    }
     dynamic.setup(this);
   }
 }

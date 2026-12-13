@@ -1,5 +1,5 @@
+import { type SourceRecord, finite, invalid, optionalNumber } from "./source-values";
 import type { ObsidianInkWarningCode } from "./warnings";
-import { finite, invalid, optionalNumber, type SourceRecord } from "./source-values";
 import type { StrokeStyleV1 } from "../../../domain/schema/types";
 import { remapSourcePressurePointsSteps } from "./source-pressure";
 
@@ -84,7 +84,9 @@ export function* sourceStrokeCurveSteps(
     if (version === 1 || profile.thinning !== 0) {
       vertices = yield* streamlineSourceSteps(prepared, profile, version !== 1);
       yield* classifyCornersSteps(vertices);
-      if (profile.simulatePressure) yield* simulatePressureSteps(vertices, profile.size);
+      if (profile.simulatePressure) {
+        yield* simulatePressureSteps(vertices, profile.size);
+      }
     }
   }
   const mapped = yield* remapSourcePressurePointsSteps(vertices, style, warnings);
@@ -100,12 +102,16 @@ function sourceProfile(style: SourceRecord): SourceProfile {
   if (size <= 0 || streamline < 0 || streamline > 1 || thinning < -1 || thinning > 1) {
     invalid("Unsupported source stroke profile.");
   }
-  if (typeof simulation !== "boolean") invalid("Invalid source pressure simulation.");
+  if (typeof simulation !== "boolean") {
+    invalid("Invalid source pressure simulation.");
+  }
   return { size, streamline, thinning, simulatePressure: simulation };
 }
 
 function* readPointsSteps(points: readonly number[]): Generator<void, SourceVertex[]> {
-  if (points.length === 0 || points.length % 3 !== 0) invalid("Incomplete source stroke.");
+  if (points.length === 0 || points.length % 3 !== 0) {
+    invalid("Incomplete source stroke.");
+  }
   const result: SourceVertex[] = [];
   for (let index = 0; index < points.length; index += 3) {
     result.push({
@@ -193,7 +199,9 @@ function streamedVertex(previous: SourceVertex, point: SourceVertex, factor: num
 }
 
 function* classifyCornersSteps(points: SourceVertex[]): Generator<void> {
-  if (points.length <= 2) return;
+  if (points.length <= 2) {
+    return;
+  }
   const totalLength = points[points.length - 1]!.runningLength;
   let previous = points[1]!;
   let previousSharp = false;
@@ -203,8 +211,9 @@ function* classifyCornersSteps(points: SourceVertex[]): Generator<void> {
       const next = points[index + 1]!;
       const nextSharp = vectorDot(current, next) < 0;
       current.sharp = nextSharp || (vectorDot(current, previous) < 0 && !previousSharp);
-      if (current.sharp) previousSharp ||= nextSharp;
-      else {
+      if (current.sharp) {
+        previousSharp ||= nextSharp;
+      } else {
         previousSharp = false;
         previous = current;
       }
@@ -227,7 +236,9 @@ function* simulatePressureSteps(points: SourceVertex[], size: number): Generator
     const point = points[index]!;
     const pressure = simulatedPressure(previous, point.distance, size);
     points[index] = { ...point, pressure };
-    if (!point.sharp) previous = pressure;
+    if (!point.sharp) {
+      previous = pressure;
+    }
     yield;
   }
 }
@@ -242,7 +253,9 @@ function* buildCurveSteps(
   approximate: boolean,
   averageOfficialStart = false,
 ): Generator<void, SourceStrokeCurve> {
-  if (points.length <= 2) return shortCurve(points, approximate);
+  if (points.length <= 2) {
+    return shortCurve(points, approximate);
+  }
   const segments: SourceStrokeCurveSegment[] = [];
   if (averageOfficialStart && !points[1]!.sharp) {
     // The two filled sides start their first smooth Q at P0 and midpoint(P0,P1).

@@ -1,8 +1,8 @@
 import { hashConfirmedRuntimeInput, hashRuntimeInput } from "./runtime-input-hash";
-import { parseRuntimeInput } from "./parse-runtime-input";
 import type { RuntimeSliceContext } from "../types";
-import { parseSafeSvgRoot } from "../../../documents/svg-envelope-root";
 import { parseOpeningTag } from "../../../documents/svg-tag";
+import { parseRuntimeInput } from "./parse-runtime-input";
+import { parseSafeSvgRoot } from "../../../documents/svg-envelope-root";
 
 export interface OutputVerificationOptions {
   readonly confirmedBase?: OutputProof;
@@ -32,11 +32,15 @@ export class VerifiedOutputProofs {
   }
 
   public acceptInput(outputHash: string, revision: number, epoch: number): void {
-    if (epoch === this.#epoch) this.#input = { outputHash, revision };
+    if (epoch === this.#epoch) {
+      this.#input = { outputHash, revision };
+    }
   }
 
   public acceptExport(outputHash: string, revision: number, epoch: number): void {
-    if (epoch === this.#epoch) this.#export = { outputHash, revision };
+    if (epoch === this.#epoch) {
+      this.#export = { outputHash, revision };
+    }
   }
 
   public async verify(
@@ -51,7 +55,9 @@ export class VerifiedOutputProofs {
         : new TextDecoder().decode(input.subarray(0, 4096));
     const tag = parseOpeningTag(prefix, 0);
     const root = tag === null ? null : parseSafeSvgRoot(tag, options.versionPolicy ?? "editable");
-    if (root === null) return null;
+    if (root === null) {
+      return null;
+    }
     if (
       this.#input !== null ||
       this.#export !== null ||
@@ -61,7 +67,9 @@ export class VerifiedOutputProofs {
       const hashInput =
         options.confirmedBase === undefined ? hashRuntimeInput : hashConfirmedRuntimeInput;
       const hash = await hashInput(input, context, options.expectedBytes);
-      if (hash === null) return null;
+      if (hash === null) {
+        return null;
+      }
       const proof = [this.#input, this.#export, options.confirmedBase].find(
         (entry) => entry != null && entry.outputHash === hash && entry.revision === root.revision,
       );
@@ -72,7 +80,9 @@ export class VerifiedOutputProofs {
     }
     const parsed = await parseRuntimeInput(input, context);
     context?.signal.throwIfAborted();
-    if (!parsed.ok) return null;
+    if (!parsed.ok) {
+      return null;
+    }
     const proof = { outputHash: parsed.value.hash, revision: parsed.value.snapshot.revision };
     this.acceptInput(proof.outputHash, proof.revision, epoch);
     return proof;

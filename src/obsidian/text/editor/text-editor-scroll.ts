@@ -1,5 +1,5 @@
-import type { Extension, SelectionRange, Text } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
+import type { Extension, SelectionRange, Text } from "@codemirror/state";
 import type {
   PreparedTextScrollReveal,
   TextEditorClientRect,
@@ -41,9 +41,12 @@ export class TextEditorScroll {
     >,
   ) {
     this.extension = EditorView.scrollHandler.of((_view, range) => {
-      if ((!this.ports.onScrollIntoView && !this.ports.prepareScrollIntoView) || this.#disposed)
+      if ((!this.ports.onScrollIntoView && !this.ports.prepareScrollIntoView) || this.#disposed) {
         return false;
-      if (this.#interrupted || this.#suspended) return true;
+      }
+      if (this.#interrupted || this.#suspended) {
+        return true;
+      }
       this.request(range);
       return true;
     });
@@ -57,16 +60,21 @@ export class TextEditorScroll {
       drawing,
       drawing?.defaultView?.frameElement?.ownerDocument,
     ]) {
-      if (!document || this.#documents.has(document)) continue;
+      if (!document || this.#documents.has(document)) {
+        continue;
+      }
       this.#documents.add(document);
-      for (const name of ["pointerdown", "wheel", "keydown"] as const)
+      for (const name of ["pointerdown", "wheel", "keydown"] as const) {
         document.addEventListener(name, this.interrupt, true);
+      }
     }
     this.publishHeight();
   }
 
   public update(update: ViewUpdate): void {
-    if (this.#intent && !this.matches(this.#intent)) this.interrupt();
+    if (this.#intent && !this.matches(this.#intent)) {
+      this.interrupt();
+    }
     const requested =
       (this.ports.onScrollIntoView || this.ports.prepareScrollIntoView) &&
       update.transactions.some((transaction) => transaction.scrollIntoView);
@@ -84,17 +92,24 @@ export class TextEditorScroll {
         update.view.hasFocus &&
         this.#lastHeight !== intent.measuredHeight &&
         this.#lastHeight !== intent.pendingHeight
-      )
+      ) {
         this.request(intent.range, "height");
+      }
     }
   }
 
   private request(range: SelectionRange, mode: CaretMeasureMode = "request"): void {
     const view = this.#view;
-    if (!view || this.#disposed) return;
-    if (mode === "request") this.remember(range);
+    if (!view || this.#disposed) {
+      return;
+    }
+    if (mode === "request") {
+      this.remember(range);
+    }
     const height = this.#lastHeight;
-    if (mode === "height" && this.#intent) this.#intent.pendingHeight = height;
+    if (mode === "height" && this.#intent) {
+      this.#intent.pendingHeight = height;
+    }
     const generation = ++this.#generation;
     const document = view.state.doc;
     const side = range.assoc || (range.head > range.anchor ? -1 : 1);
@@ -108,23 +123,32 @@ export class TextEditorScroll {
         return rect;
       },
       write: (rect) => {
-        if (!this.current(generation, range.head, document)) return;
+        if (!this.current(generation, range.head, document)) {
+          return;
+        }
         if (mode === "height" && this.#intent) {
           this.#intent.measuredHeight = height;
           this.#intent.pendingHeight = undefined;
         }
-        if (!rect) return;
-        if (this.#intent) this.#intent.reveal = prepared;
+        if (!rect) {
+          return;
+        }
+        if (this.#intent) {
+          this.#intent.reveal = prepared;
+        }
         this.publishHeight();
-        if (this.ports.prepareScrollIntoView) prepared?.();
-        else this.ports.onScrollIntoView?.(rect);
+        if (this.ports.prepareScrollIntoView) {
+          prepared?.();
+        } else {
+          this.ports.onScrollIntoView?.(rect);
+        }
       },
     });
   }
 
   private remember(range: SelectionRange): void {
     const view = this.#view;
-    if (view)
+    if (view) {
       this.#intent = {
         document: view.state.doc,
         selection: view.state.selection.main,
@@ -133,6 +157,7 @@ export class TextEditorScroll {
         pendingHeight: undefined,
         reveal: undefined,
       };
+    }
   }
 
   private matches(intent: CaretRevealIntent): boolean {
@@ -144,15 +169,18 @@ export class TextEditorScroll {
 
   public reveal(): void {
     const intent = this.#intent;
-    if (intent && !this.#suspended && this.matches(intent) && this.#view?.hasFocus)
+    if (intent && !this.#suspended && this.matches(intent) && this.#view?.hasFocus) {
       this.request(intent.range);
+    }
   }
 
   private readonly interrupt = (event?: Event): void => {
     this.#generation += 1;
     this.#intent = undefined;
     this.#interrupted = true;
-    if (event?.type === "wheel" || event?.type === "pointerdown") this.ports.onScrollInterrupt?.();
+    if (event?.type === "wheel" || event?.type === "pointerdown") {
+      this.ports.onScrollInterrupt?.();
+    }
   };
 
   public suspendGeometry(suspended: boolean): void {
@@ -164,11 +192,15 @@ export class TextEditorScroll {
   }
 
   public hostLayoutChanged(height: number): (() => void) | undefined {
-    if (!Number.isFinite(height) || height <= 0 || this.#hostBlockSize === height) return undefined;
+    if (!Number.isFinite(height) || height <= 0 || this.#hostBlockSize === height) {
+      return undefined;
+    }
     const previous = this.#hostBlockSize;
     this.#hostBlockSize = height;
     const intent = this.#intent;
-    if (previous === undefined || !intent) return undefined;
+    if (previous === undefined || !intent) {
+      return undefined;
+    }
     return () => {
       const current = this.#intent;
       if (
@@ -177,8 +209,9 @@ export class TextEditorScroll {
         current.selection.eq(intent.selection) &&
         this.matches(current) &&
         this.#view?.hasFocus
-      )
+      ) {
         current.reveal?.(false);
+      }
     };
   }
 
@@ -192,21 +225,29 @@ export class TextEditorScroll {
   }
 
   private publishHeight(): void {
-    if (this.#disposed || !this.#view) return;
+    if (this.#disposed || !this.#view) {
+      return;
+    }
     const height = this.#view.contentHeight;
-    if (height === this.#lastHeight || !Number.isFinite(height) || height < 0) return;
+    if (height === this.#lastHeight || !Number.isFinite(height) || height < 0) {
+      return;
+    }
     this.#lastHeight = height;
     this.ports.onContentHeightChange?.(height);
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.interrupt();
     this.ports.onScrollInterrupt?.();
-    for (const document of this.#documents)
-      for (const name of ["pointerdown", "wheel", "keydown"] as const)
+    for (const document of this.#documents) {
+      for (const name of ["pointerdown", "wheel", "keydown"] as const) {
         document.removeEventListener(name, this.interrupt, true);
+      }
+    }
     this.#documents.clear();
     this.#view = undefined;
   }

@@ -1,15 +1,15 @@
-import { Localization } from "../../domain/localization";
 import {
-  createBuiltInDeviceSettings,
-  createBuiltInSettings,
   DEVICE_SETTINGS_STORAGE_KEY,
-  LEGACY_DEVICE_SETTINGS_STORAGE_KEY,
-  loadDeviceSettings,
-  loadSettings,
   type InkbookDeviceSettingsV2,
   type InkbookSettingsV4,
+  LEGACY_DEVICE_SETTINGS_STORAGE_KEY,
   type SettingsDiagnostic,
+  createBuiltInDeviceSettings,
+  createBuiltInSettings,
+  loadDeviceSettings,
+  loadSettings,
 } from "../../domain/settings";
+import { Localization } from "../../domain/localization";
 
 export interface VaultSettingsPort {
   loadData(): Promise<unknown>;
@@ -107,7 +107,9 @@ export class InkbookSettingsStore {
 
   public replaceDeviceSettings(value: InkbookDeviceSettingsV2): void {
     const result = loadDeviceSettings(value);
-    if (result.diagnostics.length > 0) throw new Error("Invalid device settings");
+    if (result.diagnostics.length > 0) {
+      throw new Error("Invalid device settings");
+    }
     this.devicePort.saveLocalStorage(DEVICE_SETTINGS_STORAGE_KEY, result.value);
     this.setDeviceSettings(result.value);
   }
@@ -138,10 +140,12 @@ export class InkbookSettingsStore {
     const operation = this.vaultWrites.then(async () => {
       const candidate = update(structuredClone(this.vaultSettings));
       const result = loadSettings(candidate);
-      if (result.diagnostics.length > 0) throw new Error("Invalid vault settings");
+      if (result.diagnostics.length > 0) {
+        throw new Error("Invalid vault settings");
+      }
       await this.vaultPort.saveData(result.value);
       this.vaultSettings = result.value;
-      for (const listener of [...this.vaultSettingsListeners]) {
+      for (const listener of Array.from(this.vaultSettingsListeners)) {
         listener(structuredClone(this.vaultSettings));
       }
     });
@@ -150,10 +154,12 @@ export class InkbookSettingsStore {
   }
 
   private setDeviceSettings(settings: InkbookDeviceSettingsV2): void {
-    if (deviceSettingsEqual(this.deviceSettings, settings)) return;
+    if (deviceSettingsEqual(this.deviceSettings, settings)) {
+      return;
+    }
     this.deviceSettings = structuredClone(settings);
     this.localization.setLanguage(settings.language);
-    for (const listener of [...this.deviceSettingsListeners]) {
+    for (const listener of Array.from(this.deviceSettingsListeners)) {
       listener(structuredClone(this.deviceSettings));
     }
   }

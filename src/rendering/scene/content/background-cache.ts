@@ -53,7 +53,9 @@ export class SceneBackgroundCache {
       this.#hits += 1;
       return { ...this.#entry, hit: true };
     }
-    if (request.background.type === "none") return this.resolveNone(request, key);
+    if (request.background.type === "none") {
+      return this.resolveNone(request, key);
+    }
     const layout = backgroundGuideLayout({
       background: request.background,
       innerWidth: request.innerWidth,
@@ -151,7 +153,9 @@ function terminalDotPath(
     parts.push(
       `M ${canonical(layout.right)} ${canonical(layout.top)} V ${canonical(periodicBottom)}`,
     );
-    if (terminalY) parts.push(pointSubpath(layout.right, layout.bottom));
+    if (terminalY) {
+      parts.push(pointSubpath(layout.right, layout.bottom));
+    }
   }
   if (terminalY) {
     const periodicRight = periodicEnd(layout.horizontal, layout.horizontalSpacing);

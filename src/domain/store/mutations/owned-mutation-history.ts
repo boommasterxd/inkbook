@@ -1,10 +1,10 @@
-import { elementMutationPayloadBytes } from "./mutation-payload";
-import { classifyReplacementSteps, elementsEqualSteps } from "../records/element-comparison";
-import { assignRecordVersions } from "../records/record-factory";
-import type { InkElementV1 } from "../../schema/public";
-import type { RenderBand } from "../../commands/render-bands";
-import type { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
 import type { AppliedElementMutation, ElementMutation, ElementRecord, StoreDelta } from "../types";
+import { classifyReplacementSteps, elementsEqualSteps } from "../records/element-comparison";
+import type { InkElementV1 } from "../../schema/public";
+import type { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
+import type { RenderBand } from "../../commands/render-bands";
+import { assignRecordVersions } from "../records/record-factory";
+import { elementMutationPayloadBytes } from "./mutation-payload";
 
 export interface OwnedMutationHistory {
   readonly forward: ReadonlyMap<string, ElementRecord>;
@@ -36,7 +36,9 @@ export function ownedReplayRecords(
   replay?: AppliedElementMutation,
   owned?: OwnedMutationHistory,
 ): ReadonlyMap<string, ElementRecord> | undefined {
-  if (replay === undefined || owned === undefined) return undefined;
+  if (replay === undefined || owned === undefined) {
+    return undefined;
+  }
   return requested === replay.forward ? owned.forward : owned.reverse;
 }
 
@@ -48,7 +50,9 @@ export function restoreOwnedRecord(
 ): ElementRecord | undefined {
   const steps = restoreOwnedRecordSteps(element, current, owned, versions);
   let result = steps.next();
-  while (!result.done) result = steps.next();
+  while (!result.done) {
+    result = steps.next();
+  }
   return result.value;
 }
 
@@ -65,7 +69,9 @@ export function* restoreOwnedRecordSteps(
   if (current === undefined) {
     return assignRecordVersions(owned, versions.geometryVersion, versions.paintVersion);
   }
-  if (yield* elementsEqualSteps(current.element, element, samplesPerStep)) return current;
+  if (yield* elementsEqualSteps(current.element, element, samplesPerStep)) {
+    return current;
+  }
   const domains = yield* classifyReplacementSteps(current.element, element, samplesPerStep);
   return assignRecordVersions(
     owned,
@@ -82,13 +88,17 @@ function historyBuilder(
   const reverse = new Map<string, ElementRecord>();
   const payload = createRetainedRecordPayload();
   const add = (records: Map<string, ElementRecord>, record: ElementRecord | null) => {
-    if (record === null) return;
+    if (record === null) {
+      return;
+    }
     records.set(record.element.id, record);
     payload.add(record);
   };
   return {
     append: ({ before, after }: StoreDelta["changes"][number]) => {
-      if (before === after) return;
+      if (before === after) {
+        return;
+      }
       add(forward, after);
       add(reverse, before);
     },
@@ -109,9 +119,13 @@ export function createRetainedRecordPayload() {
   let bytes = 64;
   return {
     add(record: ElementRecord | null): void {
-      if (record === null) return;
+      if (record === null) {
+        return;
+      }
       bytes += 80;
-      if (retained.has(record)) return;
+      if (retained.has(record)) {
+        return;
+      }
       retained.add(record);
       bytes += 128 + elementMutationPayloadBytes(record.element);
     },
@@ -126,7 +140,9 @@ export function captureOwnedMutationHistory(
   relativeOrderPreserved = UNKNOWN_RELATIVE_ORDER,
 ): OwnedMutationHistory {
   const builder = historyBuilder(delta, relativeOrderPreserved);
-  for (const change of delta.changes) builder.append(change);
+  for (const change of delta.changes) {
+    builder.append(change);
+  }
   return builder.finish();
 }
 
@@ -137,10 +153,15 @@ export async function prepareOwnedMutationHistory(
   replaying = false,
   relativeOrderPreserved = UNKNOWN_RELATIVE_ORDER,
 ): Promise<OwnedMutationHistory | "cancelled" | undefined> {
-  if (retained !== undefined || replaying) return retained;
+  if (retained !== undefined || replaying) {
+    return retained;
+  }
   const builder = historyBuilder(delta, relativeOrderPreserved);
   for (const change of delta.changes) {
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Admit each delta before adding it to the same history builder.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
     builder.append(change);
   }
   return builder.finish();

@@ -1,10 +1,10 @@
-import { setIcon } from "obsidian";
+import { type ImageResourceV3, canonicalizeGeometryNumber } from "../../domain/schema/public";
 import { initialImageSize, initialImageX } from "../../domain/images/image-insertion-size";
-import { canonicalizeGeometryNumber, type ImageResourceV3 } from "../../domain/schema/public";
-import { MOTION_TOKENS } from "../../rendering/motion/transitions";
-import { playMenuMotion } from "../menus/feedback/menu-motion";
-import { observeEffectiveMotion } from "../runtime/effective-motion";
 import type { ImageImportDialogOptions } from "./image-dialog";
+import { MOTION_TOKENS } from "../../rendering/motion/transitions";
+import { observeEffectiveMotion } from "../runtime/effective-motion";
+import { playMenuMotion } from "../menus/feedback/menu-motion";
+import { setIcon } from "obsidian";
 
 /** A writing-width section of the page. Switching placement reuses the displayed raster. */
 export class ImagePlacementPreview {
@@ -33,11 +33,12 @@ export class ImagePlacementPreview {
     const total = innerWidth + 2 * margin;
     writing.style.insetInline = `${(100 * margin) / total}%`;
     this.#paper.dataset.pattern = background.type;
-    if (background.type !== "none")
+    if (background.type !== "none") {
       this.#paper.style.setProperty(
         "--inkbook-preview-grid",
         `${(100 * background.spacing) / total}cqw`,
       );
+    }
     this.#image = writing.createEl("img", {
       cls: "inkbook-image-import-preview",
       attr: { alt: options.localization.t("images.preview") },
@@ -53,7 +54,9 @@ export class ImagePlacementPreview {
       options.readMotion,
       (reduced) => {
         this.#reduced = reduced;
-        if (reduced) this.#stop();
+        if (reduced) {
+          this.#stop();
+        }
       },
       options.observeMotion,
     );
@@ -76,7 +79,9 @@ export class ImagePlacementPreview {
 
   public setPlacement(locked: boolean, animate = true): void {
     const resource = this.#resource;
-    if (resource === undefined) return;
+    if (resource === undefined) {
+      return;
+    }
     const { page, centerX } = this.options;
     const placement = locked ? "page-width-locked" : "default";
     const width = canonicalizeGeometryNumber(
@@ -91,12 +96,13 @@ export class ImagePlacementPreview {
     this.#stop();
     image.style.transform = target;
     this.#lock.hidden = !locked;
-    if (animate && !this.#reduced && previous && previous !== target)
+    if (animate && !this.#reduced && previous && previous !== target) {
       this.#cancelMotion = playMenuMotion(
         image,
         { transform: [previous, target] },
         MOTION_TOKENS.surface,
       );
+    }
   }
 
   public clear(): void {

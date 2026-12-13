@@ -1,18 +1,18 @@
-import type { EditorView } from "@codemirror/view";
-import type { ColorV1, TextRangeStyleV2 } from "../../../domain/schema/public";
+import type { ColorV1, TextElementV2, TextRangeStyleV2 } from "../../../domain/schema/public";
 import {
-  appendTextBackgroundPaint,
   type TextBackgroundPaint,
+  appendTextBackgroundPaint,
 } from "../../../domain/geometry/text-backgrounds";
+import {
+  type TextEditorBackgroundBase,
+  measureTextBackground,
+} from "./text-background-measurement";
 import {
   roundedBackgroundIntersection,
   textBackgroundBoxPath,
 } from "../../../domain/geometry/rounded-background-path";
+import type { EditorView } from "@codemirror/view";
 import { TextEditorReadiness } from "./text-editor-readiness";
-import {
-  measureTextBackground,
-  type TextEditorBackgroundBase,
-} from "./text-background-measurement";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 export type { TextEditorBackgroundBase } from "./text-background-measurement";
@@ -20,17 +20,50 @@ export type { TextEditorBackgroundBase } from "./text-background-measurement";
 /** Decoration metadata is paint-only: native CSS never composites a second background. */
 export function textBackgroundAttributes(style: TextRangeStyleV2): Record<string, string> {
   const attributes: Record<string, string> = {};
-  if (style.backgroundColor !== undefined)
-    attributes["data-inkbook-bg-color"] =
-      style.backgroundColor === null
-        ? "none"
-        : style.backgroundColor.type === "theme-text"
-          ? "theme-text"
-          : style.backgroundColor.value;
-  if (style.backgroundOpacity !== undefined)
+  if (style.backgroundColor !== undefined) {
+    attributes["data-inkbook-bg-color"] = encodeBackgroundColor(style.backgroundColor);
+  }
+  if (style.backgroundOpacity !== undefined) {
     attributes["data-inkbook-bg-opacity"] = String(style.backgroundOpacity);
-  if (Object.keys(attributes).length) attributes["data-inkbook-text-background"] = "";
+  }
+  if (Object.keys(attributes).length) {
+    attributes["data-inkbook-text-background"] = "";
+  }
   return attributes;
+}
+
+function encodeBackgroundColor(color: ColorV1 | null): string {
+  if (color === null) {
+    return "none";
+  }
+  return color.type === "theme-text" ? "theme-text" : color.value;
+}
+
+export function createTextFieldBackground(
+  view: EditorView,
+  element: () => TextElementV2,
+  sourceReady: () => boolean,
+  onError: ((error: unknown) => void) | undefined,
+): TextEditorBackgroundLayer {
+  return new TextEditorBackgroundLayer(
+    view,
+    () => {
+      const current = element();
+      return {
+        color: current.backgroundColor,
+        opacity: current.backgroundOpacity,
+        width: current.width,
+        height: current.height,
+        fontSize: current.style.fontSize,
+        ready:
+          sourceReady() &&
+          !view.contentDOM.querySelector(
+            ".inkbook-text-math-widget[aria-busy],.inkbook-text-table-widget[aria-busy]",
+          ),
+      };
+    },
+    onError,
+  );
 }
 
 /** One owned, viewport-measured background layer replaces the saved field paint during input. */
@@ -80,24 +113,34 @@ export class TextEditorBackgroundLayer {
   }
 
   public invalidate(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#generation += 1;
-    if (!this.#measurePending) this.#measure();
+    if (!this.#measurePending) {
+      this.#measure();
+    }
   }
 
   /** Geometry already owns this immediate read after its matching native bounds. */
   public publishGeometry(style?: CSSStyleDeclaration): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     try {
       const measured = measureTextBackground(this.view, this.base(), style);
-      if (measured) this.#publish(measured, this.#generation);
+      if (measured) {
+        this.#publish(measured, this.#generation);
+      }
     } catch (error) {
       this.#fail(error);
     }
   }
 
   #measure(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     let generation = this.#generation;
     this.#measurePending = true;
     this.view.requestMeasure({
@@ -115,13 +158,16 @@ export class TextEditorBackgroundLayer {
       },
       write: (measured) => {
         this.#measurePending = false;
-        if (this.#disposed) return;
+        if (this.#disposed) {
+          return;
+        }
         if (generation !== this.#generation) {
           this.invalidate();
           return;
         }
-        if (measured && generation !== this.#publishedGeneration)
+        if (measured && generation !== this.#publishedGeneration) {
           this.#publish(measured, generation);
+        }
       },
     });
   }
@@ -144,19 +190,22 @@ export class TextEditorBackgroundLayer {
     write(this.#cutouts, "d", cutouts);
     const paints = [...groups.values()];
     const base = measured.base.color !== null && measured.base.opacity > 0;
-    if (base)
+    if (base) {
       paints.unshift({
         color: measured.base.color!,
         opacity: measured.base.opacity,
         d: textBackgroundBoxPath(measured.box, measured.radius),
       });
+    }
     this.#paint(paints, base && cutouts.length > 0);
     this.#publishedGeneration = generation;
     this.#readiness.resolve();
   }
 
   #fail(error: unknown): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#readiness.reject(error);
     this.onError?.(error);
   }
@@ -174,18 +223,27 @@ export class TextEditorBackgroundLayer {
       write(path, "d", paint.d);
       write(path, "fill", backgroundColor(paint.color));
       write(path, "fill-opacity", String(paint.opacity));
-      if (index === 0 && maskedBase) write(path, "mask", `url(#${this.#mask.id})`);
-      else path.removeAttribute("mask");
+      if (index === 0 && maskedBase) {
+        write(path, "mask", `url(#${this.#mask.id})`);
+      } else {
+        path.removeAttribute("mask");
+      }
     }
-    for (const path of this.#paths.splice(paints.length)) path.remove();
+    for (const path of this.#paths.splice(paints.length)) {
+      path.remove();
+    }
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#svg.remove();
     this.#paths.length = 0;
-    if (!this.#hadBackgroundClass) this.view.dom.classList.remove("inkbook-text-background-owner");
+    if (!this.#hadBackgroundClass) {
+      this.view.dom.classList.remove("inkbook-text-background-owner");
+    }
     this.#readiness.resolve();
   }
 }
@@ -195,5 +253,7 @@ function backgroundColor(color: ColorV1): string {
 }
 
 function write(node: Element, name: string, value: string): void {
-  if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  if (node.getAttribute(name) !== value) {
+    node.setAttribute(name, value);
+  }
 }

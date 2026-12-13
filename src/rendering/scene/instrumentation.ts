@@ -1,17 +1,21 @@
 import type { MutableSceneInstrumentation, SceneInstrumentationSnapshot } from "./types";
-import type { SceneBackgroundCache } from "./content/background-cache";
-import type { ScenePathCache } from "./content/path-cache";
 import type { DetachedSceneElementCache } from "./content/detached-element-cache";
 import type { MountYieldReason } from "./reconciliation/mount-slice";
+import type { SceneBackgroundCache } from "./content/background-cache";
+import type { ScenePathCache } from "./content/path-cache";
 
 /** Records the reconciler's actual final blocker, including zero-element slices. */
 export function recordVisibilityYield(
   value: MutableSceneInstrumentation,
   reason: MountYieldReason | undefined,
 ): void {
-  if (reason === "paths") value.visibilityPathYields += 1;
-  else if (reason === "budget") value.visibilityPublicationYields += 1;
-  else if (reason === "deadline") value.visibilityDeadlineYields += 1;
+  if (reason === "paths") {
+    value.visibilityPathYields += 1;
+  } else if (reason === "budget") {
+    value.visibilityPublicationYields += 1;
+  } else if (reason === "deadline") {
+    value.visibilityDeadlineYields += 1;
+  }
 }
 
 export function createInstrumentation(): MutableSceneInstrumentation {
@@ -88,9 +92,7 @@ export function snapshotInstrumentation(
 }
 
 export function resetInstrumentation(value: MutableSceneInstrumentation): void {
-  for (const key of Object.keys(value) as (keyof MutableSceneInstrumentation)[]) {
-    value[key] = 0;
-  }
+  Object.assign(value, createInstrumentation());
 }
 
 export function refreshCacheInstrumentation(

@@ -1,9 +1,9 @@
-import { getTransitionDuration } from "../../../rendering/motion/transitions";
-import type { PreparedLibraryFontFace } from "../../fonts/font-import-staging";
-import { playMenuMotion } from "../../menus/feedback/menu-motion";
-import { observeEffectiveMotion } from "../../runtime/effective-motion";
 import type { FontLibrarySettingsOptions } from "./font-library-options";
 import { FontSettingsPreview } from "./font-settings-preview";
+import type { PreparedLibraryFontFace } from "../../fonts/font-import-staging";
+import { getTransitionDuration } from "../../../rendering/motion/transitions";
+import { observeEffectiveMotion } from "../../runtime/effective-motion";
+import { playMenuMotion } from "../../menus/feedback/menu-motion";
 
 /** Prepares one native specimen and reveals it only in the mounted review. */
 export class FontImportSpecimen {
@@ -50,30 +50,40 @@ export class FontImportSpecimen {
       options.readMotion,
       (reduced) => {
         this.#reduced = reduced;
-        if (reduced) this.#finishFade();
+        if (reduced) {
+          this.#finishFade();
+        }
       },
       options.observeMotion,
     );
   }
 
   public show(face: PreparedLibraryFontFace): void {
-    if (this.#face === face) return;
+    if (this.#face === face) {
+      return;
+    }
     this.#face = face;
     this.#reveal = false;
     this.#finishFade();
     const { t } = this.options.localization;
     this.#status.textContent = t("fonts.previewLoading");
     void this.#preview.show(face).catch(() => {
-      if (this.#face !== face) return;
+      if (this.#face !== face) {
+        return;
+      }
       this.#status.textContent = t("fonts.previewFailure");
       this.#face = undefined;
     });
   }
 
   public reveal(): void {
-    if (!this.#reveal || !this.element.isConnected) return;
+    if (!this.#reveal || !this.element.isConnected) {
+      return;
+    }
     this.#reveal = false;
-    if (this.#reduced) return;
+    if (this.#reduced) {
+      return;
+    }
     this.#stopFade = playMenuMotion(
       this.#sample,
       { opacity: [0, 1] },

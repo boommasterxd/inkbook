@@ -1,42 +1,41 @@
 import {
-  prepareSpatialMutation,
-  type MutationPorts,
-  type PreparedSpatialMutation,
-} from "./mutation-preparation";
-import { prepareSpatialMutationTimeSliced } from "./mutation-shadow";
-import type { SpatialBounds } from "./bounds";
-import { createCellRange, createSpatialCellKeys, updateSpatialCells } from "./cell-membership";
-import { prepareSpatialRemoval } from "./removal-preparation";
-import { SpatialMap } from "./spatial-map";
-import { SpatialSet } from "./spatial-set";
-import { SpatialFreeSlots, SpatialSlots } from "./slot-storage";
-import { maximumOverflowBottom, visitOverflowEntries, visitSpatialCells } from "./cell-query";
-import {
+  type BottomHeapEntry,
   bottomHeapEntry,
   pushBottom,
   scanMaximumBottom,
   shouldRebuildExtent,
-  type BottomHeapEntry,
 } from "./max-bottom-heap";
-import { SpatialQueryCursor } from "./query-cursor";
-import { SpatialQueryScratch } from "./query-scratch";
 import {
-  PREPARED_REPLACEMENTS,
   type CellColumns,
   type CellRange,
-  type ExtentRebuild,
   type IndexedEntry,
+  PREPARED_REPLACEMENTS,
   type PreparedReplacement,
   type PreparedSpatialReplacements,
-  type PreparedSpatialState,
   type SpatialReplacement,
 } from "./index-state";
 import {
-  prepareSpatialReplacements,
-  prepareSpatialReplacementsTimeSliced,
+  type MutationPorts,
+  type PreparedSpatialMutation,
+  prepareSpatialMutation,
+} from "./mutation-preparation";
+import { SpatialFreeSlots, SpatialSlots } from "./slot-storage";
+import {
   type SpatialReplacementPreparationPorts,
   type SpatialReplacementPreparationScheduler,
+  prepareSpatialReplacements,
+  prepareSpatialReplacementsTimeSliced,
 } from "./replacement-preparation";
+import { createCellRange, createSpatialCellKeys, updateSpatialCells } from "./cell-membership";
+import { maximumOverflowBottom, visitOverflowEntries, visitSpatialCells } from "./cell-query";
+import { ExtentRebuild } from "./extent-rebuild";
+import type { SpatialBounds } from "./bounds";
+import { SpatialMap } from "./spatial-map";
+import { SpatialQueryCursor } from "./query-cursor";
+import { SpatialQueryScratch } from "./query-scratch";
+import { SpatialSet } from "./spatial-set";
+import { prepareSpatialMutationTimeSliced } from "./mutation-shadow";
+import { prepareSpatialRemoval } from "./removal-preparation";
 
 export type { PreparedSpatialReplacements, SpatialReplacement } from "./index-state";
 
@@ -100,7 +99,9 @@ export class UniformSpatialIndex<Id> {
   }
 
   public insertMany(insertions: readonly SpatialReplacement<Id>[]): void {
-    if (insertions.length !== 0) this.prepareMutation([], insertions).commit();
+    if (insertions.length !== 0) {
+      this.prepareMutation([], insertions).commit();
+    }
   }
 
   public prepareMutation(
@@ -121,7 +122,7 @@ export class UniformSpatialIndex<Id> {
       {
         mutation: this.mutationPorts(),
         entries: this.entries,
-        prepareRemoval: (stage, scheduler, generation) =>
+        prepareRemoval: (stage, removalScheduler, generation) =>
           prepareSpatialRemoval(
             stage,
             {
@@ -149,7 +150,7 @@ export class UniformSpatialIndex<Id> {
                 this.beginExtentRebuild();
               },
             },
-            scheduler,
+            removalScheduler,
             generation,
           ),
         createShadow: () => {
@@ -197,7 +198,9 @@ export class UniformSpatialIndex<Id> {
       recordVersion: this.recordVersion,
       range: (bounds) => ({ ...this.prepareRange(bounds) }),
       commit: (removed, inserted) => {
-        for (const entry of removed) this.detachEntry(entry, true);
+        for (const entry of removed) {
+          this.detachEntry(entry, true);
+        }
         for (const { id, bounds, range } of inserted) {
           this.attachEntry(this.createEntry(id, bounds, range, this.takeSlot()));
         }
@@ -212,7 +215,9 @@ export class UniformSpatialIndex<Id> {
 
   public remove(id: Id): boolean {
     const entry = this.entries.get(id);
-    if (entry === undefined) return false;
+    if (entry === undefined) {
+      return false;
+    }
 
     this.detachEntry(entry, true);
     this.finishMutation();
@@ -239,24 +244,30 @@ export class UniformSpatialIndex<Id> {
   }
 
   public commitPreparedReplacements(plan: PreparedSpatialReplacements<Id>): void {
-    const state = plan[PREPARED_REPLACEMENTS] as PreparedSpatialState<Id, UniformSpatialIndex<Id>>;
+    const state = plan[PREPARED_REPLACEMENTS];
     if (state.owner !== this || state.consumed || state.generation !== this.mutationGeneration) {
       throw new Error("Prepared spatial replacements are stale or belong to another index.");
     }
     state.consumed = true;
-    if (state.replacements.length === 0) return;
+    if (state.replacements.length === 0) {
+      return;
+    }
     let overflowMaximumChanged = false;
     for (const replacement of state.replacements) {
-      if (replacement.membershipChanged) this.commitChangedMembership(replacement);
-      else {
+      if (replacement.membershipChanged) {
+        this.commitChangedMembership(replacement);
+      } else {
         this.entries.set(replacement.replacement.id, replacement.replacement);
         this.slots.set(replacement.replacement.slot, replacement.replacement);
-        if (replacement.replacement.overflow) overflowMaximumChanged = true;
+        if (replacement.replacement.overflow) {
+          overflowMaximumChanged = true;
+        }
       }
     }
     this.adoptPreparedExtentHeap(state.extentHeap);
-    if (overflowMaximumChanged)
+    if (overflowMaximumChanged) {
       this.overflowMaximum = maximumOverflowBottom(this.overflowSlots, this.slots);
+    }
     this.recordVersion = state.recordVersion;
     this.finishMutation();
   }
@@ -278,8 +289,9 @@ export class UniformSpatialIndex<Id> {
     const range = this.prepareRange(bounds);
     scratch.begin(this.slots.length);
 
-    if (this.occupiedCellCount > 0)
+    if (this.occupiedCellCount > 0) {
       visitSpatialCells(this.cells, this.slots, range, bounds, scratch);
+    }
     visitOverflowEntries(this.overflowSlots, this.slots, bounds, scratch);
     return scratch.count;
   }
@@ -302,16 +314,11 @@ export class UniformSpatialIndex<Id> {
   }
 
   public beginExtentRebuild(): boolean {
-    if (this.extentRebuild !== undefined || !this.extentRebuildRecommended) return false;
+    if (this.extentRebuild !== undefined || !this.extentRebuildRecommended) {
+      return false;
+    }
 
-    this.extentRebuild = {
-      batchHeapCount: this.extentBatchHeaps.length,
-      deltaHeap: undefined,
-      heap: [],
-      nextSlot: 0,
-      slotLimit: this.slots.length,
-      versions: new Map(),
-    };
+    this.extentRebuild = new ExtentRebuild(this.extentBatchHeaps.length, this.slots.length);
     return true;
   }
 
@@ -323,22 +330,17 @@ export class UniformSpatialIndex<Id> {
     }
 
     const rebuild = this.extentRebuild;
-    if (rebuild === undefined) return false;
-
-    for (let processed = 0; processed < maxEntries; processed += 1) {
-      if (rebuild.nextSlot >= rebuild.slotLimit) {
-        this.extentHeap = rebuild.heap;
-        for (const heap of this.extentBatchHeaps.splice(0, rebuild.batchHeapCount))
-          this.extentBatchEntryCount -= heap.length;
-        this.extentRebuild = undefined;
-        this.updateExtentRebuildRecommendation();
-        return true;
-      }
-      const entry = this.slots.get(rebuild.nextSlot++);
-      if (entry !== undefined && !entry.overflow) this.pushRebuildEntry(entry);
+    if (rebuild === undefined || !rebuild.advance(this.slots, maxEntries)) {
+      return false;
     }
 
-    return false;
+    this.extentHeap = rebuild.heap;
+    for (const heap of this.extentBatchHeaps.splice(0, rebuild.batchHeapCount)) {
+      this.extentBatchEntryCount -= heap.length;
+    }
+    this.extentRebuild = undefined;
+    this.updateExtentRebuildRecommendation();
+    return true;
   }
 
   private attachEntry(entry: IndexedEntry<Id>, updateExtent = true): void {
@@ -354,7 +356,9 @@ export class UniformSpatialIndex<Id> {
     this.gridEntryCount += 1;
     this.gridMembershipCount += entry.cellKeys.length / 2;
     this.occupiedCellCount += updateSpatialCells(this.cells, entry, true);
-    if (updateExtent) this.pushExtentEntry(entry);
+    if (updateExtent) {
+      this.pushExtentEntry(entry);
+    }
   }
 
   private detachEntry(entry: IndexedEntry<Id>, releaseSlot: boolean, refreshOverflow = true): void {
@@ -363,15 +367,18 @@ export class UniformSpatialIndex<Id> {
 
     if (entry.overflow) {
       this.overflowSlots.delete(entry.slot);
-      if (refreshOverflow && entry.maxY === this.overflowMaximum)
+      if (refreshOverflow && entry.maxY === this.overflowMaximum) {
         this.overflowMaximum = maximumOverflowBottom(this.overflowSlots, this.slots);
+      }
     } else {
       this.gridEntryCount -= 1;
       this.gridMembershipCount -= entry.cellKeys.length / 2;
       this.occupiedCellCount += updateSpatialCells(this.cells, entry, false);
     }
 
-    if (releaseSlot) this.freeSlots.push(entry.slot);
+    if (releaseSlot) {
+      this.freeSlots.push(entry.slot);
+    }
   }
 
   private createEntry(
@@ -413,10 +420,7 @@ export class UniformSpatialIndex<Id> {
     return createCellRange(bounds, SPATIAL_CELL_SIZE, MAX_ELEMENT_CELLS, this.rangeScratch);
   }
 
-  private replacementPreparationPorts(): SpatialReplacementPreparationPorts<
-    Id,
-    UniformSpatialIndex<Id>
-  > {
+  private replacementPreparationPorts(): SpatialReplacementPreparationPorts<Id> {
     return {
       createReplacement: (current, bounds, range, version, retainCellKeys) =>
         this.createEntryAtVersion(
@@ -440,20 +444,7 @@ export class UniformSpatialIndex<Id> {
 
   private pushExtentEntry(entry: IndexedEntry<Id>): void {
     pushBottom(this.extentHeap, bottomHeapEntry(entry));
-    this.pushRebuildEntry(entry);
-  }
-
-  private pushRebuildEntry(entry: IndexedEntry<Id>): void {
-    const rebuild = this.extentRebuild;
-    if (rebuild === undefined || entry.overflow) return;
-    if (rebuild.versions.get(entry.id) === entry.recordVersion) return;
-
-    rebuild.versions.set(entry.id, entry.recordVersion);
-    pushBottom(rebuild.heap, {
-      bottom: entry.maxY,
-      id: entry.id,
-      recordVersion: entry.recordVersion,
-    });
+    this.extentRebuild?.append(entry);
   }
 
   private takeSlot(): number {
@@ -482,12 +473,18 @@ export class UniformSpatialIndex<Id> {
         rebuild.deltaHeap = [];
         this.extentBatchHeaps.push(rebuild.deltaHeap);
       }
-      for (const entry of heap) pushBottom(rebuild.deltaHeap, entry);
+      for (const entry of heap) {
+        pushBottom(rebuild.deltaHeap, entry);
+      }
       this.extentBatchEntryCount += heap.length;
     } else if (rebuild !== undefined || heap.length > EXTENT_BATCH_HEAP_THRESHOLD) {
       this.extentBatchHeaps.push(heap);
       this.extentBatchEntryCount += heap.length;
-    } else for (const entry of heap) pushBottom(this.extentHeap, entry);
+    } else {
+      for (const entry of heap) {
+        pushBottom(this.extentHeap, entry);
+      }
+    }
   }
 
   private nextRecordVersion(): number {

@@ -1,5 +1,13 @@
-import { ModelPointReferences } from "./model-point-references";
-import { assertScenePathIds } from "../model/scene-path-limits";
+import type {
+  BridgeBatchAcknowledgement,
+  BridgeControl,
+  BridgeExportAcknowledgement,
+  BridgeFailure,
+  BridgeRequest,
+  BridgeScenePaths,
+  BridgeSuccess,
+  BridgeUnlockBatch,
+} from "./bridge-messages";
 import type {
   DocumentRuntimeObserver,
   DocumentRuntimePort,
@@ -12,17 +20,9 @@ import {
   encodeUnlockBatchChunked,
   isDocumentRuntimeWireRequest,
 } from "../wire/wire-codec";
+import { ModelPointReferences } from "./model-point-references";
+import { assertScenePathIds } from "../model/scene-path-limits";
 import { runtimeRequestAdmissionHeader } from "../wire/request-wire-decoding";
-import type {
-  BridgeBatchAcknowledgement,
-  BridgeControl,
-  BridgeExportAcknowledgement,
-  BridgeFailure,
-  BridgeRequest,
-  BridgeSuccess,
-  BridgeUnlockBatch,
-  BridgeScenePaths,
-} from "./bridge-messages";
 
 export interface WorkerHostEndpoint {
   addEventListener(type: "message", listener: (event: MessageEvent<unknown>) => void): void;
@@ -62,7 +62,9 @@ export function attachDocumentWorkerHost(
   endpoint.addEventListener("message", listener);
   return () => {
     endpoint.removeEventListener("message", listener);
-    for (const acknowledgement of acknowledgements.values()) acknowledgement.abort();
+    for (const acknowledgement of acknowledgements.values()) {
+      acknowledgement.abort();
+    }
     acknowledgements.clear();
     for (const pending of exportAcknowledgements.values()) {
       pending.cancelTimeout();
@@ -94,7 +96,9 @@ function createHostListener(
       settleExportAcknowledgement(runtime, exportAcknowledgements, event.data);
       return;
     }
-    if (!isBridgeRequest(event.data)) return;
+    if (!isBridgeRequest(event.data)) {
+      return;
+    }
     dispatchHostedRequest(
       endpoint,
       runtime,
@@ -154,7 +158,9 @@ function dispatchHostedRequest(
               )
             : undefined;
         request = await decodeRuntimeRequestChunked(wire, context, resolvePoints);
-        if (request.type === "unlock") pointReferences.clear();
+        if (request.type === "unlock") {
+          pointReferences.clear();
+        }
         return request;
       } catch (error) {
         decodingFailed = !context.signal.aborted;
@@ -165,7 +171,7 @@ function dispatchHostedRequest(
       (result) => {
         if (decodingFailed) {
           postExecutorFailure(endpoint, requestId, "host-decoding");
-          return;
+          return undefined;
         }
         pointReferences.accept(request, result);
         return postHostedResult(endpoint, runtime, exportAcknowledgements, requestId, result);
@@ -184,7 +190,9 @@ async function postHostedResult(
   try {
     const controller = new AbortController();
     const admission = runtime.checkpoint?.(controller.signal);
-    if (admission !== undefined) await admission;
+    if (admission !== undefined) {
+      await admission;
+    }
     const encoded = await encodeRuntimeResultChunked(result, {
       checkpoint: () => runtime.checkpoint?.(controller.signal),
       signal: controller.signal,
@@ -225,12 +233,13 @@ function postExecutorFailure(
   requestId: number,
   phase: NonNullable<BridgeFailure["phase"]>,
 ): void {
-  endpoint.postMessage({
+  const message: BridgeFailure = {
     code: "executor-failed",
     phase,
     requestId,
     type: "inkbook-worker-error",
-  } satisfies BridgeFailure);
+  };
+  endpoint.postMessage(message, []);
 }
 
 async function postUnlockBatch(
@@ -310,7 +319,7 @@ function postScenePaths(
     acknowledgements.set(key, pending);
     signal.addEventListener("abort", abort, { once: true });
     try {
-      endpoint.postMessage(message);
+      endpoint.postMessage(message, []);
     } catch {
       acknowledgements.delete(key);
       pending.reject(new Error("Document worker scene path dispatch failed."));
@@ -319,20 +328,21 @@ function postScenePaths(
 }
 
 function applyControl(runtime: DocumentRuntimePort, control: BridgeControl): void {
-  if (control.action === "cancel-scene-paths" && control.identity !== undefined)
+  if (control.action === "cancel-scene-paths" && control.identity !== undefined) {
     runtime.cancelScenePreparation?.(control.identity);
-  else if (
+  } else if (
     control.action === "retarget-scene-paths" &&
     control.identity !== undefined &&
     control.ids !== undefined
-  )
+  ) {
     runtime.retargetScenePreparation?.(control.identity, control.ids);
-  else if (control.action === "prewarm") runtime.requestPrewarm?.();
-  else if (control.action === "set-live-input")
+  } else if (control.action === "prewarm") {
+    runtime.requestPrewarm?.();
+  } else if (control.action === "set-live-input") {
     runtime.setLiveInputActive?.(control.active === true);
-  else if (control.action === "set-navigation")
+  } else if (control.action === "set-navigation") {
     runtime.setNavigationActive?.(control.active === true);
-  else if (
+  } else if (
     control.sliceMilliseconds !== undefined &&
     control.frameIntervalMilliseconds !== undefined
   ) {
@@ -346,10 +356,15 @@ function settleAcknowledgement(
 ): void {
   const key = acknowledgementKey(message.requestId, message.batchIndex);
   const pending = acknowledgements.get(key);
-  if (pending === undefined) return;
+  if (pending === undefined) {
+    return;
+  }
   acknowledgements.delete(key);
-  if (message.accepted) pending.resolve();
-  else pending.reject(new Error("Document worker unlock batch was rejected."));
+  if (message.accepted) {
+    pending.resolve();
+  } else {
+    pending.reject(new Error("Document worker unlock batch was rejected."));
+  }
 }
 
 function isBridgeRequest(value: unknown): value is BridgeRequest {
@@ -362,7 +377,9 @@ function isBridgeRequest(value: unknown): value is BridgeRequest {
 }
 
 function isBridgeControl(value: unknown): value is BridgeControl {
-  if (!isObject(value) || value.type !== "inkbook-worker-control") return false;
+  if (!isObject(value) || value.type !== "inkbook-worker-control") {
+    return false;
+  }
   return (
     validSceneControl(value) ||
     (value.action === "prewarm" && value.active === undefined) ||
@@ -380,7 +397,7 @@ function isBridgeControl(value: unknown): value is BridgeControl {
 
 function validRetargetIds(ids: unknown): boolean {
   try {
-    assertScenePathIds(ids as readonly string[]);
+    assertScenePathIds(ids);
     return true;
   } catch {
     return false;
@@ -430,8 +447,10 @@ function settleExportAcknowledgement(
   message: BridgeExportAcknowledgement,
 ): void {
   const acknowledgement = pending.get(message.requestId);
-  if (acknowledgement === undefined) return;
-  const identity = acknowledgement.identity;
+  if (acknowledgement === undefined) {
+    return;
+  }
+  const { identity } = acknowledgement;
   if (
     identity.sessionId !== message.sessionId ||
     identity.workerEpoch !== message.workerEpoch ||

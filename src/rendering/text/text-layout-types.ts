@@ -1,11 +1,11 @@
+import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import type {
-  TextLayoutV2,
   TextLayoutLineV2,
+  TextLayoutV2,
   TextMathLayoutV2,
   TextStyleV2,
   TextTableLayoutV2,
 } from "../../domain/schema/public";
-import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import type { TextMarkdownBlock, TextMarkdownDocument } from "../../domain/text/text-types";
 
 export interface PreparedTextTable {
@@ -102,8 +102,9 @@ export interface TextLayoutResult {
 }
 
 export function assertTextLayoutActive(signal?: FrameCancellation): void {
-  if (signal?.aborted)
+  if (signal?.aborted) {
     throw signal.reason instanceof Error ? signal.reason : new Error("Text layout cancelled.");
+  }
 }
 
 export function admitTextLayout(
@@ -111,7 +112,9 @@ export function admitTextLayout(
 ): Promise<void> | undefined {
   assertTextLayoutActive(ports.signal);
   const handoff = ports.scheduler.checkpoint(ports.signal, "frame");
-  if (handoff) return handoff.then(() => assertTextLayoutActive(ports.signal));
+  if (handoff) {
+    return handoff.then(() => assertTextLayoutActive(ports.signal));
+  }
   assertTextLayoutActive(ports.signal);
   return undefined;
 }

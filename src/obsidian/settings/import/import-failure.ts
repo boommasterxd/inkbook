@@ -1,5 +1,5 @@
-import type { Localization } from "../../../domain/localization";
 import { InkImportNoteBackupError } from "../../import/note-backup-error";
+import type { Localization } from "../../../domain/localization";
 import type { PendingImportOperation } from "./import-status";
 
 /** Render only controlled recovery details; unknown errors stay private. */
@@ -46,7 +46,9 @@ export function renderImportFailure(
         ? localization.t("import.scanFailureGuidance")
         : localization.t("import.operationFailureGuidance"),
   });
-  if (!cancelled) return localization.t("import.operationFailureStatus");
+  if (!cancelled) {
+    return localization.t("import.operationFailureStatus");
+  }
   return operation === "scan"
     ? localization.t("import.scanStoppedStatus")
     : localization.t("import.operationStoppedStatus");

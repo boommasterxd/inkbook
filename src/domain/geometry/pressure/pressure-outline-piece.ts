@@ -1,4 +1,4 @@
-import type { PressureDisk, PressureCapsule } from "./pressure-joins";
+import type { PressureCapsule, PressureDisk } from "./pressure-joins";
 
 export type PressureOutlinePiece =
   | PressureDisk

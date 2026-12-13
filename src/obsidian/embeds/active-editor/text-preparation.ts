@@ -1,53 +1,53 @@
 import {
-  canonicalizeGeometryNumber,
+  CanvasTextMeasurer,
+  type TextFontMeasurement,
+} from "../../../rendering/text/canvas-text-measurer";
+import {
+  type FontResourceV2,
   type TextElementV2,
   type TextStyleV2,
-  type FontResourceV2,
+  canonicalizeGeometryNumber,
 } from "../../../domain/schema/public";
-import type { ChangeDesc } from "@codemirror/state";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { parseTextMarkdownSteps } from "../../../domain/text/markdown-parser";
+import type { PreparedTextTable, TextMeasurer } from "../../../rendering/text/text-layout-types";
 import {
   TEXT_CODE_FONT_FAMILY,
   sameTextStyle,
   textTableFollowingGap,
 } from "../../../domain/text/text-layout-style";
+import {
+  type TextFontBinding,
+  TextFontBindingLookup,
+  TextFontBindings,
+  sameTextLayoutBindings,
+  textBaseFontBinding,
+  textFontBindingsSteps,
+} from "./text-session-font-bindings";
+import {
+  type TextFontLibraryPort,
+  TextSessionFonts,
+  textFontRequest,
+  textFontRequestKey,
+} from "./text-session-fonts";
 import type {
   TextMarkdownBlock,
   TextMarkdownDocument,
   TextMarkdownRun,
 } from "../../../domain/text/text-types";
+import type { ChangeDesc } from "@codemirror/state";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
 import type { FontFaceRequest } from "../../../persistence/fonts/font-resources";
-import {
-  CanvasTextMeasurer,
-  type TextFontMeasurement,
-} from "../../../rendering/text/canvas-text-measurer";
-import { layoutTextMarkdown } from "../../../rendering/text/text-layout";
-import { blockTextStyle } from "../../../rendering/text/text-layout-atoms";
 import { ObsidianTextMathRenderer } from "../../text/math-renderer";
 import type { SvgSceneRenderer } from "../../../rendering/scene/index";
-import type { EditableDocumentModel } from "../document-session/document-model-port";
-import {
-  TextFontBindings,
-  TextFontBindingLookup,
-  textFontBindingsSteps,
-  textBaseFontBinding,
-  sameTextLayoutBindings,
-  type TextFontBinding,
-} from "./text-session-font-bindings";
-import {
-  TextSessionFonts,
-  textFontRequest,
-  textFontRequestKey,
-  type TextFontLibraryPort,
-} from "./text-session-fonts";
+import { TextSessionMathBaselines } from "./text-session-math-baselines";
 import type { TextSourceRange } from "../../../domain/text/text-types";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { blockTextStyle } from "../../../rendering/text/text-layout-atoms";
+import { layoutTextMarkdown } from "../../../rendering/text/text-layout";
+import { layoutTextTable } from "../../../rendering/text/text-table-layout";
+import { missingTextWhitespaceSteps } from "../../../rendering/text/text-layout-whitespace";
+import { parseTextMarkdownSteps } from "../../../domain/text/markdown-parser";
 import { preserveTextReflowOrigin } from "../../../domain/geometry/text-reflow";
 import { textPaddingForReflow } from "../../../domain/geometry/text-padding";
-import { missingTextWhitespaceSteps } from "../../../rendering/text/text-layout-whitespace";
-import { layoutTextTable } from "../../../rendering/text/text-table-layout";
-import type { PreparedTextTable, TextMeasurer } from "../../../rendering/text/text-layout-types";
-import { TextSessionMathBaselines } from "./text-session-math-baselines";
 
 export type { TextFontLibraryPort } from "./text-session-fonts";
 
@@ -99,16 +99,20 @@ export class ActiveTextPreparation {
     this.#assertActive(signal);
     const { document, requests, measurements } = await this.#parse(element, signal);
     const previous = this.#model.store?.get(element.id)?.element;
-    const retained =
-      this.#bindings.id === element.id
-        ? this.#bindings.retained
-        : previous?.kind === "text"
-          ? await this.#indexBindings(previous as TextElementV2, signal)
-          : [];
+    let retained;
+    if (this.#bindings.id === element.id) {
+      ({ retained } = this.#bindings);
+    } else {
+      if (previous?.kind === "text") {
+        retained = await this.#indexBindings(previous, signal);
+      } else {
+        retained = [];
+      }
+    }
     const base =
       this.#bindings.id === element.id
         ? this.#bindings.base
-        : textBaseFontBinding(previous?.kind === "text" ? (previous as TextElementV2) : element);
+        : textBaseFontBinding(previous?.kind === "text" ? previous : element);
     const lookup =
       this.#bindings.id === element.id
         ? this.#bindings.snapshot()
@@ -187,7 +191,9 @@ export class ActiveTextPreparation {
   ) {
     this.#assertActive(signal);
     const cached = this.#tables.get(block);
-    if (cached?.table.width === width) return cached;
+    if (cached?.table.width === width) {
+      return cached;
+    }
     const { requests } = await this.#parse(element, signal);
     const lookup = this.#bindings.snapshot();
     const faces = await this.#fonts.load(requests, signal, {
@@ -228,7 +234,9 @@ export class ActiveTextPreparation {
   }
 
   public adopt(element: TextElementV2): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.mathBaselines.adopt(element);
     const indexed = this.#indexedBindings.get(element.layout);
     if (indexed && sameTextLayoutBindings(indexed.element, element)) {
@@ -292,7 +300,9 @@ export class ActiveTextPreparation {
   ): Promise<readonly TextFontBinding[]> {
     this.#assertActive(signal);
     const cached = this.#indexedBindings.get(element.layout);
-    if (cached && sameTextLayoutBindings(cached.element, element)) return cached.bindings;
+    if (cached && sameTextLayoutBindings(cached.element, element)) {
+      return cached.bindings;
+    }
     const bindings = await this.#complete(textFontBindingsSteps(element), signal);
     this.#assertActive(signal);
     this.#indexedBindings.set(element.layout, { element, bindings });
@@ -301,14 +311,19 @@ export class ActiveTextPreparation {
 
   #assertActive(signal: AbortSignal): void {
     signal.throwIfAborted();
-    if (this.#disposed) throw new Error("Text preparation disposed.");
+    if (this.#disposed) {
+      throw new Error("Text preparation disposed.");
+    }
   }
 
   async #complete<T>(steps: Generator<void, T>, signal: AbortSignal): Promise<T> {
     let step = steps.next();
     while (!step.done) {
       const pending = this.#scheduler.checkpoint(signal, "frame");
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
       this.#assertActive(signal);
       step = steps.next();
     }
@@ -332,7 +347,9 @@ export class ActiveTextPreparation {
 
   async #parse(element: TextElementV2, signal: AbortSignal) {
     this.#assertActive(signal);
-    if (this.#matches(element)) return this.#parsed!;
+    if (this.#matches(element)) {
+      return this.#parsed!;
+    }
     const document = await this.#complete(parseTextMarkdownSteps(element.source, element), signal);
     const requests = new Map<string, FontFaceRequest>();
     const measurements: TextRunMeasurement[] = [];
@@ -364,12 +381,17 @@ export class ActiveTextPreparation {
           }
         }
         const pending = this.#scheduler.checkpoint(signal, "frame");
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         this.#assertActive(signal);
       }
     }
     this.#assertActive(signal);
-    if (!hasGlyphs) include(element.style);
+    if (!hasGlyphs) {
+      include(element.style);
+    }
     this.#parsed = {
       source: element.source,
       style: element.style,

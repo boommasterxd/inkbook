@@ -10,8 +10,12 @@ export type VaultFolderPathResult =
   | { readonly valid: false; readonly error: VaultFolderPathError };
 
 export function validateCustomVaultFolderPath(input: string): VaultFolderPathResult {
-  if (!hasBoundedUtf8Length(input, MAX_PATH_BYTES)) return limitExceeded();
-  if (input.includes("\0")) return { valid: false, error: "invalid-character" };
+  if (!hasBoundedUtf8Length(input, MAX_PATH_BYTES)) {
+    return limitExceeded();
+  }
+  if (input.includes("\0")) {
+    return { valid: false, error: "invalid-character" };
+  }
   const slashPath = input.trim();
   if (slashPath === "") {
     return { valid: false, error: "empty" };
@@ -25,14 +29,24 @@ export function validateCustomVaultFolderPath(input: string): VaultFolderPathRes
   for (let index = 0; index <= slashPath.length; index += 1) {
     const separator =
       index === slashPath.length || slashPath[index] === "/" || slashPath[index] === "\\";
-    if (!separator) continue;
+    if (!separator) {
+      continue;
+    }
     const segment = slashPath.slice(start, index);
     start = index + 1;
     rawSegmentCount += 1;
-    if (rawSegmentCount > MAX_PATH_SEGMENTS) return limitExceeded();
-    if (!hasBoundedUtf8Length(segment, MAX_SEGMENT_BYTES)) return limitExceeded();
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") return { valid: false, error: "traversal" };
+    if (rawSegmentCount > MAX_PATH_SEGMENTS) {
+      return limitExceeded();
+    }
+    if (!hasBoundedUtf8Length(segment, MAX_SEGMENT_BYTES)) {
+      return limitExceeded();
+    }
+    if (segment === "" || segment === ".") {
+      continue;
+    }
+    if (segment === "..") {
+      return { valid: false, error: "traversal" };
+    }
     segments.push(segment);
   }
   const normalized = segments.join("/");
@@ -43,9 +57,11 @@ function hasBoundedUtf8Length(value: string, maximum: number): boolean {
   let bytes = 0;
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
-    if (code <= 0x7f) bytes += 1;
-    else if (code <= 0x7ff) bytes += 2;
-    else if (
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (
       code >= 0xd800 &&
       code <= 0xdbff &&
       index + 1 < value.length &&
@@ -53,8 +69,12 @@ function hasBoundedUtf8Length(value: string, maximum: number): boolean {
     ) {
       bytes += 4;
       index += 1;
-    } else bytes += 3;
-    if (bytes > maximum) return false;
+    } else {
+      bytes += 3;
+    }
+    if (bytes > maximum) {
+      return false;
+    }
   }
   return true;
 }

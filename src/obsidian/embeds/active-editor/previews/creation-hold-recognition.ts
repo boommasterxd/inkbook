@@ -1,12 +1,12 @@
-import type { PointV1, InkElementV1 } from "../../../../domain/schema/public";
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
 import type { HoldToShapeSettingsV1, ToolDefaultsV1 } from "../../../../domain/settings/types";
-import { HoldToShapeSession } from "../../../../editor/tools/hold-to-shape-session";
-import { createRecognizedElement } from "../../../../editor/tools/recognized-creation";
+import type { InkElementV1, PointV1 } from "../../../../domain/schema/public";
 import { ActiveEditorLongPressScheduler } from "../input/long-press";
-import { editLinearEndpoint } from "../../../../editor/selection/transform/linear-transforms";
-import type { SnapCandidate } from "../../../../editor/snapping/snap-candidate";
 import type { CreationPreviewOptions } from "./creation-preview-types";
+import { HoldToShapeSession } from "../../../../editor/tools/hold-to-shape-session";
+import type { SnapCandidate } from "../../../../editor/snapping/snap-candidate";
+import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
+import { createRecognizedElement } from "../../../../editor/tools/recognized-creation";
+import { editLinearEndpoint } from "../../../../editor/selection/transform/linear-transforms";
 
 interface CreationHoldOptions {
   readonly settings: HoldToShapeSettingsV1;
@@ -81,8 +81,9 @@ export function createCreationHold(
     !options.defaults.pen.holdToShapeEnabled ||
     options.ownerWindow === undefined ||
     options.workScheduler === undefined
-  )
+  ) {
     return undefined;
+  }
   return new CreationHoldRecognition({
     settings: options.holdToShape,
     defaults: options.defaults,
@@ -102,13 +103,17 @@ export function connectRecognizedElement(
   element: InkElementV1,
   candidates: readonly [SnapCandidate | null, SnapCandidate | null],
 ): InkElementV1 {
-  if (element.kind !== "line" && element.kind !== "arrow") return element;
+  if (element.kind !== "line" && element.kind !== "arrow") {
+    return element;
+  }
   let result: InkElementV1 = element;
   for (const [endpoint, candidate] of [
     ["start", candidates[0]],
     ["end", candidates[1]],
   ] as const) {
-    if (candidate === null) continue;
+    if (candidate === null) {
+      continue;
+    }
     result = editLinearEndpoint(result, endpoint, candidate.point, {
       connection: { anchor: candidate.anchor, targetId: candidate.targetId },
     });

@@ -1,5 +1,5 @@
 import type { TextListMarker, TextMarkdownBlock, TextMarkdownTable } from "./text-types";
-import { textTableBodySteps, textTableHeaderSteps, type TextSourceLine } from "./markdown-tables";
+import { type TextSourceLine, textTableBodySteps, textTableHeaderSteps } from "./markdown-tables";
 
 export type TextBlockSource = Omit<TextMarkdownBlock, "runs" | "alignment" | "spans">;
 
@@ -16,7 +16,9 @@ export function* textBlockSourcesSteps(source: string): Generator<void, TextBloc
     const math = displayMath(source, line);
     if (math) {
       result.push(math);
-      while (index + 1 < lines.length && lines[index + 1]!.start < math.end) index += 1;
+      while (index + 1 < lines.length && lines[index + 1]!.start < math.end) {
+        index += 1;
+      }
     } else {
       const block = lineBlock(line);
       const table =
@@ -37,16 +39,18 @@ function* tableBlockSteps(
   index: number,
   table: TextMarkdownTable,
 ): Generator<void, IndexedBlock> {
-  const start = lines[index]!.start;
+  const { start } = lines[index]!;
   const rows = [...table.rows];
   index += 1;
   while (index + 1 < lines.length) {
     const row = yield* textTableBodySteps(lines[index + 1]!, table.alignments.length);
-    if (!row) break;
+    if (!row) {
+      break;
+    }
     rows.push(row);
     index += 1;
   }
-  const end = lines[index]!.end;
+  const { end } = lines[index]!;
   return {
     block: {
       kind: "table",
@@ -65,12 +69,14 @@ function* paragraphBlockSteps(
   index: number,
   block: TextBlockSource,
 ): Generator<void, IndexedBlock> {
-  let end = block.end;
+  let { end } = block;
   if (block.kind === "paragraph" && lines[index]!.content.trim()) {
     while (index + 1 < lines.length && continuesParagraph(lines[index + 1]!)) {
-      if (yield* textTableHeaderSteps(lines, index + 1)) break;
+      if (yield* textTableHeaderSteps(lines, index + 1)) {
+        break;
+      }
       index += 1;
-      end = lines[index]!.end;
+      ({ end } = lines[index]!);
       yield;
     }
   }
@@ -86,14 +92,16 @@ function* sourceLines(source: string): Generator<void, TextSourceLine[]> {
       lines.push({ start, end, content: source.slice(start, end) });
       start = index + 1;
     }
-    if (index % 256 === 0) yield;
+    if (index % 256 === 0) {
+      yield;
+    }
   }
   return lines;
 }
 
 function lineBlock(line: TextSourceLine): TextBlockSource {
-  const heading = /^( {0,3})(#{1,6})(?:[\t ]+|$)/u.exec(line.content);
-  if (heading)
+  const heading = /^(?<indent> {0,3})(?<level>#{1,6})(?:[\t ]+|$)/u.exec(line.content);
+  if (heading) {
     return {
       kind: "heading",
       start: line.start,
@@ -102,7 +110,8 @@ function lineBlock(line: TextSourceLine): TextBlockSource {
       contentEnd: line.end,
       headingLevel: heading[2]!.length,
     };
-  const list = /^(\s*)([-+*]|\d{1,9}[.)])[\t ]+/u.exec(line.content);
+  }
+  const list = /^(?<indent>\s*)(?<marker>[-+*]|\d{1,9}[.)])[\t ]+/u.exec(line.content);
   if (list) {
     const marker = list[2]!;
     const indentation = list[1]!.replace(/\t/gu, "    ").length;
@@ -142,19 +151,29 @@ function continuesParagraph(line: TextSourceLine): boolean {
 function displayMath(source: string, line: TextSourceLine): TextBlockSource | undefined {
   const indent = line.content.length - line.content.trimStart().length;
   const opening = line.start + indent;
-  if (!source.startsWith("$$", opening)) return undefined;
+  if (!source.startsWith("$$", opening)) {
+    return undefined;
+  }
   let closing = source.indexOf("$$", opening + 2);
-  while (closing >= 0 && escapedAt(source, closing)) closing = source.indexOf("$$", closing + 2);
-  if (closing < 0) return undefined;
+  while (closing >= 0 && escapedAt(source, closing)) {
+    closing = source.indexOf("$$", closing + 2);
+  }
+  if (closing < 0) {
+    return undefined;
+  }
   const end = closing + 2;
   const trailingEnd = source.indexOf("\n", end);
   const trailing = source.slice(end, trailingEnd < 0 ? source.length : trailingEnd);
-  if (trailing.trim()) return undefined;
+  if (trailing.trim()) {
+    return undefined;
+  }
   return { kind: "math", start: line.start, end, contentStart: opening + 2, contentEnd: closing };
 }
 
 function escapedAt(source: string, position: number): boolean {
   let backslashes = 0;
-  while (position > 0 && source[--position] === "\\") backslashes += 1;
+  while (position > 0 && source[--position] === "\\") {
+    backslashes += 1;
+  }
   return backslashes % 2 === 1;
 }

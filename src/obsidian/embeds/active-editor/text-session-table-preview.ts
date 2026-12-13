@@ -1,14 +1,14 @@
-import type { TextElementV2 } from "../../../domain/schema/public";
-import { canonicalizeGeometryNumber as canonical } from "../../../domain/schema/canonical";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { TextMarkdownBlock, TextSourceRange } from "../../../domain/text/text-types";
-import type { PreparedTextTable } from "../../../rendering/text/text-layout-types";
-import { MountedTextPresentation } from "../../../rendering/scene/content/mounted-text";
-import { createInstrumentation } from "../../../rendering/scene/instrumentation";
 import type {
   TextTableRenderResult,
   TextTableRowRange,
 } from "../../text/editor/text-field-editor-types";
+import { MountedTextPresentation } from "../../../rendering/scene/content/mounted-text";
+import type { PreparedTextTable } from "../../../rendering/text/text-layout-types";
+import type { TextElementV2 } from "../../../domain/schema/public";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { canonicalizeGeometryNumber as canonical } from "../../../domain/schema/canonical";
+import { createInstrumentation } from "../../../rendering/scene/instrumentation";
 
 interface TableEditingCell {
   readonly range: TextSourceRange | undefined;
@@ -46,7 +46,9 @@ export function textSessionTablePreview(options: {
       const canonicalHeight = layout.table.rowHeights[row] ?? 0;
       const delta =
         row >= 0 && Number.isFinite(height) ? Math.max(0, (height ?? 0) - canonicalHeight) : 0;
-      if (editing.delta !== delta || (delta > 0 && editing.row !== row)) geometryVersion += 1;
+      if (editing.delta !== delta || (delta > 0 && editing.row !== row)) {
+        geometryVersion += 1;
+      }
       editing = { range, row, delta };
       svg.setAttribute("height", String(layout.table.height + delta));
       svg.setAttribute("viewBox", `0 0 ${layout.table.width} ${layout.table.height + delta}`);
@@ -57,7 +59,10 @@ export function textSessionTablePreview(options: {
       try {
         while (!paint.prepare(element, 0, () => 0)) {
           const pending = scheduler.checkpoint(signal, "frame");
-          if (pending !== undefined) await pending;
+          if (pending !== undefined) {
+            // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+            await pending;
+          }
           signal.throwIfAborted();
         }
         signal.throwIfAborted();
@@ -85,40 +90,34 @@ function tableRowElement(
   const last = layout.rows[range.to - 1];
   const followingRow = layout.rows[editing.row + 1];
   const followingSource = block.table?.rows[editing.row + 1]?.start;
-  const lines =
-    first && last
-      ? layout.lines.slice(first.lineStart, last.lineEnd).map((line, index) => ({
-          ...line,
-          x: canonical(line.x - layout.table.x),
-          y: canonical(
-            line.y -
-              layout.table.y +
-              (followingRow && first.lineStart + index >= followingRow.lineStart
-                ? editing.delta
-                : 0),
-          ),
-          runs: editing.range
-            ? line.runs.filter((run) => !insideCell(run, editing.range!))
-            : line.runs,
-        }))
-      : [];
-  const math =
-    first && last
-      ? layout.math
-          .slice(first.mathStart, last.mathEnd)
-          .map((item) => ({
-            ...item,
-            x: canonical(item.x - layout.table.x),
-            y: canonical(
-              item.y -
-                layout.table.y +
-                (followingSource !== undefined && item.start >= followingSource
-                  ? editing.delta
-                  : 0),
-            ),
-          }))
-          .filter((item) => !editing.range || !insideCell(item, editing.range))
-      : [];
+  const lines: PreparedTextTable["lines"][number][] = [];
+  const math: PreparedTextTable["math"][number][] = [];
+  const rangeToHide = editing.range;
+  if (first && last) {
+    for (let index = first.lineStart; index < last.lineEnd; index += 1) {
+      const line = layout.lines[index]!;
+      const shift = followingRow && index >= followingRow.lineStart ? editing.delta : 0;
+      lines.push({
+        ...line,
+        x: canonical(line.x - layout.table.x),
+        y: canonical(line.y - layout.table.y + shift),
+        runs: rangeToHide ? line.runs.filter((run) => !insideCell(run, rangeToHide)) : line.runs,
+      });
+    }
+    for (let index = first.mathStart; index < last.mathEnd; index += 1) {
+      const item = layout.math[index]!;
+      if (rangeToHide && insideCell(item, rangeToHide)) {
+        continue;
+      }
+      const shift =
+        followingSource !== undefined && item.start >= followingSource ? editing.delta : 0;
+      math.push({
+        ...item,
+        x: canonical(item.x - layout.table.x),
+        y: canonical(item.y - layout.table.y + shift),
+      });
+    }
+  }
   const runs = first && last ? block.runs.slice(first.runStart, last.runEnd) : [];
   const heights = layout.table.rowHeights
     .slice(range.from, range.to)
@@ -158,16 +157,22 @@ function insideCell(item: TextSourceRange, cell: TextSourceRange): boolean {
 }
 
 function tableCellRow(block: TextMarkdownBlock, range: TextSourceRange | undefined): number {
-  if (!range) return -1;
+  if (!range) {
+    return -1;
+  }
   const rows = block.table?.rows ?? [];
   let from = 0;
   let to = rows.length;
   while (from < to) {
     const middle = Math.floor((from + to) / 2);
     const row = rows[middle]!;
-    if (range.start < row.start) to = middle;
-    else if (range.start > row.end) from = middle + 1;
-    else return range.end <= row.end ? middle : -1;
+    if (range.start < row.start) {
+      to = middle;
+    } else if (range.start > row.end) {
+      from = middle + 1;
+    } else {
+      return range.end <= row.end ? middle : -1;
+    }
   }
   return -1;
 }

@@ -10,7 +10,9 @@ export function hasReachableDependencyCycle(
 ): boolean {
   const steps = hasReachableDependencyCycleSteps(roots, dependenciesOf);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -21,8 +23,12 @@ export function* hasReachableDependencyCycleSteps(
   const states = new Map<string, "active" | "complete">();
   for (const root of roots) {
     yield;
-    if (states.get(root) === "complete") continue;
-    if (yield* visitDependencies(root, dependenciesOf, states)) return true;
+    if (states.get(root) === "complete") {
+      continue;
+    }
+    if (yield* visitDependencies(root, dependenciesOf, states)) {
+      return true;
+    }
   }
   return false;
 }
@@ -45,8 +51,12 @@ function* visitDependencies(
     }
     frame.next += 1;
     const state = states.get(dependency);
-    if (state === "active") return true;
-    if (state === "complete") continue;
+    if (state === "active") {
+      return true;
+    }
+    if (state === "complete") {
+      continue;
+    }
     states.set(dependency, "active");
     stack.push({ dependencies: dependenciesOf(dependency), id: dependency, next: 0 });
   }

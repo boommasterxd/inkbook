@@ -1,11 +1,11 @@
+import {
+  type TextSelectionStyleSummary,
+  summarizeTextStyle,
+} from "../../../editor/tools/text-style-summary";
+import type { EditorTool } from "../../../editor/input/index";
+import type { ElementStore } from "../../../domain/store/public";
 import type { TextElementV2 } from "../../../domain/schema/public";
 import type { ToolDefaultsV1 } from "../../../domain/settings/types";
-import type { ElementStore } from "../../../domain/store/public";
-import type { EditorTool } from "../../../editor/input/index";
-import {
-  summarizeTextStyle,
-  type TextSelectionStyleSummary,
-} from "../../../editor/tools/text-style-summary";
 import type { ToolbarStyleIconState } from "../../../rendering/ui/style-icon";
 
 export function textToolbarIcon(
@@ -49,11 +49,13 @@ export function createSelectedTextToolbarIcon(
           nonText = true;
           break;
         }
-        elements.push(element as TextElementV2);
+        elements.push(element);
       }
-      if (nonText || !elements.length) icon = undefined;
-      else if (!sameTextPaint(elements, previousElements))
+      if (nonText || !elements.length) {
+        icon = undefined;
+      } else if (!sameTextPaint(elements, previousElements)) {
         icon = textToolbarIcon(summarizeTextStyle(elements));
+      }
       previousElements = nonText ? [] : elements;
     }
     return nonText && tool === "text"

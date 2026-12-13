@@ -1,3 +1,4 @@
+import * as facts from "./incremental-validation";
 import type {
   InkElementV1,
   InkSnapshotV1,
@@ -5,28 +6,28 @@ import type {
   SnapshotValidationDerivations,
 } from "../../../domain/schema/public";
 import {
-  validateInkSnapshotV1Steps,
-  validateRuntimeInkSnapshotV1Steps,
-} from "../../../domain/schema/snapshot-validation";
+  type RenderBand,
+  renderBandOf as elementRenderBand,
+} from "../../../domain/commands/render-bands";
+import { type SerializationRanks, prepareSerializationRanks } from "./serialization-selection";
 import {
   canonicalElementWithFontResourcesSteps,
   canonicalPage,
 } from "../metadata/canonical-snapshot";
-import { codecFailure, invalidSnapshot } from "../codec-failure";
-import {
-  renderBandOf as elementRenderBand,
-  type RenderBand,
-} from "../../../domain/commands/render-bands";
-import * as facts from "./incremental-validation";
-import type { DocumentCodecResult } from "../types";
 import {
   captureDeltaInputSteps,
   captureSnapshotInputSteps,
   copySerializationElementsSteps,
 } from "./serialization-input-preparation";
+import { codecFailure, invalidSnapshot } from "../codec-failure";
+import {
+  validateInkSnapshotV1Steps,
+  validateRuntimeInkSnapshotV1Steps,
+} from "../../../domain/schema/snapshot-validation";
+import type { DocumentCodecResult } from "../types";
 import type { DocumentSerializationDelta } from "./incremental-document-serializer-types";
+import { closeIterator } from "../../scheduling/close-iterator";
 import { toValidationError } from "../../../domain/schema/validation-internals";
-import { prepareSerializationRanks, type SerializationRanks } from "./serialization-selection";
 import { updateConnectionTargetCounts } from "./connection-target-counts";
 import { validateSnapshotResourcesSteps } from "./serialization-resource-preparation";
 
@@ -65,20 +66,24 @@ export function* prepareSerializationModelSteps(
       return invalidSnapshot(toValidationError(error));
     }
   }
-  let derivations = options.derivations;
+  let { derivations } = options;
   if (derivations === undefined) {
     const validation = yield* options.runtimeStrokeBuffers
       ? validateRuntimeInkSnapshotV1Steps(snapshot)
       : validateInkSnapshotV1Steps(snapshot);
-    if (!validation.ok) return invalidSnapshot(validation.error);
+    if (!validation.ok) {
+      return invalidSnapshot(validation.error);
+    }
     snapshot = validation.value;
-    derivations = validation.derivations;
+    ({ derivations } = validation);
   }
-  if (derivations.elements.length !== snapshot.elements.length)
+  if (derivations.elements.length !== snapshot.elements.length) {
     return codecFailure("invalid-delta", "Validated element derivations are incomplete.");
+  }
   const imageResources = yield* validateSnapshotResourcesSteps(snapshot);
-  if (imageResources === null)
+  if (imageResources === null) {
     return codecFailure("snapshot-invalid", "Document resource content is invalid.");
+  }
   const elements = new Map<string, InkElementV1>();
   const elementFacts = new Map<string, facts.ElementFacts>();
   const connectionTargets = new Map<string, number>();
@@ -100,7 +105,9 @@ export function* prepareSerializationModelSteps(
       elementFacts.set(element.id, derived);
       updateConnectionTargetCounts(connectionTargets, element, 1);
       orders[elementRenderBand(element)].push(element.id);
-      if ((index + 1) % nodesPerStep === 0) yield;
+      if ((index + 1) % nodesPerStep === 0) {
+        yield;
+      }
     }
   } catch {
     return codecFailure("invalid-delta", "Validated element derivation is inconsistent.");
@@ -133,18 +140,25 @@ export async function consumeSerializationSteps<T>(
     for (;;) {
       context.signal?.throwIfAborted();
       const step = steps.next();
-      if (step.done) return step.value;
+      if (step.done) {
+        return step.value;
+      }
       const pending = context.checkpoint?.();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
     }
   } finally {
-    steps.return(undefined as T);
+    closeIterator(steps);
   }
 }
 
 export function completeSerializationSteps<T>(steps: Generator<unknown, T>): T {
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -153,7 +167,9 @@ export async function copySerializationDelta(
   context: { readonly signal: AbortSignal; checkpoint(): Promise<void> | undefined },
 ): Promise<DocumentSerializationDelta> {
   const captured = await consumeSerializationSteps(captureDeltaInputSteps(delta), context);
-  if (captured.changedElements === undefined) return captured;
+  if (captured.changedElements === undefined) {
+    return captured;
+  }
   const changedElements = await consumeSerializationSteps(
     copySerializationElementsSteps(captured.changedElements),
     context,

@@ -1,6 +1,6 @@
 import type { InkImportPatch, InkImportReference } from "./types";
-import { findMarkdownInkbookEmbeds } from "../embeds/markdown-embed";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { findMarkdownInkbookEmbeds } from "../embeds/markdown-embed";
 
 export function createImportPatch(
   reference: InkImportReference,
@@ -8,8 +8,9 @@ export function createImportPatch(
   note: string,
 ): InkImportPatch {
   const parsed = findMarkdownInkbookEmbeds(embed);
-  if (parsed.length !== 1 || parsed[0]?.markdown !== embed)
+  if (parsed.length !== 1 || parsed[0]?.markdown !== embed) {
     throw new Error("Obsidian generated an invalid native embed.");
+  }
   return {
     sourcePath: reference.sourcePath,
     start: reference.start,
@@ -27,7 +28,9 @@ export function createImportPatch(
 export function applyImportPatches(note: string, patches: readonly InkImportPatch[]): string {
   const parts: string[] = [];
   let cursor = 0;
-  for (const patch of [...patches].sort((left, right) => left.start - right.start)) {
+  const ordered = [...patches];
+  ordered.sort((left, right) => left.start - right.start);
+  for (const patch of ordered) {
     if (
       patch.start < cursor ||
       note.slice(patch.start, patch.start + patch.before.length) !== patch.before
@@ -72,12 +75,17 @@ function registerContext(groups: Map<string, ContextGroup>, patch: InkImportPatc
 
 function matchOccurrence(note: string, start: number, end: number, group: ContextGroup): void {
   const { prefixLength, suffixLength, matches } = group;
-  if (start < prefixLength || end + suffixLength > note.length) return;
+  if (start < prefixLength || end + suffixLength > note.length) {
+    return;
+  }
   const key = note.slice(start - prefixLength, start) + note.slice(end, end + suffixLength);
   const match = matches.get(key);
-  if (match === undefined) return;
-  if (match.at === undefined) match.at = start;
-  else {
+  if (match === undefined) {
+    return;
+  }
+  if (match.at === undefined) {
+    match.at = start;
+  } else {
     match.at = null;
     matches.delete(key);
   }
@@ -89,19 +97,30 @@ async function locateContexts(
   groups: Map<string, ContextGroup>,
   scheduler: WorkScheduler,
 ): Promise<void> {
-  if (replacement.length === 0) throw new Error("An empty replacement cannot be reversed.");
+  if (replacement.length === 0) {
+    throw new Error("An empty replacement cannot be reversed.");
+  }
   let offset = 0;
   while (offset <= note.length) {
     const pause = scheduler.checkpoint(undefined, "background");
-    if (pause !== undefined) await pause;
+    if (pause !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+      await pause;
+    }
     const at = note.indexOf(replacement, offset);
-    if (at === -1) break;
+    if (at === -1) {
+      break;
+    }
     offset = at + replacement.length;
     for (const [lengths, group] of groups) {
       matchOccurrence(note, at, offset, group);
-      if (group.matches.size === 0) groups.delete(lengths);
+      if (group.matches.size === 0) {
+        groups.delete(lengths);
+      }
     }
-    if (groups.size === 0) return;
+    if (groups.size === 0) {
+      return;
+    }
   }
 }
 
@@ -113,9 +132,14 @@ export async function reverseImportPatches(
   const replacements = new Map<string, Map<string, ContextGroup>>();
   const requested = [];
   for (const patch of patches) {
-    if (patch.status === "undone") continue;
+    if (patch.status === "undone") {
+      continue;
+    }
     const pause = scheduler.checkpoint(undefined, "background");
-    if (pause !== undefined) await pause;
+    if (pause !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+      await pause;
+    }
     let groups = replacements.get(patch.after);
     if (groups === undefined) {
       groups = new Map();
@@ -123,18 +147,25 @@ export async function reverseImportPatches(
     }
     requested.push({ patch, match: registerContext(groups, patch) });
   }
-  for (const [replacement, groups] of replacements)
+  for (const [replacement, groups] of replacements) {
+    // oxlint-disable-next-line no-await-in-loop -- Share one scheduler budget across context scans.
     await locateContexts(note, replacement, groups, scheduler);
+  }
 
   const changes = new Map<number, InkImportPatch>();
   for (const { patch, match } of requested) {
-    const at = match.at;
-    if (typeof at !== "number" || changes.has(at)) patch.status = "conflict";
-    else changes.set(at, patch);
+    const { at } = match;
+    if (typeof at !== "number" || changes.has(at)) {
+      patch.status = "conflict";
+    } else {
+      changes.set(at, patch);
+    }
   }
   const parts: string[] = [];
   let cursor = 0;
-  for (const [at, patch] of [...changes].sort(([left], [right]) => left - right)) {
+  const ordered = [...changes];
+  ordered.sort(([left], [right]) => left - right);
+  for (const [at, patch] of ordered) {
     parts.push(note.slice(cursor, at), patch.before);
     cursor = at + patch.after.length;
     patch.status = "undone";
@@ -148,15 +179,17 @@ export function withImportedContexts(
   patches: readonly InkImportPatch[],
 ): InkImportPatch[] {
   let delta = 0;
-  return [...patches]
-    .sort((left, right) => left.start - right.start)
-    .map((patch) => {
-      const at = patch.start + delta;
-      delta += patch.after.length - patch.before.length;
-      return {
-        ...patch,
-        prefix: note.slice(Math.max(0, at - 80), at),
-        suffix: note.slice(at + patch.after.length, at + patch.after.length + 80),
-      };
+  const ordered = [...patches];
+  ordered.sort((left, right) => left.start - right.start);
+  const withContexts: InkImportPatch[] = [];
+  for (const patch of ordered) {
+    const at = patch.start + delta;
+    delta += patch.after.length - patch.before.length;
+    withContexts.push({
+      ...patch,
+      prefix: note.slice(Math.max(0, at - 80), at),
+      suffix: note.slice(at + patch.after.length, at + patch.after.length + 80),
     });
+  }
+  return withContexts;
 }

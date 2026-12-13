@@ -1,8 +1,8 @@
-import type { InkElementV1 } from "../../../domain/schema/public";
-import { canonicalElement } from "./canonical-snapshot";
 import { encodeStrokeSamples, encodeStrokeSamplesSteps } from "./stroke-sample-codec";
+import type { InkElementV1 } from "../../../domain/schema/public";
 import type { StrokeSampleEncodingCache } from "./stroke-sample-encoding-cache";
 import { boundedJsonFragments } from "./bounded-json-fragments";
+import { canonicalElement } from "./canonical-snapshot";
 import { canonicalTextElementSteps } from "./text-canonical";
 
 export function serializeCanonicalElementMetadata(
@@ -15,7 +15,9 @@ export function serializeCanonicalElementMetadata(
       : undefined;
   const steps = canonicalMetadataSteps(element, points, undefined, undefined);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -49,7 +51,9 @@ function* canonicalMetadataSteps(
     }
     return fragments.join("");
   }
-  if (element.kind !== "stroke") return JSON.stringify(canonicalElement(element));
+  if (element.kind !== "stroke") {
+    return JSON.stringify(canonicalElement(element));
+  }
   const canonical = canonicalElement({ ...element, points: [] });
   const points =
     encoding ??
@@ -81,8 +85,12 @@ export function* canonicalElementFragments(element: InkElementV1): Iterable<stri
           characters = 0;
         }
       }
-      if (chunks.length > 0) yield chunks.join("");
-    } else yield JSON.stringify(canonicalElement(element));
+      if (chunks.length > 0) {
+        yield chunks.join("");
+      }
+    } else {
+      yield JSON.stringify(canonicalElement(element));
+    }
     return;
   }
   const { prefix, suffix } = canonicalStrokeMetadataFrame(element);

@@ -20,7 +20,9 @@ export class SceneGeometryAliases {
       this.#aliases.delete(id);
       const owners = this.#owners.get(alias.key);
       owners?.delete(id);
-      if (owners?.size === 0) this.#owners.delete(alias.key);
+      if (owners?.size === 0) {
+        this.#owners.delete(alias.key);
+      }
     });
   }
 
@@ -42,7 +44,9 @@ export class SceneGeometryAliases {
       return;
     }
     const bytes = 128 + (id.length + key.length) * 2;
-    if (bytes > this.#maximumBytes) return;
+    if (bytes > this.#maximumBytes) {
+      return;
+    }
     const alias = { key, version };
     this.#entries.set(id, 0, alias, bytes);
     this.#aliases.set(id, alias);
@@ -63,7 +67,11 @@ export class SceneGeometryAliases {
 
   public invalidateKey(key: string): void {
     const owners = this.#owners.get(key);
-    if (owners !== undefined) for (const id of owners) this.#entries.delete(id);
+    if (owners !== undefined) {
+      for (const id of owners) {
+        this.#entries.delete(id);
+      }
+    }
   }
 
   public release(): void {
@@ -75,7 +83,9 @@ export class SceneGeometryAliases {
   }
 
   public availableBytes(): number {
-    if (this.#entries.statistics().entries >= this.#maximumEntries) return 0;
+    if (this.#entries.statistics().entries >= this.#maximumEntries) {
+      return 0;
+    }
     return this.#maximumBytes - this.memoryUsage();
   }
 }

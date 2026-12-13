@@ -1,18 +1,18 @@
-import type { LockedPreviewPresentation } from "../preview/locked-preview";
-import type { Localization } from "../../../domain/localization";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { InitialPresentationEntrance } from "./presentation-entrance";
-import type { MotionPreference } from "../../../rendering/motion/transitions";
 import type { AttachmentIdentity } from "../../../editor/session/session-state";
 import type { ColorSchemeBroadcaster } from "../../theme/color-scheme";
-import type { InkbookDocumentRecognitionPort } from "../preview/document-recognition";
-import type { PresentationLifecycleRegistry } from "./presentation-lifecycle-registry";
-import type { PreviewContentIdentity } from "../preview/safe-preview-svg";
-import type { PresentationScrollRangeReserve } from "./transition-scroll-stability";
-import type { HostZoomScroll } from "../live-preview/live-preview-zoom-scroll";
-import type { MarkdownRenderChild } from "obsidian";
 import type { ExportGeometryCache } from "../export/export-geometry-cache";
+import type { HostZoomScroll } from "../live-preview/live-preview-zoom-scroll";
+import type { InitialPresentationEntrance } from "./presentation-entrance";
+import type { InkbookDocumentRecognitionPort } from "../preview/document-recognition";
+import type { Localization } from "../../../domain/localization";
+import type { LockedPreviewPresentation } from "../preview/locked-preview";
+import type { MarkdownRenderChild } from "obsidian";
+import type { MotionPreference } from "../../../rendering/motion/transitions";
 import type { NativePdfOptions } from "../export/native-pdf-options";
+import type { PresentationLifecycleRegistry } from "./presentation-lifecycle-registry";
+import type { PresentationScrollRangeReserve } from "./transition-scroll-stability";
+import type { PreviewContentIdentity } from "../preview/safe-preview-svg";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export interface ResolvedInkbookDocument {
   readonly documentId: string;

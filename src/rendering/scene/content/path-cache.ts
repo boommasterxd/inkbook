@@ -1,21 +1,16 @@
-import { roundCanonical } from "../../../domain/geometry/primitives";
-import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
-import { localPressureGeometry } from "./stroke-position";
-import { ProgressivePreviewPath } from "./progressive-preview-path";
-import { isStoredStroke } from "../../../domain/elements/stroke-replacement-proof";
-import { pressureWindowRetainedBytes } from "../../../domain/geometry/pressure/pressure-window";
-import type { PressureWindow } from "../../../domain/geometry/pressure/pressure-window";
+import { PATH_CACHE_MAX_BYTES, PATH_CACHE_MAX_ENTRIES } from "../constants";
+import { SHARED_LOOKUP_OVERHEAD_BYTES, pathBytes, sharedPathBytes } from "./path-cache-memory";
+import { type SvgPathPart, buildElementPathParts } from "../../../domain/geometry/element-path";
+import { immutableStrokeSignature, localPressureGeometry } from "./stroke-position";
+import type { InkElementV1 } from "../../../domain/schema/public";
 import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
+import type { PressureWindow } from "../../../domain/geometry/pressure/pressure-window";
+import { ProgressivePreviewPath } from "./progressive-preview-path";
+import { SceneGeometryAliases } from "./scene-geometry-aliases";
 import type { SceneStorePort } from "../types";
 import { VersionedCache } from "../../../domain/cache/versioned-cache";
-import { buildElementPathParts, type SvgPathPart } from "../../../domain/geometry/element-path";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import { PATH_CACHE_MAX_BYTES, PATH_CACHE_MAX_ENTRIES } from "../constants";
-import { SceneGeometryAliases } from "./scene-geometry-aliases";
-
-const PATH_PART_OVERHEAD_BYTES = 48;
-const SHARED_LOOKUP_OVERHEAD_BYTES = 128;
-const SHARED_SIGNATURE_OVERHEAD_BYTES = 144;
+import { isStoredStroke } from "../../../domain/elements/stroke-replacement-proof";
+import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
 
 export interface PreparedScenePath {
   readonly geometry: readonly SvgPathPart[];
@@ -66,7 +61,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     const aliasBytes = Math.max(1, Math.min(Math.floor(maximumBytes / 4), maximumEntries * 256));
     super(maximumEntries, maximumBytes, (id, entry) => {
       this.#retainedKeys.delete(id);
-      if (this.#lastAccess?.key === id) this.#lastAccess = undefined;
+      if (this.#lastAccess?.key === id) {
+        this.#lastAccess = undefined;
+      }
       this.#aliases.invalidateKey(id);
       entry.releaseLookup?.();
     });
@@ -86,7 +83,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
       element.kind === "stroke" && element.style.pressureEnabled
         ? pressureGeometry?.readPath?.()
         : undefined;
-    if (prepared !== undefined) return prepared;
+    if (prepared !== undefined) {
+      return prepared;
+    }
     const signature = this.strokeSignature(element);
     const points = element.kind === "stroke" ? element.points : undefined;
     const lookup = points === undefined ? undefined : this.#identities.get(points);
@@ -98,13 +97,14 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
       this.#aliases.retain(element.id, geometryVersion, key!);
       this.trimCachedToBytes(this.#maximumBytes - this.#aliases.memoryUsage());
       cached.windows?.forEach((window, index) => pressureGeometry?.publishWindow(index, window));
-      if (this.#retainedKeys.has(key!))
+      if (this.#retainedKeys.has(key!)) {
         this.#lastAccess = {
           id: element.id,
           version: geometryVersion,
           key: key!,
           parts: cached.parts,
         };
+      }
       return cached.parts;
     }
     return undefined;
@@ -124,30 +124,38 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     geometryVersion?: number,
   ): void {
     const signature = this.strokeSignature(element);
-    if (signature !== undefined && element.kind === "stroke")
+    if (signature !== undefined && element.kind === "stroke") {
       this.retainShared(element, signature, parts, [], geometryVersion);
+    }
   }
 
   public build(
     element: InkElementV1,
     pressureGeometry?: PreparedPressureGeometryPort,
   ): readonly SvgPathPart[] {
-    if (element.kind === "image") return [];
+    if (element.kind === "image") {
+      return [];
+    }
     pressureGeometry = localPressureGeometry(element, pressureGeometry);
     const cached = this.read(element, pressureGeometry);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      return cached;
+    }
     const signature = this.strokeSignature(element);
     const points = element.kind === "stroke" ? element.points : undefined;
     const generation = this.#generation;
     this.recordBuild();
     const local = element.kind === "stroke" ? strokeLocalGeometry(element) : element;
-    if (signature === undefined || points === undefined || !this.retentionEnabled)
+    if (signature === undefined || points === undefined || !this.retentionEnabled) {
       return buildElementPathParts(local, pressureGeometry);
+    }
     const windows: PressureWindow[] = [];
     const parts = buildElementPathParts(local, {
       readWindow: (index) => {
         const window = pressureGeometry?.readWindow(index);
-        if (window !== undefined) windows[index] = window;
+        if (window !== undefined) {
+          windows[index] = window;
+        }
         return window;
       },
       publishWindow: (index, window) => {
@@ -155,7 +163,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
         pressureGeometry?.publishWindow(index, window);
       },
     });
-    if (generation === this.#generation) this.retainShared(element, signature, parts, windows);
+    if (generation === this.#generation) {
+      this.retainShared(element, signature, parts, windows);
+    }
     return parts;
   }
 
@@ -167,21 +177,26 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     geometryVersion?: number,
   ): void {
     this.#lastAccess = undefined;
-    if (!this.retentionEnabled || element.kind !== "stroke") return;
-    const points = element.points;
+    if (!this.retentionEnabled || element.kind !== "stroke") {
+      return;
+    }
+    const { points } = element;
     const existingLookup = this.#identities.get(points);
     const existingIdentity = existingLookup?.get(signature);
     const existingKey = existingIdentity?.key;
     if (existingKey !== undefined && this.#retainedKeys.has(existingKey)) {
       this.memoizeSignature(element, existingIdentity!);
-      if (this.#parts.get(parts)?.key !== existingKey)
+      if (this.#parts.get(parts)?.key !== existingKey) {
         this.#parts.set(parts, { key: existingKey, ownsParts: false });
+      }
       this.#aliases.retain(element.id, geometryVersion, existingKey);
       this.trimCachedToBytes(this.#maximumBytes - this.#aliases.memoryUsage());
       return;
     }
     const bytes = sharedPathBytes(points, signature, parts, windows);
-    if (bytes > this.#maximumBytes) return;
+    if (bytes > this.#maximumBytes) {
+      return;
+    }
     const lookup = existingLookup ?? new Map<string, SharedPathIdentity>();
     const key = `\0stroke-geometry:${this.#nextIdentity++}`;
     const identity: SharedPathIdentity = { key, signature };
@@ -193,8 +208,12 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
         windows,
         releaseLookup: () => {
           this.releaseSignature(identity);
-          if (lookup.get(signature)?.key === key) lookup.delete(signature);
-          if (lookup.size === 0) this.#identities.delete(points);
+          if (lookup.get(signature)?.key === key) {
+            lookup.delete(signature);
+          }
+          if (lookup.size === 0) {
+            this.#identities.delete(points);
+          }
         },
       },
       bytes,
@@ -206,8 +225,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     this.memoizeSignature(element, identity);
     this.#aliases.retain(element.id, geometryVersion, key);
     this.trimCachedToBytes(this.#maximumBytes - this.#aliases.memoryUsage());
-    if (this.#retainedKeys.has(key))
+    if (this.#retainedKeys.has(key)) {
       this.#lastAccess = { id: element.id, version: geometryVersion, key, parts };
+    }
   }
 
   private strokeSignature(element: InkElementV1): string | undefined {
@@ -226,7 +246,7 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
       Object.isFrozen(element) &&
       Object.isFrozen(element.style) &&
       Object.isFrozen(element.pivot) &&
-      (element.kind !== "stroke" || element.offset === undefined || Object.isFrozen(element.offset))
+      (element.offset === undefined || Object.isFrozen(element.offset))
     ) {
       // One weak header owner per retained contour bounds memo cells by the entry cap.
       this.releaseSignature(identity);
@@ -237,8 +257,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
 
   private releaseSignature(identity: SharedPathIdentity): void {
     const header = identity.header?.deref();
-    if (header !== undefined && this.#signatures.get(header)?.deref() === identity)
+    if (header !== undefined && this.#signatures.get(header)?.deref() === identity) {
       this.#signatures.delete(header);
+    }
     identity.header = undefined;
   }
 
@@ -253,8 +274,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
       !this.retentionEnabled ||
       this.statistics().entries >= this.#maximumEntries ||
       this.#aliases.availableBytes() < aliasReservation
-    )
+    ) {
       return 0;
+    }
     return Math.max(0, this.#maximumBytes - this.cacheMemoryUsage() - aliasReservation);
   }
 
@@ -264,7 +286,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     parts: readonly SvgPathPart[],
     element?: InkElementV1,
   ): boolean {
-    if (this.has(id, geometryVersion)) return true;
+    if (this.has(id, geometryVersion)) {
+      return true;
+    }
     const signature = element === undefined ? undefined : this.strokeSignature(element);
     const shared = signature !== undefined && element?.kind === "stroke";
     const existingKey = shared
@@ -274,16 +298,26 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     const key = retained
       ? existingKey
       : `\0${shared ? "stroke-geometry" : "path"}:${this.#nextIdentity}`;
-    const bytes = retained
-      ? 0
-      : shared
-        ? sharedPathBytes(element.points, signature, parts, [])
-        : SHARED_LOOKUP_OVERHEAD_BYTES + id.length * 2 + pathBytes(parts);
+    let bytes;
+    if (retained) {
+      bytes = 0;
+    } else {
+      if (shared) {
+        bytes = sharedPathBytes(element.points, signature, parts, []);
+      } else {
+        bytes = SHARED_LOOKUP_OVERHEAD_BYTES + id.length * 2 + pathBytes(parts);
+      }
+    }
     const aliasBytes = 128 + (id.length + key.length) * 2;
-    if (bytes > this.speculativeCapacityBytes() || aliasBytes > this.#aliases.availableBytes())
+    if (bytes > this.speculativeCapacityBytes() || aliasBytes > this.#aliases.availableBytes()) {
       return false;
-    if (bytes + aliasBytes > this.#maximumBytes - this.cacheMemoryUsage()) return false;
-    if (shared) this.completePreparation(element, parts);
+    }
+    if (bytes + aliasBytes > this.#maximumBytes - this.cacheMemoryUsage()) {
+      return false;
+    }
+    if (shared) {
+      this.completePreparation(element, parts);
+    }
     this.retain(id, geometryVersion, parts);
     return this.has(id, geometryVersion);
   }
@@ -319,8 +353,9 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     this.#lastAccess = undefined;
     const key = this.#aliases.invalidate(id);
     // Retire immutable shapes in the same bounded LRU; deleted IDs lose access immediately.
-    if (key !== undefined && !this.#retainedKeys.get(key) && !this.#aliases.hasOwners(key))
+    if (key !== undefined && !this.#retainedKeys.get(key) && !this.#aliases.hasOwners(key)) {
       super.invalidate(key);
+    }
     super.invalidate(id);
   }
 
@@ -328,18 +363,23 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     this.#lastAccess = undefined;
     const key = this.#aliases.read(id, geometryVersion);
     const cached = key === undefined ? this.getCached(id, geometryVersion) : this.getCached(key, 0);
-    if (cached === undefined) return undefined;
+    if (cached === undefined) {
+      return undefined;
+    }
     // A lazy live handoff owns its builder until first use; release that owner immediately.
-    if (cached.prepared === true && key !== undefined) this.takeCached(key, 0);
+    if (cached.prepared === true && key !== undefined) {
+      this.takeCached(key, 0);
+    }
     if (cached.pressureGeometry !== undefined) {
       cached.windows?.forEach((window, index) =>
         cached.pressureGeometry!.publishWindow(index, window),
       );
     }
-    const parts = cached.parts;
+    const { parts } = cached;
     this.#parts.set(parts, { key: key ?? id, ownsParts: true });
-    if (key !== undefined && this.#retainedKeys.has(key))
+    if (key !== undefined && this.#retainedKeys.has(key)) {
       this.#lastAccess = { id, version: geometryVersion, key, parts };
+    }
     return parts;
   }
 
@@ -354,13 +394,14 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     store: SceneStorePort,
   ): void {
     const record = store.get(id);
-    if (record !== undefined)
+    if (record !== undefined) {
       this.retainPrepared(
         id,
         record.geometryVersion,
         prepared,
         store.pressureGeometry?.(id, record.geometryVersion),
       );
+    }
   }
 
   public retainPrepared(
@@ -370,10 +411,16 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     pressureGeometry?: PreparedPressureGeometryPort,
   ): void {
     this.#lastAccess = undefined;
-    if (prepared.deferGeometryPreparation === true) return;
-    if (!this.retentionEnabled) return;
+    if (prepared.deferGeometryPreparation === true) {
+      return;
+    }
+    if (!this.retentionEnabled) {
+      return;
+    }
     const bytes = SHARED_LOOKUP_OVERHEAD_BYTES + id.length * 2 + prepared.geometryMemoryBytes;
-    if (bytes > this.#maximumBytes) return;
+    if (bytes > this.#maximumBytes) {
+      return;
+    }
     const key = `\0prepared:${this.#nextIdentity++}`;
     this.retainCached(
       key,
@@ -397,22 +444,29 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
   }
 
   public retain(id: string, geometryVersion: number, parts: readonly SvgPathPart[]): void {
-    if (!this.retentionEnabled) return;
+    if (!this.retentionEnabled) {
+      return;
+    }
     const key = this.#parts.get(parts)?.key;
     if (key !== undefined && this.#retainedKeys.has(key)) {
       const accessed = this.#lastAccess?.key === key && this.#lastAccess.parts === parts;
       const aliasAccessed =
         accessed && this.#lastAccess?.id === id && this.#lastAccess.version === geometryVersion;
       this.#lastAccess = undefined;
-      if (!accessed) this.getCached(key, 0);
-      if (!aliasAccessed || this.#aliases.peek(id, geometryVersion) !== key)
+      if (!accessed) {
+        this.getCached(key, 0);
+      }
+      if (!aliasAccessed || this.#aliases.peek(id, geometryVersion) !== key) {
         this.#aliases.retain(id, geometryVersion, key);
+      }
       this.trimCachedToBytes(this.#maximumBytes - this.#aliases.memoryUsage());
       return;
     }
     this.#lastAccess = undefined;
     const bytes = SHARED_LOOKUP_OVERHEAD_BYTES + id.length * 2 + pathBytes(parts);
-    if (bytes > this.#maximumBytes) return;
+    if (bytes > this.#maximumBytes) {
+      return;
+    }
     const canonical = `\0path:${this.#nextIdentity++}`;
     this.retainCached(canonical, 0, { parts }, bytes);
     this.#retainedKeys.set(canonical, false);
@@ -420,44 +474,4 @@ export class ScenePathCache extends VersionedCache<CachedPath> {
     this.#aliases.retain(id, geometryVersion, canonical);
     this.trimCachedToBytes(this.#maximumBytes - this.#aliases.memoryUsage());
   }
-}
-
-function pathBytes(parts: readonly SvgPathPart[]): number {
-  return parts.reduce((total, part) => total + part.d.length * 2 + PATH_PART_OVERHEAD_BYTES, 0);
-}
-
-function sharedPathBytes(
-  points: { readonly length: number },
-  signature: string,
-  parts: readonly SvgPathPart[],
-  windows: readonly PressureWindow[],
-): number {
-  return (
-    SHARED_LOOKUP_OVERHEAD_BYTES +
-    SHARED_SIGNATURE_OVERHEAD_BYTES +
-    points.length * 8 +
-    signature.length * 2 +
-    pathBytes(parts) +
-    windows.reduce((total, window) => total + pressureWindowRetainedBytes(window), 0)
-  );
-}
-
-function immutableStrokeSignature(element: InkElementV1): string | undefined {
-  if (
-    element.kind !== "stroke" ||
-    !(
-      Object.isFrozen(element.points) ||
-      (element.points instanceof Float64Array && isStoredStroke(element))
-    )
-  )
-    return undefined;
-  return [
-    element.tool,
-    element.style.width,
-    element.style.pressureEnabled,
-    element.style.smoothing,
-    element.rotation,
-    roundCanonical(element.pivot.x - (element.offset?.x ?? 0)),
-    roundCanonical(element.pivot.y - (element.offset?.y ?? 0)),
-  ].join(":");
 }

@@ -1,14 +1,14 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { DocumentRuntimePort, DocumentRuntimeResult } from "../../worker/runtime/public";
 import type {
   PurposeOperationIdentity,
   VaultBase,
   VerifiedPersistedOutput,
 } from "../../worker/protocol";
-import type { DocumentRuntimePort, DocumentRuntimeResult } from "../../worker/runtime/public";
-
-import { scanCanonicalRevisionPrefix } from "../revision-scan";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 import { sameOperationIdentity } from "./verification";
+
+import { scanCanonicalRevisionPrefix } from "../revision-scan";
 
 export async function verifyExactWorkerContent(
   executor: DocumentRuntimePort,
@@ -24,7 +24,9 @@ export async function verifyExactWorkerContent(
   } = {},
 ): Promise<VerifiedPersistedOutput> {
   const pending = options.waitForBackground?.();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   options.assertCurrent?.();
   const base = options.confirmedBase;
   const result = await executor.execute({
@@ -54,7 +56,9 @@ function verifiedResult(
   ) {
     throw new Error("Persisted output verification failed.");
   }
-  if (result.persisted.type === "unreadable") return result.persisted;
+  if (result.persisted.type === "unreadable") {
+    return result.persisted;
+  }
   if (
     result.persisted.type !== "confirmed" ||
     result.persisted.revision !== scanCanonicalRevisionPrefix(content) ||

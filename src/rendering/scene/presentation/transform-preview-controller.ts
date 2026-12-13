@@ -1,15 +1,15 @@
-import type { SceneContentRenderer } from "../content-renderer";
-import { ViewportPreviewSelection } from "./preview-transform-selection";
-import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
 import type { PreviewBoundsTransform, PreviewStrokeWidth, SceneCamera } from "../types";
-import type { Bounds } from "../../../domain/geometry/public";
-import type { ProgressivePreviewTransform } from "./progressive-preview-request";
 import {
-  isSelectionTranslation,
   type PublishedSelectionTranslation,
+  isSelectionTranslation,
 } from "./selection-run-translation";
-import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
+import type { Bounds } from "../../../domain/geometry/public";
+import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import type { ProgressivePreviewTransform } from "./progressive-preview-request";
 import { PublishedPreviewPose } from "./published-preview-pose";
+import type { SceneContentRenderer } from "../content-renderer";
+import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
+import { ViewportPreviewSelection } from "./preview-transform-selection";
 
 interface PreviewRequest {
   readonly transformBounds: PreviewBoundsTransform | undefined;
@@ -95,13 +95,14 @@ export class SceneTransformPreviewController {
     transformBounds?: PreviewBoundsTransform,
     affine?: PreviewTransform["matrix"] | ProgressivePreviewTransform,
   ): void {
-    const feedback = affine !== undefined && "transform" in affine ? affine : undefined;
+    const isFeedback = affine !== undefined && "transform" in affine;
+    const feedback = isFeedback ? affine : undefined;
     this.#preview = {
       strokeWidth,
       transform,
       version,
       transformBounds,
-      matrix: feedback === undefined ? (affine as PreviewTransform["matrix"]) : feedback.matrix,
+      matrix: isFeedback ? affine.matrix : affine,
       feedback,
     };
     if (this.canShare(this.#preview)) {
@@ -120,7 +121,9 @@ export class SceneTransformPreviewController {
       this.#source = undefined;
       this.#ids = [];
     }
-    if (ids !== this.#source || this.#contextDirty) this.replaceSelection(ids, version);
+    if (ids !== this.#source || this.#contextDirty) {
+      this.replaceSelection(ids, version);
+    }
     const preview = this.resolvePreview(this.#preview);
     for (const id of this.#ids) {
       this.setTransform(id, preview);
@@ -132,9 +135,13 @@ export class SceneTransformPreviewController {
   }
 
   public refreshContext(): void {
-    if (!this.#contextDirty || this.#source === undefined) return;
+    if (!this.#contextDirty || this.#source === undefined) {
+      return;
+    }
     const preview = this.#preview;
-    if (preview === undefined) return;
+    if (preview === undefined) {
+      return;
+    }
     if (this.#shared) {
       this.#content.refreshSelectionFeedbackZoom?.();
       this.#contextDirty = false;
@@ -151,10 +158,14 @@ export class SceneTransformPreviewController {
   }
 
   public clear(): boolean {
-    if (this.#source === undefined) return false;
+    if (this.#source === undefined) {
+      return false;
+    }
     this.#publishedTranslation = undefined;
     this.clearLocalTransforms();
-    if (this.#shared) this.#content.clearSelectionFeedback?.();
+    if (this.#shared) {
+      this.#content.clearSelectionFeedback?.();
+    }
     this.#shared = false;
     this.#sharedDirty = false;
     for (const id of this.#transforms.keys()) {
@@ -177,12 +188,16 @@ export class SceneTransformPreviewController {
   public write(): void {
     this.#content.flushSelectionContext();
     const request = this.#preview;
-    if (this.publishShared(request)) return;
+    if (this.publishShared(request)) {
+      return;
+    }
     for (const id of this.#dirty) {
       const preview = this.#transforms.get(id);
       if (preview !== undefined) {
         this.applyTransform(id, preview);
-        if (preview.transform === null) this.removeTransform(id);
+        if (preview.transform === null) {
+          this.removeTransform(id);
+        }
       }
     }
     this.#dirty.clear();
@@ -191,7 +206,9 @@ export class SceneTransformPreviewController {
 
   private publishShared(request: PreviewRequest | undefined): boolean {
     if (this.#shared && request?.feedback !== undefined) {
-      if (!this.#sharedDirty) return true;
+      if (!this.#sharedDirty) {
+        return true;
+      }
       if (this.#content.publishSelectionFeedback?.(request.feedback, request.version)) {
         const resolved = this.resolvePreview(request);
         // A common left translation preserves grouped members' existing local bases.
@@ -222,11 +239,16 @@ export class SceneTransformPreviewController {
       request?.strokeWidth === "scale" &&
       isSelectionTranslation(request.feedback) &&
       this.#ids.length === request.feedback.selectionSize
-    )
+    ) {
       this.#publishedTranslation = { feedback: request.feedback, version: request.version };
-    else this.#publishedTranslation = undefined;
-    if (request === undefined) this.#publishedPose.clear();
-    else this.#publishedPose.publish(this.#ids, this.resolvePreview(request));
+    } else {
+      this.#publishedTranslation = undefined;
+    }
+    if (request === undefined) {
+      this.#publishedPose.clear();
+    } else {
+      this.#publishedPose.publish(this.#ids, this.resolvePreview(request));
+    }
   }
 
   /** Admission and the following immediate writer share one synchronous frame. */
@@ -247,8 +269,9 @@ export class SceneTransformPreviewController {
         now,
         publication,
       )
-    )
+    ) {
       return;
+    }
     this.#transforms.clear();
     this.#transformBytes = 0;
     this.#dirty.clear();
@@ -276,16 +299,22 @@ export class SceneTransformPreviewController {
   }
 
   public applyMounted(ids: readonly string[]): void {
-    if (this.#preview === undefined) return;
+    if (this.#preview === undefined) {
+      return;
+    }
     if (this.#shared) {
       const preview = this.resolvePreview(this.#preview);
       for (const id of ids) {
-        if (this.#localIds.includes(id)) this.applyTransform(id, preview);
+        if (this.#localIds.includes(id)) {
+          this.applyTransform(id, preview);
+        }
       }
       return;
     }
     const additions = ids.filter((id) => this.#candidates.includes(id) && !this.#active.has(id));
-    if (additions.length === 0) return;
+    if (additions.length === 0) {
+      return;
+    }
     this.#ids = [...this.#ids, ...additions];
     const preview = this.resolvePreview(this.#preview);
     for (const id of additions) {
@@ -298,11 +327,13 @@ export class SceneTransformPreviewController {
 
   private applyTransform(id: string, preview: PreviewTransform): void {
     const args = [id, preview.transform, preview.version, preview.strokeWidthScale] as const;
-    if (preview.textBasis !== undefined)
+    if (preview.textBasis !== undefined) {
       this.#content.applyPreviewTransform(...args, preview.matrix, preview.textBasis);
-    else if (preview.transform !== null && preview.matrix !== undefined)
+    } else if (preview.transform !== null && preview.matrix !== undefined) {
       this.#content.applyPreviewTransform(...args, preview.matrix);
-    else this.#content.applyPreviewTransform(...args);
+    } else {
+      this.#content.applyPreviewTransform(...args);
+    }
   }
 
   private canShare(preview: PreviewRequest): boolean {
@@ -320,8 +351,9 @@ export class SceneTransformPreviewController {
   }
 
   private clearLocalTransforms(): void {
-    for (const id of this.#localIds)
+    for (const id of this.#localIds) {
       this.#content.applyPreviewTransform(id, null, Number.MAX_SAFE_INTEGER, null);
+    }
     this.#localIds = [];
   }
 
@@ -342,7 +374,9 @@ export class SceneTransformPreviewController {
       }),
     );
     this.#active.clear();
-    for (const id of this.#ids) this.#active.add(id);
+    for (const id of this.#ids) {
+      this.#active.add(id);
+    }
     this.#source = ids;
   }
 
@@ -356,7 +390,9 @@ export class SceneTransformPreviewController {
 
   private removeTransform(id: string): void {
     const previous = this.#transforms.get(id);
-    if (previous === undefined) return;
+    if (previous === undefined) {
+      return;
+    }
     this.#transformBytes -= 80 + 2 * (id.length + (previous.transform?.length ?? 0));
     this.#transforms.delete(id);
   }

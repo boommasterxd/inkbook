@@ -125,8 +125,12 @@ export function pressureArcPoint(
   fraction: number,
   initial?: number,
 ): PointV1 {
-  if (fraction === 0) return boundary.start;
-  if (fraction === 1) return boundary.end;
+  if (fraction === 0) {
+    return boundary.start;
+  }
+  if (fraction === 1) {
+    return boundary.end;
+  }
   const angle =
     (initial ??
       Math.atan2(boundary.start.y - boundary.center.y, boundary.start.x - boundary.center.x)) +

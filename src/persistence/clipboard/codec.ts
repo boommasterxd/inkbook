@@ -1,14 +1,3 @@
-import { elementSnapshotVersion } from "../../domain/schema/snapshot-version";
-import type {
-  ClipboardElementBodyV1,
-  ClipboardElementV1,
-  InkClipboardV1,
-  InkElementV1,
-  FontResourceV2,
-  ImageResourceV3,
-} from "../../domain/schema/public";
-import { MAX_JSON_DEPTH } from "../../domain/schema/public";
-import { writeClipboardJsonSteps } from "./canonical-json";
 import { CLIPBOARD_LIMITS, INKBOOK_CLIPBOARD_TEXT_PREFIX } from "./constants";
 import type {
   ClipboardCandidates,
@@ -17,11 +6,23 @@ import type {
   DecodedClipboard,
   EncodedClipboard,
 } from "./types";
+import type {
+  ClipboardElementV1,
+  FontResourceV2,
+  ImageResourceV3,
+  InkClipboardV1,
+  InkElementV1,
+} from "../../domain/schema/public";
 import { validateClipboardPayload, validateRuntimeClipboardPayload } from "./validation";
-import { usedImageResourcesSteps } from "../images/used-image-resources";
-import { usedFontResourcesSteps } from "../fonts/used-font-resources";
+import { MAX_JSON_DEPTH } from "../../domain/schema/public";
 import { bindTextElementFontResourcesSteps } from "../fonts/bound-font-resources";
 import { completeSerializationSteps } from "../serialization/output/serialization-model-preparation";
+import { createClipboardBody } from "./element-body";
+import { elementSnapshotVersion } from "../../domain/schema/snapshot-version";
+import { usedFontResourcesSteps } from "../fonts/used-font-resources";
+import { usedImageResourcesSteps } from "../images/used-image-resources";
+import { writeClipboardJsonSteps } from "./canonical-json";
+export { createClipboardBody } from "./element-body";
 
 const encoder = new TextEncoder();
 
@@ -37,36 +38,6 @@ const schemaFailure = (message: string): ClipboardResult<never> => ({
 
 const compactClipId = (index: number): string => index.toString(36);
 
-export const createClipboardBody = (
-  element: InkElementV1,
-  documentIdToClipId: ReadonlyMap<string, string>,
-): ClipboardElementBodyV1 => {
-  if (element.kind !== "line" && element.kind !== "arrow") {
-    const { id: _id, createdAt: _createdAt, locked, ...identityFree } = element;
-    return { ...identityFree, ...(locked === true ? { locked: true } : {}) };
-  }
-
-  const {
-    id: _id,
-    createdAt: _createdAt,
-    locked,
-    startConnection: _start,
-    endConnection: _end,
-    ...linearBody
-  } = element;
-  const remapConnection = (connection: typeof element.startConnection) => {
-    if (connection === null) return null;
-    const targetClipId = documentIdToClipId.get(connection.targetId);
-    return targetClipId === undefined ? null : { targetClipId, anchor: connection.anchor };
-  };
-  return {
-    ...linearBody,
-    ...(locked === true ? { locked: true } : {}),
-    startConnection: remapConnection(element.startConnection),
-    endConnection: remapConnection(element.endConnection),
-  };
-};
-
 const createEncoded = (
   payload: InkClipboardV1,
   requirePlainFallbackWithinLimit: boolean,
@@ -74,7 +45,9 @@ const createEncoded = (
   const encoded = completeSerializationSteps(
     writeClipboardJsonSteps(payload, requirePlainFallbackWithinLimit),
   );
-  if (!encoded.ok) return encoded;
+  if (!encoded.ok) {
+    return encoded;
+  }
   const { text: compactJson, byteLength } = encoded.value;
   const plainText = `${INKBOOK_CLIPBOARD_TEXT_PREFIX}${compactJson}`;
   return {
@@ -160,18 +133,27 @@ const jsonDepthWithinLimit = (text: string): boolean => {
   let escaped = false;
   for (const character of text) {
     if (inString) {
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === '"') inString = false;
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
       continue;
     }
-    if (character === '"') inString = true;
-    else if (character === "{" || character === "[") {
+    if (character === '"') {
+      inString = true;
+    } else if (character === "{" || character === "[") {
       depth += 1;
-      if (depth > MAX_JSON_DEPTH) return false;
+      if (depth > MAX_JSON_DEPTH) {
+        return false;
+      }
     } else if (character === "}" || character === "]") {
       depth -= 1;
-      if (depth < 0) return false;
+      if (depth < 0) {
+        return false;
+      }
     }
   }
   return depth === 0 && !inString;
@@ -181,7 +163,7 @@ const decodeJson = (
   json: string,
   source: ClipboardPayloadSource,
 ): ClipboardResult<DecodedClipboard> => {
-  const byteLength = encoder.encode(json).byteLength;
+  const { byteLength } = encoder.encode(json);
   if (byteLength > CLIPBOARD_LIMITS.totalInputBytes) {
     return limitFailure("Clipboard input exceeds the 8 MiB input limit.");
   }
@@ -195,9 +177,13 @@ const decodeJson = (
     return { ok: false, error: { code: "invalid-json", message: "Clipboard JSON is malformed." } };
   }
   const validation = validateClipboardPayload(parsed);
-  if (!validation.ok) return validation;
+  if (!validation.ok) {
+    return validation;
+  }
   const encoded = createEncoded(validation.value, false);
-  if (!encoded.ok) return encoded;
+  if (!encoded.ok) {
+    return encoded;
+  }
   return { ok: true, value: { ...encoded.value, source } };
 };
 
@@ -222,15 +208,21 @@ export const resolveClipboardPayload = (
 ): ClipboardResult<DecodedClipboard> => {
   if (candidates.customText !== undefined) {
     const custom = decodeCustomClipboardText(candidates.customText);
-    if (custom.ok) return custom;
+    if (custom.ok) {
+      return custom;
+    }
   }
   if (candidates.plainText !== undefined) {
     const plain = decodePlainClipboardText(candidates.plainText);
-    if (plain.ok) return plain;
+    if (plain.ok) {
+      return plain;
+    }
   }
   if (candidates.sessionText !== undefined) {
     const session = decodeJson(candidates.sessionText, "session");
-    if (session.ok) return session;
+    if (session.ok) {
+      return session;
+    }
   }
   return schemaFailure("No valid Inkbook clipboard payload is available.");
 };

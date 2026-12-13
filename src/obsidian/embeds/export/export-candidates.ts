@@ -1,11 +1,12 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { findMarkdownInkbookEmbeds, MARKDOWN_EMBED_LIMITS } from "../markdown-embed";
+import { MARKDOWN_EMBED_LIMITS, findMarkdownInkbookEmbeds } from "../markdown-embed";
 import {
+  type StaticExportCandidate,
   correlateNativeExportCandidates,
   nativeExportImage,
-  type StaticExportCandidate,
 } from "./native-export-candidates";
+import { isElementNode, isHtmlElement } from "../embed-dom";
 import type { EmbedIntegrationPorts } from "../presentation/presentation-port";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 /** Only semantic HTML inside the supplied renderer root is inspected. */
 export async function collectExportBlocks(
@@ -15,25 +16,34 @@ export async function collectExportBlocks(
 ): Promise<HTMLElement[]> {
   const blocks: HTMLElement[] = [];
   const walker = root.ownerDocument.createTreeWalker(root, 1, {
-    acceptNode: (node) => {
-      const element = node as Element;
+    acceptNode: (element) => {
       if (
-        ["code", "pre", "svg"].includes(element.localName) ||
-        element.hasAttribute("data-inkbook-export")
-      )
+        isElementNode(element) &&
+        (["code", "pre", "svg"].includes(element.localName) ||
+          element.hasAttribute("data-inkbook-export"))
+      ) {
         return 2;
+      }
       return 1;
     },
   });
   let current: Node | null = root;
   while (current !== null) {
     const pending = scheduler.checkpoint(signal, "background");
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal.throwIfAborted();
-    const element = current as HTMLElement;
-    if (nativeExportImage(element) !== undefined) {
-      blocks.push(element);
-      if (blocks.length > MARKDOWN_EMBED_LIMITS.matches) return [];
+    if (
+      isElementNode(current) &&
+      isHtmlElement(current) &&
+      nativeExportImage(current) !== undefined
+    ) {
+      blocks.push(current);
+      if (blocks.length > MARKDOWN_EMBED_LIMITS.matches) {
+        return [];
+      }
     }
     current = walker.nextNode();
   }
@@ -45,12 +55,17 @@ async function normalizeNativeDescriptions(
   labels: Map<string, string>,
   normalizeLabel?: (label: string) => Promise<string>,
 ): Promise<void> {
-  if (normalizeLabel === undefined) return;
+  if (normalizeLabel === undefined) {
+    return;
+  }
   for (const [host, candidate] of candidates) {
-    if (candidate.description === undefined) continue;
-    const description = candidate.description;
+    if (candidate.description === undefined) {
+      continue;
+    }
+    const { description } = candidate;
     let normalized = labels.get(description);
     if (normalized === undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Resolve each label before the next candidate reads the shared normalization cache.
       normalized = await normalizeLabel(description);
       labels.set(description, normalized);
     }

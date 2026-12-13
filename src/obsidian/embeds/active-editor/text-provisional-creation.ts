@@ -1,8 +1,8 @@
-import type { AppliedElementMutation } from "../../../domain/store/public";
-import type { SelectionFrameHistoryEffect } from "../../../editor/selection/public";
-import type { EditableDocumentModel } from "../document-session/document-model-port";
-import { applyDocumentHistoryMutation } from "./document-history";
 import type { ActiveEditorHistory, AppliedAsyncHistoryTransition } from "./history";
+import type { AppliedElementMutation } from "../../../domain/store/public";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
+import type { SelectionFrameHistoryEffect } from "../../../editor/selection/public";
+import { applyDocumentHistoryMutation } from "./document-history";
 
 interface PendingCreation {
   readonly id: string;
@@ -40,21 +40,26 @@ export class ProvisionalTextCreation {
 
   public registerApplied(transition: AppliedAsyncHistoryTransition): boolean {
     const pending = this.#pending;
-    if (!pending) return this.history.registerApplied(transition);
+    if (!pending) {
+      return this.history.registerApplied(transition);
+    }
     const element = this.model.store.get(pending.id)?.element;
     if (
       element?.kind !== "text" ||
       !this.hasMeaningfulUserInput() ||
       element.source.trim().length === 0
-    )
+    ) {
       return true;
+    }
     const accepted = registerTextCreation(
       this.model,
       this.history,
       pending.id,
       pending.payloadBytes + transition.payloadBytes,
     );
-    if (accepted) this.release();
+    if (accepted) {
+      this.release();
+    }
     return accepted;
   }
 
@@ -63,14 +68,18 @@ export class ProvisionalTextCreation {
     effect: SelectionFrameHistoryEffect | undefined,
     ids: readonly string[],
   ): boolean | undefined {
-    if (ids.length !== 1 || this.#pending?.id !== ids[0]) return undefined;
+    if (ids.length !== 1 || this.#pending?.id !== ids[0]) {
+      return undefined;
+    }
     effect?.apply();
     return this.registerApplied(transition);
   }
 
   public async discard(currentVersion?: () => number): Promise<boolean> {
     const pending = this.#pending;
-    if (!pending) return true;
+    if (!pending) {
+      return true;
+    }
     const version = currentVersion?.();
     const removed = await removeTextCreation(
       this.model,
@@ -79,7 +88,9 @@ export class ProvisionalTextCreation {
       () =>
         this.history.isTraversing || this.#pending !== pending || currentVersion?.() !== version,
     );
-    if (removed === null && this.model.store.get(pending.id) !== undefined) return false;
+    if (removed === null && this.model.store.get(pending.id) !== undefined) {
+      return false;
+    }
     this.release();
     return true;
   }
@@ -100,15 +111,18 @@ function registerTextCreation(
   return history.registerApplied({
     payloadBytes,
     undo: async () => {
-      if (removed)
+      if (removed) {
         return applyDocumentHistoryMutation(
           model,
           removed.forward,
           removed,
           () => history.isDisposed,
         );
+      }
       const result = await removeTextCreation(model, history, id, () => false);
-      if (result === null) return false;
+      if (result === null) {
+        return false;
+      }
       removed = result;
       return true;
     },
@@ -125,11 +139,13 @@ async function removeTextCreation(
   id: string,
   isCancelled: () => boolean,
 ): Promise<AppliedElementMutation | null> {
-  const revision = model.revision;
+  const { revision } = model;
   const cancelled = () => isCancelled() || history.isDisposed || model.revision !== revision;
   try {
     const prepared = await model.prepareElementRemoval([id], { isCancelled: cancelled });
-    if (prepared.status !== "prepared" || prepared.token === null || cancelled()) return null;
+    if (prepared.status !== "prepared" || prepared.token === null || cancelled()) {
+      return null;
+    }
     return model.commitPreparedElementMutation(prepared.token);
   } catch {
     return null;

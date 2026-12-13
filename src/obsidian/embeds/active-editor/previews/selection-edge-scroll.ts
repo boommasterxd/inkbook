@@ -33,21 +33,29 @@ export class SelectionEdgeAutoScroller {
   }
 
   public finish(): void {
-    if (this.#frame !== undefined) this.#options.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#options.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#lastFrameTime = undefined;
     this.#pointer = undefined;
   }
 
   public update(screenPointer: PointV1): void {
-    if (!Number.isFinite(screenPointer.x) || !Number.isFinite(screenPointer.y)) return;
+    if (!Number.isFinite(screenPointer.x) || !Number.isFinite(screenPointer.y)) {
+      return;
+    }
     this.#pointer = screenPointer;
-    if (this.#frame === undefined) this.#schedule();
+    if (this.#frame === undefined) {
+      this.#schedule();
+    }
   }
 
   #delta(frameScale: number, viewport: SelectionEdgeViewport): PointV1 | undefined {
     const pointer = this.#pointer;
-    if (pointer === undefined) return undefined;
+    if (pointer === undefined) {
+      return undefined;
+    }
     const x = edgeDelta(pointer.x, viewport.left, viewport.right, frameScale);
     const y = edgeDelta(pointer.y, viewport.top, viewport.bottom, frameScale);
     return x === 0 && y === 0 ? undefined : { x, y };
@@ -63,7 +71,9 @@ export class SelectionEdgeAutoScroller {
     this.#options.onFrame?.();
     this.#frame = undefined;
     const delta = this.#delta(this.#frameScale(timestamp), viewport);
-    if (delta === undefined) return;
+    if (delta === undefined) {
+      return;
+    }
     this.#options.onScroll(delta);
     this.#schedule();
   };
@@ -71,7 +81,9 @@ export class SelectionEdgeAutoScroller {
   #frameScale(timestamp: number): number {
     const previous = this.#lastFrameTime;
     this.#lastFrameTime = Number.isFinite(timestamp) ? timestamp : undefined;
-    if (previous === undefined || !Number.isFinite(timestamp) || timestamp <= previous) return 1;
+    if (previous === undefined || !Number.isFinite(timestamp) || timestamp <= previous) {
+      return 1;
+    }
     return Math.min(MAX_FRAME_SCALE, (timestamp - previous) / REFERENCE_FRAME_MS);
   }
 }

@@ -1,5 +1,6 @@
-import type { TextSourceRange } from "../../../domain/text/text-types";
+import type { ChangeDesc } from "@codemirror/state";
 import type { TextMathWidgetPorts } from "./text-field-editor-types";
+import type { TextSourceRange } from "../../../domain/text/text-types";
 
 /** Map a local editor range to its authoritative font-resource binding coordinates. */
 export function textFontSourceRange(
@@ -13,6 +14,28 @@ export function textFontSourceRange(
   };
 }
 
+/** Translate saved font boundaries through native line-ending normalization. */
+export function mapTextFontBoundaries(
+  boundaries: readonly number[],
+  start: number,
+  end: number,
+  normalization: ChangeDesc | undefined,
+): readonly number[] {
+  if (!normalization) {
+    return boundaries;
+  }
+  const result: number[] = [];
+  let previous = start;
+  for (const boundary of boundaries) {
+    const mapped = normalization.mapPos(boundary, 1);
+    if (mapped > previous && mapped < end) {
+      result.push(mapped);
+      previous = mapped;
+    }
+  }
+  return result;
+}
+
 /** A semantic source run may retain several independently bound font faces. */
 export function* textFontFragments(
   start: number,
@@ -21,9 +44,12 @@ export function* textFontFragments(
 ): Generator<TextSourceRange> {
   let position = start;
   for (const boundary of ports.fontResourceBoundaries?.(start, end) ?? []) {
-    if (boundary <= start || boundary >= end) continue;
-    if (!Number.isInteger(boundary) || boundary <= position)
+    if (boundary <= start || boundary >= end) {
+      continue;
+    }
+    if (!Number.isInteger(boundary) || boundary <= position) {
       throw new RangeError("Invalid font binding boundary.");
+    }
     yield { start: position, end: boundary };
     position = boundary;
   }

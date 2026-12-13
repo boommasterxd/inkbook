@@ -1,10 +1,10 @@
-import type { InkElementV1 } from "../../schema/public";
+import type { AppliedElementMutation, ElementMutation, ElementRecord } from "../types";
 import {
-  ownedReplayRecords,
   type OwnedMutationHistory,
   type OwnedMutationReplay,
+  ownedReplayRecords,
 } from "./owned-mutation-history";
-import type { AppliedElementMutation, ElementMutation, ElementRecord } from "../types";
+import type { InkElementV1 } from "../../schema/public";
 
 export function resolveHistoryReplay(
   requested: ElementMutation,
@@ -39,14 +39,16 @@ export function* ownedHistoryReplaySteps(
     if (current.get(id)?.element !== record.element) {
       throw new RangeError("Retained history source no longer matches the store.");
     }
-    if (!next.has(id)) removeIds.push(id);
+    if (!next.has(id)) {
+      removeIds.push(id);
+    }
     yield;
   }
   for (const [id, record] of next) {
     if (!previous.has(id) && current.has(id)) {
       throw new RangeError("Retained history insertion already exists in the store.");
     }
-    elements.push(record.element as InkElementV1);
+    elements.push(record.element);
     yield;
   }
   return { bands: requested.bands, elements, removeIds };

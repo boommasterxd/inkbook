@@ -1,12 +1,12 @@
-import type { PreviewTransform } from "../reconciliation/scene-mount-preparation";
-import type { PreviewRequest, ProgressivePreviewTransform } from "./progressive-preview-request";
-import type { SceneContentRenderer } from "../content-renderer";
 import {
+  IDENTITY_MATRIX,
   composeMatrices,
   inverseMatrix,
   matrixString,
-  IDENTITY_MATRIX,
 } from "./selection-run-residuals";
+import type { PreviewRequest, ProgressivePreviewTransform } from "./progressive-preview-request";
+import type { PreviewTransform } from "../reconciliation/scene-mount-preparation";
+import type { SceneContentRenderer } from "../content-renderer";
 
 /** Feedback is relative to the canonical snapshot that is actually mounted. */
 export function progressiveFeedbackTransform(
@@ -15,14 +15,19 @@ export function progressiveFeedbackTransform(
   version: number,
   zoom: number,
 ): PreviewTransform {
-  if (feedback === undefined || feedback.transform === basis?.transform)
+  if (feedback === undefined || feedback.transform === basis?.transform) {
     return { transform: null, strokeWidthScale: null, version };
-  const inverse =
-    basis === undefined
-      ? IDENTITY_MATRIX
-      : basis.matrix?.every(Number.isFinite)
-        ? inverseMatrix(basis.matrix)
-        : undefined;
+  }
+  let inverse;
+  if (basis === undefined) {
+    inverse = IDENTITY_MATRIX;
+  } else {
+    if (basis.matrix?.every(Number.isFinite)) {
+      inverse = inverseMatrix(basis.matrix);
+    } else {
+      inverse = undefined;
+    }
+  }
   const composed =
     feedback.matrix?.every(Number.isFinite) && inverse !== undefined
       ? composeMatrices(feedback.matrix, inverse)
@@ -52,8 +57,9 @@ export class ProgressiveFeedbackTransformCache {
     zoom: number,
   ): PreviewTransform {
     const version = request?.version ?? 0;
-    if (basis !== undefined)
+    if (basis !== undefined) {
       return progressiveFeedbackTransform(request?.feedback, basis, version, zoom);
+    }
     if (
       this.#preview === undefined ||
       request !== this.#request ||
@@ -89,7 +95,9 @@ export function writeFeedback(
   preview: PreviewTransform,
 ): void {
   const args = [id, preview.transform, preview.version, preview.strokeWidthScale] as const;
-  if (preview.transform !== null && preview.matrix !== undefined)
+  if (preview.transform !== null && preview.matrix !== undefined) {
     content.applyPreviewTransform(...args, preview.matrix);
-  else content.applyPreviewTransform(...args);
+  } else {
+    content.applyPreviewTransform(...args);
+  }
 }

@@ -1,4 +1,7 @@
+import { type BrowserScrollElement, browserScrollMetrics } from "../../../scrolling/index";
 import {
+  type ScrollBounds,
+  type ZoomFrameState,
   anchoredCameraX,
   anchoredScrollTop,
   calculateFitZoom,
@@ -6,21 +9,18 @@ import {
   clampCameraX,
   clampScrollTop,
   renderedContainerHeight,
-  type ZoomFrameState,
-  type ScrollBounds,
 } from "../../../../editor/zoom/index";
-import { browserScrollMetrics, type BrowserScrollElement } from "../../../scrolling/index";
 import {
   applyNativePan,
   pagePointAnchor,
+  projectNavigationCursorLayout,
   visibleCenterPoint,
   wheelAnchor,
-  projectNavigationCursorLayout,
 } from "./navigation-layout";
-import type { NavigationLayoutRead } from "./navigation-layout";
-import { projectedScrollBounds } from "./navigation-helpers";
-import type { PinchFrameTarget } from "./navigation-pinch";
 import type { ActiveEditorNavigationOptions } from "./navigation-types";
+import type { NavigationLayoutRead } from "./navigation-layout";
+import type { PinchFrameTarget } from "./navigation-pinch";
+import { projectedScrollBounds } from "./navigation-helpers";
 
 interface NavigationFrameInput {
   readonly cameraX: number;
@@ -66,7 +66,9 @@ export function applyNavigationFrameLayout(
   const writesScroll =
     adjustsScroll &&
     (resolved.zoom !== options.previousZoom || resolved.scrollTop !== layout.scrollTop);
-  if (writesScroll) browserScrollMetrics.setScrollTop(options.scrollOwner, resolved.scrollTop);
+  if (writesScroll) {
+    browserScrollMetrics.setScrollTop(options.scrollOwner, resolved.scrollTop);
+  }
   const scrollTop = writesScroll
     ? browserScrollMetrics.getScrollTop(options.scrollOwner)
     : layout.scrollTop;
@@ -77,7 +79,9 @@ export function resolveNavigationFrame(
   input: NavigationFrameInput,
 ): NavigationFrameResult | undefined {
   const fitZoom = calculateFitZoom(input.layout.containerWidth);
-  if (fitZoom === undefined) return undefined;
+  if (fitZoom === undefined) {
+    return undefined;
+  }
   const limits = calculateZoomLimits(fitZoom);
   const zoom = Math.max(
     fitZoom,
@@ -183,4 +187,24 @@ function resolvePinchFrame(
     unclampedScrollTop: scrollTop - input.frame.panY,
     scrollTop: applyNativePan(scrollTop, input.frame.panY, scrollBounds),
   };
+}
+
+export function restoreNavigationLayout(
+  layout: NavigationLayoutRead,
+  scrollOwner: BrowserScrollElement,
+  zoom: number,
+  options: Pick<ActiveEditorNavigationOptions, "activePageHeight" | "applyZoomLayout">,
+) {
+  const requestedSize = renderedContainerHeight(Math.max(0, options.activePageHeight()), zoom);
+  const blockSize =
+    options.applyZoomLayout({
+      blockSize: requestedSize,
+      layout,
+      scrollTop: layout.scrollTop,
+      zoom,
+    }) ?? requestedSize;
+  return projectNavigationCursorLayout(layout, {
+    blockSize,
+    scrollTop: browserScrollMetrics.getScrollTop(scrollOwner),
+  });
 }

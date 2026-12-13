@@ -18,14 +18,20 @@ export function registerKeyboardPress(
     current?.();
   };
   const down = (event: KeyboardEvent): void => {
-    if (!accepts(event) || event.repeat || release !== undefined) return;
+    if (!accepts(event) || event.repeat || release !== undefined) {
+      return;
+    }
     release = onPress(event);
-    if (release === undefined) return;
+    if (release === undefined) {
+      return;
+    }
     ownerWindow?.addEventListener("blur", finish);
     ownerWindow?.addEventListener("pagehide", finish);
   };
   const up = (event: KeyboardEvent): void => {
-    if (accepts(event)) finish();
+    if (accepts(event)) {
+      finish();
+    }
   };
   element.addEventListener("keydown", down);
   element.addEventListener("keyup", up);
@@ -47,18 +53,23 @@ export function registerOwnedMotionPress(
   const stopPress = press([...elements], (element, event) => {
     const end = onPressStart(element, event);
     const ownerWindow = element.ownerDocument.defaultView;
-    if (ownerWindow === null) return end;
+    if (ownerWindow === null) {
+      return end;
+    }
     const finish = (): void => {
-      if (!active.delete(cancel)) return;
+      if (!active.delete(cancel)) {
+        return;
+      }
       element.removeEventListener("lostpointercapture", captureLost);
       ownerWindow.removeEventListener("blur", cancel);
       ownerWindow.removeEventListener("pagehide", cancel);
       end?.();
     };
     const cancel = (): void => {
-      if (!active.has(cancel)) return;
-      const pointerConstructor = (ownerWindow as Window & { PointerEvent: typeof PointerEvent })
-        .PointerEvent;
+      if (!active.has(cancel)) {
+        return;
+      }
+      const pointerConstructor = ownerWindow.PointerEvent;
       const target =
         element.isConnected && element.ownerDocument.defaultView === ownerWindow
           ? element
@@ -80,9 +91,11 @@ export function registerOwnedMotionPress(
     const captureLost = (lostEvent: Event): void => {
       if (
         (lostEvent.target === element || lostEvent.target === event.target) &&
-        (lostEvent as PointerEvent).pointerId === event.pointerId
-      )
+        "pointerId" in lostEvent &&
+        lostEvent.pointerId === event.pointerId
+      ) {
         cancel();
+      }
     };
     active.add(cancel);
     element.addEventListener("lostpointercapture", captureLost);
@@ -91,7 +104,10 @@ export function registerOwnedMotionPress(
     return finish;
   });
   return () => {
-    for (const cancel of [...active]) cancel();
+    const pending = Array.from(active);
+    for (const cancel of pending) {
+      cancel();
+    }
     stopPress();
   };
 }

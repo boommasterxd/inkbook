@@ -1,6 +1,6 @@
-import { setIcon } from "obsidian";
-
 import type { MenuItemPort } from "./menu-ports";
+
+import { setIcon } from "obsidian";
 
 export class OwnedMenuItem implements MenuItemPort {
   public title: string | DocumentFragment = "";
@@ -9,8 +9,11 @@ export class OwnedMenuItem implements MenuItemPort {
   public renderTitle(element: HTMLElement): void {
     this.#titleElement = element;
     element.replaceChildren();
-    if (typeof this.title === "string") element.textContent = this.title;
-    else element.append(this.title.cloneNode(true));
+    if (typeof this.title === "string") {
+      element.textContent = this.title;
+    } else {
+      element.append(this.title.cloneNode(true));
+    }
   }
   public icon = "";
   public checked: boolean | null = null;
@@ -23,12 +26,16 @@ export class OwnedMenuItem implements MenuItemPort {
 
   public setTitle(title: string): this {
     this.title = title;
-    if (this.#titleElement !== undefined) this.renderTitle(this.#titleElement);
+    if (this.#titleElement !== undefined) {
+      this.renderTitle(this.#titleElement);
+    }
     return this;
   }
   public setTitleFragment(title: DocumentFragment): this {
     this.title = title;
-    if (this.#titleElement !== undefined) this.renderTitle(this.#titleElement);
+    if (this.#titleElement !== undefined) {
+      this.renderTitle(this.#titleElement);
+    }
     return this;
   }
   public setIcon(icon: string): this {
@@ -73,7 +80,9 @@ export function renderOwnedMenuItems(
   const buttons: HTMLElement[] = [];
   for (const item of items) {
     if (item === null) {
-      if (!container.lastElementChild?.classList.contains("inkbook-owned-menu-item")) continue;
+      if (!container.lastElementChild?.classList.contains("inkbook-owned-menu-item")) {
+        continue;
+      }
       container
         .createDiv({ cls: "inkbook-owned-menu-separator" })
         .setAttribute("role", "separator");
@@ -83,34 +92,49 @@ export function renderOwnedMenuItems(
     row.dataset.disabled = String(item.disabled);
     row.dataset.warning = String(item.warning);
     row.dataset.label = String(item.label);
-    row.setAttribute(
-      "role",
-      item.label ? "presentation" : item.checked === null ? "menuitem" : "menuitemcheckbox",
-    );
-    if (item.checked !== null) row.setAttribute("aria-checked", String(item.checked));
-    if (item.disabled) row.setAttribute("aria-disabled", "true");
-    if (item.icon !== "") setIcon(row.createDiv({ cls: "inkbook-owned-menu-icon" }), item.icon);
+    const itemRole = item.checked === null ? "menuitem" : "menuitemcheckbox";
+    row.setAttribute("role", item.label ? "presentation" : itemRole);
+    if (item.checked !== null) {
+      row.setAttribute("aria-checked", String(item.checked));
+    }
+    if (item.disabled) {
+      row.setAttribute("aria-disabled", "true");
+    }
+    if (item.icon !== "") {
+      setIcon(row.createDiv({ cls: "inkbook-owned-menu-icon" }), item.icon);
+    }
     const title = row.createDiv({ cls: "inkbook-owned-menu-title" });
     item.renderTitle(title);
-    if (item.checked === true) setIcon(row.createDiv({ cls: "inkbook-owned-menu-check" }), "check");
-    if (item.disabled || item.label) continue;
+    if (item.checked === true) {
+      setIcon(row.createDiv({ cls: "inkbook-owned-menu-check" }), "check");
+    }
+    if (item.disabled || item.label) {
+      continue;
+    }
     row.tabIndex = -1;
     row.addEventListener("click", (event) => activate(item, event));
     if (item.highlightCallback !== undefined) {
       row.addEventListener("focus", () => {
-        if (row.isConnected) item.highlightCallback?.(true);
+        if (row.isConnected) {
+          item.highlightCallback?.(true);
+        }
       });
       row.addEventListener("focusout", () => {
-        if (row.isConnected) item.highlightCallback?.(false);
+        if (row.isConnected) {
+          item.highlightCallback?.(false);
+        }
       });
     }
     row.addEventListener("pointermove", (event) => {
-      if (event.pointerType === "mouse") row.focus({ preventScroll: true });
+      if (event.pointerType === "mouse") {
+        row.focus({ preventScroll: true });
+      }
     });
     buttons.push(row);
   }
-  if (container.lastElementChild?.getAttribute("role") === "separator")
+  if (container.lastElementChild?.getAttribute("role") === "separator") {
     container.lastElementChild.remove();
+  }
   return buttons;
 }
 
@@ -136,7 +160,9 @@ export function navigateOwnedMenu(
       break;
     case "Enter":
     case " ":
-      if (index >= 0) activate(buttons[index]!);
+      if (index >= 0) {
+        activate(buttons[index]!);
+      }
       return true;
     default:
       return false;

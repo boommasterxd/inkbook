@@ -19,16 +19,25 @@ export class HostZoomMeasureThrottle {
 
   request(callback: () => void): void {
     this.#callback = callback;
-    if (this.#timer !== undefined || this.#frame !== undefined) return;
+    if (this.#timer !== undefined || this.#frame !== undefined) {
+      return;
+    }
     const delay = HOST_MEASURE_INTERVAL_MS - (this.#scheduler.now() - this.#lastMeasureTime);
-    if (delay <= 0) this.#run();
-    else this.#armTimer(delay);
+    if (delay <= 0) {
+      this.#run();
+    } else {
+      this.#armTimer(delay);
+    }
   }
 
   cancel(): void {
     this.#generation += 1;
-    if (this.#timer !== undefined) this.#window.clearTimeout(this.#timer);
-    if (this.#frame !== undefined) this.#scheduler.cancelFrame(this.#frame);
+    if (this.#timer !== undefined) {
+      this.#window.clearTimeout(this.#timer);
+    }
+    if (this.#frame !== undefined) {
+      this.#scheduler.cancelFrame(this.#frame);
+    }
     this.#timer = undefined;
     this.#frame = undefined;
     this.#callback = undefined;
@@ -37,10 +46,14 @@ export class HostZoomMeasureThrottle {
   #armTimer(delay: number): void {
     const generation = this.#generation;
     this.#timer = this.#window.setTimeout(() => {
-      if (generation !== this.#generation) return;
+      if (generation !== this.#generation) {
+        return;
+      }
       this.#timer = undefined;
       this.#frame = this.#scheduler.requestFrame(() => {
-        if (generation !== this.#generation) return;
+        if (generation !== this.#generation) {
+          return;
+        }
         this.#frame = undefined;
         this.#run();
       });

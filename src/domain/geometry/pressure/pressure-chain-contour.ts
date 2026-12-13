@@ -1,11 +1,11 @@
-import type { PointV1 } from "../../schema/types";
-import type { PressureBoundarySegment } from "./pressure-boundary-intersections";
 import type {
   PressureBoundaryLine,
   PressureCapsule,
   PressureDisk,
   PressureNib,
 } from "./pressure-joins";
+import type { PointV1 } from "../../schema/types";
+import type { PressureBoundarySegment } from "./pressure-boundary-intersections";
 
 interface Side {
   readonly original: PressureBoundaryLine;
@@ -20,19 +20,29 @@ interface Side {
 export function pressureChainContour(
   shapes: readonly (PressureCapsule | PressureDisk)[],
 ): PressureBoundarySegment[] | undefined {
-  if (shapes.length < 2 || shapes.some((shape) => shape.kind !== "capsule")) return undefined;
-  const capsules = shapes as readonly PressureCapsule[];
-  for (let index = 1; index < capsules.length; index += 1) {
-    if (!sameNib(capsules[index - 1]!.end, capsules[index]!.start)) return undefined;
+  if (shapes.length < 2 || !shapes.every((shape) => shape.kind === "capsule")) {
+    return undefined;
   }
-  const left = capsules.map((capsule) => side(capsule.left));
-  const right = [...capsules]
-    .reverse()
-    .map((capsule) => side({ kind: "line", start: capsule.right.end, end: capsule.right.start }));
+  const capsules = shapes;
   for (let index = 1; index < capsules.length; index += 1) {
-    if (!join(left[index - 1]!, left[index]!, capsules[index]!.start)) return undefined;
-    if (!join(right[index - 1]!, right[index]!, capsules[capsules.length - index]!.start))
+    if (!sameNib(capsules[index - 1]!.end, capsules[index]!.start)) {
       return undefined;
+    }
+  }
+  const left: Side[] = [];
+  const right: Side[] = [];
+  for (let index = 0; index < capsules.length; index += 1) {
+    left.push(side(capsules[index]!.left));
+    const boundary = capsules[capsules.length - index - 1]!.right;
+    right.push(side({ kind: "line", start: boundary.end, end: boundary.start }));
+  }
+  for (let index = 1; index < capsules.length; index += 1) {
+    if (!join(left[index - 1]!, left[index]!, capsules[index]!.start)) {
+      return undefined;
+    }
+    if (!join(right[index - 1]!, right[index]!, capsules[capsules.length - index]!.start)) {
+      return undefined;
+    }
   }
   return [
     ...segments(left),
@@ -65,7 +75,9 @@ function join(first: Side, last: Side, nib: PressureNib): boolean {
   const bx = last.start.x - nib.center.x;
   const by = last.start.y - nib.center.y;
   const angle = Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
-  if (Math.abs(angle) >= Math.PI) return false;
+  if (Math.abs(angle) >= Math.PI) {
+    return false;
+  }
   if (angle < 0) {
     first.join = {
       kind: "arc",
@@ -77,8 +89,12 @@ function join(first: Side, last: Side, nib: PressureNib): boolean {
     };
     return true;
   }
-  if (first.end.x === last.start.x && first.end.y === last.start.y) return true;
-  if (angle === 0) return false;
+  if (first.end.x === last.start.x && first.end.y === last.start.y) {
+    return true;
+  }
+  if (angle === 0) {
+    return false;
+  }
   return trimInnerJoin(first, last);
 }
 
@@ -90,12 +106,16 @@ function trimInnerJoin(first: Side, last: Side): boolean {
   const bx = b.end.x - b.start.x;
   const by = b.end.y - b.start.y;
   const determinant = ax * by - ay * bx;
-  if (determinant === 0) return false;
+  if (determinant === 0) {
+    return false;
+  }
   const dx = b.start.x - a.start.x;
   const dy = b.start.y - a.start.y;
   const t = (dx * by - dy * bx) / determinant;
   const u = (dx * ay - dy * ax) / determinant;
-  if (t < first.first || t > first.last || u < last.first || u > last.last) return false;
+  if (t < first.first || t > first.last || u < last.first || u > last.last) {
+    return false;
+  }
   const point = { x: a.start.x + t * ax, y: a.start.y + t * ay };
   first.last = t;
   first.end = point;

@@ -1,47 +1,45 @@
-import { StrokeShapeCache } from "./stroke-shape-cache";
-import { prepareCachedScenePath } from "./scene-path-preparation";
-import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
-import { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
-import { matchesPreparedPressurePath } from "./prepared-pressure-hints";
+import * as deltaValidation from "./incremental-document-delta";
+import * as document from "./document-assembly";
+import * as incrementalValidation from "./incremental-validation";
+import * as selection from "./serialization-selection";
+import {
+  type ChunkedOutputAssemblyOptions,
+  ChunkedOutputCancelledError,
+} from "./chunked-output-assembler";
+import type { DocumentCodecResult, SerializedInkbookDocument } from "../types";
+import { type DocumentHashPort, SHA256_DOCUMENT_HASHER } from "../sha256";
+import type {
+  DocumentSerializationDelta,
+  FragmentSerializerInstrumentation,
+} from "./incremental-document-serializer-types";
+import { type ElementFragments, type RenderBand, buildElementFragments } from "./element-fragments";
 import {
   type InkElementV1,
   type InkSnapshotV1,
   type PageV1,
   type SnapshotValidationDerivations,
 } from "../../../domain/schema/public";
-import { BackgroundFragmentCache } from "./background";
-import { canonicalPage } from "../metadata/canonical-snapshot";
-import { codecFailure } from "../codec-failure";
 import {
-  ChunkedOutputCancelledError,
-  type ChunkedOutputAssemblyOptions,
-} from "./chunked-output-assembler";
-import * as document from "./document-assembly";
-import { buildElementFragments, type ElementFragments, type RenderBand } from "./element-fragments";
-import { ElementFragmentCache } from "./element-fragment-cache";
-import * as deltaValidation from "./incremental-document-delta";
-import {
-  prepareSerializationModelSteps,
-  consumeSerializationSteps,
-  completeSerializationSteps,
-  copySerializationDelta,
   type PreparedSerializationModel,
+  completeSerializationSteps,
+  consumeSerializationSteps,
+  copySerializationDelta,
+  prepareSerializationModelSteps,
 } from "./serialization-model-preparation";
-import * as incrementalValidation from "./incremental-validation";
-import type {
-  DocumentSerializationDelta,
-  FragmentSerializerInstrumentation,
-} from "./incremental-document-serializer-types";
-import { checkBackgroundLimit } from "./serialization-budgets";
-import { serializeDocumentFragments } from "./synchronous-document-export";
-import { canonicalizeSerializationElementsSteps } from "./serialization-input-preparation";
-import { SHA256_DOCUMENT_HASHER, type DocumentHashPort } from "../sha256";
-import { serializeRuntimeSnapshotToUtf8 } from "./streaming-runtime-export";
-import * as selection from "./serialization-selection";
+import { decodeRuntimeOutput, serializeRuntimeSnapshotToUtf8 } from "./streaming-runtime-export";
+import { BackgroundFragmentCache } from "./background";
+import { ElementFragmentCache } from "./element-fragment-cache";
 import type { SerializationRanks } from "./serialization-selection";
-import type { DocumentCodecResult, SerializedInkbookDocument } from "../types";
+import { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
+import { StrokeShapeCache } from "./stroke-shape-cache";
+import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
 import { canonicalFontResource } from "./text-fonts";
-import { prepareSerializationDeltaResourcesSteps } from "./serialization-resource-preparation";
+import { canonicalPage } from "../metadata/canonical-snapshot";
+import { checkBackgroundLimit } from "./serialization-budgets";
+import { codecFailure } from "../codec-failure";
+import { matchesPreparedPressurePath } from "./prepared-pressure-hints";
+import { prepareCachedScenePath } from "./scene-path-preparation";
+import { serializeDocumentFragments } from "./synchronous-document-export";
 export class IncrementalDocumentSerializer {
   #imageResources: NonNullable<InkSnapshotV1["imageResources"]> = [];
   #fontResources: NonNullable<InkSnapshotV1["fontResources"]> = [];
@@ -88,7 +86,9 @@ export class IncrementalDocumentSerializer {
     };
   }
   public currentSnapshot(): InkSnapshotV1 | null {
-    if (this.#revision === null || this.#page === null) return null;
+    if (this.#revision === null || this.#page === null) {
+      return null;
+    }
     return completeSerializationSteps(
       document.orderedSnapshotValueSteps({
         revision: this.#revision,
@@ -120,7 +120,9 @@ export class IncrementalDocumentSerializer {
   }
   public seedPreparedPressurePath(id: string, d: string, shapeKey: string): boolean {
     const element = this.#elements.get(id);
-    if (!matchesPreparedPressurePath(element, shapeKey)) return false;
+    if (!matchesPreparedPressurePath(element, shapeKey)) {
+      return false;
+    }
     this.#shapeCache.seed(element, d);
     return true;
   }
@@ -153,7 +155,9 @@ export class IncrementalDocumentSerializer {
   }
   public prewarmElement(id: string, maximumBytes: number): number | null {
     const element = this.#elements.get(id);
-    if (element === undefined) return null;
+    if (element === undefined) {
+      return null;
+    }
     const bytes = this.#cache.prewarm(
       element,
       this.#facts.get(id)!.bottom,
@@ -161,7 +165,9 @@ export class IncrementalDocumentSerializer {
       this.sampleEncodingCache,
       maximumBytes,
     );
-    if (bytes !== null && bytes > 0) this.#fragmentBuilds += 1;
+    if (bytes !== null && bytes > 0) {
+      this.#fragmentBuilds += 1;
+    }
     return bytes;
   }
   public async prewarmElementAtSliced(
@@ -169,17 +175,14 @@ export class IncrementalDocumentSerializer {
     maximumBytes: number,
     options: ChunkedOutputAssemblyOptions,
   ): Promise<number | null> {
-    const image = this.#orders.image;
-    const highlight = this.#orders.highlight;
-    const id =
-      index < image.length
-        ? image[index]
-        : index - image.length < highlight.length
-          ? highlight[index - image.length]
-          : this.#orders.content[index - image.length - highlight.length];
+    const id = selection.serializationElementIdAt(this.#orders, index);
     const element = id === undefined ? undefined : this.#elements.get(id);
-    if (element === undefined) return null;
-    if (this.#cache.current(element) !== undefined) return 0;
+    if (element === undefined) {
+      return null;
+    }
+    if (this.#cache.current(element) !== undefined) {
+      return 0;
+    }
     const fragments = await this.#fragmentsForSliced(element, options, maximumBytes);
     return fragments.bytes > maximumBytes ? null : fragments.bytes;
   }
@@ -203,7 +206,9 @@ export class IncrementalDocumentSerializer {
     validatedDerivations?: SnapshotValidationDerivations,
     ownsRuntimeSamples = false,
   ): DocumentCodecResult<void> {
-    if (validatedDerivations === undefined) this.#fullValidationRuns += 1;
+    if (validatedDerivations === undefined) {
+      this.#fullValidationRuns += 1;
+    }
     const prepared = completeSerializationSteps(
       prepareSerializationModelSteps(snapshot, {
         runtimeStrokeBuffers,
@@ -212,7 +217,9 @@ export class IncrementalDocumentSerializer {
         nodesPerStep: Infinity,
       }),
     );
-    if (!prepared.ok) return prepared;
+    if (!prepared.ok) {
+      return prepared;
+    }
     const cache = this.#cache.prepareResetSteps(
       prepared.value.elements,
       ownsRuntimeSamples,
@@ -237,8 +244,12 @@ export class IncrementalDocumentSerializer {
       }),
       context,
     );
-    if (validated === undefined) this.#fullValidationRuns += 1;
-    if (!prepared.ok) return prepared;
+    if (validated === undefined) {
+      this.#fullValidationRuns += 1;
+    }
+    if (!prepared.ok) {
+      return prepared;
+    }
     const cache = await consumeSerializationSteps(
       this.#cache.prepareResetSteps(prepared.value.elements, true),
       context,
@@ -251,11 +262,16 @@ export class IncrementalDocumentSerializer {
             context,
           );
     const encodingSteps = encodings?.reconcileElementsSteps(prepared.value.elements);
-    if (encodingSteps) await consumeSerializationSteps(encodingSteps, context);
+    if (encodingSteps) {
+      await consumeSerializationSteps(encodingSteps, context);
+    }
     context.signal.throwIfAborted();
-    if (epoch !== this.#epoch)
+    if (epoch !== this.#epoch) {
       return codecFailure("base-revision-mismatch", "The staged model is stale.");
-    if (encodings) this.sampleEncodingCache.adoptStaged(encodings);
+    }
+    if (encodings) {
+      this.sampleEncodingCache.adoptStaged(encodings);
+    }
     this.#adoptModel(prepared.value, cache, encodings !== undefined);
     validated?.adopt();
     return { ok: true, value: canonical };
@@ -263,9 +279,13 @@ export class IncrementalDocumentSerializer {
   #adoptModel(model: PreparedSerializationModel, cache: ElementFragmentCache, staged = false) {
     this.#imageResources = model.imageResources;
     this.#fontResources = model.fontResources.map(canonicalFontResource);
-    if (!staged) this.sampleEncodingCache.reconcileElements(model.elements);
+    if (!staged) {
+      this.sampleEncodingCache.reconcileElements(model.elements);
+    }
     for (const id of this.#shapeCache.ids()) {
-      if (!model.elements.has(id)) this.#shapeCache.remove(id);
+      if (!model.elements.has(id)) {
+        this.#shapeCache.remove(id);
+      }
     }
     this.#cache = cache;
     this.#elements = model.elements;
@@ -291,7 +311,9 @@ export class IncrementalDocumentSerializer {
     context: { readonly signal: AbortSignal; checkpoint(): Promise<void> | undefined },
     ownsSamples = false,
   ): Promise<DocumentCodecResult<void>> {
-    if (!ownsSamples) delta = await copySerializationDelta(delta, context);
+    if (!ownsSamples) {
+      delta = await copySerializationDelta(delta, context);
+    }
     return consumeSerializationSteps(
       this.#applyDeltaSteps(delta, true, 256, context.signal),
       context,
@@ -307,57 +329,34 @@ export class IncrementalDocumentSerializer {
     if (this.#revision === null || delta.baseModelRevision !== this.#revision) {
       return codecFailure("base-revision-mismatch", "Delta base revision does not match.");
     }
-    const prepared = yield* deltaValidation.prepareDocumentDeltaSteps(
+    const candidate = yield* deltaValidation.stageDocumentDeltaSteps(
       {
-        currentElements: this.#elements,
-        currentOrders: this.#orders,
-        currentPage: this.#page!,
         delta,
-      },
-      nodesPerStep,
-    );
-    if (!prepared.ok) return prepared;
-    const facts = yield* deltaValidation.validateDocumentDeltaSteps(
-      {
-        aggregate: this.#aggregateFacts,
-        currentElements: this.#elements,
-        currentFacts: this.#facts,
-        connectionTargets: this.#connectionTargets,
         currentPage: this.#page!,
-        pageChanged: delta.page !== undefined,
-        prepared: prepared.value,
-        runtimeStrokeBuffers: this.#runtimeStrokeBuffers,
-      },
-      nodesPerStep,
-    );
-    if (!facts.ok) return facts;
-    const resources = yield* prepareSerializationDeltaResourcesSteps(
-      {
+        elements: this.#elements,
+        orders: this.#orders,
+        ranks: this.#ranks,
+        aggregate: this.#aggregateFacts,
+        facts: this.#facts,
+        connectionTargets: this.#connectionTargets,
         fonts: this.#fontResources,
         images: this.#imageResources,
-        elements: this.#elements,
-        delta,
-        prepared: prepared.value,
+        runtimeStrokeBuffers: this.#runtimeStrokeBuffers,
       },
+      ownsSamples,
+      nodesPerStep,
       signal,
     );
-    if (!resources.ok) return resources;
-    const ranks = yield* selection.prepareSerializationRankUpdate(
-      { currentOrders: this.#orders, nextOrders: prepared.value.orders, currentRanks: this.#ranks },
-      nodesPerStep,
-    );
-    const changed = yield* canonicalizeSerializationElementsSteps(
-      prepared.value.changed.values(),
-      resources.value.fonts,
-      this.#runtimeStrokeBuffers,
-      !ownsSamples,
-      nodesPerStep,
-    );
+    if (!candidate.ok) {
+      return candidate;
+    }
+    const { prepared, facts, resources, ranks, changed } = candidate.value;
     yield;
     signal?.throwIfAborted();
-    if (epoch !== this.#epoch)
+    if (epoch !== this.#epoch) {
       return codecFailure("base-revision-mismatch", "The staged model is stale.");
-    for (const id of prepared.value.removed) {
+    }
+    for (const id of prepared.removed) {
       this.sampleEncodingCache.retire(this.#elements.get(id));
       this.#facts.delete(id);
       this.#elements.delete(id);
@@ -365,23 +364,25 @@ export class IncrementalDocumentSerializer {
       this.#shapeCache.retire(id);
     }
     for (const element of changed.values()) {
-      if (ownsSamples) this.#cache.retainRuntimeOwnership(element);
+      if (ownsSamples) {
+        this.#cache.retainRuntimeOwnership(element);
+      }
       this.#elements.set(element.id, element);
-      this.#facts.set(element.id, facts.value.changed.get(element.id)!);
+      this.#facts.set(element.id, facts.changed.get(element.id)!);
       this.#cache.remove(element.id);
       this.sampleEncodingCache.reconcileElement(element);
     }
-    this.#orders.image = prepared.value.orders.image;
-    this.#orders.highlight = prepared.value.orders.highlight;
-    this.#orders.content = prepared.value.orders.content;
+    this.#orders.image = prepared.orders.image;
+    this.#orders.highlight = prepared.orders.highlight;
+    this.#orders.content = prepared.orders.content;
     this.#ranks = ranks;
-    this.#page = canonicalPage(prepared.value.page);
-    this.#imageResources = resources.value.images;
-    this.#fontResources = resources.value.fonts;
+    this.#page = canonicalPage(prepared.page);
+    this.#imageResources = resources.images;
+    this.#fontResources = resources.fonts;
     this.#revision = delta.modelRevision;
-    this.#aggregateFacts = facts.value.aggregate;
-    this.#connectionTargets = facts.value.connectionTargets;
-    this.#derivedBoundsReuses += prepared.value.derivations.size;
+    this.#aggregateFacts = facts.aggregate;
+    this.#connectionTargets = facts.connectionTargets;
+    this.#derivedBoundsReuses += prepared.derivations.size;
     this.#incrementalValidationRuns += 1;
     this.#epoch += 1;
     return { ok: true, value: undefined };
@@ -399,25 +400,17 @@ export class IncrementalDocumentSerializer {
       hasher,
     });
   }
-  public async serializeChunked(
+  public serializeChunked(
     options: ChunkedOutputAssemblyOptions = {},
   ): Promise<DocumentCodecResult<SerializedInkbookDocument>> {
-    try {
-      const serialized = await this.serializeRuntimeChunked(options);
-      if (!serialized.ok) return serialized;
-      return {
-        ok: true,
-        value: { ...serialized.value, svg: new TextDecoder().decode(serialized.value.svg) },
-      };
-    } catch (error) {
-      if (options.signal?.aborted) throw new ChunkedOutputCancelledError();
-      throw error;
-    }
+    return decodeRuntimeOutput(() => this.serializeRuntimeChunked(options), options.signal);
   }
   public serializeRuntimeChunked(
     options: ChunkedOutputAssemblyOptions,
   ): Promise<DocumentCodecResult<SerializedInkbookDocument<Uint8Array<ArrayBuffer>>>> {
-    if (options.signal?.aborted) return Promise.reject(new ChunkedOutputCancelledError());
+    if (options.signal?.aborted) {
+      return Promise.reject(new ChunkedOutputCancelledError());
+    }
     const snapshot = this.currentSnapshot();
     if (snapshot === null) {
       return Promise.resolve(
@@ -425,7 +418,9 @@ export class IncrementalDocumentSerializer {
       );
     }
     const prepared = checkBackgroundLimit(snapshot.page, this.#aggregateFacts.maximumBottom);
-    if (!prepared.ok) return Promise.resolve(prepared);
+    if (!prepared.ok) {
+      return Promise.resolve(prepared);
+    }
     return serializeRuntimeSnapshotToUtf8(
       snapshot,
       options,
@@ -477,7 +472,9 @@ export class IncrementalDocumentSerializer {
     maximumBytes = Infinity,
   ): ElementFragments | Promise<ElementFragments> {
     const cached = this.#cache.current(element);
-    if (cached && cached.bytes <= maximumBytes) return this.#fragmentsFor(element, cached);
+    if (cached && cached.bytes <= maximumBytes) {
+      return this.#fragmentsFor(element, cached);
+    }
     const epoch = this.#epoch;
     const pending = this.#cache.resolveSliced({
       element,
@@ -489,8 +486,11 @@ export class IncrementalDocumentSerializer {
       isCurrent: () => epoch === this.#epoch && this.#elements.get(element.id) === element,
     });
     return pending.then(({ fragments, built }) => {
-      if (built) this.#fragmentBuilds += 1;
-      else if (fragments.bytes <= maximumBytes) this.#fragmentHits += 1;
+      if (built) {
+        this.#fragmentBuilds += 1;
+      } else if (fragments.bytes <= maximumBytes) {
+        this.#fragmentHits += 1;
+      }
       return fragments;
     });
   }

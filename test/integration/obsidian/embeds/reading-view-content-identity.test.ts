@@ -1,15 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
 
-import type { InkbookDocumentRecognitionPort } from "../../../../src/obsidian/embeds/preview/document-recognition";
-import { createReadingViewPostProcessor } from "../../../../src/obsidian/embeds/reading-view";
 import type {
   EmbedIntegrationPorts,
   PresentationAttachment,
 } from "../../../../src/obsidian/embeds/presentation/presentation-port";
-import { PresentationLifecycleRegistry } from "../../../../src/obsidian/embeds/presentation/presentation-lifecycle-registry";
+
+import type { MarkdownPostProcessorContext, MarkdownRenderChild } from "obsidian";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ColorSchemeBroadcaster } from "../../../../src/obsidian/theme/color-scheme";
-import { FakePresentationElement } from "../../../fixtures/obsidian/presentation-dom";
+import type { InkbookDocumentRecognitionPort } from "../../../../src/obsidian/embeds/preview/document-recognition";
+import { PresentationLifecycleRegistry } from "../../../../src/obsidian/embeds/presentation/presentation-lifecycle-registry";
+import { createReadingViewPostProcessor } from "../../../../src/obsidian/embeds/reading-view";
+import { installObsidianDomHelpers } from "../../../adapters/obsidian/dom";
 import { nativeFrameWorkScheduler } from "../../../fixtures/obsidian/immediate-work-scheduler";
+
+beforeEach(installObsidianDomHelpers);
+afterEach(() => document.body.replaceChildren());
 
 const SAFE_PREVIEW_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><metadata></metadata></svg>';
 const FIRST_PREVIEW = {
@@ -26,21 +32,21 @@ const SECOND_PREVIEW = {
 describe("Reading-view native recognition", () => {
   it("keeps a native image until validation and restores it across invalidation and unload", async () => {
     const harness = pendingReadingView("![Drawing](drawings/ink.svg)");
-    expect(harness.root.children).toEqual([harness.original]);
+    expect(Array.from(harness.root.children)).toEqual([harness.original]);
     expect(harness.attachments).toHaveLength(0);
     harness.resolve(false);
     await harness.settled();
     expect(harness.recognize).toHaveBeenCalled();
-    expect(harness.root.children).toEqual([harness.original]);
+    expect(Array.from(harness.root.children)).toEqual([harness.original]);
     harness.update(FIRST_PREVIEW);
     await vi.waitFor(() => expect(harness.attachments).toHaveLength(1));
     expect(harness.root.children).not.toContain(harness.original);
     harness.update(false);
-    await vi.waitFor(() => expect(harness.root.children).toEqual([harness.original]));
+    await vi.waitFor(() => expect(Array.from(harness.root.children)).toEqual([harness.original]));
     harness.update(SECOND_PREVIEW);
     await vi.waitFor(() => expect(harness.attachments).toHaveLength(2));
     harness.ports.lifecycle.disposeAll();
-    expect(harness.root.children).toEqual([harness.original]);
+    expect(Array.from(harness.root.children)).toEqual([harness.original]);
     expect(harness.recognitionListeners.size).toBe(0);
   });
 });
@@ -48,32 +54,29 @@ describe("Reading-view native recognition", () => {
 describe("Reading-view pending recognition", () => {
   it("rejects a stale asynchronous recognition before mounting", async () => {
     let resolveRecognition!: (value: typeof FIRST_PREVIEW) => void;
-    let cached: typeof FIRST_PREVIEW | typeof SECOND_PREVIEW | undefined;
+    const cache: { current?: typeof FIRST_PREVIEW } = {};
     const recognition = new Promise<typeof FIRST_PREVIEW>((resolve) => {
       resolveRecognition = resolve;
     });
     const documents: InkbookDocumentRecognitionPort = {
-      cached: () => cached,
+      cached: () => cache.current,
       recognize: () => recognition,
       subscribe: () => () => undefined,
     };
-    const root = new FakePresentationElement(undefined, "p");
+    const root = document.body.appendChild(document.createElement("p"));
     const original = nativeImage(root);
     const addChild = vi.fn((child: { load(): void }) => child.load());
     const ports = createPorts(documents, []);
-    void createReadingViewPostProcessor(ports)(
-      root as unknown as HTMLElement,
-      readingContext(addChild),
-    );
+    void createReadingViewPostProcessor(ports)(root, readingContext(addChild));
 
-    cached = SECOND_PREVIEW;
+    cache.current = SECOND_PREVIEW;
     resolveRecognition(FIRST_PREVIEW);
     await recognition;
     await Promise.resolve();
     await Promise.resolve();
 
     expect(addChild).toHaveBeenCalledTimes(1);
-    expect(root.children).toEqual([original]);
+    expect(Array.from(root.children)).toEqual([original]);
     ports.lifecycle.disposeAll();
   });
 });
@@ -99,16 +102,21 @@ function createPorts(
   };
 }
 
-function readingContext(addChild: (child: never) => void) {
+function readingContext(
+  addChild: (child: MarkdownRenderChild) => void,
+  getSectionInfo: MarkdownPostProcessorContext["getSectionInfo"] = () => ({
+    lineEnd: 0,
+    lineStart: 0,
+    text: "![[drawings/ink.svg]]",
+  }),
+): MarkdownPostProcessorContext {
   return {
+    docId: "reading-view-fixture",
+    frontmatter: null,
     sourcePath: "notes/note.md",
-    getSectionInfo: () => ({
-      lineEnd: 0,
-      lineStart: 0,
-      text: "![[drawings/ink.svg]]",
-    }),
+    getSectionInfo,
     addChild,
-  } as never;
+  };
 }
 
 function pendingReadingView(markdown = "![[drawings/ink.svg]]") {
@@ -134,19 +142,18 @@ function pendingReadingView(markdown = "![[drawings/ink.svg]]") {
     },
     attachments,
   );
-  const root = new FakePresentationElement(undefined, "p");
+  const root = document.body.appendChild(document.createElement("p"));
   const original = nativeImage(root, markdown);
   const children: { load(): void; unload(): void }[] = [];
   let line = 0;
-  const context = {
-    sourcePath: "notes/note.md",
-    getSectionInfo: () => ({ lineStart: line, lineEnd: line, text: markdown }),
-    addChild: (child: { load(): void; unload(): void }) => {
+  const context = readingContext(
+    (child) => {
       children.push(child);
       child.load();
     },
-  };
-  void createReadingViewPostProcessor(ports)(root as unknown as HTMLElement, context as never);
+    () => ({ lineStart: line, lineEnd: line, text: markdown }),
+  );
+  void createReadingViewPostProcessor(ports)(root, context);
   return {
     attachments,
     children,
@@ -161,7 +168,9 @@ function pendingReadingView(markdown = "![[drawings/ink.svg]]") {
     },
     update: (value: Result) => {
       cached = value;
-      for (const listener of recognitionListeners) listener("drawings/ink.svg");
+      for (const listener of recognitionListeners) {
+        listener("drawings/ink.svg");
+      }
     },
     reject,
     root,
@@ -179,7 +188,7 @@ function pendingReadingView(markdown = "![[drawings/ink.svg]]") {
   };
 }
 
-function nativeImage(root: FakePresentationElement, markdown = "![[drawings/ink.svg]]") {
+function nativeImage(root: HTMLElement, markdown = "![[drawings/ink.svg]]") {
   const span = root.createEl("span");
   const description = markdown.startsWith("![[") ? "drawings/ink.svg" : "Drawing";
   span.createEl("img", {

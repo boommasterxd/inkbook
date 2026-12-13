@@ -28,10 +28,12 @@ export class SceneImageResources {
     let entry = this.#entries.get(id);
     if (entry === undefined) {
       const resource = this.resolve(id);
-      if (resource === undefined) throw new Error("The image resource is unavailable.");
+      if (resource === undefined) {
+        throw new Error("The image resource is unavailable.");
+      }
       const node = this.defs.ownerDocument.createElementNS(SVG_NAMESPACE, "image");
       const nodeId = `inkbook-scene-image-${String(++nextImageId)}`;
-      const data = resource.data;
+      const { data } = resource;
       node.setAttribute("id", nodeId);
       node.setAttribute("width", String(resource.width));
       node.setAttribute("height", String(resource.height));
@@ -49,10 +51,14 @@ export class SceneImageResources {
     return {
       href: owned.href,
       release: () => {
-        if (released) return;
+        if (released) {
+          return;
+        }
         released = true;
         owned.references -= 1;
-        if (owned.references !== 0) return;
+        if (owned.references !== 0) {
+          return;
+        }
         owned.node.remove();
         if (this.#entries.get(id) === owned) {
           this.#entries.delete(id);
@@ -63,7 +69,9 @@ export class SceneImageResources {
   }
 
   public release(): void {
-    for (const entry of this.#entries.values()) entry.node.remove();
+    for (const entry of this.#entries.values()) {
+      entry.node.remove();
+    }
     this.#entries.clear();
     this.#bytes = 0;
   }

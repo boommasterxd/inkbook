@@ -1,26 +1,26 @@
-import type {
-  TextLayoutLineV2,
-  TextLayoutRunV2,
-  TextMathLayoutV2,
-  TextStyleV2,
-} from "../../domain/schema/public";
-import { canonicalizeGeometryNumber as canonical } from "../../domain/schema/canonical";
-import type { TextMarkdownBlock } from "../../domain/text/text-types";
-import { textBlockAlignmentAt } from "../../domain/text/text-paragraph-alignment";
+import {
+  type MeasuredText,
+  type TextLayoutPorts,
+  type TextLineStrut,
+  admitTextLayout,
+} from "./text-layout-types";
 import {
   TEXT_LINE_HEIGHT,
   TEXT_LIST_INDENT_EM,
   TEXT_LIST_MARKER_GAP_EM,
   TEXT_TAB_SIZE,
 } from "../../domain/text/text-layout-style";
+import type {
+  TextLayoutLineV2,
+  TextLayoutRunV2,
+  TextMathLayoutV2,
+  TextStyleV2,
+} from "../../domain/schema/public";
 import type { TextLayoutAtom } from "./text-layout-atoms";
+import type { TextMarkdownBlock } from "../../domain/text/text-types";
+import { canonicalizeGeometryNumber as canonical } from "../../domain/schema/canonical";
 import { measureTextRunInkBounds } from "./text-ink-bounds";
-import {
-  admitTextLayout,
-  type MeasuredText,
-  type TextLayoutPorts,
-  type TextLineStrut,
-} from "./text-layout-types";
+import { textBlockAlignmentAt } from "../../domain/text/text-paragraph-alignment";
 
 export class TextLineBuilder {
   readonly lines: TextLayoutLineV2[] = [];
@@ -68,16 +68,19 @@ export class TextLineBuilder {
     if (atom.newline) {
       this.#flush(true);
       this.#sourcePosition = atom.end;
-      return;
+      return undefined;
     }
-    if (atom.tab) atom = { ...atom, width: tabAdvance(this.#width, atom.width) };
+    if (atom.tab) {
+      atom = { ...atom, width: tabAdvance(this.#width, atom.width) };
+    }
     if (
       this.#width + atom.width > this.#available &&
       !atom.whitespace &&
       this.#atoms.length &&
       !atom.continuation
-    )
+    ) {
       this.#flush(false);
+    }
     if (
       (atom.width > this.#available ||
         ((atom.continuation || atom.whitespace) && this.#width + atom.width > this.#available)) &&
@@ -92,7 +95,9 @@ export class TextLineBuilder {
   }
 
   public finish(): number {
-    if (this.#atoms.length || this.lines.length === 0) this.#flush(true);
+    if (this.#atoms.length || this.lines.length === 0) {
+      this.#flush(true);
+    }
     return this.#top;
   }
 
@@ -102,7 +107,10 @@ export class TextLineBuilder {
     let sourceOffset = 0;
     while (cursor < characters.length) {
       const handoff = admitTextLayout(this.#ports);
-      if (handoff) await handoff;
+      if (handoff) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+        await handoff;
+      }
       const fitting = this.#fittingCount(characters, cursor, atom.style, atom.fontResourceId);
       if (fitting === 0 && this.#atoms.length) {
         this.#flush(false);
@@ -124,7 +132,9 @@ export class TextLineBuilder {
       this.#width += part.width;
       cursor += count;
       sourceOffset += text.length;
-      if (cursor < characters.length) this.#flush(false);
+      if (cursor < characters.length) {
+        this.#flush(false);
+      }
     }
   }
 
@@ -138,13 +148,16 @@ export class TextLineBuilder {
     let high = characters.length - start;
     while (low < high) {
       const middle = Math.ceil((low + high) / 2);
-      const width = this.#ports.measure.measure(
+      const { width } = this.#ports.measure.measure(
         characters.slice(start, start + middle).join(""),
         style,
         fontResourceId,
-      ).width;
-      if (width <= this.#available - this.#width) low = middle;
-      else high = middle - 1;
+      );
+      if (width <= this.#available - this.#width) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
     }
     return low;
   }
@@ -156,12 +169,16 @@ export class TextLineBuilder {
     const justified = alignment === "justify" && !last;
     const spaces = justified ? this.#atoms.filter((atom) => atom.whitespace).length : 0;
     const extra = spaces ? Math.max(0, this.#available - this.#width) / spaces : 0;
-    const offset =
-      alignment === "right"
-        ? this.#available - this.#width
-        : alignment === "center"
-          ? (this.#available - this.#width) / 2
-          : 0;
+    let offset;
+    if (alignment === "right") {
+      offset = this.#available - this.#width;
+    } else {
+      if (alignment === "center") {
+        offset = (this.#available - this.#width) / 2;
+      } else {
+        offset = 0;
+      }
+    }
     const x = this.#indent + Math.max(0, offset);
     const runs: TextLayoutRunV2[] = [];
     const measurements = new WeakMap<TextLayoutRunV2, MeasuredText>();
@@ -169,7 +186,7 @@ export class TextLineBuilder {
     let previousTab = false;
     for (const atom of this.#atoms) {
       const width = atom.width + (atom.whitespace ? extra : 0);
-      if (atom.math)
+      if (atom.math) {
         this.math.push({
           start: atom.start,
           end: atom.end,
@@ -180,7 +197,7 @@ export class TextLineBuilder {
           height: canonical(atom.math.height),
           paths: atom.math.paths,
         });
-      else
+      } else {
         appendTextRun(
           runs,
           atom,
@@ -189,6 +206,7 @@ export class TextLineBuilder {
           extra === 0 && !atom.tab && !previousTab,
           measurements,
         );
+      }
       previousTab = atom.tab === true;
       cursor += width;
     }
@@ -203,7 +221,9 @@ export class TextLineBuilder {
         this.#ports.measure,
         measurements.get(run),
       );
-      if (inkBounds !== undefined) run.inkBounds = inkBounds;
+      if (inkBounds !== undefined) {
+        run.inkBounds = inkBounds;
+      }
     }
     this.lines.push({
       x: canonical(x),
@@ -219,8 +239,10 @@ export class TextLineBuilder {
   }
 
   #prepareMarker(): TextLayoutAtom | undefined {
-    const list = this.#block.list;
-    if (!list) return undefined;
+    const { list } = this.#block;
+    if (!list) {
+      return undefined;
+    }
     const text = list.ordered ? `${list.number}.` : "•";
     const fontResourceId = this.#ports.measure.resolveFontResourceId?.(this.#style, {
       start: this.#block.start,
@@ -253,7 +275,9 @@ export class TextLineBuilder {
 
 function tabAdvance(current: number, space: number): number {
   const stop = space * TEXT_TAB_SIZE;
-  if (stop <= 0) return 0;
+  if (stop <= 0) {
+    return 0;
+  }
   const advance = stop - (current % stop);
   return advance <= Number.EPSILON * Math.max(stop, current) * 4 ? stop : advance;
 }
@@ -277,7 +301,7 @@ function appendTextRun(
     previous.end = atom.end;
     previous.width = canonical(x + width - previous.x);
     measurements.delete(previous);
-  } else
+  } else {
     runs.push({
       text: atom.text,
       start: atom.start,
@@ -287,7 +311,10 @@ function appendTextRun(
       style: atom.style,
       ...(atom.fontResourceId === undefined ? {} : { fontResourceId: atom.fontResourceId }),
     });
-  if (runs[runs.length - 1] !== previous) measurements.set(runs[runs.length - 1]!, atom);
+  }
+  if (runs[runs.length - 1] !== previous) {
+    measurements.set(runs[runs.length - 1]!, atom);
+  }
 }
 
 function lineDimensions(

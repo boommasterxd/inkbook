@@ -1,19 +1,19 @@
+import {
+  type LoadedVaultDocument,
+  type VaultExecutorReplacementOutcome,
+  loadVaultDocumentWithExecutorRecovery,
+} from "./vault-document-loader";
 import type {
   PersistedDocumentIdentity,
   SessionOperationIdentity,
   UnlockResult,
 } from "../../../editor/session/session-port";
-import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
-import {
-  loadVaultDocumentWithExecutorRecovery,
-  type LoadedVaultDocument,
-  type VaultExecutorReplacementOutcome,
-} from "./vault-document-loader";
-import type { TrustedVaultDocumentRejection } from "./trusted-vault-document-loader";
 import {
   samePersistedDocumentIdentity,
   sourceChangedUnlockResult,
 } from "./vault-document-session-identity";
+import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
+import type { TrustedVaultDocumentRejection } from "./trusted-vault-document-loader";
 
 interface TrustedUnlockOptions {
   readonly cancelled: () => boolean;
@@ -79,7 +79,7 @@ export async function loadTrustedDocumentForUnlock(
       }),
     workerEpoch: options.workerEpoch,
   });
-  const loaded = recovered.loaded;
+  const { loaded } = recovered;
   if (loaded === undefined || options.consumeCancellation()) {
     recovered.executor.terminate();
     if (trustRejection?.status === "external-version") {

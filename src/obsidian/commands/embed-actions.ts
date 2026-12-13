@@ -1,30 +1,30 @@
-import { Localization } from "../../domain/localization";
-import type { ObserveMotion } from "../runtime/effective-motion";
-import { MarkdownView, type App } from "obsidian";
-
-import type { MotionPreference } from "../../rendering/motion/transitions";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-
-import { confirmInkbookAction } from "../dialogs/action-dialog";
-
-import { countMarkdownFileReferences } from "../embeds/markdown-file-references";
+import { type App, MarkdownView } from "obsidian";
+import {
+  type ExactEmbedActionTarget,
+  type EmbedActionUnavailableReason as ResolutionUnavailableReason,
+  type ResolvedEmbedActionReference,
+  embedRemovalRange,
+  removeResolvedEmbed,
+  resolveEmbedActionReference,
+} from "./embed-action-resolution";
 import type {
   PresentationEmbedReference,
   PresentationRemoval,
 } from "../embeds/presentation/presentation-port";
+
+import { Localization } from "../../domain/localization";
+import type { MotionPreference } from "../../rendering/motion/transitions";
+
+import type { ObserveMotion } from "../runtime/effective-motion";
+
 import type { ObsidianLinkAdapter } from "../vault/links";
 import type { ObsidianManagedFileAdapter } from "../vault/managed-files";
 import type { ObsidianVaultFileAdapter } from "../vault/file-adapter";
-import {
-  embedRemovalRange,
-  removeResolvedEmbed,
-  resolveEmbedActionReference,
-  type EmbedActionUnavailableReason as ResolutionUnavailableReason,
-  type ExactEmbedActionTarget,
-  type ResolvedEmbedActionReference,
-} from "./embed-action-resolution";
-import { replacePresentationEmbedTarget } from "./embed-target-replacement";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { confirmInkbookAction } from "../dialogs/action-dialog";
+import { countMarkdownFileReferences } from "../embeds/markdown-file-references";
 import { createObsidianCommandVaultPorts } from "./obsidian-host";
+import { replacePresentationEmbedTarget } from "./embed-target-replacement";
 
 type EmbedActionUnavailableReason =
   ResolutionUnavailableReason | "clipboard-unavailable" | "metadata-unresolved";
@@ -107,10 +107,14 @@ export class ObsidianEmbedActions {
 
   async copyEmbed(target: EmbedActionTarget): Promise<CopyEmbedOutcome> {
     const reference = await this.#resolveReference(target);
-    if ("kind" in reference) return reference;
+    if ("kind" in reference) {
+      return reference;
+    }
 
-    const clipboard = reference.ownerWindow.navigator.clipboard;
-    if (clipboard === undefined) return unavailable("clipboard-unavailable");
+    const { clipboard } = reference.ownerWindow.navigator;
+    if (clipboard === undefined) {
+      return unavailable("clipboard-unavailable");
+    }
     try {
       const markdown = this.#links.generatePortableEmbed(
         reference.targetPath,
@@ -125,9 +129,13 @@ export class ObsidianEmbedActions {
 
   async openSvg(target: PresentationEmbedReference): Promise<OpenSvgOutcome> {
     try {
-      if (this.#lifetime.signal.aborted) return unavailable("editor-changed");
+      if (this.#lifetime.signal.aborted) {
+        return unavailable("editor-changed");
+      }
       const reference = await this.#resolveReference(target);
-      if ("kind" in reference) return reference;
+      if ("kind" in reference) {
+        return reference;
+      }
       const view = this.#app.workspace.getActiveViewOfType(MarkdownView);
       if (
         this.#lifetime.signal.aborted ||
@@ -160,13 +168,16 @@ export class ObsidianEmbedActions {
     target: EmbedActionTarget,
     removal?: PresentationRemoval,
   ): Promise<DeleteEmbedOutcome> {
-    if (this.#deleting || this.#lifetime.signal.aborted)
+    if (this.#deleting || this.#lifetime.signal.aborted) {
       return { kind: "cancelled", stage: "embed" };
+    }
     this.#deleting = true;
     this.#pendingRemoval = removal;
     try {
       const outcome = await this.#deleteEmbed(target, removal);
-      if (outcome.kind !== "deleted" && outcome.kind !== "failed") removal?.reset();
+      if (outcome.kind !== "deleted" && outcome.kind !== "failed") {
+        removal?.reset();
+      }
       return outcome;
     } catch (error: unknown) {
       removal?.reset();
@@ -182,10 +193,14 @@ export class ObsidianEmbedActions {
     removal?: PresentationRemoval,
   ): Promise<DeleteEmbedOutcome> {
     let reference = await this.#resolveReference(target);
-    if ("kind" in reference) return reference;
+    if ("kind" in reference) {
+      return reference;
+    }
 
     const knowledge = this.#referenceKnowledge(reference);
-    if (knowledge.state === "unresolved") return unavailable("metadata-unresolved");
+    if (knowledge.state === "unresolved") {
+      return unavailable("metadata-unresolved");
+    }
     if (!Number.isSafeInteger(knowledge.references) || knowledge.references < 1) {
       return unavailable("metadata-unresolved");
     }
@@ -226,18 +241,29 @@ export class ObsidianEmbedActions {
         workScheduler: this.#workScheduler,
       }));
     reference = await this.#resolveReference(target);
-    if ("kind" in reference) return reference;
-    if (this.#lifetime.signal.aborted) return { kind: "cancelled", stage: "file" };
-    if (!sameReference(reference, original)) return unavailable("editor-changed");
+    if ("kind" in reference) {
+      return reference;
+    }
+    if (this.#lifetime.signal.aborted) {
+      return { kind: "cancelled", stage: "file" };
+    }
+    if (!sameReference(reference, original)) {
+      return unavailable("editor-changed");
+    }
     if (removal !== undefined) {
-      if (!(await removal.begin(embedRemovalRange(reference.content, reference.match))))
+      if (!(await removal.begin(embedRemovalRange(reference.content, reference.match)))) {
         return { kind: "cancelled", stage: "embed" };
+      }
       const current = await this.#resolveAfterRemoval(target, original);
-      if ("kind" in current) return current;
+      if ("kind" in current) {
+        return current;
+      }
       reference = current;
     }
     const currentKnowledge = this.#referenceKnowledge(reference);
-    if (currentKnowledge.state === "unresolved") return unavailable("metadata-unresolved");
+    if (currentKnowledge.state === "unresolved") {
+      return unavailable("metadata-unresolved");
+    }
     const deleteFile = currentKnowledge.references === 1 && requestedFileDeletion;
     const removed = await removeResolvedEmbed(
       reference,
@@ -272,8 +298,12 @@ export class ObsidianEmbedActions {
     | { readonly kind: "cancelled"; readonly stage: "embed" }
   > {
     const reference = await this.#resolveReference(target);
-    if ("kind" in reference) return reference;
-    if (this.#lifetime.signal.aborted) return { kind: "cancelled", stage: "embed" };
+    if ("kind" in reference) {
+      return reference;
+    }
+    if (this.#lifetime.signal.aborted) {
+      return { kind: "cancelled", stage: "embed" };
+    }
     return sameReference(reference, original) ? reference : unavailable("editor-changed");
   }
 

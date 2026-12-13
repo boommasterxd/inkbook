@@ -1,11 +1,11 @@
-import { assertSpatialBounds } from "../spatial/bounds";
 import {
   MAX_ELEMENT_CELLS,
-  spatialCellMembershipCount,
   type SpatialBounds,
+  spatialCellMembershipCount,
 } from "../spatial/index";
-import type { InkElementV1 } from "./types";
 import type { ElementValidationDerivation } from "./validation-types";
+import type { InkElementV1 } from "./types";
+import { assertSpatialBounds } from "../spatial/bounds";
 
 export function validatedElementDerivationBounds(
   element: InkElementV1,

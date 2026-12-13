@@ -1,5 +1,5 @@
-import { connectionReferences } from "../../../domain/store/records/connections";
 import type { InkElementV1 } from "../../../domain/schema/public";
+import { connectionReferences } from "../../../domain/store/records/connections";
 
 /** Counts are owned by the same validated model as its canonical element records. */
 export function updateConnectionTargetCounts(
@@ -9,8 +9,11 @@ export function updateConnectionTargetCounts(
 ): void {
   for (const { targetId } of connectionReferences(element)) {
     const count = (counts.get(targetId) ?? 0) + sign;
-    if (count === 0) counts.delete(targetId);
-    else counts.set(targetId, count);
+    if (count === 0) {
+      counts.delete(targetId);
+    } else {
+      counts.set(targetId, count);
+    }
   }
 }
 
@@ -32,19 +35,32 @@ export function* prepareConnectionTargetCounts(
   let different = false;
   let visited = 0;
   for (const [id, count] of changes) {
-    if ((current.get(id) ?? 0) !== count) different = true;
-    if (++visited % nodesPerStep === 0) yield;
+    if ((current.get(id) ?? 0) !== count) {
+      different = true;
+    }
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
-  if (!different) return current;
+  if (!different) {
+    return current;
+  }
   const next = new Map<string, number>();
   for (const [id, count] of current) {
     next.set(id, count);
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   for (const [id, count] of changes) {
-    if (count === 0) next.delete(id);
-    else next.set(id, count);
-    if (++visited % nodesPerStep === 0) yield;
+    if (count === 0) {
+      next.delete(id);
+    } else {
+      next.set(id, count);
+    }
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   return next;
 }
@@ -66,14 +82,22 @@ function* prepareConnectionTargetCountChanges(
   let visited = 0;
   for (const id of removed) {
     const previous = elements.get(id);
-    if (previous !== undefined) include(previous, -1);
-    if (++visited % nodesPerStep === 0) yield;
+    if (previous !== undefined) {
+      include(previous, -1);
+    }
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   for (const [id, element] of changed) {
     const previous = elements.get(id);
-    if (previous !== undefined) include(previous, -1);
+    if (previous !== undefined) {
+      include(previous, -1);
+    }
     include(element, 1);
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   return changes;
 }

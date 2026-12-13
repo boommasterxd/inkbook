@@ -1,10 +1,10 @@
-import type { InkElementV1 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
-import type { TextReflow } from "../../../editor/selection/transform/text-reflow-session";
 import type { EditableDocumentModel } from "../document-session/document-model-port";
-import { createSelectionStyleReplacementSteps } from "./controller-styles";
+import type { InkElementV1 } from "../../../domain/schema/public";
 import type { SelectedElementGeometry } from "../../../editor/selection/public";
+import type { TextReflow } from "../../../editor/selection/transform/text-reflow-session";
+import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { createSelectionStyleReplacementSteps } from "./controller-styles";
 
 export interface StyleReplacementRequest {
   readonly selection: ReadonlySet<string>;
@@ -34,8 +34,8 @@ export async function prepareStyleReplacement(
   },
 ): Promise<PreparedStyleReplacement | null> {
   const { model, signal } = options;
-  let revision = model.revision;
-  const mutationVersion = model.store.mutationVersion;
+  let { revision } = model;
+  const { mutationVersion } = model.store;
   const cancelled = () =>
     signal.aborted ||
     options.isCancelled() ||
@@ -52,31 +52,47 @@ export async function prepareStyleReplacement(
   function* selected() {
     for (const id of request.selection) {
       const record = model.store.get(id);
-      if (!record) throw new RangeError("Style selection is stale.");
-      if (record.element.locked === true) continue;
-      previous.push(record.element as InkElementV1);
-      geometry.push({ element: record.element as InkElementV1, bounds: record.bounds });
-      yield record.element as InkElementV1;
+      if (!record) {
+        throw new RangeError("Style selection is stale.");
+      }
+      if (record.element.locked === true) {
+        continue;
+      }
+      previous.push(record.element);
+      geometry.push({ element: record.element, bounds: record.bounds });
+      yield record.element;
     }
   }
   const steps = createSelectionStyleReplacementSteps(selected(), request.controlId, request.value);
   let step: ReturnType<typeof steps.next>;
   do {
-    if (cancelled()) return null;
-    if (scheduler.shouldYield()) await scheduler.yieldControl();
-    if (cancelled()) return null;
+    if (cancelled()) {
+      return null;
+    }
+    if (scheduler.shouldYield()) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+      await scheduler.yieldControl();
+    }
+    if (cancelled()) {
+      return null;
+    }
     step = steps.next();
   } while (!step.done);
   const replacements: InkElementV1[] = [];
   for (const [index, element] of (step.value?.replacements ?? previous).entries()) {
-    if (cancelled()) return null;
-    replacements.push(
-      element.kind === "text" && element !== previous[index] && options.reflow
-        ? await options.reflow(element, signal)
-        : element,
-    );
-    if (model.store.mutationVersion !== mutationVersion) return null;
-    revision = model.revision;
+    if (cancelled()) {
+      return null;
+    }
+    if (element.kind === "text" && element !== previous[index] && options.reflow) {
+      // oxlint-disable-next-line no-await-in-loop -- Reflow can register fonts and advance the document revision.
+      replacements.push(await options.reflow(element, signal));
+    } else {
+      replacements.push(element);
+    }
+    if (model.store.mutationVersion !== mutationVersion) {
+      return null;
+    }
+    ({ revision } = model);
   }
   return cancelled()
     ? null

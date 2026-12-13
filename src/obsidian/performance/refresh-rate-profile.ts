@@ -28,9 +28,13 @@ export function fixedRefreshRate(
 }
 
 export function conservativeRefreshRate(measuredRate: number): FixedRefreshRate {
-  if (!Number.isFinite(measuredRate) || measuredRate <= 0) return DEFAULT_REFRESH_RATE;
+  if (!Number.isFinite(measuredRate) || measuredRate <= 0) {
+    return DEFAULT_REFRESH_RATE;
+  }
   for (const refreshRate of FIXED_REFRESH_RATES) {
-    if (measuredRate <= refreshRate * 1.03) return refreshRate;
+    if (measuredRate <= refreshRate * 1.03) {
+      return refreshRate;
+    }
   }
   return 240;
 }

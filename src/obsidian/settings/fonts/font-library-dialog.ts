@@ -1,14 +1,14 @@
 import type { App } from "obsidian";
+import { DialogHeightMotion } from "../../dialogs/dialog-height-motion";
+import { FontLibraryContent } from "./font-library-settings";
+import { InkbookModal } from "../../dialogs/inkbook-modal";
 import type { Localization } from "../../../domain/localization";
+import type { MotionPreference } from "../../../rendering/motion/transitions";
+import type { ObserveMotion } from "../../runtime/effective-motion";
+import type { VaultFontLibrary } from "../../fonts/vault-font-library";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { bindElementLanguage } from "../../../rendering/localization/element-language";
-import type { MotionPreference } from "../../../rendering/motion/transitions";
-import { InkbookModal } from "../../dialogs/inkbook-modal";
-import { DialogHeightMotion } from "../../dialogs/dialog-height-motion";
 import { confirmInkbookAction } from "../../dialogs/action-dialog";
-import type { VaultFontLibrary } from "../../fonts/vault-font-library";
-import type { ObserveMotion } from "../../runtime/effective-motion";
-import { FontLibraryContent } from "./font-library-settings";
 import { friendlyFontVariant } from "./font-import-view";
 
 export interface FontLibraryDialogOptions {
@@ -97,7 +97,9 @@ class FontLibraryDialog extends InkbookModal {
 
   #render = (): void => {
     const body = this.#body;
-    if (this.closed || body === undefined) return;
+    if (this.closed || body === undefined) {
+      return;
+    }
     this.#mutateLayout(() => {
       this.#libraryContent?.dispose();
       const { localization } = this.#options;
@@ -125,14 +127,19 @@ class FontLibraryDialog extends InkbookModal {
   };
 
   readonly #mutateLayout = (update: () => void): void => {
-    if (this.#heightMotion === undefined || this.entering || this.closing) update();
-    else this.#heightMotion.mutate(update);
+    if (this.#heightMotion === undefined || this.entering || this.closing) {
+      update();
+    } else {
+      this.#heightMotion.mutate(update);
+    }
   };
 
   #ownerClosed = (): void => this.closeImmediately();
 
   public override onClose(): void {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
     this.#options.signal.removeEventListener("abort", this.#ownerClosed);
     this.#heightMotion?.dispose();
     this.#heightMotion = undefined;
@@ -141,7 +148,9 @@ class FontLibraryDialog extends InkbookModal {
     this.#unsubscribeLanguage?.();
     this.#releaseLanguage?.();
     super.onClose();
-    if (this.#options.trigger.isConnected) this.#options.trigger.focus();
+    if (this.#options.trigger.isConnected) {
+      this.#options.trigger.focus();
+    }
     this.#options.onClosed();
   }
 }

@@ -1,17 +1,17 @@
+import {
+  MOTION_TOKENS,
+  type MotionPreference,
+  STANDARD_EASING,
+  isReducedMotion,
+} from "../../rendering/motion/transitions";
+import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
 import { Platform, setIcon } from "obsidian";
 import {
   registerKeyboardPress,
   registerOwnedMotionPress,
 } from "../../rendering/motion/keyboard-press";
-import { observeEffectiveMotion, type ObserveMotion } from "../runtime/effective-motion";
-import { hover } from "motion";
-import {
-  isReducedMotion,
-  MOTION_TOKENS,
-  STANDARD_EASING,
-  type MotionPreference,
-} from "../../rendering/motion/transitions";
 import { animateOwnedElement } from "../runtime/element-motion";
+import { hover } from "motion";
 
 const DISCLOSURE_DURATION_SECONDS = MOTION_TOKENS.fast / 1000;
 
@@ -42,10 +42,16 @@ export function createSettingsDisclosure(
   options: SettingsDisclosureOptions,
 ): SettingsDisclosure {
   const section = container.createEl("section", { cls: "inkbook-settings-tool-section" });
-  if (options.sectionClass !== undefined) section.classList.add(options.sectionClass);
+  if (options.sectionClass !== undefined) {
+    section.classList.add(options.sectionClass);
+  }
   const trigger = section.createEl("button", { cls: "inkbook-settings-tool-trigger" });
-  if (options.triggerClass !== undefined) trigger.classList.add(options.triggerClass);
-  if (Platform.isMobile) trigger.classList.add("inkbook-settings-tool-trigger-touch");
+  if (options.triggerClass !== undefined) {
+    trigger.classList.add(options.triggerClass);
+  }
+  if (Platform.isMobile) {
+    trigger.classList.add("inkbook-settings-tool-trigger-touch");
+  }
   const descriptionId = `${options.panelId}-description`;
   trigger.type = "button";
   trigger.setAttribute("aria-controls", options.panelId);
@@ -65,17 +71,23 @@ export function createSettingsDisclosure(
   panel.hidden = !options.expanded;
   panel.inert = !options.expanded;
   const content = panel.createDiv({ cls: "inkbook-settings-tool-panel-content" });
-  if (options.contentClass !== undefined) content.classList.add(options.contentClass);
+  if (options.contentClass !== undefined) {
+    content.classList.add(options.contentClass);
+  }
   let description: HTMLElement | undefined;
   const initializeDescription = (): void => {
-    if (description !== undefined) return;
+    if (description !== undefined) {
+      return;
+    }
     description = content.createEl("p", {
       cls: "inkbook-settings-tool-description",
       text: options.description,
     });
     content.prepend(description);
   };
-  if (options.expanded || options.deferDescriptionUntilExpanded !== true) initializeDescription();
+  if (options.expanded || options.deferDescriptionUntilExpanded !== true) {
+    initializeDescription();
+  }
   const motion = bindDisclosureMotion(trigger, chevron, options);
   const prepare = (): void => options.prepareContent?.();
   trigger.addEventListener("pointerenter", prepare);
@@ -86,7 +98,9 @@ export function createSettingsDisclosure(
     panel,
     trigger,
     setExpanded: (expanded, reducedMotion) => {
-      if (expanded) initializeDescription();
+      if (expanded) {
+        initializeDescription();
+      }
       motion.setExpanded(expanded, reducedMotion);
     },
     dispose: () => {
@@ -105,7 +119,7 @@ function bindDisclosureMotion(
 ): Pick<SettingsDisclosure, "setExpanded" | "dispose"> {
   let chevronAnimation: ReturnType<typeof animateOwnedElement> | undefined;
   let backgroundAnimation: ReturnType<typeof animateOwnedElement> | undefined;
-  let expanded = options.expanded;
+  let { expanded } = options;
   let hovering = false;
   let pressing = false;
   const reducedMotion = (): boolean =>
@@ -141,10 +155,10 @@ function bindDisclosureMotion(
     };
   };
   const stopGestures = bindDisclosureGestures(trigger, onHoverStart, onPressStart);
-  const setExpanded = (nextExpanded: boolean, reducedMotion: boolean): void => {
+  const setExpanded = (nextExpanded: boolean, reduceMotion: boolean): void => {
     expanded = nextExpanded;
     chevronAnimation?.stop();
-    if (reducedMotion) {
+    if (reduceMotion) {
       chevron.style.rotate = expanded ? "90deg" : "0deg";
       return;
     }
@@ -162,7 +176,9 @@ function bindDisclosureMotion(
     trigger,
     options.readMotion,
     (reduced) => {
-      if (!reduced) return;
+      if (!reduced) {
+        return;
+      }
       chevronAnimation?.stop();
       backgroundAnimation?.stop();
       chevron.style.rotate = expanded ? "90deg" : "0deg";
@@ -200,26 +216,34 @@ function bindDisclosureGestures(
       stopKeyboard();
     };
   }
-  if (ownerWindow === null) return () => undefined;
+  if (ownerWindow === null) {
+    return () => undefined;
+  }
   let endHover: (() => void) | undefined;
   let endPress: (() => void) | undefined;
   let pointerId: number | undefined;
   const pointerEnter = (event: PointerEvent): void => {
-    if (event.pointerType !== "touch" && endHover === undefined) endHover = onHoverStart();
+    if (event.pointerType !== "touch" && endHover === undefined) {
+      endHover = onHoverStart();
+    }
   };
   const pointerLeave = (): void => {
     endHover?.();
     endHover = undefined;
   };
   const pointerEnd = (event: PointerEvent): void => {
-    if (event.pointerId !== pointerId) return;
+    if (event.pointerId !== pointerId) {
+      return;
+    }
     endPress?.();
     endPress = undefined;
     pointerId = undefined;
   };
   const pointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || !event.isPrimary || endPress !== undefined) return;
-    pointerId = event.pointerId;
+    if (event.button !== 0 || !event.isPrimary || endPress !== undefined) {
+      return;
+    }
+    ({ pointerId } = event);
     endPress = onPressStart();
   };
   const blur = (): void => {

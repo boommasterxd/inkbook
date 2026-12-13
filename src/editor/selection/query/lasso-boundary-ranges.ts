@@ -1,5 +1,5 @@
-import type { PointV1 } from "../../../domain/schema/public";
 import type { Bounds } from "../../../domain/geometry/public";
+import type { PointV1 } from "../../../domain/schema/public";
 import { ownsLassoPoints } from "./lasso-edge-index";
 
 const BLOCK_SIZE = 16;
@@ -27,10 +27,15 @@ function* buildRanges(points: readonly PointV1[]): Generator<number, readonly Bo
       minY = Math.min(minY, end.y);
       maxX = Math.max(maxX, end.x);
       maxY = Math.max(maxY, end.y);
-      if (end.x === start.x || end.y === start.y) continue;
+      if (end.x === start.x || end.y === start.y) {
+        continue;
+      }
       const increasesX = end.x > start.x;
-      if (increasesX === end.y > start.y) falling = false;
-      else rising = false;
+      if (increasesX === end.y > start.y) {
+        falling = false;
+      } else {
+        rising = false;
+      }
     }
     ranges.push({ minX, minY, maxX, maxY, rising, falling });
     yield limit - first;
@@ -53,16 +58,22 @@ export function* visitBoundaryCandidates(
   for (let index = 0; index < points.length; index += 1) {
     if (ranges !== undefined && index % BLOCK_SIZE === 0) {
       const mayVisit = mayContain(ranges[index / BLOCK_SIZE]!);
-      if (++work % 32 === 0) yield 32;
+      if (++work % 32 === 0) {
+        yield 32;
+      }
       if (!mayVisit) {
         index += BLOCK_SIZE - 1;
         continue;
       }
     }
     visit(index);
-    if (++work % 32 === 0) yield 32;
+    if (++work % 32 === 0) {
+      yield 32;
+    }
   }
-  if (ranges !== undefined && work % 32 !== 0) yield work % 32;
+  if (ranges !== undefined && work % 32 !== 0) {
+    yield work % 32;
+  }
 }
 
 /** If both coordinates are before the start or past the end, 0 < projection < 1 is impossible. */
@@ -84,6 +95,8 @@ export function mayCoverPoint(range: BoundaryRange, point: PointV1): boolean {
   const right = range.minX === range.maxX || point.x >= range.maxX;
   const above = range.minY === range.maxY || point.y <= range.minY;
   const below = range.minY === range.maxY || point.y >= range.maxY;
-  if (range.rising && ((left && above) || (right && below))) return false;
+  if (range.rising && ((left && above) || (right && below))) {
+    return false;
+  }
   return !(range.falling && ((left && below) || (right && above)));
 }

@@ -1,9 +1,9 @@
+import { build, context } from "esbuild";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
 
-import { build, context } from "esbuild";
+import { gzipSync } from "node:zlib";
 import { minify } from "terser";
 import { wrapPluginRuntime } from "./embedded-runtime-module.mjs";
 
@@ -36,7 +36,9 @@ const terserOptions = {
 
 async function optimizeJavaScript(source, module = false) {
   const optimized = await minify(source, { ...terserOptions, module });
-  if (optimized.code === undefined) throw new Error("Production minification produced no output.");
+  if (optimized.code === undefined) {
+    throw new Error("Production minification produced no output.");
+  }
   return optimized.code;
 }
 
@@ -47,17 +49,23 @@ function encodeBase91(bytes) {
   for (const byte of bytes) {
     buffer |= byte << bits;
     bits += 8;
-    if (bits <= 13) continue;
+    if (bits <= 13) {
+      continue;
+    }
     let value = buffer & 8191;
     const consumed = value > 88 ? 13 : 14;
-    if (consumed === 14) value = buffer & 16383;
+    if (consumed === 14) {
+      value = buffer & 16383;
+    }
     buffer >>>= consumed;
     bits -= consumed;
     encoded += base91Alphabet[value % 91] + base91Alphabet[Math.floor(value / 91)];
   }
   if (bits > 0) {
     encoded += base91Alphabet[buffer % 91];
-    if (bits > 7 || buffer > 90) encoded += base91Alphabet[Math.floor(buffer / 91)];
+    if (bits > 7 || buffer > 90) {
+      encoded += base91Alphabet[Math.floor(buffer / 91)];
+    }
   }
   return encoded;
 }
@@ -81,7 +89,9 @@ function embeddedJavaScript({
     name,
     setup(pluginBuild) {
       pluginBuild.onLoad({ filter }, async ({ path }) => {
-        if (resolve(path) !== sourceModule) return undefined;
+        if (resolve(path) !== sourceModule) {
+          return undefined;
+        }
         const embeddedBuild = await build({
           bundle: true,
           charset: "utf8",
@@ -100,12 +110,14 @@ function embeddedJavaScript({
         });
         if (
           forbiddenInputs &&
-          Object.keys(embeddedBuild.metafile.inputs).some((path) => forbiddenInputs.test(path))
+          Object.keys(embeddedBuild.metafile.inputs).some((input) => forbiddenInputs.test(input))
         ) {
           throw new Error(`${name} eagerly includes optional embedded modules or assets.`);
         }
-        const output = embeddedBuild.outputFiles[0];
-        if (output === undefined) throw new Error(`${name} build produced no JavaScript.`);
+        const [output] = embeddedBuild.outputFiles;
+        if (output === undefined) {
+          throw new Error(`${name} build produced no JavaScript.`);
+        }
         const bundledSource = production
           ? await optimizeJavaScript(output.text, format === "esm")
           : output.text;
@@ -120,8 +132,8 @@ function embeddedJavaScript({
           loader: "ts",
           watchFiles: [
             ...watchFiles,
-            ...Object.keys(embeddedBuild.metafile.inputs).map((path) =>
-              resolve(path.replace(/\?(?:raw|url&inline|inline)$/, "")),
+            ...Object.keys(embeddedBuild.metafile.inputs).map((input) =>
+              resolve(input.replace(/\?(?:raw|url&inline|inline)$/, "")),
             ),
           ],
         };
@@ -136,7 +148,9 @@ const embeddedFontBinaries = {
     pluginBuild.onLoad({ filter: /\.(?:woff2|ttf|wasm)$/ }, async ({ path, suffix }) => {
       const builtin = suffix === "?inline" && dirname(path) === builtinFontDirectory;
       const brotli = suffix === "?url&inline" && path === brotliWasmAsset;
-      if (!builtin && !brotli) return undefined;
+      if (!builtin && !brotli) {
+        return undefined;
+      }
       const bytes = await readFile(path);
       const compressed = gzipSync(bytes, { level: 9, memLevel: 9 }).toString("base64");
       const payload = `data:application/gzip;length=${bytes.length};base64,${compressed}`;
@@ -260,8 +274,10 @@ if (production) {
     ],
   });
   await buildContext.watch();
-  process.on("SIGINT", async () => {
-    await buildContext.dispose();
-    process.exitCode = 0;
+  process.once("SIGINT", () => {
+    void buildContext.dispose().catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
   });
 }

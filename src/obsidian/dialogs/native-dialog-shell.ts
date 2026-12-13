@@ -1,4 +1,4 @@
-import { Modal, setIcon, type App } from "obsidian";
+import { type App, Modal, setIcon } from "obsidian";
 import { Localization } from "../../domain/localization";
 import { cycleModalFocus } from "../runtime/focus-navigation";
 
@@ -43,11 +43,16 @@ export class NativeDialogShell extends Modal {
 
   public override open(): void {
     super.open();
-    if (!this.modalEl.isConnected || this.modalEl.inert) return;
+    if (!this.modalEl.isConnected || this.modalEl.inert) {
+      return;
+    }
     const active = this.modalEl.ownerDocument.activeElement;
     const initial = this.contentEl.querySelector<HTMLElement>("[autofocus]:not(:disabled)");
-    if (initial && !initial.closest("[hidden], [inert]")) initial.focus({ preventScroll: true });
-    else if (!this.modalEl.contains(active)) this.titleEl.focus({ preventScroll: true });
+    if (initial && !initial.closest("[hidden], [inert]")) {
+      initial.focus({ preventScroll: true });
+    } else if (!this.modalEl.contains(active)) {
+      this.titleEl.focus({ preventScroll: true });
+    }
   }
 
   public override onOpen(): void {
@@ -84,7 +89,9 @@ export class NativeDialogShell extends Modal {
         element.tabIndex !== -1 &&
         element.closest("[hidden], [inert]") === null,
     );
-    if (controls.length === 0) this.modalEl.tabIndex = -1;
+    if (controls.length === 0) {
+      this.modalEl.tabIndex = -1;
+    }
     cycleModalFocus(event, controls.length === 0 ? [this.modalEl] : controls);
     return false;
   };

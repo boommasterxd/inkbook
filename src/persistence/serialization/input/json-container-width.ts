@@ -37,12 +37,18 @@ export function* scanJsonContainerWidths(
   for (let position = 0; position < input.length; position += 1) {
     const character = input[position]!;
     if (inString) {
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === '"') inString = false;
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
     } else {
       scanStructuralCharacter(character, position, stack, options);
-      if (character === '"') inString = true;
+      if (character === '"') {
+        inString = true;
+      }
     }
     if (position + 1 === nextCheckpoint) {
       nextCheckpoint += options.batchCharacters;
@@ -78,17 +84,23 @@ function scanStructuralCharacter(
     stack.pop();
     return;
   }
-  if (character !== ":" && !isWhitespace(character)) markEntry(stack);
+  if (character !== ":" && !isWhitespace(character)) {
+    markEntry(stack);
+  }
 }
 
 function markEntry(stack: ContainerFrame[]): void {
   const frame = stack[stack.length - 1];
-  if (frame !== undefined) frame.hasEntry = true;
+  if (frame !== undefined) {
+    frame.hasEntry = true;
+  }
 }
 
 function completeEntry(stack: ContainerFrame[], position: number, maximum: number): void {
   const frame = stack[stack.length - 1];
-  if (frame === undefined || !frame.hasEntry) return;
+  if (frame === undefined || !frame.hasEntry) {
+    return;
+  }
   frame.entries += 1;
   frame.hasEntry = false;
   if (frame.entries > maximum) {

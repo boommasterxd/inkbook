@@ -1,79 +1,107 @@
 import { registerKeyboardPress, registerOwnedMotionPress } from "./keyboard-press";
 
+interface GestureState {
+  hovering: boolean;
+  keyPressing: boolean;
+  pointerId: number | undefined;
+}
+
 export function bindOwnerGestures(
   element: HTMLButtonElement,
   disabled: boolean,
   publish: (state: { local: boolean; gesture: string; hovering: boolean }) => void,
   local: boolean,
 ): (() => void) | undefined {
-  const ownerWindow = element.ownerDocument.defaultView!;
-  let hovering = false;
-  let keyPressing = false;
-  let pointerId: number | undefined;
-  const update = (): void =>
+  const state: GestureState = { hovering: false, keyPressing: false, pointerId: undefined };
+  const update = (): void => {
+    const { hovering, keyPressing, pointerId } = state;
+    const resting = hovering ? "hover" : "rest";
     publish({
       local,
       hovering,
-      gesture: pointerId !== undefined || keyPressing ? "press" : hovering ? "hover" : "rest",
+      gesture: pointerId !== undefined || keyPressing ? "press" : resting,
     });
+  };
   update();
-  if (disabled) return;
+  if (disabled) {
+    return undefined;
+  }
   const stopKeyboard = registerKeyboardPress(
     element,
     () => {
-      if (element.disabled) return undefined;
-      keyPressing = true;
+      if (element.disabled) {
+        return undefined;
+      }
+      state.keyPressing = true;
       update();
       return () => {
-        keyPressing = false;
+        state.keyPressing = false;
         update();
       };
     },
     local,
   );
-  if (!local) {
-    const stopPress = registerOwnedMotionPress([element], (_, event) => {
-      if (element.disabled) return;
-      pointerId = event.pointerId;
-      update();
-      return () => {
-        pointerId = undefined;
+  const stopPointer = local
+    ? bindLocalPointerGestures(element, state, update)
+    : registerOwnedMotionPress([element], (_, event) => {
+        if (element.disabled) {
+          return undefined;
+        }
+        state.pointerId = event.pointerId;
         update();
-      };
-    });
-    return () => {
-      stopKeyboard();
-      stopPress();
-    };
-  }
+        return () => {
+          state.pointerId = undefined;
+          update();
+        };
+      });
+  return () => {
+    stopKeyboard();
+    stopPointer();
+  };
+}
+
+function bindLocalPointerGestures(
+  element: HTMLButtonElement,
+  state: GestureState,
+  update: () => void,
+): () => void {
+  const ownerWindow = element.ownerDocument.defaultView!;
   const enter = (event: PointerEvent): void => {
-    if (element.disabled) return;
+    if (element.disabled) {
+      return;
+    }
     if (event.pointerType !== "touch") {
-      hovering = true;
+      state.hovering = true;
       update();
     }
   };
   const leave = (): void => {
-    hovering = false;
+    state.hovering = false;
     update();
   };
   const down = (event: PointerEvent): void => {
-    if (element.disabled || event.button !== 0 || !event.isPrimary) return;
-    pointerId = event.pointerId;
-    if (event.pointerType === "touch") hovering = false;
+    if (element.disabled || event.button !== 0 || !event.isPrimary) {
+      return;
+    }
+    state.pointerId = event.pointerId;
+    if (event.pointerType === "touch") {
+      state.hovering = false;
+    }
     update();
   };
   const end = (event: PointerEvent): void => {
-    if (pointerId === event.pointerId) {
-      pointerId = undefined;
-      if (event.type !== "pointerup") hovering = false;
+    if (state.pointerId === event.pointerId) {
+      state.pointerId = undefined;
+      if (event.type !== "pointerup") {
+        state.hovering = false;
+      }
       update();
     }
   };
   const blur = (): void => {
-    pointerId = undefined;
-    keyPressing = false;
-    hovering = false;
+    state.pointerId = undefined;
+    state.keyPressing = false;
+    state.hovering = false;
     update();
   };
   element.addEventListener("pointerenter", enter);
@@ -86,7 +114,6 @@ export function bindOwnerGestures(
   ownerWindow.addEventListener("blur", blur);
   ownerWindow.addEventListener("pagehide", blur);
   return () => {
-    stopKeyboard();
     element.removeEventListener("pointerenter", enter);
     element.removeEventListener("pointerleave", leave);
     element.removeEventListener("pointerdown", down);

@@ -27,36 +27,45 @@ export class ImageCropDraft {
   }
 
   public edge(edge: ImageCropEdge): number {
-    if (edge === "left") return this.crop.x;
-    if (edge === "top") return this.crop.y;
+    if (edge === "left") {
+      return this.crop.x;
+    }
+    if (edge === "top") {
+      return this.crop.y;
+    }
     return edge === "right" ? this.crop.x + this.crop.width : this.crop.y + this.crop.height;
   }
 
   public set(edge: ImageCropEdge, value: number): void {
-    if (!Number.isFinite(value)) return;
+    if (!Number.isFinite(value)) {
+      return;
+    }
     const left = this.edge("left");
     const top = this.edge("top");
     const right = this.edge("right");
     const bottom = this.edge("bottom");
     const minimum = this.#minimum;
-    const clamp = (minimum: number, maximum: number): number =>
-      Math.max(minimum, Math.min(maximum, value));
-    if (edge === "left")
+    const clamp = (lower: number, upper: number): number => Math.max(lower, Math.min(upper, value));
+    if (edge === "left") {
       this.crop = {
         ...this.crop,
         x: clamp(0, right - minimum.width),
         width: right - clamp(0, right - minimum.width),
       };
-    if (edge === "top")
+    }
+    if (edge === "top") {
       this.crop = {
         ...this.crop,
         y: clamp(0, bottom - minimum.height),
         height: bottom - clamp(0, bottom - minimum.height),
       };
-    if (edge === "right")
+    }
+    if (edge === "right") {
       this.crop = { ...this.crop, width: clamp(left + minimum.width, this.resource.width) - left };
-    if (edge === "bottom")
+    }
+    if (edge === "bottom") {
       this.crop = { ...this.crop, height: clamp(top + minimum.height, this.resource.height) - top };
+    }
   }
 
   public reset(): void {
@@ -64,7 +73,9 @@ export class ImageCropDraft {
   }
 
   public move(dx: number, dy: number): void {
-    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+      return;
+    }
     this.crop = {
       ...this.crop,
       x: Math.max(0, Math.min(this.resource.width - this.crop.width, this.crop.x + dx)),

@@ -1,9 +1,6 @@
-import type { PressureWindow } from "../../domain/geometry/pressure/pressure-window";
-import { effectiveStrokeWidth, roundCanonical } from "../../domain/geometry/public";
-import type { Bounds } from "../../domain/geometry/primitives";
 import {
-  LiveStrokeGeometry,
   LIVE_STROKE_WINDOW,
+  LiveStrokeGeometry,
   MAX_LIVE_TAIL_SAMPLES,
 } from "./live-stroke-geometry";
 import {
@@ -16,6 +13,9 @@ import type {
   StrokeInputOptions,
   StrokePathGeometry,
 } from "../../domain/geometry/public";
+import { effectiveStrokeWidth, roundCanonical } from "../../domain/geometry/public";
+import type { Bounds } from "../../domain/geometry/primitives";
+import type { PressureWindow } from "../../domain/geometry/pressure/pressure-window";
 
 const VALUES_PER_SAMPLE = 5;
 const SIMULATED_SPEED_RESPONSE_MS = 32;
@@ -113,13 +113,19 @@ export class LiveStrokeBuilder {
   }
 
   appendBatch(samples: readonly RawStrokeSample[]): LiveStrokePreview {
-    if (this.finished) throw new Error("A finished live stroke cannot accept samples.");
-    if (samples.length === 0) return this.preview();
+    if (this.finished) {
+      throw new Error("A finished live stroke cannot accept samples.");
+    }
+    if (samples.length === 0) {
+      return this.preview();
+    }
     let changed = false;
     for (const sample of samples) {
       this.assertSample(sample);
       this.appendedInputSamples += 1;
-      if (this.exhausted) continue;
+      if (this.exhausted) {
+        continue;
+      }
       if (this.shouldReplaceTip(sample)) {
         changed = this.replaceTip(sample) || changed;
         this.replacedTipSamples += 1;
@@ -132,18 +138,26 @@ export class LiveStrokeBuilder {
       }
       this.finalizeStablePrefix();
     }
-    if (changed) this.rebuildTail();
+    if (changed) {
+      this.rebuildTail();
+    }
     return this.preview();
   }
 
   preview(): LiveStrokePreview {
-    if (this.tail === null) throw new RangeError("A live stroke requires at least one sample.");
+    if (this.tail === null) {
+      throw new RangeError("A live stroke requires at least one sample.");
+    }
     return { finalizedChunks: this.chunks, tail: this.tail };
   }
 
   finish(): LiveStrokeCommit {
-    if (this.finished) throw new Error("A live stroke can only be finished once.");
-    if (this.retainedSamples === 0) throw new RangeError("A stroke requires at least one sample.");
+    if (this.finished) {
+      throw new Error("A live stroke can only be finished once.");
+    }
+    if (this.retainedSamples === 0) {
+      throw new RangeError("A stroke requires at least one sample.");
+    }
     this.finished = true;
     const points = this.canonicalPoints;
     const builder = this.geometry;
@@ -181,7 +195,9 @@ export class LiveStrokeBuilder {
   }
 
   private shouldReplaceTip(sample: RawStrokeSample): boolean {
-    if (this.retainedSamples <= 1) return false;
+    if (this.retainedSamples <= 1) {
+      return false;
+    }
     // Bound the whole replaced path, including reversals, instead of each event's movement.
     this.mutableTipTravel +=
       this.distanceToSample(this.retainedSamples - 1, sample) * this.options.input.zoom;
@@ -214,8 +230,10 @@ export class LiveStrokeBuilder {
   private resolvePressure(sample: RawStrokeSample, previousIndex: number, speed: number): number {
     const pen = this.options.input.pressureSource === "pen";
     const measuredPressure = Math.min(1, Math.max(0, sample.pressure));
-    if (previousIndex < 0) return pen ? measuredPressure : 0.5;
-    const previousPressure = this.buffer[this.sampleOffset(previousIndex) + 2] as number;
+    if (previousIndex < 0) {
+      return pen ? measuredPressure : 0.5;
+    }
+    const previousPressure = this.buffer[this.sampleOffset(previousIndex) + 2]!;
     const distance = this.distanceToSample(previousIndex, sample) * this.options.input.zoom;
     const target = pen ? measuredPressure : 1 / (1 + (speed / 0.35) ** 2);
     // A distance-based response suppresses slow pressure jitter without depending on event rate.
@@ -227,7 +245,9 @@ export class LiveStrokeBuilder {
   }
 
   private finalizeStablePrefix(): void {
-    if (this.retainedSamples - this.finalizedSamples < MAX_LIVE_TAIL_SAMPLES) return;
+    if (this.retainedSamples - this.finalizedSamples < MAX_LIVE_TAIL_SAMPLES) {
+      return;
+    }
     const geometry = this.geometry.finalize(this.canonicalPoints, this.finalizedSamples);
     if (geometry !== undefined) {
       this.chunks.push(
@@ -274,13 +294,13 @@ export class LiveStrokeBuilder {
       this.distanceToSample(this.retainedSamples - 1, sample) === 0;
     const latestOffset = this.sampleOffset(this.retainedSamples - 1);
     const speed = stationary
-      ? (this.buffer[latestOffset + 4] as number)
+      ? this.buffer[latestOffset + 4]!
       : this.resolveSpeed(sample, previousIndex);
     // Duplicate positions must not inflate pressure or shorten the next movement's elapsed time.
-    const time = stationary ? (this.buffer[latestOffset + 3] as number) : sample.time;
+    const time = stationary ? this.buffer[latestOffset + 3]! : sample.time;
     this.buffer[offset + 4] = speed;
     const pressure = stationary
-      ? (this.buffer[latestOffset + 2] as number)
+      ? this.buffer[latestOffset + 2]!
       : this.resolvePressure(sample, previousIndex, speed);
     this.buffer[offset] = sample.x;
     this.buffer[offset + 1] = sample.y;
@@ -297,13 +317,17 @@ export class LiveStrokeBuilder {
   }
 
   private resolveSpeed(sample: RawStrokeSample, previousIndex: number): number {
-    if (this.options.input.pressureSource === "pen" || previousIndex < 0) return -1;
+    if (this.options.input.pressureSource === "pen" || previousIndex < 0) {
+      return -1;
+    }
     const offset = this.sampleOffset(previousIndex);
-    const elapsed = Math.max(1, sample.time - (this.buffer[offset + 3] as number));
+    const elapsed = Math.max(1, sample.time - this.buffer[offset + 3]!);
     const speed =
       (this.distanceToSample(previousIndex, sample) * this.options.input.zoom) / elapsed;
-    const previousSpeed = this.buffer[offset + 4] as number;
-    if (previousSpeed < 0) return speed;
+    const previousSpeed = this.buffer[offset + 4]!;
+    if (previousSpeed < 0) {
+      return speed;
+    }
     // Filter velocity before the nonlinear pressure curve so timing jitter cannot bias nib width.
     const response = -Math.expm1(-elapsed / SIMULATED_SPEED_RESPONSE_MS);
     return previousSpeed + response * (speed - previousSpeed);
@@ -311,10 +335,7 @@ export class LiveStrokeBuilder {
 
   private distanceToSample(index: number, sample: RawStrokeSample): number {
     const offset = this.sampleOffset(index);
-    return Math.hypot(
-      (this.buffer[offset] as number) - sample.x,
-      (this.buffer[offset + 1] as number) - sample.y,
-    );
+    return Math.hypot(this.buffer[offset]! - sample.x, this.buffer[offset + 1]! - sample.y);
   }
 
   private sampleOffset(index: number): number {

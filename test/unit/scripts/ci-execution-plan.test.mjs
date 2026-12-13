@@ -1,10 +1,10 @@
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
+import { cleanupRepositories, commit, createRepository } from "./ci-selection-fixtures.mjs";
+import { createExecutionSelection, qualityCommands } from "../../../scripts/ci-execution-plan.mjs";
 
 import { createCheckCommandPlan } from "../../../scripts/check-command-plan.mjs";
-import { createExecutionSelection, qualityCommands } from "../../../scripts/ci-execution-plan.mjs";
-import { cleanupRepositories, commit, createRepository } from "./ci-selection-fixtures.mjs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const npmEntry = "/npm-cli.js";
@@ -21,7 +21,7 @@ it("runs selected tests once with the native runner alongside build and package 
       .filter((command) => command.label !== "audit")
       .map((command) => (command.label === "test" ? "test (affected)" : command.label)),
   );
-  const [affected] = commands.filter((command) => command.label === "test (affected)");
+  const affected = commands.find((command) => command.label === "test (affected)");
   expect(affected.args.slice(1)).toEqual([testFile, "--", "run", testFile]);
   expect(affected.args[0]).toBe(join(root, "scripts", "run-validated-tests.mjs"));
   expect(commands.map(({ label }) => label)).toEqual(

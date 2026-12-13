@@ -1,16 +1,16 @@
-import type { GestureController } from "../../../../editor/gestures/public";
+import type { BrowserScrollElement, PenScrollGuard } from "../../../scrolling/index";
 import {
-  reduceInput,
   type EditorTool,
   type InputAction,
   type InputState,
+  reduceInput,
 } from "../../../../editor/input/index";
-import type { BrowserScrollElement, PenScrollGuard } from "../../../scrolling/index";
-import type { EditableDocumentModel } from "../../document-session/vault-document-session";
-
-import type { ActiveEditorNavigation } from "../navigation/navigation";
 import type { ActiveEditorHandleInteraction } from "../previews/handle-interaction";
+import type { ActiveEditorNavigation } from "../navigation/navigation";
+
 import type { ActivePointerCaptureOwner } from "./pointer-capture";
+import type { EditableDocumentModel } from "../../document-session/vault-document-session";
+import type { GestureController } from "../../../../editor/gestures/public";
 
 export function cancelHandle(
   handles: ActiveEditorHandleInteraction,
@@ -19,7 +19,9 @@ export function cancelHandle(
   penGuard: PenScrollGuard<BrowserScrollElement>,
 ): boolean {
   const pointerId = handles.activePointerId;
-  if (pointerId === undefined || !handles.cancel(pointerId)) return false;
+  if (pointerId === undefined || !handles.cancel(pointerId)) {
+    return false;
+  }
   captures.release(pointerId);
   navigation.finish();
   penGuard.stop();
@@ -37,9 +39,13 @@ export function applyInputAction(
   const wasActive = input.interaction !== undefined;
   const reduction = reduceInput(input, action);
   gestures.apply(reduction);
-  if (action.type === "reset") navigation.cancelNavigation();
+  if (action.type === "reset") {
+    navigation.cancelNavigation();
+  }
   const active = reduction.state.interaction !== undefined;
-  if (active !== wasActive) model.setGestureActive(active);
+  if (active !== wasActive) {
+    model.setGestureActive(active);
+  }
   if (!active) {
     penGuard.stop();
     navigation.finish();

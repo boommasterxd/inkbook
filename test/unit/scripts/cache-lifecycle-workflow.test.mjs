@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 
 import { workflowCondition } from "./workflow-condition-fixture.mjs";
 
@@ -11,11 +11,11 @@ const metadata = readFileSync(
   new URL("../../../.github/workflows/cache-lifecycle.yml", import.meta.url),
   "utf8",
 );
-const cleanup = warm.split("\n  cleanup:\n")[1];
+const [, cleanup] = warm.split("\n  cleanup:\n");
 
 describe("cache lifecycle integration", () => {
   it("admits dependency pruning only after successful trusted main production", () => {
-    const condition = cleanup.match(/if: >-\n((?: {6}.+\n)+)/)?.[1].trim();
+    const condition = cleanup.match(/if: >-\n(?<condition>(?: {6}.+\n)+)/)?.[1].trim();
     expect(condition).toBeTruthy();
     const context = {
       needs: { warm: { result: "success" } },

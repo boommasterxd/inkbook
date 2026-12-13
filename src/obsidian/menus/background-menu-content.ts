@@ -1,9 +1,9 @@
+import type { BackgroundMenuState, BackgroundSpacing, BackgroundType } from "./editor-menu-types";
 import {
+  type MenuLocalizationOptions,
   menuTranslator,
   updateMenuText,
-  type MenuLocalizationOptions,
 } from "./localized-menu-text";
-import type { BackgroundMenuState, BackgroundSpacing, BackgroundType } from "./editor-menu-types";
 import { BACKGROUND_SQUARES_ICON_ID } from "../../rendering/ui/icon-ids";
 import { createBackgroundSpacingContent } from "./background-spacing-content";
 import { menuDomWindow } from "./menu-dom";
@@ -66,7 +66,9 @@ export function createBackgroundMenuContent(
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      if (button.getAttribute("aria-pressed") === "true") return;
+      if (button.getAttribute("aria-pressed") === "true") {
+        return;
+      }
       options.onTypeChange(type);
       update(options.getState());
     });
@@ -81,7 +83,9 @@ export function createBackgroundMenuContent(
         const selected = button.dataset.backgroundType === state.type;
         button.setAttribute("aria-pressed", String(selected));
         const check = button.querySelector<HTMLElement>(".inkbook-menu-background-choice-check");
-        if (check !== null && check.dataset.inkbookMotionCheck !== "true") check.hidden = !selected;
+        if (check !== null && check.dataset.inkbookMotionCheck !== "true") {
+          check.hidden = !selected;
+        }
       }
       if (state.type === "none") {
         retainedSpacing.append(...spacing.childNodes);
@@ -105,8 +109,8 @@ export function createBackgroundMenuContent(
           ownerDocument: options.ownerDocument,
           renderIcon: options.renderIcon,
           spacing: state.spacing ?? "m",
-          registerUpdate: (update) => {
-            updateSpacing = update;
+          registerUpdate: (sync) => {
+            updateSpacing = sync;
           },
           ...(options.controlDescriptionId === undefined
             ? {}
@@ -114,8 +118,11 @@ export function createBackgroundMenuContent(
         }),
       );
     };
-    if (options.mutateLayout !== undefined) options.mutateLayout(apply);
-    else apply();
+    if (options.mutateLayout !== undefined) {
+      options.mutateLayout(apply);
+    } else {
+      apply();
+    }
   };
 
   update(options.initialState);

@@ -32,9 +32,8 @@ export function createBuiltInKeyboardShortcuts(): KeyboardShortcutSettingsV1 {
 export function canonicalShortcutBinding(
   bindingValue: KeyboardShortcutBindingV1,
 ): KeyboardShortcutBindingV1 {
-  const modifiers = [...new Set(bindingValue.modifiers)].sort(
-    (left, right) => MODIFIER_ORDER[left] - MODIFIER_ORDER[right],
-  );
+  const modifiers = [...new Set(bindingValue.modifiers)];
+  modifiers.sort((left, right) => MODIFIER_ORDER[left] - MODIFIER_ORDER[right]);
   return { key: canonicalShortcutKey(bindingValue.key), modifiers };
 }
 

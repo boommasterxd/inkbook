@@ -47,14 +47,17 @@ export class BoundedVersionLru<T> {
 
   private access(id: string, version: number, mode: "retain" | "take"): T | undefined {
     const entry = this.#entries.get(id);
-    if (entry === undefined) return undefined;
+    if (entry === undefined) {
+      return undefined;
+    }
     if (entry.version !== version) {
       this.delete(id);
       return undefined;
     }
     this.#entries.delete(id);
-    if (mode === "retain") this.#entries.set(id, entry);
-    else {
+    if (mode === "retain") {
+      this.#entries.set(id, entry);
+    } else {
       this.#bytes -= entry.bytes;
       this.#onRemoval?.(id, entry.value);
     }
@@ -65,7 +68,9 @@ export class BoundedVersionLru<T> {
   public set(id: string, version: number, value: T, bytes: number): void {
     assertNonNegativeSafeInteger(bytes, "bytes");
     this.delete(id);
-    if (bytes > this.#maximumBytes) return;
+    if (bytes > this.#maximumBytes) {
+      return;
+    }
     this.#entries.set(id, { bytes, value, version });
     this.#bytes += bytes;
     this.evictToLimits();
@@ -73,7 +78,9 @@ export class BoundedVersionLru<T> {
 
   public delete(id: string): boolean {
     const entry = this.#entries.get(id);
-    if (entry === undefined) return false;
+    if (entry === undefined) {
+      return false;
+    }
     this.#entries.delete(id);
     this.#bytes -= entry.bytes;
     this.#onRemoval?.(id, entry.value);
@@ -82,7 +89,9 @@ export class BoundedVersionLru<T> {
 
   public clear(): void {
     if (this.#onRemoval !== undefined) {
-      for (const [id, entry] of this.#entries) this.#onRemoval(id, entry.value);
+      for (const [id, entry] of this.#entries) {
+        this.#onRemoval(id, entry.value);
+      }
     }
     this.#entries.clear();
     this.#bytes = 0;
@@ -111,7 +120,9 @@ export class BoundedVersionLru<T> {
   private evictToLimits(maximumBytes = this.#maximumBytes): void {
     while (this.#entries.size > this.#maximumEntries || this.#bytes > maximumBytes) {
       const oldest = this.#entries.entries().next().value;
-      if (oldest === undefined) return;
+      if (oldest === undefined) {
+        return;
+      }
       this.delete(oldest[0]);
       this.#evictions += 1;
     }

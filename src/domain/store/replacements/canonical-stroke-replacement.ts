@@ -1,19 +1,24 @@
-import {
-  getCanonicalStrokeReplacementProof,
-  inferStoredStrokeTranslation,
-} from "../../elements/stroke-replacement-proof";
-import type { InkElementV1 } from "../../schema/public";
-
-import { createOwnedTranslatedReplacementRecord } from "../records/record-factory";
-import { requireElementRecord } from "../records/record-access";
-import { assertReplacementIdentity } from "./replacement-planner";
-import { cancelled, ReplacementCheckpoint, yieldWhenRequested } from "./replacement-scheduler";
 import type {
   ElementReplacementPlan,
   ElementReplacementSource,
   PreparedReplacementRecords,
 } from "./replacement-types";
+import {
+  ReplacementCheckpoint,
+  cancelled,
+  countedIndexScheduler,
+  yieldWhenRequested,
+} from "./replacement-scheduler";
+
+import {
+  getCanonicalStrokeReplacementProof,
+  inferStoredStrokeTranslation,
+} from "../../elements/stroke-replacement-proof";
+import type { InkElementV1 } from "../../schema/public";
 import type { StoreSliceScheduler } from "../types";
+import { assertReplacementIdentity } from "../records/replacement-validation";
+import { createOwnedTranslatedReplacementRecord } from "../records/record-factory";
+import { requireElementRecord } from "../records/record-access";
 
 const CANONICAL_TRANSLATION_DOMAINS = Object.freeze(["geometry"] as const);
 
@@ -23,32 +28,33 @@ export async function planCanonicalStrokeReplacement(
   scheduler: StoreSliceScheduler,
 ): Promise<ElementReplacementPlan | "cancelled" | CanonicalFallback | null> {
   const detection = await detectCanonicalBatch(source, replacements, scheduler);
-  if (detection === "cancelled" || detection.status === "fallback") return detection;
+  if (detection === "cancelled" || detection.status === "fallback") {
+    return detection;
+  }
   const geometryVersion = nextVersion(source.geometryVersion);
   const prepared = await prepareRecords(source, detection.replacements, geometryVersion, scheduler);
-  if (prepared === "cancelled") return prepared;
+  if (prepared === "cancelled") {
+    return prepared;
+  }
   let yields = detection.yields + prepared.yields;
-  let indexYields = 0;
+  const indexScheduler = countedIndexScheduler(scheduler);
   const indexPatch = await source.spatialIndex.prepareReplacementsTimeSliced(
     prepared.spatialReplacements,
-    {
-      isCancelled: () => scheduler.isCancelled?.() ?? false,
-      shouldYield: scheduler.shouldYield,
-      yieldControl: async () => {
-        indexYields += 1;
-        await scheduler.yieldControl();
-      },
-    },
+    indexScheduler,
   );
-  if (indexPatch === "cancelled") return indexPatch;
-  yields += indexYields;
+  if (indexPatch === "cancelled") {
+    return indexPatch;
+  }
+  yields += indexScheduler.yields;
   const capacityPatch = source.capacity.prepareUnchanged();
   const admissionCheckpoint = yieldWhenRequested(scheduler);
   const admission =
     admissionCheckpoint === 0 || admissionCheckpoint === "cancelled"
       ? admissionCheckpoint
       : await admissionCheckpoint;
-  if (admission === "cancelled") return admission;
+  if (admission === "cancelled") {
+    return admission;
+  }
   yields += admission;
   return finishPlan(source, prepared, geometryVersion, indexPatch, capacityPatch, yields);
 }
@@ -73,23 +79,31 @@ async function detectCanonicalBatch(
   const staged: InkElementV1[] = [];
   const work = new ReplacementCheckpoint(scheduler);
   for (const replacement of replacements) {
-    if (cancelled(scheduler)) return "cancelled";
+    if (cancelled(scheduler)) {
+      return "cancelled";
+    }
     if (source.history.retainedRecord(replacement) !== undefined) {
       return { status: "fallback", yields: work.yields };
     }
-    if (ids.has(replacement.id))
+    if (ids.has(replacement.id)) {
       throw new RangeError(`Duplicate replacement ID: ${replacement.id}`);
+    }
     ids.add(replacement.id);
     const current = requireElementRecord(source.records, replacement.id);
     if (current.element.kind !== "stroke" || replacement.kind !== "stroke") {
       return { status: "fallback", yields: work.yields };
     }
     const proof = inferStoredStrokeTranslation(current.element, replacement);
-    if (proof?.source !== current.element) return { status: "fallback", yields: work.yields };
+    if (proof?.source !== current.element) {
+      return { status: "fallback", yields: work.yields };
+    }
     assertReplacementIdentity(current.element, replacement);
     staged.push(replacement);
     const checkpoint = work.checkpoint();
-    if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+    if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) {
+      return "cancelled";
+    }
   }
   return { status: "canonical", yields: work.yields, replacements: Object.freeze(staged) };
 }
@@ -111,10 +125,14 @@ async function prepareRecords(
   };
   const work = new ReplacementCheckpoint(scheduler);
   for (const replacement of replacements) {
-    if (cancelled(scheduler)) return "cancelled";
+    if (cancelled(scheduler)) {
+      return "cancelled";
+    }
     const current = requireElementRecord(source.records, replacement.id);
     const proof = getCanonicalStrokeReplacementProof(replacement)!;
-    if (proof.translation.x === 0 && proof.translation.y === 0) continue;
+    if (proof.translation.x === 0 && proof.translation.y === 0) {
+      continue;
+    }
     const record = createOwnedTranslatedReplacementRecord(
       replacement,
       current,
@@ -135,7 +153,10 @@ async function prepareRecords(
       }),
     );
     const checkpoint = work.checkpoint();
-    if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+    if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) {
+      return "cancelled";
+    }
   }
   return { ...prepared, history: historyBuilder.finish(), yields: work.yields };
 }
@@ -148,7 +169,9 @@ function finishPlan(
   capacityPatch: ElementReplacementPlan["capacityPatch"],
   yields: number,
 ): ElementReplacementPlan | null {
-  if (prepared.changes.length === 0) return null;
+  if (prepared.changes.length === 0) {
+    return null;
+  }
   return {
     capacityPatch,
     delta: Object.freeze({

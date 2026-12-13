@@ -1,6 +1,6 @@
-import { MAX_ABSOLUTE_COORDINATE } from "../../domain/schema/public";
-
 import type { InputState, PointerDownAction, PointerSample } from "./input-types";
+
+import { MAX_ABSOLUTE_COORDINATE } from "../../domain/schema/public";
 
 type PenPointerRole = "normal" | "eraser" | "side-button";
 
@@ -65,13 +65,23 @@ export function isValidInputPoint(value: Pick<PointerSample, "x" | "y">): boolea
 export function classifyPenRole(
   input: Pick<PointerDownClassificationInput, "pointerType" | "button" | "buttons">,
 ): PenPointerRole {
-  if (input.pointerType !== "pen" && input.pointerType !== "mouse") return "normal";
-  if ((input.buttons & 32) !== 0 || (input.button === 5 && input.buttons !== 0)) return "eraser";
-  if (input.pointerType !== "pen") return "normal";
-  if ((input.buttons & 6) !== 0) return "side-button";
+  if (input.pointerType !== "pen" && input.pointerType !== "mouse") {
+    return "normal";
+  }
+  if ((input.buttons & 32) !== 0 || (input.button === 5 && input.buttons !== 0)) {
+    return "eraser";
+  }
+  if (input.pointerType !== "pen") {
+    return "normal";
+  }
+  if ((input.buttons & 6) !== 0) {
+    return "side-button";
+  }
   // A contact-only mask can accompany a chorded release of the side button.
   if (input.buttons !== 0 && (input.buttons & 1) === 0) {
-    if (input.button === 1 || input.button === 2) return "side-button";
+    if (input.button === 1 || input.button === 2) {
+      return "side-button";
+    }
   }
   return "normal";
 }

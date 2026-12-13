@@ -1,30 +1,30 @@
 import {
-  captureRuntimeElementHeader,
-  captureRuntimeTextElementSteps,
-  captureImmutableRuntimeElementHeader,
-  attachCapturedStrokeSamples,
-  copyStrokeSamplesToRuntimeSteps,
-} from "../../../../domain/elements/runtime-element-copy";
-import {
-  MAX_STROKE_POINTS,
-  validatedElementDerivationBounds,
   type ElementValidationDerivation,
   type InkElementV1,
+  MAX_STROKE_POINTS,
   type StrokeElementV1,
   type StrokeSamplesV1,
+  validatedElementDerivationBounds,
 } from "../../../../domain/schema/public";
-import { validateRuntimeSamplesSteps } from "../model/runtime-elements";
-import { prepareInsertionElementSteps } from "../../../../domain/store/mutations/prepared-insertion-element";
+import { adoptLocalStrokeArray, isNativeFloat64Array } from "../../../serialization/transfer-array";
+import {
+  attachCapturedStrokeSamples,
+  captureImmutableRuntimeElementHeader,
+  captureRuntimeElementHeader,
+  captureRuntimeHeaderSteps,
+  copyStrokeSamplesToRuntimeSteps,
+} from "../../../../domain/elements/runtime-element-copy";
 import {
   completeSerializationSteps,
   consumeSerializationSteps,
 } from "../../../serialization/output/serialization-model-preparation";
-import { adoptLocalStrokeArray, isNativeFloat64Array } from "../../../serialization/transfer-array";
+import { prepareInsertionElementSteps } from "../../../../domain/store/mutations/prepared-insertion-element";
+import { validateRuntimeSamplesSteps } from "../model/runtime-elements";
 
 type NonStrokeElement = Exclude<InkElementV1, StrokeElementV1>;
 type PackedStroke = Omit<StrokeElementV1, "points"> & { readonly pointsBufferIndex: number };
 type PackedElement = NonStrokeElement | PackedStroke;
-const PACKED_STROKE_FIELDS = new Set(["pointsBufferIndex"]);
+const PACKED_STROKE_FIELDS = new Set(["pointsBufferIndex"] as const);
 
 export interface PackedElements {
   readonly pointBuffers: readonly Float64Array[];
@@ -62,35 +62,57 @@ function* packElementsSteps(
   reusePoints?: (element: InkElementV1) => boolean | "retired",
   derivations?: readonly ElementValidationDerivation[],
 ): Generator<void, PackedElements> {
-  if (derivations !== undefined && elements.length !== derivations.length)
+  if (derivations !== undefined && elements.length !== derivations.length) {
     throw new TypeError("Validated element derivations are incomplete.");
+  }
   const pointBuffers: Float64Array[] = [];
   const records: PackedElement[] = [];
   for (let index = 0; index < elements.length; index += 1) {
     const source = elements[index]!;
-    const header = yield* captureWireHeaderSteps(source);
-    if (derivations !== undefined) assertMatchingDerivation(source, derivations[index]!);
-    if (source.kind !== "stroke") records.push(header as unknown as NonStrokeElement);
-    else {
-      const reuse = reusePoints?.(source);
-      const pointsBufferIndex =
-        reuse === "retired" ? -2 : reuse === true ? -1 : pointBuffers.length;
-      if (reuse !== true && reuse !== "retired") {
-        const points = yield* copyStrokeSamplesToRuntimeSteps(source.points);
-        if (derivations === undefined) yield* validateRuntimeSamplesSteps(points);
-        pointBuffers.push(points);
-      }
-      records.push({ ...header, pointsBufferIndex } as unknown as PackedStroke);
+    const header = yield* captureRuntimeHeaderSteps(source);
+    if (derivations !== undefined) {
+      assertMatchingDerivation(source, derivations[index]!);
     }
-    if ((index + 1) % 64 === 0) yield;
+    if (header.kind !== "stroke") {
+      records.push(header);
+    } else {
+      if (source.kind !== "stroke") {
+        throw new TypeError("Stroke kind changed during wire capture.");
+      }
+      const pointsBufferIndex = yield* packStrokePointsSteps(
+        source,
+        pointBuffers,
+        reusePoints?.(source),
+        derivations !== undefined,
+      );
+      records.push({ ...header, pointsBufferIndex });
+    }
+    if ((index + 1) % 64 === 0) {
+      yield;
+    }
   }
   return { pointBuffers, records };
 }
 
-function* captureWireHeaderSteps(source: InkElementV1): Generator<void, Record<string, unknown>> {
-  return Object.getOwnPropertyDescriptor(source, "kind")?.value === "text"
-    ? yield* captureRuntimeTextElementSteps(source)
-    : captureRuntimeElementHeader(source);
+function* packStrokePointsSteps(
+  source: StrokeElementV1,
+  pointBuffers: Float64Array[],
+  reuse: boolean | "retired" | undefined,
+  validated: boolean,
+): Generator<void, number> {
+  if (reuse === "retired") {
+    return -2;
+  }
+  if (reuse === true) {
+    return -1;
+  }
+  const index = pointBuffers.length;
+  const points = yield* copyStrokeSamplesToRuntimeSteps(source.points);
+  if (!validated) {
+    yield* validateRuntimeSamplesSteps(points);
+  }
+  pointBuffers.push(points);
+  return index;
 }
 
 /** Only the identity-checked owned unlock channel may bypass repeated sample scans. */
@@ -99,10 +121,12 @@ export function unpackValidatedElements(
   derivations: readonly ElementValidationDerivation[],
 ): InkElementV1[] {
   const elements = completeSerializationSteps(unpackElementBuffersSteps(packed, undefined, true));
-  if (elements.length !== derivations.length)
+  if (elements.length !== derivations.length) {
     throw new TypeError("Validated element derivations are incomplete.");
-  for (let index = 0; index < elements.length; index += 1)
+  }
+  for (let index = 0; index < elements.length; index += 1) {
     assertMatchingDerivation(elements[index]!, derivations[index]!);
+  }
   return elements;
 }
 
@@ -137,39 +161,57 @@ function* unpackElementBuffersSteps(
   validated = false,
   prepareElement?: typeof prepareInsertionElementSteps,
 ): Generator<boolean | void, InkElementV1[]> {
-  if (!hasPackedArrays(packed))
+  if (!hasPackedArrays(packed)) {
     throw new TypeError("Packed elements must contain record and point-buffer arrays.");
+  }
   const used = new Set<number>();
   const elements: InkElementV1[] = [];
   for (let recordIndex = 0; recordIndex < packed.records.length; recordIndex += 1) {
     const record = packed.records[recordIndex]!;
-    const captured =
-      Object.getOwnPropertyDescriptor(record, "kind")?.value === "text"
-        ? yield* captureRuntimeTextElementSteps(record)
-        : prepareElement === undefined
-          ? captureRuntimeElementHeader(record)
-          : captureImmutableRuntimeElementHeader(record, PACKED_STROKE_FIELDS);
-    let element: InkElementV1;
-    if (record.kind !== "stroke") element = captured as unknown as NonStrokeElement;
-    else {
-      const points = yield* unpackStrokePointsSteps(
-        record,
-        packed,
-        used,
-        resolvePoints,
-        validated || prepareElement !== undefined,
-      );
-      const { pointsBufferIndex: _bufferIndex, ...header } = captured;
-      element = (prepareElement === undefined
-        ? { ...header, points }
-        : attachCapturedStrokeSamples(captured, points)) as unknown as StrokeElementV1;
-    }
+    const element = yield* unpackWireElementSteps(
+      record,
+      packed,
+      used,
+      resolvePoints,
+      validated,
+      prepareElement !== undefined,
+    );
     elements.push(prepareElement === undefined ? element : yield* prepareElement(element));
-    if ((recordIndex + 1) % 64 === 0) yield;
+    if ((recordIndex + 1) % 64 === 0) {
+      yield;
+    }
   }
-  if (used.size !== packed.pointBuffers.length)
+  if (used.size !== packed.pointBuffers.length) {
     throw new RangeError("Every stroke point buffer must be referenced exactly once.");
+  }
   return elements;
+}
+
+function* unpackWireElementSteps(
+  record: PackedElement,
+  packed: PackedElements,
+  used: Set<number>,
+  resolvePoints: ((id: string, retired?: boolean) => StrokeSamplesV1) | undefined,
+  validated: boolean,
+  prepareInsertion: boolean,
+): Generator<void, InkElementV1> {
+  if (!isPackedStroke(record)) {
+    return prepareInsertion && Object.getOwnPropertyDescriptor(record, "kind")?.value !== "text"
+      ? captureImmutableRuntimeElementHeader(record)
+      : yield* captureRuntimeHeaderSteps(record);
+  }
+  if (prepareInsertion) {
+    const header = captureImmutableRuntimeElementHeader(record, PACKED_STROKE_FIELDS);
+    const points = yield* unpackStrokePointsSteps(record, packed, used, resolvePoints, true);
+    return attachCapturedStrokeSamples(header, points);
+  }
+  const { pointsBufferIndex: _bufferIndex, ...header } = captureRuntimeElementHeader(record);
+  const points = yield* unpackStrokePointsSteps(record, packed, used, resolvePoints, validated);
+  return { ...header, points };
+}
+
+function isPackedStroke(record: PackedElement): record is PackedStroke {
+  return Object.getOwnPropertyDescriptor(record, "kind")?.value === "stroke";
 }
 
 function* unpackStrokePointsSteps(
@@ -180,24 +222,30 @@ function* unpackStrokePointsSteps(
   validated: boolean,
 ): Generator<void, StrokeSamplesV1> {
   const index = record.pointsBufferIndex;
-  if ((index === -1 || index === -2) && resolvePoints !== undefined)
+  if ((index === -1 || index === -2) && resolvePoints !== undefined) {
     return resolvePoints(record.id, index === -2);
+  }
   if (
     !Number.isSafeInteger(index) ||
     index < 0 ||
     index >= packed.pointBuffers.length ||
     used.has(index)
-  )
+  ) {
     throw new RangeError("Stroke point-buffer index is invalid or reused.");
+  }
   const transferred = packed.pointBuffers[index];
-  if (!isNativeFloat64Array(transferred))
+  if (!isNativeFloat64Array(transferred)) {
     throw new TypeError("Stroke points must use a Float64Array wire buffer.");
+  }
   const points = adoptLocalStrokeArray(transferred);
   used.add(index);
-  if (!validated) return yield* validateRuntimeSamplesSteps(points);
-  if (points.length < 3 || points.length % 3 !== 0 || points.length / 3 > MAX_STROKE_POINTS)
+  if (!validated) {
+    return yield* validateRuntimeSamplesSteps(points);
+  }
+  if (points.length < 3 || points.length % 3 !== 0 || points.length / 3 > MAX_STROKE_POINTS) {
     throw new RangeError("Validated stroke point-buffer length is invalid.");
-  return points as unknown as StrokeSamplesV1;
+  }
+  return points;
 }
 
 function hasPackedArrays(packed: PackedElements): boolean {
@@ -209,6 +257,7 @@ function assertMatchingDerivation(
   derivation: ElementValidationDerivation,
 ): void {
   validatedElementDerivationBounds(element, derivation);
-  if (element.kind === "stroke" && derivation.strokeSampleExtrema === undefined)
+  if (element.kind === "stroke" && derivation.strokeSampleExtrema === undefined) {
     throw new TypeError("Validated stroke sample extrema are missing.");
+  }
 }

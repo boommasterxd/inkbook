@@ -1,7 +1,7 @@
-import { sameLocalSelectionShape } from "../../../domain/store/records/prepared-stroke-center-cache";
-import { immutableLocalShape } from "../content/stroke-position";
-import { ProgressivePreviewPath } from "../content/progressive-preview-path";
 import type { PendingPath, PreviewRequest } from "./progressive-preview-request";
+import { ProgressivePreviewPath } from "../content/progressive-preview-path";
+import { immutableLocalShape } from "../content/stroke-position";
+import { sameLocalSelectionShape } from "../../../domain/store/records/prepared-stroke-center-cache";
 
 export function shouldRefreshPressureSnapshot(
   pending: PendingPath,
@@ -27,7 +27,9 @@ export function refreshPressureSnapshot(
     immutableLocalShape(pending.element) &&
     immutableLocalShape(element) &&
     sameLocalSelectionShape(pending.element, element);
-  if (!reusable) pending.path.cancel();
+  if (!reusable) {
+    pending.path.cancel();
+  }
   return element === undefined
     ? undefined
     : {

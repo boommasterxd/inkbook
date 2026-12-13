@@ -1,38 +1,24 @@
-import { RENDER_BANDS } from "../../commands/render-bands";
-import type { RenderBand } from "../../commands/render-bands";
-import type { StoreBands } from "./band-snapshots";
-import type { InkElementV1 } from "../../schema/public";
-import type { UniformSpatialIndex } from "../../spatial/index";
-
+import type {
+  AppliedElementMutation,
+  DeltaDomain,
+  ElementMutation,
+  ElementRank,
+  ElementRecord,
+  StoreDelta,
+  StoreSliceScheduler,
+} from "../types";
+import type { ElementMutationPlan, MutationSource } from "./element-mutation-types";
 import {
-  addConnectionReferences,
-  removeConnectionReferences,
-  assertResolvedConnections,
-  isAnchorTarget,
-  isConnectable,
-} from "../records/connections";
-import {
-  classifyReplacementSteps,
-  elementsEqualSteps,
-  hasConnections,
-} from "../records/element-comparison";
-import type { DocumentCapacity, DocumentCapacityPatch } from "../records/document-capacity";
-import type { PreparedSpatialMutation } from "../../spatial/mutation-preparation";
-import { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
-import { buildIdSet, collectDesiredElements } from "./mutation-elements";
-import {
-  prepareMutationOrder,
+  type MutationOrder,
   mutationAffectedIds,
   mutationOrderPreserved,
-  type MutationOrder,
+  prepareMutationOrder,
 } from "./mutation-order";
-import { prepareMutationHistory } from "./mutation-history";
 import {
+  type OwnedMutationReplay,
   ownedHistoryPayloadBytes,
   prepareOwnedMutationHistory,
   restoreOwnedRecordSteps,
-  type OwnedMutationHistory,
-  type OwnedMutationReplay,
 } from "./owned-mutation-history";
 import {
   assignRecordVersions,
@@ -40,66 +26,48 @@ import {
   createOwnedReplacementRecordSteps,
   nextRecordVersion,
 } from "../records/record-factory";
+import { buildIdSet, collectDesiredElements } from "./mutation-elements";
+import {
+  classifyReplacementSteps,
+  elementsEqualSteps,
+  hasConnections,
+} from "../records/element-comparison";
+import type { InkElementV1 } from "../../schema/public";
+import { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
+import { RENDER_BANDS } from "../../commands/render-bands";
+import type { RenderBand } from "../../commands/render-bands";
+import type { StoreBands } from "./band-snapshots";
+import { buildDerivedState } from "./mutation-derived-state";
+import { isAnchorTarget } from "../records/connections";
+import { prepareMutationHistory } from "./mutation-history";
 import { requireElementRecord } from "../records/record-access";
 import { resolveHistoryReplay } from "./owned-history-replay";
-import type {
-  AppliedElementMutation,
-  DeltaDomain,
-  ElementMutation,
-  ElementRank,
-  ElementRecord,
-  EndpointReference,
-  StoreDelta,
-  StoreSliceScheduler,
-} from "../types";
 
-export interface ElementMutationPlan {
-  readonly applied: AppliedElementMutation;
-  readonly bands: StoreBands;
-  readonly capacityPatch: DocumentCapacityPatch;
-  readonly delta: StoreDelta;
-  readonly indexPatch: PreparedSpatialMutation;
-  readonly ranks: Map<string, ElementRank>;
-  readonly ranksComplete?: boolean;
-  readonly records: Map<string, ElementRecord | null>;
-  readonly ownedHistory: OwnedMutationHistory | undefined;
-  readonly requested: ElementMutation;
-}
-
-export interface MutationSource {
-  readonly capacity: DocumentCapacity;
-  readonly index: UniformSpatialIndex<string>;
-  readonly bands: Readonly<Record<RenderBand, readonly string[]>>;
-  readonly geometryVersion: number;
-  readonly paintVersion: number;
-  readonly ranks?: ReadonlyMap<string, ElementRank>;
-  readonly records: ReadonlyMap<string, ElementRecord>;
-  readonly reverseConnections: ReadonlyMap<string, readonly EndpointReference[]>;
+interface MutationProof {
+  readonly trustedRemoval?: boolean;
+  readonly ownedReplay?: OwnedMutationReplay;
+  readonly trustedOrder?: MutationOrder;
+  readonly retainedOnly?: boolean;
 }
 
 export async function planElementMutation(
   source: MutationSource,
-  requested: ElementMutation,
+  direction: ElementMutation,
   sourceScheduler: StoreSliceScheduler,
   replay?: AppliedElementMutation,
-  proof: Readonly<{
-    trustedRemoval?: boolean;
-    ownedReplay?: OwnedMutationReplay;
-    trustedOrder?: MutationOrder;
-    retainedOnly?: boolean;
-  }> = {},
+  proof: MutationProof = {},
 ): Promise<ElementMutationPlan | "cancelled" | null> {
-  const { trustedRemoval, ownedReplay, trustedOrder, retainedOnly } =
-    normalizedMutationProof(proof);
+  const { trustedRemoval, ownedReplay, trustedOrder, retainedOnly } = normalizeProof(proof);
   const scheduler = new MutationPreparationScheduler(sourceScheduler);
-  const direction = requested;
-  const resolved = resolveHistoryReplay(direction, replay, ownedReplay);
-  const ownedRecords = resolved.records;
-  requested = resolved.requested;
+  const { requested, records: ownedRecords } = resolveHistoryReplay(direction, replay, ownedReplay);
   const sourceRanks = source.ranks ?? (await buildRanks(source.bands, scheduler));
-  if (sourceRanks === "cancelled") return sourceRanks;
+  if (sourceRanks === "cancelled") {
+    return sourceRanks;
+  }
   const removeIds = await buildIdSet(requested.removeIds ?? [], scheduler);
-  if (removeIds === "cancelled") return removeIds;
+  if (removeIds === "cancelled") {
+    return removeIds;
+  }
   const collected = await collectDesiredElements(
     source,
     requested.elements ?? [],
@@ -108,10 +76,14 @@ export async function planElementMutation(
     ownedRecords,
     ownedReplay?.retainedMutation !== undefined,
   );
-  if (collected === "cancelled") return collected;
+  if (collected === "cancelled") {
+    return collected;
+  }
   const { desired, explicit } = collected;
   const records = await buildRecords(source, desired, removeIds, scheduler, ownedRecords);
-  if (records === "cancelled") return records;
+  if (records === "cancelled") {
+    return records;
+  }
   const order = await prepareMutationOrder(source, requested, records, sourceRanks, scheduler, {
     trustedRemoval,
     ownedReplay,
@@ -119,11 +91,13 @@ export async function planElementMutation(
     removeIds,
     trustedOrder,
   });
-  if (order === "cancelled") return order;
-  const { bands, ranks } = order;
+  if (order === "cancelled") {
+    return order;
+  }
   const delta = await buildDelta(source, sourceRanks, records, order, scheduler);
-  if (delta === "cancelled") return delta;
-  if (delta === null) return null;
+  if (delta === "cancelled" || delta === null) {
+    return delta;
+  }
   const derived = await buildDerivedState(
     source,
     records,
@@ -131,8 +105,9 @@ export async function planElementMutation(
     sourceScheduler,
     retainedConnectionProof(ownedReplay, ownedRecords),
   );
-  if (derived === "cancelled") return derived;
-  const { capacityPatch, indexPatch } = derived;
+  if (derived === "cancelled") {
+    return derived;
+  }
   const ownedHistory = await prepareOwnedMutationHistory(
     delta,
     scheduler,
@@ -140,13 +115,15 @@ export async function planElementMutation(
     replay !== undefined,
     order.relativeOrderPreserved,
   );
-  if (ownedHistory === "cancelled") return ownedHistory;
+  if (ownedHistory === "cancelled") {
+    return ownedHistory;
+  }
   const applied = await prepareMutationHistory(
     {
       requested:
         ownedReplay?.retainedMutation !== undefined
           ? requested
-          : historyDirection(requested, bands, explicit, removeIds, trustedRemoval),
+          : historyDirection(requested, order.bands, explicit, removeIds, trustedRemoval),
       source,
       desired,
       removeIds,
@@ -159,27 +136,27 @@ export async function planElementMutation(
     replay,
     trustedRemoval,
   );
-  if (applied === "cancelled") return applied;
-  return {
-    applied,
-    bands,
-    capacityPatch,
-    delta,
-    indexPatch,
-    ranks,
-    ranksComplete: order.ranksComplete === true,
-    records,
-    ownedHistory,
-    requested: direction,
-  };
+  return applied === "cancelled"
+    ? applied
+    : {
+        applied,
+        ...derived,
+        bands: order.bands,
+        delta,
+        ranks: order.ranks,
+        ranksComplete: order.ranksComplete === true,
+        records,
+        ownedHistory,
+        requested: direction,
+      };
 }
 
-function normalizedMutationProof(proof: Parameters<typeof planElementMutation>[4]) {
+function normalizeProof(proof: MutationProof) {
   return {
-    trustedRemoval: proof?.trustedRemoval ?? false,
-    ownedReplay: proof?.ownedReplay,
-    trustedOrder: proof?.trustedOrder,
-    retainedOnly: proof?.retainedOnly ?? false,
+    trustedRemoval: proof.trustedRemoval ?? false,
+    ownedReplay: proof.ownedReplay,
+    trustedOrder: proof.trustedOrder,
+    retainedOnly: proof.retainedOnly ?? false,
   };
 }
 
@@ -209,20 +186,30 @@ async function buildRecords(
 ): Promise<Map<string, ElementRecord | null> | "cancelled"> {
   const records = new Map<string, ElementRecord | null>();
   for (const id of removeIds) {
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Admit each removal before recording it in the mutation map.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
     requireElementRecord(source.records, id);
     records.set(id, null);
   }
   const versions = await mutationVersions(source, desired, scheduler);
-  if (versions === "cancelled") return versions;
+  if (versions === "cancelled") {
+    return versions;
+  }
   for (const [id, element] of desired) {
     const current = source.records.get(id);
     const pendingRecord = scheduler.run(
       buildRecord(element, current, ownedRecords?.get(id), versions),
     );
+    // oxlint-disable-next-line no-await-in-loop -- Finish the pending record before updating the ordered mutation map.
     const record = pendingRecord instanceof Promise ? await pendingRecord : pendingRecord;
-    if (record === "cancelled") return record;
-    if (record !== current) records.set(id, record);
+    if (record === "cancelled") {
+      return record;
+    }
+    if (record !== current) {
+      records.set(id, record);
+    }
   }
   return records;
 }
@@ -236,14 +223,20 @@ async function mutationVersions(
   let changesPaint = false;
   for (const [id, element] of desired) {
     const current = source.records.get(id);
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Admit the next record before checking its version domains.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
     if (current === undefined) {
       changesGeometry = true;
       changesPaint = true;
     } else {
       const pendingDomains = scheduler.run(classifyReplacementSteps(current.element, element));
+      // oxlint-disable-next-line no-await-in-loop -- Finish domain classification before updating the shared version flags.
       const domains = pendingDomains instanceof Promise ? await pendingDomains : pendingDomains;
-      if (domains === "cancelled") return domains;
+      if (domains === "cancelled") {
+        return domains;
+      }
       changesGeometry ||= domains.includes("geometry");
       changesPaint ||= domains.includes("paint");
     }
@@ -264,12 +257,16 @@ function* buildRecord(
   versions: Readonly<{ geometryVersion: number; paintVersion: number }>,
 ): Generator<void, ElementRecord> {
   const restored = yield* restoreOwnedRecordSteps(element, current, owned, versions);
-  if (restored !== undefined) return restored;
+  if (restored !== undefined) {
+    return restored;
+  }
   if (current === undefined) {
     const initial = yield* createOwnedInitialRecordSteps(element);
     return assignRecordVersions(initial, versions.geometryVersion, versions.paintVersion);
   }
-  if (yield* elementsEqualSteps(current.element, element)) return current;
+  if (yield* elementsEqualSteps(current.element, element)) {
+    return current;
+  }
   const domains = yield* classifyReplacementSteps(current.element, element);
   return yield* createOwnedReplacementRecordSteps(
     element,
@@ -286,7 +283,10 @@ async function buildRanks(
   const ranks = new Map<string, ElementRank>();
   for (const band of RENDER_BANDS) {
     for (let rank = 0; rank < bands[band].length; rank += 1) {
-      if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
+      // oxlint-disable-next-line no-await-in-loop -- Admit each ID before recording its position in the rank map.
+      if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+        return "cancelled";
+      }
       ranks.set(bands[band][rank]!, { band, rank });
     }
   }
@@ -301,11 +301,16 @@ async function buildDelta(
   scheduler: MutationPreparationScheduler,
 ): Promise<StoreDelta | "cancelled" | null> {
   const changes: Array<StoreDelta["changes"][number]> = [];
-  let geometryVersion = source.geometryVersion;
-  let paintVersion = source.paintVersion;
+  let { geometryVersion } = source;
+  let { paintVersion } = source;
   for (const id of mutationAffectedIds(records, order)) {
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
-    if (id === null) continue;
+    // oxlint-disable-next-line no-await-in-loop -- Admit the next affected ID before computing its delta entry.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
+    if (id === null) {
+      continue;
+    }
     const before = source.records.get(id) ?? null;
     const after = records.has(id) ? (records.get(id) ?? null) : before;
     const pendingDomains =
@@ -320,16 +325,23 @@ async function buildDelta(
               mutationOrderPreserved(order, sourceRanks, id),
             ),
           );
+    // oxlint-disable-next-line no-await-in-loop -- Finish deriving the domains before publishing the next ordered delta entry.
     const domains = pendingDomains instanceof Promise ? await pendingDomains : pendingDomains;
-    if (domains === "cancelled") return domains;
-    if (domains.length === 0) continue;
+    if (domains === "cancelled") {
+      return domains;
+    }
+    if (domains.length === 0) {
+      continue;
+    }
     if (after !== null) {
       geometryVersion = Math.max(geometryVersion, after.geometryVersion);
       paintVersion = Math.max(paintVersion, after.paintVersion);
     }
     changes.push(Object.freeze({ after, before, domains: Object.freeze(domains), id }));
   }
-  if (changes.length === 0) return null;
+  if (changes.length === 0) {
+    return null;
+  }
   return Object.freeze({
     changes: Object.freeze(changes),
     dirtyBands: Object.freeze(order.dirtyBands),
@@ -345,13 +357,16 @@ function membershipDomains(
 ): DeltaDomain[] {
   if (before === null && after !== null) {
     const domains: DeltaDomain[] = ["geometry", "paint", "order", "visibility"];
-    if (hasConnections(after.element)) domains.push("connection");
+    if (hasConnections(after.element)) {
+      domains.push("connection");
+    }
     return domains;
   }
   if (before !== null && after === null) {
     const domains: DeltaDomain[] = ["order", "visibility"];
-    if (hasConnections(before.element) || isAnchorTarget(before.element))
+    if (hasConnections(before.element) || isAnchorTarget(before.element)) {
       domains.push("connection");
+    }
     return domains;
   }
   return [];
@@ -364,11 +379,11 @@ function* mutationDomains(
   nextRank: ElementRank | undefined,
   relativeOrderPreserved: boolean,
 ): Generator<void, DeltaDomain[]> {
-  if (nextRank === undefined) return [];
+  if (nextRank === undefined) {
+    return [];
+  }
   const domains =
-    before === after
-      ? []
-      : yield* classifyReplacementSteps(before.element, after.element as InkElementV1);
+    before === after ? [] : yield* classifyReplacementSteps(before.element, after.element);
   if (
     previousRank?.band !== nextRank.band ||
     (!relativeOrderPreserved && previousRank.rank !== nextRank.rank)
@@ -376,103 +391,4 @@ function* mutationDomains(
     domains.push("order");
   }
   return domains;
-}
-
-async function buildDerivedState(
-  source: MutationSource,
-  records: ReadonlyMap<string, ElementRecord | null>,
-  delta: StoreDelta,
-  scheduler: StoreSliceScheduler,
-  ownedRecords?: ReadonlyMap<string, ElementRecord>,
-): Promise<
-  { capacityPatch: DocumentCapacityPatch; indexPatch: PreparedSpatialMutation } | "cancelled"
-> {
-  const work = new MutationPreparationScheduler(scheduler);
-  const removed: string[] = [];
-  const inserted: Array<{ id: string; bounds: ElementRecord["bounds"] }> = [];
-  let hasPrevious = false;
-  let hasNext = false;
-  const lookup = (id: string) =>
-    (records.has(id) ? records.get(id) : source.records.get(id))?.element;
-  for (const change of delta.changes) {
-    if (!(work.checkpoint() || (await work.resume()))) return "cancelled";
-    if (change.before === change.after) continue;
-    if (change.after !== null) {
-      hasNext = true;
-      assertAffectedConnections(change.id, change.after, source, records, lookup, ownedRecords);
-      if (change.before === null || change.domains.includes("geometry")) {
-        inserted.push({ id: change.id, bounds: change.after.bounds });
-      }
-    }
-    if (change.before !== null) {
-      hasPrevious = true;
-      if (change.after === null || change.domains.includes("geometry")) removed.push(change.id);
-    }
-  }
-  const capacity = await source.capacity.prepareTimeSliced(
-    hasPrevious ? mutationCapacityRecords(delta, "before") : [],
-    hasNext ? mutationCapacityRecords(delta, "after") : [],
-    scheduler,
-  );
-  if (capacity === "cancelled" || scheduler.isCancelled?.()) return "cancelled";
-  const indexPatch = await source.index.prepareMutationTimeSliced(removed, inserted, scheduler);
-  if (indexPatch === "cancelled" || scheduler.isCancelled?.()) return "cancelled";
-  return {
-    capacityPatch: capacity.patch,
-    indexPatch,
-  };
-}
-
-/** Capacity keeps its removal-before-insertion semantics without staging record arrays. */
-function* mutationCapacityRecords(
-  delta: StoreDelta,
-  direction: "before" | "after",
-): Generator<ElementRecord | null> {
-  for (const change of delta.changes) {
-    // Null slots preserve shared-budget admission for absent and order-only records.
-    yield change.before === change.after ? null : change[direction];
-  }
-}
-
-function assertAffectedConnections(
-  id: string,
-  after: ElementRecord,
-  source: MutationSource,
-  records: ReadonlyMap<string, ElementRecord | null>,
-  lookup: (id: string) => ElementRecord["element"] | undefined,
-  ownedRecords?: ReadonlyMap<string, ElementRecord>,
-): void {
-  assertUnverifiedConnections(after, lookup, ownedRecords);
-  for (const { linearId } of source.reverseConnections.get(id) ?? []) {
-    const dependent = records.has(linearId) ? records.get(linearId) : source.records.get(linearId);
-    if (dependent != null) assertUnverifiedConnections(dependent, lookup, ownedRecords);
-  }
-}
-
-function assertUnverifiedConnections(
-  record: ElementRecord,
-  lookup: (id: string) => ElementRecord["element"] | undefined,
-  ownedRecords: ReadonlyMap<string, ElementRecord> | undefined,
-): void {
-  const element = record.element;
-  if (!isConnectable(element)) return;
-  // Collection already checked this exact immutable destination against the
-  // final membership. Record preparation only wraps it with current versions.
-  if (ownedRecords?.get(element.id)?.element !== element) {
-    assertResolvedConnections(element, lookup);
-  }
-}
-
-export function commitMutationDerivedState(
-  capacity: DocumentCapacity,
-  reverseConnections: Map<string, EndpointReference[]>,
-  plan: ElementMutationPlan,
-): void {
-  plan.indexPatch.commit();
-  capacity.commit(plan.capacityPatch);
-  for (const { before, after } of plan.delta.changes) {
-    if (before === after) continue;
-    if (before !== null) removeConnectionReferences(reverseConnections, before.element);
-    if (after !== null) addConnectionReferences(reverseConnections, after.element);
-  }
 }

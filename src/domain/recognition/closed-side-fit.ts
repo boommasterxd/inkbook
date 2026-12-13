@@ -27,13 +27,14 @@ interface SideEdge {
 
 /** Rounded corner samples identify sides; their interior traces determine the actual lines. */
 export function fitClosedSides(points: readonly PointV1[], corners: readonly PointV1[]) {
-  if (corners.length !== 4) return null;
-  const positions = corners.map((point) => ({ x: point.x, y: point.y }));
-  const edges: SideEdge[] = positions.map((start, index) => {
-    const end = positions[(index + 1) % 4]!;
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    return { ...start, dx, dy, squared: dx * dx + dy * dy };
+  if (corners.length !== 4) {
+    return null;
+  }
+  const edges: SideEdge[] = corners.map(({ x, y }, index) => {
+    const end = corners[(index + 1) % 4]!;
+    const dx = end.x - x;
+    const dy = end.y - y;
+    return { x, y, dx, dy, squared: dx * dx + dy * dy };
   });
   const moments: Moments[] = corners.map(() => ({
     weight: 0,
@@ -47,8 +48,8 @@ export function fitClosedSides(points: readonly PointV1[], corners: readonly Poi
   let before = 0;
   for (let index = 0; index < points.length; index++) {
     const point = points[index]!;
-    const x = point.x;
-    const y = point.y;
+    const { x } = point;
+    const { y } = point;
     const next = points[Math.min(index + 1, points.length - 1)]!;
     const after = Math.hypot(next.x - x, next.y - y);
     const edge = nearestEdge(x, y, edges);
@@ -59,12 +60,16 @@ export function fitClosedSides(points: readonly PointV1[], corners: readonly Poi
     before = after;
   }
   const lines = moments.map((moment, index) => fitLine(moment, edges[index]!));
-  if (lines.some((line) => line === null)) return null;
+  if (!lines.every((line) => line !== null)) {
+    return null;
+  }
   const fitted = lines.map((line, index) => intersect(lines[(index + 3) % 4]!, line));
-  if (fitted.some((point) => point === null)) return null;
+  if (!fitted.every((point) => point !== null)) {
+    return null;
+  }
   return {
-    corners: fitted as PointV1[],
-    uncertainty: Math.max(...lines.map((line) => line!.residual)) * 2,
+    corners: fitted,
+    uncertainty: Math.max(...lines.map((line) => line.residual)) * 2,
   };
 }
 
@@ -77,7 +82,9 @@ function nearestEdge(x: number, y: number, edges: readonly SideEdge[]) {
       Math.min(1, ((x - edge.x) * edge.dx + (y - edge.y) * edge.dy) / edge.squared),
     );
     const squared = (x - edge.x - t * edge.dx) ** 2 + (y - edge.y - t * edge.dy) ** 2;
-    if (squared < result.squared) result = { index, t, squared };
+    if (squared < result.squared) {
+      result = { index, t, squared };
+    }
   }
   return result;
 }
@@ -93,13 +100,17 @@ function record(moment: Moments, x: number, y: number, weight: number): void {
 }
 
 function fitLine(moment: Moments, origin: PointV1): SideLine | null {
-  if (moment.count < 3 || moment.weight <= 0) return null;
+  if (moment.count < 3 || moment.weight <= 0) {
+    return null;
+  }
   const x = moment.x / moment.weight;
   const y = moment.y / moment.weight;
   const xx = moment.xx / moment.weight - x * x;
   const xy = moment.xy / moment.weight - x * y;
   const yy = moment.yy / moment.weight - y * y;
-  if (!(xx + yy > 0)) return null;
+  if (!(xx + yy > 0)) {
+    return null;
+  }
   const angle = Math.atan2(2 * xy, xx - yy) / 2;
   const residual = Math.sqrt(Math.max(0, (xx + yy - Math.hypot(xx - yy, 2 * xy)) / 2));
   return {
@@ -110,10 +121,11 @@ function fitLine(moment: Moments, origin: PointV1): SideLine | null {
   };
 }
 
-function intersect(first: SideLine | null, second: SideLine | null): PointV1 | null {
-  if (first === null || second === null) return null;
+function intersect(first: SideLine, second: SideLine): PointV1 | null {
   const determinant = first.dx * second.dy - first.dy * second.dx;
-  if (Math.abs(determinant) < 1e-6) return null;
+  if (Math.abs(determinant) < 1e-6) {
+    return null;
+  }
   const x = second.center.x - first.center.x;
   const y = second.center.y - first.center.y;
   const t = (x * second.dy - y * second.dx) / determinant;

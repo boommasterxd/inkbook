@@ -1,21 +1,11 @@
-import { Localization } from "../../../domain/localization";
-import type { ToolDefaultsV1 } from "../../../domain/settings/types";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import type { ElementStore } from "../../../domain/store/public";
-import type { EditorTool } from "../../../editor/input/index";
-import type { ToolbarStyleIconState } from "../../../rendering/ui/index";
-import type { ActiveShapeIconState } from "../../../rendering/ui/icon-ids";
-import type { StyleControl } from "../../menus/editor-menu-types";
 import type {
   SelectedElementGeometry,
   SelectionFrameSession,
 } from "../../../editor/selection/public";
-
 import {
-  editableSelectedElements,
-  editableSelection,
-  selectedElements,
-} from "./controller-elements";
+  StylePreviewPresentation,
+  type StyleSliderPreviewOptions,
+} from "./style-preview-presentation";
 import {
   createActiveEditorStyleControls,
   createActiveEditorStyleIcon,
@@ -23,15 +13,25 @@ import {
   createSelectionStyleReplacement,
   updateSessionToolDefaults,
 } from "./controller-styles";
-import type { ActiveEditorHistory } from "./history";
-import type { ElementSceneStore } from "./scene-store";
-import type { PreparedElementHistory } from "./prepared-element-history";
-import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
-import { StylePreviewCoordinator } from "./style-preview-coordinator";
 import {
-  StylePreviewPresentation,
-  type StyleSliderPreviewOptions,
-} from "./style-preview-presentation";
+  editableSelectedElements,
+  editableSelection,
+  selectedElements,
+} from "./controller-elements";
+import type { ActiveEditorHistory } from "./history";
+import type { ActiveShapeIconState } from "../../../rendering/ui/icon-ids";
+import type { EditorTool } from "../../../editor/input/index";
+import type { ElementSceneStore } from "./scene-store";
+import type { ElementStore } from "../../../domain/store/public";
+
+import type { InkElementV1 } from "../../../domain/schema/public";
+import { Localization } from "../../../domain/localization";
+import type { PreparedElementHistory } from "./prepared-element-history";
+import type { StyleControl } from "../../menus/editor-menu-types";
+import { StylePreviewCoordinator } from "./style-preview-coordinator";
+import type { ToolDefaultsV1 } from "../../../domain/settings/types";
+import type { ToolbarStyleIconState } from "../../../rendering/ui/index";
+import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
 
 export interface ActiveEditorStyleSessionOptions {
   readonly iconOverride?: (tool: EditorTool) => ToolbarStyleIconState | undefined;
@@ -105,7 +105,9 @@ export class ActiveEditorStyleSession {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#preview?.dispose();
     this.#unsubscribeStore?.();
@@ -124,9 +126,12 @@ export class ActiveEditorStyleSession {
       !this.#isEnabled() ||
       id !== "text-font-size" ||
       this.#selection().size === 0
-    )
+    ) {
       return;
-    if (this.#options.controlsOverride?.() !== undefined) return;
+    }
+    if (this.#options.controlsOverride?.() !== undefined) {
+      return;
+    }
     this.#preview?.preview(id, value);
   }
 
@@ -158,19 +163,24 @@ export class ActiveEditorStyleSession {
 
   #controls(tool: EditorTool): readonly StyleControl[] {
     const override = this.#options.controlsOverride?.();
-    if (override !== undefined) return override;
+    if (override !== undefined) {
+      return override;
+    }
     const selection = this.#selection();
     const identity = this.#disposed ? undefined : this.#selectionIdentity?.();
     if (
       selection.size > 0 &&
       identity !== undefined &&
       this.#selectedControls?.identity === identity
-    )
+    ) {
       return this.#selectedControls.controls;
+    }
     this.invalidateSelection();
     const selected = selectedElements(this.#sceneStore, selection);
     const elements = selected.filter((element) => element.locked !== true);
-    if (selected.length > 0 && elements.length === 0) return [];
+    if (selected.length > 0 && elements.length === 0) {
+      return [];
+    }
     const controls = createActiveEditorStyleControls(
       {
         defaults: this.#defaults,
@@ -180,21 +190,32 @@ export class ActiveEditorStyleSession {
       this.localization.t,
       this.#options.fontOptions?.(),
     );
-    if (identity !== undefined && elements.length > 0)
+    if (identity !== undefined && elements.length > 0) {
       this.#selectedControls = { identity, controls };
+    }
     return controls;
   }
 
   public apply(tool: EditorTool, id: string, value: boolean | number | string): void {
-    if (this.#disposed || !this.#isEnabled()) return;
-    if (this.#preview?.commit(id, value)) return;
+    if (this.#disposed || !this.#isEnabled()) {
+      return;
+    }
+    if (this.#preview?.commit(id, value)) {
+      return;
+    }
     this.cancelPreview();
-    if (this.#options.applyOverride?.(id, value)) return;
+    if (this.#options.applyOverride?.(id, value)) {
+      return;
+    }
     const sourceSelection = this.#selection();
     const selection = this.#editableSelection();
-    if (sourceSelection.size > 0 && selection.size === 0) return;
+    if (sourceSelection.size > 0 && selection.size === 0) {
+      return;
+    }
     if (selection.size > 0 && this.#preparedHistory !== undefined) {
-      if (tool === "select" && (id === "selection-area" || id === "selection-inclusion")) return;
+      if (tool === "select" && (id === "selection-area" || id === "selection-inclusion")) {
+        return;
+      }
       this.#preparedHistory.commitStyle({
         selection,
         controlId: id,
@@ -203,14 +224,20 @@ export class ActiveEditorStyleSession {
         frameEffect: (previous, replacements, scheduler) =>
           this.#prepareFrameEffect(previous, replacements, scheduler, id),
         onCompleted: (committed) => {
-          if (committed) this.#onSelectionGeometryChanged();
+          if (committed) {
+            this.#onSelectionGeometryChanged();
+          }
         },
       });
       return;
     }
-    if (this.#applySelectionStyle(tool, id, value)) return;
+    if (this.#applySelectionStyle(tool, id, value)) {
+      return;
+    }
     const defaults = updateSessionToolDefaults(this.#defaults, tool, id, value);
-    if (defaults === this.#defaults) return;
+    if (defaults === this.#defaults) {
+      return;
+    }
     this.#defaults = defaults;
     this.#onStateChanged();
   }
@@ -218,7 +245,9 @@ export class ActiveEditorStyleSession {
   #createPreview(): StylePreviewCoordinator | undefined {
     const options = this.#options.preview;
     const history = this.#preparedHistory;
-    if (!options || !history) return undefined;
+    if (!options || !history) {
+      return undefined;
+    }
     const presentation = new StylePreviewPresentation(options, this.#selectionFrames);
     return new StylePreviewCoordinator({
       scheduler: options.workScheduler,
@@ -228,7 +257,9 @@ export class ActiveEditorStyleSession {
       present: (prepared, signal) => presentation.render(prepared, signal),
       clear: (committed) => {
         presentation.clear(committed);
-        if (!this.#disposed) this.#onSelectionGeometryChanged();
+        if (!this.#disposed) {
+          this.#onSelectionGeometryChanged();
+        }
       },
       commit: (request, prepared, completed) =>
         history.commitStyle(
@@ -247,8 +278,12 @@ export class ActiveEditorStyleSession {
 
   #applySelectionStyle(tool: EditorTool, id: string, value: boolean | number | string): boolean {
     const elements = editableSelectedElements(this.#sceneStore, this.#selection());
-    if (elements.length === 0) return false;
-    if (tool === "select" && (id === "selection-area" || id === "selection-inclusion")) return true;
+    if (elements.length === 0) {
+      return false;
+    }
+    if (tool === "select" && (id === "selection-area" || id === "selection-inclusion")) {
+      return true;
+    }
     const replacement = createSelectionStyleReplacement(elements, id, value);
     if (replacement !== null) {
       const complete = completeReplacement(replacement.replacements, this.#store);
@@ -257,8 +292,9 @@ export class ActiveEditorStyleSession {
       if (
         complete !== null &&
         this.#history.replace(complete.previous, complete.replacements, effect)
-      )
+      ) {
         this.#onSelectionGeometryChanged();
+      }
     }
     return true;
   }
@@ -266,8 +302,9 @@ export class ActiveEditorStyleSession {
   #editableSelection(): ReadonlySet<string> {
     const source = this.#selection();
     const version = this.#store.mutationVersion;
-    if (this.#editableCache?.source === source && this.#editableCache.version === version)
+    if (this.#editableCache?.source === source && this.#editableCache.version === version) {
       return this.#editableCache.value;
+    }
     const value = editableSelection(this.#sceneStore, source);
     this.#editableCache = { source, version, value };
     return value;
@@ -279,7 +316,9 @@ export class ActiveEditorStyleSession {
     scheduler: TransformSliceScheduler,
     controlId: string,
   ) {
-    if (this.#selectionFrames === undefined) return undefined;
+    if (this.#selectionFrames === undefined) {
+      return undefined;
+    }
     if (
       [
         "color",
@@ -290,17 +329,25 @@ export class ActiveEditorStyleSession {
         "fill-color",
         "fill-opacity",
       ].includes(controlId)
-    )
+    ) {
       return undefined;
+    }
     const geometry: SelectedElementGeometry[] = [];
     for (const element of previous) {
-      if (scheduler.isCancelled?.()) return undefined;
+      if (scheduler.isCancelled?.()) {
+        return undefined;
+      }
       if (scheduler.shouldYield()) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
         await scheduler.yieldControl();
-        if (scheduler.isCancelled?.()) return undefined;
+        if (scheduler.isCancelled?.()) {
+          return undefined;
+        }
       }
       const bounds = this.#store.get(element.id)?.bounds;
-      if (bounds !== undefined) geometry.push({ bounds, element });
+      if (bounds !== undefined) {
+        geometry.push({ bounds, element });
+      }
     }
     const frame = await this.#selectionFrames.currentTimeSliced(geometry, scheduler);
     return this.#selectionFrames.rebaseTimeSliced(frame, replacements, scheduler);
@@ -314,7 +361,9 @@ function selectedGeometry(
   const geometry: SelectedElementGeometry[] = [];
   for (const element of elements) {
     const bounds = store.get(element.id)?.bounds;
-    if (bounds !== undefined) geometry.push({ bounds, element });
+    if (bounds !== undefined) {
+      geometry.push({ bounds, element });
+    }
   }
   return geometry;
 }
@@ -327,11 +376,15 @@ function completeReplacement(
   readonly replacements: readonly InkElementV1[];
 } | null {
   const plan = store.planReplacements(requested, { protectLocked: true });
-  if (plan === null) return null;
+  if (plan === null) {
+    return null;
+  }
   const previous = plan.elements.map(({ id }) => {
     const record = store.get(id);
-    if (record === undefined) throw new Error(`Missing style replacement source: ${id}`);
-    return record.element as InkElementV1;
+    if (record === undefined) {
+      throw new Error(`Missing style replacement source: ${id}`);
+    }
+    return record.element;
   });
   return { previous, replacements: plan.elements };
 }

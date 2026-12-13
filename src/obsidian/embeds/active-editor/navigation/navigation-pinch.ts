@@ -1,5 +1,5 @@
-import type { InputPoint } from "../../../../editor/input/index";
 import type { ActiveEditorViewState } from "./navigation-types";
+import type { InputPoint } from "../../../../editor/input/index";
 import type { NavigationLayoutRead } from "./navigation-layout";
 
 export interface PinchFrameTarget {
@@ -41,7 +41,9 @@ export class NavigationPinch {
 
   public update(anchor: InputPoint, factor: number): void {
     const origin = this.#origin;
-    if (origin === undefined) return;
+    if (origin === undefined) {
+      return;
+    }
     this.#pending = {
       pagePoint: origin.pagePoint,
       clientPoint: { clientX: origin.left + anchor.x, clientY: origin.top + anchor.y },

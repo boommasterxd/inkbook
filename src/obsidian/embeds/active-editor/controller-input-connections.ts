@@ -1,11 +1,13 @@
-import { isClipboardAction, isTool } from "./controller-helpers";
-import type { GestureController } from "../../../editor/gestures/public";
-import type { ActiveEditorControllerOptions } from "./controller-types";
-import { createActiveEditorInputControllers } from "./input/controller-input-factory";
-import type { ActiveEditorKeyboardController } from "./input/controller-keyboard";
+import * as ControllerTouch from "./input/controller-touch";
 import type { BrowserScrollElement, PenScrollGuard } from "../../scrolling/index";
+import { isClipboardAction, isTool } from "./controller-helpers";
+import type { ActiveEditorControllerOptions } from "./controller-types";
+import type { ActiveEditorKeyboardController } from "./input/controller-keyboard";
 import { ActiveEditorPointerController } from "./input/controller-pointer";
+import type { ActiveEditorResizeUpdate } from "./layout/layout-resize";
 import type { ActivePointerCaptureOwner } from "./input/pointer-capture";
+import type { GestureController } from "../../../editor/gestures/public";
+import { createActiveEditorInputControllers } from "./input/controller-input-factory";
 
 type PointerOptions = ConstructorParameters<typeof ActiveEditorPointerController>[0];
 
@@ -84,8 +86,9 @@ function captureControllerPointer(
 ): void {
   bindings.captures.capture(pointerId);
   const last = bindings.cursor().lastPagePointer;
-  if (last?.pointerId === pointerId)
+  if (last?.pointerId === pointerId) {
     bindings.penGuard.begin(last.pointerType, bindings.scrollOwner());
+  }
 }
 
 interface ControllerToolbarBindings {
@@ -111,10 +114,15 @@ export function dispatchControllerToolbarAction(
     deferActionForText(bindings.text, () =>
       dispatchControllerToolbarAction(action, trigger, bindings),
     )
-  )
+  ) {
     return;
-  if (isClipboardAction(action)) return bindings.actions.execute(action);
-  if (!bindings.availability.acceptsInput) return;
+  }
+  if (isClipboardAction(action)) {
+    return bindings.actions.execute(action);
+  }
+  if (!bindings.availability.acceptsInput) {
+    return;
+  }
   if (action === "image") {
     bindings.menus.closeToolbar();
     bindings.actions.importImages();
@@ -124,18 +132,21 @@ export function dispatchControllerToolbarAction(
     bindings.configureTool(bindings.chromeState.activateTool(action));
     return;
   }
-  if (action === "undo") bindings.historyTraversal.undo();
-  else if (action === "redo") bindings.historyTraversal.redo();
-  else if (action === "lock") {
+  if (action === "undo") {
+    bindings.historyTraversal.undo();
+  } else if (action === "redo") {
+    bindings.historyTraversal.redo();
+  } else if (action === "lock") {
     bindings.menus.closeToolbar();
     bindings.onLock();
-  } else if (action === "shape-picker" || action === "overflow" || action === "style")
+  } else if (action === "shape-picker" || action === "overflow" || action === "style") {
     bindings.menus.toggleToolbar(action === "shape-picker" ? "shape" : action, trigger);
-  else if (action === "finger-drawing") {
+  } else if (action === "finger-drawing") {
     bindings.toggleFingerDrawing();
     bindings.onStateChanged();
-  } else if (action === "delete" && bindings.actions.isAvailable(action))
+  } else if (action === "delete" && bindings.actions.isAvailable(action)) {
     bindings.actions.execute(action);
+  }
 }
 
 export function executeAction(
@@ -147,18 +158,101 @@ export function executeAction(
     action !== "copy" &&
     action !== "copy-embed" &&
     deferActionForText(text, () => {
-      if (actions.isAvailable(action)) executeAction(action, text, actions);
+      if (actions.isAvailable(action)) {
+        executeAction(action, text, actions);
+      }
     })
-  )
+  ) {
     return;
+  }
   actions.execute(action);
 }
 
 /** Document mutations resume only after the native text owner has published and released its draft. */
 function deferActionForText(text: ControllerToolbarBindings["text"], resume: () => void): boolean {
-  if (!text.active) return false;
+  if (!text.active) {
+    return false;
+  }
   void text.finish().then((finished) => {
-    if (finished) resume();
+    if (finished) {
+      resume();
+    }
   });
   return true;
+}
+
+/** Routes host input through the current capture, navigation and editing state. */
+export function createControllerInputRouter(
+  bindings: Pick<
+    ControllerInputBindings,
+    | "availability"
+    | "cancelActiveGesture"
+    | "captures"
+    | "dispatch"
+    | "getInput"
+    | "handles"
+    | "hasStableGeometryGesture"
+    | "navigation"
+    | "penGuard"
+  >,
+  keyboard: ActiveEditorKeyboardController,
+  pointer: ActiveEditorPointerController,
+) {
+  const { availability, captures, dispatch, getInput, navigation, penGuard } = bindings;
+  const preparePrimaryTouchStart = () => {
+    navigation.cancelNavigation();
+    if (ControllerTouch.isTouchInteraction(getInput().interaction)) {
+      dispatch({ type: "reset" });
+    }
+  };
+  return {
+    preparePrimaryTouchStart,
+    blocksNativeTouchScrolling: () =>
+      bindings.handles.activePointerType === "touch" ||
+      ControllerTouch.touchInteractionBlocksNativeScroll(getInput().interaction),
+    recoverInterruptedTouch: () => {
+      preparePrimaryTouchStart();
+      if (getInput().consumedPointerIds.length > 0) {
+        dispatch({ type: "reset" });
+      }
+      captures.releaseAll();
+      penGuard.stop();
+    },
+    recoverTouchTerminal: (id: number) => {
+      if (ControllerTouch.touchTerminalNeedsRecovery(getInput(), id)) {
+        pointer.cancelPointer(id);
+      }
+    },
+    handleNativeScroll: () => {
+      if (availability.acceptsInput) {
+        navigation.notifyScroll();
+      }
+    },
+    handleWheel: (event: WheelEvent) => {
+      if (!availability.acceptsInput) {
+        return;
+      }
+      if (bindings.hasStableGeometryGesture()) {
+        navigation.cancelPanMomentum();
+        if (event.cancelable) {
+          event.preventDefault();
+        }
+        return;
+      }
+      if (navigation.updateWheel(event, keyboard.hasWheelModifier(event))) {
+        event.preventDefault();
+      }
+    },
+    applyResize: (update: ActiveEditorResizeUpdate) => {
+      if (bindings.hasStableGeometryGesture()) {
+        bindings.cancelActiveGesture();
+      }
+      return navigation.applyResize(update);
+    },
+    recordMarkdownHistory: () => {
+      if (availability.acceptsInput) {
+        keyboard.recordMarkdownHistory();
+      }
+    },
+  };
 }

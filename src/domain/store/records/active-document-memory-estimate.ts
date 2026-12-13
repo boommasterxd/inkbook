@@ -1,6 +1,6 @@
+import type { ElementRecord, StoreDelta } from "../types";
 import { connectionReferences } from "./connections";
 import { elementMutationPayloadBytes } from "../mutations/mutation-payload";
-import type { ElementRecord, StoreDelta } from "../types";
 
 const ELEMENT_RUNTIME_OVERHEAD_BYTES = 768;
 const SPATIAL_CELL_SIZE = 256;
@@ -10,15 +10,21 @@ const CONNECTION_REFERENCE_BYTES = 64;
 
 export function estimateInitialStoreBytes(records: Iterable<ElementRecord>): number {
   let bytes = 0;
-  for (const record of records) bytes += estimateRecordBytes(record);
+  for (const record of records) {
+    bytes += estimateRecordBytes(record);
+  }
   return bytes;
 }
 
 export function applyStoreDeltaBytes(current: number, delta: StoreDelta): number {
   let bytes = current;
   for (const change of delta.changes) {
-    if (change.before !== null) bytes -= estimateRecordBytes(change.before);
-    if (change.after !== null) bytes += estimateRecordBytes(change.after);
+    if (change.before !== null) {
+      bytes -= estimateRecordBytes(change.before);
+    }
+    if (change.after !== null) {
+      bytes += estimateRecordBytes(change.after);
+    }
   }
   return Math.max(0, bytes);
 }

@@ -1,28 +1,28 @@
-import { englishImportWarning } from "./warnings";
-import type { ObsidianInkWarningCode } from "./warnings";
-import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/constants";
-import { validateInkSnapshotV1Steps } from "../../../domain/schema/snapshot-validation";
-import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/types";
-import { measureUtf8BytesSteps } from "../../documents/safe-svg-metadata";
-import { parseChunkedJson } from "../../serialization/input/chunked-json-parser";
-import { canvasShape, canvasStrokeSteps, type CanvasContext } from "./canvas-elements";
-import { background } from "./source-style";
-import { readInkSvgMetadataSteps } from "./svg-metadata";
-import { canonicalTargetSteps, canvasOrderSteps, sortSourceRecordsSteps } from "./target-elements";
-import { tldrawElementSteps, type TldrawElementContext } from "./tldraw-elements";
+import { type CanvasContext, canvasShape, canvasStrokeSteps } from "./canvas-elements";
 import {
+  type ImportOptions,
+  ObsidianInkImportError,
+  type SourceRecord,
   array,
   checkpoint,
   completeSteps,
   finite,
   invalid,
-  ObsidianInkImportError,
   record,
   text,
   unsupported,
-  type ImportOptions,
-  type SourceRecord,
 } from "./source-values";
+import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/types";
+import { type TldrawElementContext, tldrawElementSteps } from "./tldraw-elements";
+import { canonicalTargetSteps, canvasOrderSteps, sortSourceRecordsSteps } from "./target-elements";
+import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/constants";
+import type { ObsidianInkWarningCode } from "./warnings";
+import { background } from "./source-style";
+import { englishImportWarning } from "./warnings";
+import { measureUtf8BytesSteps } from "../../documents/safe-svg-metadata";
+import { parseChunkedJson } from "../../serialization/input/chunked-json-parser";
+import { readInkSvgMetadataSteps } from "./svg-metadata";
+import { validateInkSnapshotV1Steps } from "../../../domain/schema/snapshot-validation";
 
 export { ObsidianInkImportError } from "./source-values";
 export type { ImportOptions } from "./source-values";
@@ -42,11 +42,16 @@ export async function convertObsidianInk(
   options: ImportOptions,
 ): Promise<ObsidianInkImportResult> {
   options.signal.throwIfAborted();
-  if (!Number.isSafeInteger(options.timestamp) || options.timestamp < 0)
+  if (!Number.isSafeInteger(options.timestamp) || options.timestamp < 0) {
     invalid("Invalid import timestamp.");
-  if (content.length > MAXIMUM_SOURCE_CHARACTERS) capacity("Source exceeds the import text limit.");
+  }
+  if (content.length > MAXIMUM_SOURCE_CHARACTERS) {
+    capacity("Source exceeds the import text limit.");
+  }
   const bytes = await completeSteps(measureUtf8BytesSteps(content), options);
-  if (bytes > FILE_SCHEMA_LIMITS.totalInputBytes) capacity("Source exceeds the import byte limit.");
+  if (bytes > FILE_SCHEMA_LIMITS.totalInputBytes) {
+    capacity("Source exceeds the import byte limit.");
+  }
   const metadata =
     options.legacyWriting === true
       ? undefined
@@ -74,11 +79,13 @@ export async function convertObsidianInk(
     elements,
   };
   const validated = await completeSteps(validateInkSnapshotV1Steps(snapshot), options);
-  if (!validated.ok)
+  if (!validated.ok) {
     invalid(`Converted source is not a supported Inkbook document: ${validated.error.message}`);
+  }
   const transcript = metadata?.transcript ?? legacyTranscript(value);
-  if (transcript !== undefined && transcript.length > MAXIMUM_TRANSCRIPT_CHARACTERS)
+  if (transcript !== undefined && transcript.length > MAXIMUM_TRANSCRIPT_CHARACTERS) {
     capacity("Transcript exceeds the import limit.");
+  }
   return {
     snapshot: validated.value,
     warnings: [...warnings].map(englishImportWarning),
@@ -102,7 +109,9 @@ async function parseSourceJson(input: string, options: ImportOptions): Promise<u
     });
   } catch (error) {
     options.signal.throwIfAborted();
-    if (error instanceof ObsidianInkImportError) throw error;
+    if (error instanceof ObsidianInkImportError) {
+      throw error;
+    }
     return invalid("Ink source contains invalid or excessively complex JSON.");
   }
 }
@@ -113,8 +122,9 @@ function* convertCanvasSteps(
   warnings: Set<ObsidianInkWarningCode>,
 ): Generator<void, InkElementV1[]> {
   const version = finite(source.version, "Canvas version");
-  if (version !== 1 && version !== 2 && version !== 3)
+  if (version !== 1 && version !== 2 && version !== 3) {
     unsupported("Unsupported InkCanvas snapshot version.");
+  }
   const context: CanvasContext = {
     version,
     timestamp,
@@ -124,7 +134,9 @@ function* convertCanvasSteps(
     timeBase: source.timeBase === undefined ? 0 : finite(source.timeBase, "Timestamp base"),
   };
   const sources = yield* canvasOrderSteps(source);
-  if (sources.length > FILE_SCHEMA_LIMITS.elements) capacity("Too many source elements.");
+  if (sources.length > FILE_SCHEMA_LIMITS.elements) {
+    capacity("Too many source elements.");
+  }
   const highlights: InkElementV1[] = [];
   const content: InkElementV1[] = [];
   for (let index = 0; index < sources.length; index += 1) {
@@ -152,12 +164,18 @@ function* convertTldrawSteps(
   let pages = 0;
   for (const [id, value] of Object.entries(store)) {
     const entry = record(value, "Tldraw record");
-    if (text(entry.id, "Tldraw id") !== id) invalid("Tldraw record key and id differ.");
-    if (entry.typeName === "page") pages += 1;
+    if (text(entry.id, "Tldraw id") !== id) {
+      invalid("Tldraw record key and id differ.");
+    }
+    if (entry.typeName === "page") {
+      pages += 1;
+    }
     byId.set(id, entry);
     yield;
   }
-  if (pages > 1) unsupported("Multiple legacy pages cannot be imported into one Inkbook page.");
+  if (pages > 1) {
+    unsupported("Multiple legacy pages cannot be imported into one Inkbook page.");
+  }
   const context: TldrawElementContext = {
     timestamp,
     warnings,
@@ -165,7 +183,9 @@ function* convertTldrawSteps(
     pointBudget: { remaining: FILE_SCHEMA_LIMITS.strokePoints },
   };
   const sources = yield* tldrawOrderSteps(byId);
-  if (sources.length > FILE_SCHEMA_LIMITS.elements) capacity("Too many legacy elements.");
+  if (sources.length > FILE_SCHEMA_LIMITS.elements) {
+    capacity("Too many legacy elements.");
+  }
   const highlights: InkElementV1[] = [];
   const content: InkElementV1[] = [];
   for (let index = 0; index < sources.length; index += 1) {
@@ -181,8 +201,12 @@ function* tldrawOrderSteps(
 ): Generator<void, SourceRecord[]> {
   const children = new Map<string, SourceRecord[]>();
   for (const entry of byId.values()) {
-    if (entry.typeName !== "shape") continue;
-    if (entry.type === "writing-container" || entry.type === "writing-lines") continue;
+    if (entry.typeName !== "shape") {
+      continue;
+    }
+    if (entry.type === "writing-container" || entry.type === "writing-lines") {
+      continue;
+    }
     const parent = text(entry.parentId, "Shape parent");
     text(entry.index, "Shape order");
     const siblings = children.get(parent) ?? [];
@@ -190,25 +214,47 @@ function* tldrawOrderSteps(
     children.set(parent, siblings);
     yield;
   }
-  for (const [id, records] of children) children.set(id, yield* sortSourceRecordsSteps(records));
-  const roots: SourceRecord[] = [];
-  for (const [parent, records] of children) if (parent.startsWith("page:")) roots.push(...records);
+  for (const [id, records] of children) {
+    children.set(id, yield* sortSourceRecordsSteps(records));
+  }
+  const roots: SourceRecord[][] = [];
+  for (const [parent, records] of children) {
+    if (parent.startsWith("page:")) {
+      roots.push(records);
+    }
+  }
   const result: SourceRecord[] = [];
-  const pending = roots.reverse();
+  const pending: SourceRecord[] = [];
+  for (let groupIndex = roots.length - 1; groupIndex >= 0; groupIndex -= 1) {
+    const records = roots[groupIndex]!;
+    for (let index = records.length - 1; index >= 0; index -= 1) {
+      pending.push(records[index]!);
+    }
+  }
   const seen = new Set<SourceRecord>();
   while (pending.length > 0) {
     const entry = pending.pop()!;
-    if (seen.has(entry)) invalid("Cyclic legacy shape hierarchy.");
+    if (seen.has(entry)) {
+      invalid("Cyclic legacy shape hierarchy.");
+    }
     seen.add(entry);
     if (entry.type === "group") {
       const nested = children.get(text(entry.id, "Group id")) ?? [];
-      for (let index = nested.length - 1; index >= 0; index -= 1) pending.push(nested[index]!);
-    } else result.push(entry);
+      for (let index = nested.length - 1; index >= 0; index -= 1) {
+        pending.push(nested[index]!);
+      }
+    } else {
+      result.push(entry);
+    }
     yield;
   }
   let expected = 0;
-  for (const records of children.values()) expected += records.length;
-  if (seen.size !== expected) unsupported("Legacy source contains orphaned or cyclic shapes.");
+  for (const records of children.values()) {
+    expected += records.length;
+  }
+  if (seen.size !== expected) {
+    unsupported("Legacy source contains orphaned or cyclic shapes.");
+  }
   return result;
 }
 
@@ -228,12 +274,19 @@ function legacyPageSource(source: SourceRecord, lineHeight?: number): SourceReco
 }
 
 function legacyTranscript(source: SourceRecord): string | undefined {
-  if (source.meta === undefined) return undefined;
+  if (source.meta === undefined) {
+    return undefined;
+  }
   const meta = record(source.meta, "Legacy metadata");
-  if (meta.fileType !== undefined && meta.fileType !== "inkWriting")
+  if (meta.fileType !== undefined && meta.fileType !== "inkWriting") {
     unsupported("Only handwriting files can be imported.");
-  if (meta.transcript === undefined) return undefined;
-  if (typeof meta.transcript !== "string") invalid("Invalid source transcript.");
+  }
+  if (meta.transcript === undefined) {
+    return undefined;
+  }
+  if (typeof meta.transcript !== "string") {
+    invalid("Invalid source transcript.");
+  }
   return meta.transcript;
 }
 
@@ -242,8 +295,11 @@ function appendBand(
   highlights: InkElementV1[],
   content: InkElementV1[],
 ): void {
-  if (element.kind === "stroke" && element.tool === "highlighter") highlights.push(element);
-  else content.push(element);
+  if (element.kind === "stroke" && element.tool === "highlighter") {
+    highlights.push(element);
+  } else {
+    content.push(element);
+  }
 }
 
 function capacity(message: string): never {

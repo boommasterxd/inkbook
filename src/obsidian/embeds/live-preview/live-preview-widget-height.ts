@@ -8,13 +8,19 @@ export class LivePreviewWidgetHeight {
 
   public observe(root: HTMLElement, setLayoutVisible?: (visible: boolean) => void): () => void {
     const ownerWindow = root.ownerDocument.defaultView;
-    if (ownerWindow === null) return () => undefined;
+    if (ownerWindow === null) {
+      return () => undefined;
+    }
     const observer = new ownerWindow.ResizeObserver((entries) => {
       for (const entry of entries) {
-        if (entry.target !== root) continue;
-        const size = entry.borderBoxSize[0];
+        if (entry.target !== root) {
+          continue;
+        }
+        const [size] = entry.borderBoxSize;
         const height = size?.blockSize;
-        if (height !== undefined && Number.isFinite(height) && height > 0) this.#value = height;
+        if (height !== undefined && Number.isFinite(height) && height > 0) {
+          this.#value = height;
+        }
         // Obsidian can keep the CodeMirror widget attached behind Reading view.
         setLayoutVisible?.((size?.inlineSize ?? entry.contentRect.width) > 0);
       }

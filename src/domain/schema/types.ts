@@ -27,7 +27,7 @@ export interface PointV1 {
   y: number;
 }
 
-export type StrokeSamplesV1 = number[];
+export type StrokeSamplesV1 = readonly number[] | Readonly<Float64Array>;
 
 export type ColorV1 = { type: "theme-text" } | { type: "rgba"; value: `#${string}` };
 
@@ -150,8 +150,8 @@ interface CoordinateSystemBaseV1 extends ElementBaseV1 {
 
 export type CoordinateSystemElementV1 = CoordinateSystemBaseV1 &
   (
-    | { dimension: "2d"; axes: [PointV1, PointV1] }
-    | { dimension: "3d"; axes: [PointV1, PointV1, PointV1] }
+    | { dimension: "2d"; axes: readonly [PointV1, PointV1] }
+    | { dimension: "3d"; axes: readonly [PointV1, PointV1, PointV1] }
   );
 
 export interface TableElementV1 extends ElementBaseV1 {
@@ -159,7 +159,7 @@ export interface TableElementV1 extends ElementBaseV1 {
   x: number;
   y: number;
   columnWidth: number;
-  columnOffsets?: number[];
+  columnOffsets?: readonly number[];
   height: number;
   columns: number;
   headerHeight: number;
@@ -211,7 +211,7 @@ export interface TextLayoutLineV2 {
   width: number;
   height: number;
   baseline: number;
-  runs: TextLayoutRunV2[];
+  runs: readonly TextLayoutRunV2[];
 }
 
 export interface TextMathLayoutV2 {
@@ -222,7 +222,7 @@ export interface TextMathLayoutV2 {
   y: number;
   width: number;
   height: number;
-  paths: { d: string; fillRule?: "nonzero" | "evenodd" }[];
+  paths: readonly { d: string; fillRule?: "nonzero" | "evenodd" }[];
 }
 
 export interface TextTableLayoutV2 {
@@ -233,7 +233,7 @@ export interface TextTableLayoutV2 {
   width: number;
   height: number;
   columns: number;
-  rowHeights: number[];
+  rowHeights: readonly number[];
   borderWidth: number;
 }
 
@@ -241,9 +241,9 @@ export interface TextLayoutV2 {
   version: 1;
   padding?: number;
   baseFontResourceId?: string;
-  lines: TextLayoutLineV2[];
-  math?: TextMathLayoutV2[];
-  tables?: TextTableLayoutV2[];
+  lines: readonly TextLayoutLineV2[];
+  math?: readonly TextMathLayoutV2[];
+  tables?: readonly TextTableLayoutV2[];
 }
 
 export interface TextElementV2 extends ElementBaseV1 {
@@ -254,8 +254,8 @@ export interface TextElementV2 extends ElementBaseV1 {
   height: number;
   source: string;
   style: TextStyleV2;
-  ranges: TextStyleRangeV2[];
-  paragraphs: TextParagraphStyleV2[];
+  ranges: readonly TextStyleRangeV2[];
+  paragraphs: readonly TextParagraphStyleV2[];
   backgroundColor: ColorV1 | null;
   backgroundOpacity: number;
   layout: TextLayoutV2;
@@ -265,7 +265,7 @@ export interface FontResourceV2 {
   id: string;
   family: string;
   weight: number;
-  weightRange?: [number, number];
+  weightRange?: readonly [number, number];
   style: "normal" | "italic";
   mimeType: "font/woff2" | "font/woff" | "font/ttf" | "font/otf";
   data: string;

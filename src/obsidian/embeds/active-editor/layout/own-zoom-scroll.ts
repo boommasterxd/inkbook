@@ -1,13 +1,13 @@
-import { browserScrollMetrics, type BrowserScrollElement } from "../../../scrolling/index";
-import { readScrollOwnerViewport } from "../../active-scene/active-scene-viewport";
+import { type BrowserScrollElement, browserScrollMetrics } from "../../../scrolling/index";
 import {
-  projectNavigationCursorLayout,
-  sameNavigationLayout,
   type NavigationCursorLayout,
   type NavigationLayoutRead,
+  projectNavigationCursorLayout,
+  sameNavigationLayout,
 } from "../navigation/navigation-layout";
-import type { ElementContentBox } from "./element-content-box";
 import type { ActiveEditorLayoutOptions } from "./layout-contracts";
+import type { ElementContentBox } from "./element-content-box";
+import { readScrollOwnerViewport } from "../../active-scene/active-scene-viewport";
 
 interface GeometryRevision {
   readonly scene: number;
@@ -41,27 +41,35 @@ export class OwnZoomScrollProof {
 
   public record(before: NavigationLayoutRead | undefined, blockSize: number): void {
     this.clear();
-    if (before?.containerBorderBounds === undefined) return;
+    if (before?.containerBorderBounds === undefined) {
+      return;
+    }
     this.#projection = { before, blockSize, revision: this.#revision() };
   }
 
   public adopt(layout: NavigationCursorLayout): void {
     const projection = this.#projection;
     this.clear();
-    if (projection === undefined || projection.before.scrollTop === layout.scrollTop) return;
+    if (projection === undefined || projection.before.scrollTop === layout.scrollTop) {
+      return;
+    }
     const expected = projectNavigationCursorLayout(projection.before, {
       blockSize: projection.blockSize,
       scrollTop: layout.scrollTop,
     });
-    if (!sameNavigationLayout(expected, layout)) return;
+    if (!sameNavigationLayout(expected, layout)) {
+      return;
+    }
     this.#pending = { ...projection, layout };
   }
 
   public consume(owner: BrowserScrollElement): boolean {
-    const container = this.#options.container;
+    const { container } = this.#options;
     const pending = this.#pending;
     this.clear();
-    if (pending === undefined) return false;
+    if (pending === undefined) {
+      return false;
+    }
     const revision = this.#revision();
     if (
       pending.revision.scene !== revision.scene ||
@@ -69,10 +77,11 @@ export class OwnZoomScrollProof {
       pending.layout.scrollOwner !== owner ||
       pending.layout.ownerWindow !== container.ownerDocument.defaultView ||
       pending.layout.ownerWindow !== owner.ownerDocument.defaultView ||
-      container.isConnected === false ||
+      !container.isConnected ||
       browserScrollMetrics.getScrollTop(owner) !== pending.layout.scrollTop
-    )
+    ) {
       return false;
+    }
     const border = pending.before.containerBorderBounds!;
     const top = border.top + pending.before.scrollTop - pending.layout.scrollTop;
     const height = border.height + pending.blockSize - pending.before.containerBounds.height;

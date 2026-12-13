@@ -1,8 +1,8 @@
-import { linearPivot } from "../../domain/geometry/public";
+import { type InkElementV1, validateInkElementV1 } from "../../domain/schema/public";
 import type { RecognizedShape } from "../../domain/recognition/stroke-recognition";
-import { validateInkElementV1, type InkElementV1 } from "../../domain/schema/public";
 import type { ToolDefaultsV1 } from "../../domain/settings/types";
 import { createDragElement } from "./creation";
+import { linearPivot } from "../../domain/geometry/public";
 
 interface RecognizedCreation {
   readonly identity: { readonly id: string; readonly createdAt: number };
@@ -29,8 +29,10 @@ export function createRecognizedElement(creation: RecognizedCreation): InkElemen
           pivot: linearPivot(shape.start, shape.end, shape.bend),
         }
       : shape;
-  const pen = creation.defaults.pen;
-  if (base.kind === "image") throw new TypeError("Recognition cannot create image elements.");
+  const { pen } = creation.defaults;
+  if (base.kind === "image") {
+    throw new TypeError("Recognition cannot create image elements.");
+  }
   const style = {
     ...base.style,
     outlineColor: structuredClone(pen.color),
@@ -39,6 +41,8 @@ export function createRecognizedElement(creation: RecognizedCreation): InkElemen
     ...("fillColor" in base.style ? { fillColor: null } : {}),
   };
   const result = validateInkElementV1({ ...base, ...geometry, style });
-  if (!result.ok) throw new RangeError(`${result.error.path}: ${result.error.message}`);
+  if (!result.ok) {
+    throw new RangeError(`${result.error.path}: ${result.error.message}`);
+  }
   return result.value;
 }

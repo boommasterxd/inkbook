@@ -1,14 +1,14 @@
-import type * as Schema from "../../../domain/schema/public";
-import type { SceneContentRenderer } from "../content-renderer";
-import type { SceneVisibilityCoordinator } from "../scene-visibility-coordinator";
-import { validatePreviewVersion } from "../scene-runtime";
 import type * as Scene from "../types";
+import type * as Schema from "../../../domain/schema/public";
 import type { ProgressivePreviewPurpose } from "./connected-preview-cohort";
-import { ScenePreviewCommitController } from "./preview-commit-handoff";
 import type { ProgressivePreviewTransform } from "./progressive-element-preview";
+import type { SceneContentRenderer } from "../content-renderer";
 import type { SceneElementPreviews } from "./scene-element-previews";
 import type { SceneMotionController } from "./scene-motion-controller";
+import { ScenePreviewCommitController } from "./preview-commit-handoff";
 import type { SceneTransformPreviewController } from "./transform-preview-controller";
+import type { SceneVisibilityCoordinator } from "../scene-visibility-coordinator";
+import { validatePreviewVersion } from "../scene-runtime";
 
 interface ScenePreviewInputOptions {
   readonly camera: () => Scene.SceneCamera;
@@ -57,7 +57,9 @@ export class ScenePreviewInput {
 
   public setElements(items: readonly Schema.InkElementV1[], frame: number): void {
     validatePreviewVersion(frame, "Element preview");
-    if (this.options.elements.immediate.set(items, frame)) this.options.schedule();
+    if (this.options.elements.immediate.set(items, frame)) {
+      this.options.schedule();
+    }
   }
 
   public setProgressiveElements(
@@ -80,14 +82,22 @@ export class ScenePreviewInput {
   }
 
   public clear(kind: "transform" | "progressive" | "element"): void {
-    if (this.commits.requestClear()) return;
-    const cleared =
-      kind === "transform"
-        ? this.options.transforms.clear()
-        : kind === "progressive"
-          ? this.options.elements.clearProgressive()
-          : this.options.elements.clear();
-    if (cleared) this.releasePreviews();
+    if (this.commits.requestClear()) {
+      return;
+    }
+    let cleared;
+    if (kind === "transform") {
+      cleared = this.options.transforms.clear();
+    } else {
+      if (kind === "progressive") {
+        cleared = this.options.elements.clearProgressive();
+      } else {
+        cleared = this.options.elements.clear();
+      }
+    }
+    if (cleared) {
+      this.releasePreviews();
+    }
   }
 
   private releasePreviews(): void {

@@ -11,31 +11,42 @@ export async function matchesCanonicalFontOutput(
   checkpoint: () => Promise<void> | undefined,
   images: readonly ImageResourceV3[] = [],
 ): Promise<boolean> {
-  if (output === undefined) return fonts.length === 0;
+  if (output === undefined) {
+    return fonts.length === 0;
+  }
   const prefix =
     typeof output === "string"
       ? output.slice(0, 4096)
       : new TextDecoder().decode(output.subarray(0, 4096));
   const themeEnd = prefix.indexOf("</style>");
-  if (themeEnd < 0) return false;
+  if (themeEnd < 0) {
+    return false;
+  }
   let offset = themeEnd + 8;
   let work = 0;
   for (const token of expectedTokens(fonts, images)) {
     for (let start = 0; start < token.length;) {
       const end = Math.min(token.length, start + CHUNK_CHARACTERS - work);
-      if (!matchesChunk(output, offset - start, token, start, end)) return false;
+      if (!matchesChunk(output, offset - start, token, start, end)) {
+        return false;
+      }
       work += end - start;
       offset += end - start;
       start = end;
       if (work === CHUNK_CHARACTERS) {
         const pending = checkpoint();
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         work = 0;
       }
     }
   }
   const pending = checkpoint();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   return true;
 }
 
@@ -55,7 +66,9 @@ export async function matchesCanonicalImageOutput(
   images: readonly ImageResourceV3[],
   checkpoint: () => Promise<void> | undefined,
 ): Promise<boolean> {
-  if (output === undefined) return fonts.length === 0 && images.length === 0;
+  if (output === undefined) {
+    return fonts.length === 0 && images.length === 0;
+  }
   return matchesCanonicalFontOutput(output, fonts, checkpoint, images);
 }
 
@@ -66,10 +79,13 @@ function matchesChunk(
   start: number,
   end: number,
 ): boolean {
-  if (typeof output === "string")
+  if (typeof output === "string") {
     return output.slice(offset + start, offset + end) === expected.slice(start, end);
+  }
   for (let index = start; index < end; index++) {
-    if (output[offset + index] !== expected.charCodeAt(index)) return false;
+    if (output[offset + index] !== expected.charCodeAt(index)) {
+      return false;
+    }
   }
   return true;
 }

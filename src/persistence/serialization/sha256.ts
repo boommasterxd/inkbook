@@ -26,12 +26,17 @@ export async function sha256TextChunked(
     signal?.throwIfAborted();
     let end = Math.min(offset + 16 * 1024, input.length);
     const trailing = input.charCodeAt(end - 1);
-    if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) end -= 1;
+    if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) {
+      end -= 1;
+    }
     const { read, written } = encoder.encodeInto(input.slice(offset, end), scratch);
     hash.update(scratch.subarray(0, written));
     offset += read;
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
   }
   signal?.throwIfAborted();
   return hash.digestHex();

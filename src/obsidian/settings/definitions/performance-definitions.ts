@@ -1,12 +1,12 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
-import type { SettingDefinitionGroup } from "obsidian";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
+import { dropdown, resetAction, toggle } from "./definition-helpers";
 
+import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
 import { REFRESH_RATE_PREFERENCES } from "../../../domain/settings";
 import type { RefreshRateProfileStatus } from "../../performance";
+import type { SettingDefinitionGroup } from "obsidian";
 import type { SettingsControlKey } from "../control-values";
-import { dropdown, resetAction, toggle } from "./definition-helpers";
 import { scrollPreloadDefinition } from "./scroll-preload-setting";
-import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
 
 interface PerformanceGroupCallbacks extends NativeControlFeedbackOptions {
   readonly t?: Translator;
@@ -51,9 +51,12 @@ export function performanceGroup(
 }
 
 function autoRefreshRateLabel(status: RefreshRateProfileStatus, t: Translator): string {
-  if (status.kind === "detected")
+  if (status.kind === "detected") {
     return t("settings.controls.autoDetected", { rate: status.refreshRate });
-  if (status.kind === "detecting") return t("settings.controls.autoDetecting");
+  }
+  if (status.kind === "detecting") {
+    return t("settings.controls.autoDetecting");
+  }
   return t("settings.controls.auto");
 }
 

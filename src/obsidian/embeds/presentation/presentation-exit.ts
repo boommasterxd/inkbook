@@ -1,8 +1,8 @@
-import { isReducedMotion, type MotionPreference } from "../../../rendering/motion/transitions";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { type MotionPreference, isReducedMotion } from "../../../rendering/motion/transitions";
 import type { PresentationRemovalRange, PresentationRemovalSpacing } from "./presentation-port";
 import { ActiveHeightTransition } from "../active-editor/layout/height-transition";
 import { LAYOUT_TRANSITION_CLASS } from "./transition-scroll-stability";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 const EXIT_CLASS = "inkbook-presentation-exiting";
 const HEIGHT_PROPERTY = "--inkbook-presentation-block-size";
@@ -46,8 +46,10 @@ export class PresentationExit {
   }
 
   begin(range: PresentationRemovalRange = { from: 0, to: 0 }): Promise<boolean> {
-    if (this.#disposed || this.#resolve !== undefined) return Promise.resolve(false);
-    const height = this.#root.getBoundingClientRect().height;
+    if (this.#disposed || this.#resolve !== undefined) {
+      return Promise.resolve(false);
+    }
+    const { height } = this.#root.getBoundingClientRect();
     if (this.#reducedMotion() || !Number.isFinite(height) || height <= 0) {
       return Promise.resolve(true);
     }
@@ -67,7 +69,9 @@ export class PresentationExit {
         sceneCommitPending: () => false,
         applyFrame: (nextHeight) => {
           this.#applyHeight(nextHeight);
-          if (nextHeight > 0 && this.#reducedMotion()) this.#transition.finishImmediately();
+          if (nextHeight > 0 && this.#reducedMotion()) {
+            this.#transition.finishImmediately();
+          }
         },
         onComplete: () => this.#complete(true),
       });
@@ -79,12 +83,16 @@ export class PresentationExit {
     expectedSource: string,
     mutate: () => void,
   ): boolean | undefined {
-    if (this.#disposed) return false;
+    if (this.#disposed) {
+      return false;
+    }
     return this.#removeMarkdown?.(range, expectedSource, mutate);
   }
 
   reset(): void {
-    if (!this.#root.classList.contains(EXIT_CLASS)) return;
+    if (!this.#root.classList.contains(EXIT_CLASS)) {
+      return;
+    }
     this.#transition.cancel();
     this.#complete(false);
     this.#root.inert = this.#inert;
@@ -100,7 +108,9 @@ export class PresentationExit {
   }
 
   readonly #handleMotionChange = (): void => {
-    if (this.#reducedMotion()) this.#transition.finishImmediately();
+    if (this.#reducedMotion()) {
+      this.#transition.finishImmediately();
+    }
   };
 
   #applyHeight(height: number): void {

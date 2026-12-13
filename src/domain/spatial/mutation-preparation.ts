@@ -1,8 +1,10 @@
+import type { CellRange, IndexedEntry, SpatialReplacement } from "./index-state";
+export { spatialMutationCheckpoint };
 import type { SpatialBounds } from "./bounds";
+import type { SpatialReplacementPreparationScheduler } from "./replacement-preparation";
 import { assertSpatialAggregateCapacity } from "./capacity";
 import { cellMembershipCount } from "./cell-membership";
-import type { CellRange, IndexedEntry, SpatialReplacement } from "./index-state";
-import type { SpatialReplacementPreparationScheduler } from "./replacement-preparation";
+import { spatialMutationCheckpoint } from "./replacement-preparation";
 
 // This selects the synchronous local patch; it does not impose a scheduler handoff.
 export const MAX_ATOMIC_MUTATION_WORK = 1_024;
@@ -54,8 +56,12 @@ export function prepareSpatialMutation<Id>(
   ports: MutationPorts<Id>,
 ): PreparedSpatialMutation {
   const stage = createStage(ports);
-  for (const id of removals) stageRemoval(id, stage, ports);
-  for (const insertion of insertions) stageInsertion(insertion, stage, ports);
+  for (const id of removals) {
+    stageRemoval(id, stage, ports);
+  }
+  for (const insertion of insertions) {
+    stageInsertion(insertion, stage, ports);
+  }
   return finishStage(stage, ports).commitWith(() => ports.commit(stage.removed, stage.inserted));
 }
 
@@ -71,20 +77,24 @@ export async function stageSpatialMutationTimeSliced<Id>(
     const admission = spatialMutationCheckpoint(scheduler);
     if (
       admission === false ||
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
       (admission !== true && !(await admission)) ||
       generation !== ports.generation()
-    )
+    ) {
       return "cancelled";
+    }
     stageRemoval(id, stage, ports);
   }
   for (const insertion of insertions) {
     const admission = spatialMutationCheckpoint(scheduler);
     if (
       admission === false ||
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
       (admission !== true && !(await admission)) ||
       generation !== ports.generation()
-    )
+    ) {
       return "cancelled";
+    }
     stageInsertion(insertion, stage, ports);
   }
   const admission = spatialMutationCheckpoint(scheduler);
@@ -92,8 +102,9 @@ export async function stageSpatialMutationTimeSliced<Id>(
     admission === false ||
     (admission !== true && !(await admission)) ||
     generation !== ports.generation()
-  )
+  ) {
     return "cancelled";
+  }
   return finishStage(stage, ports, generation);
 }
 
@@ -110,10 +121,14 @@ function createStage<Id>(ports: MutationPorts<Id>, estimateAtomicWork = false): 
 }
 
 function stageRemoval<Id>(id: Id, state: MutationState<Id>, ports: MutationPorts<Id>): void {
-  if (state.removedIds.has(id)) throw new RangeError("Duplicate spatial removal ID.");
+  if (state.removedIds.has(id)) {
+    throw new RangeError("Duplicate spatial removal ID.");
+  }
   state.removedIds.add(id);
   const entry = ports.get(id);
-  if (entry === undefined) throw new Error("Spatial index does not contain the ID.");
+  if (entry === undefined) {
+    throw new Error("Spatial index does not contain the ID.");
+  }
   state.removed.push(entry);
   const cells = entry.cellKeys.length / 2;
   state.memberships -= cells;
@@ -165,19 +180,14 @@ function finishStage<Id>(
     atomicWork: state.atomicWork ?? 0,
     commitWith: (apply) => ({
       commit: () => {
-        if (consumed || generation !== ports.generation())
+        if (consumed || generation !== ports.generation()) {
           throw new Error("Prepared spatial mutation is stale.");
+        }
         consumed = true;
-        if (hasChanges) apply();
+        if (hasChanges) {
+          apply();
+        }
       },
     }),
   };
-}
-
-export function spatialMutationCheckpoint(
-  scheduler: SpatialReplacementPreparationScheduler,
-): boolean | Promise<boolean> {
-  if (scheduler.isCancelled?.() ?? false) return false;
-  if (!scheduler.shouldYield()) return true;
-  return scheduler.yieldControl().then(() => !(scheduler.isCancelled?.() ?? false));
 }

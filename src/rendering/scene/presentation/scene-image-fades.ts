@@ -1,12 +1,12 @@
+import {
+  type ElementFadePresentation,
+  type FadePlaybackControls,
+  type ImageFadeFactory,
+  setElementFadeNode,
+} from "./element-fade-style";
+import { clearImageOpacity, writeImageOpacity } from "../content/image-opacity";
 import { cubicBezier, mix } from "motion";
 import { ERASE_EASING } from "../../motion/transitions";
-import { clearImageOpacity, writeImageOpacity } from "../content/image-opacity";
-import {
-  setElementFadeNode,
-  type ElementFadePresentation,
-  type ImageFadeFactory,
-  type FadePlaybackControls,
-} from "./element-fade-style";
 import type { PendingElementFade } from "./scene-motion-types";
 
 const ease = cubicBezier(...ERASE_EASING);
@@ -66,14 +66,18 @@ export class SceneImageFades {
         return;
       }
       const [node, entry] = next.value;
-      if (this.#active.get(node) !== entry) continue;
+      if (this.#active.get(node) !== entry) {
+        continue;
+      }
       this.render(entry, now());
       visited = true;
     }
   }
 
   public release(): void {
-    for (const entry of this.#active.values()) clearImageOpacity(entry.node);
+    for (const entry of this.#active.values()) {
+      clearImageOpacity(entry.node);
+    }
     this.#active.clear();
     this.#cursor = undefined;
   }
@@ -99,14 +103,18 @@ export class SceneImageFades {
     writeImageOpacity(node, entry.from);
     return {
       stop: () => {
-        if (this.#active.has(node) && this.#active.get(node) !== entry) return;
+        if (this.#active.has(node) && this.#active.get(node) !== entry) {
+          return;
+        }
         const progress = this.progress(entry, entry.now());
         const opacity = mix(this.endpoint(entry.from), this.endpoint(entry.to), progress);
         writeImageOpacity(node, String(Math.round(opacity * 1e6) / 1e6));
         this.remove(entry);
       },
       cancel: () => {
-        if (this.#active.has(node) && this.#active.get(node) !== entry) return;
+        if (this.#active.has(node) && this.#active.get(node) !== entry) {
+          return;
+        }
         this.remove(entry);
         clearImageOpacity(node);
       },
@@ -116,14 +124,20 @@ export class SceneImageFades {
   private render(entry: ImageFade, now: number): void {
     const progress = Math.max(0, Math.min(1, (now - entry.start) / entry.duration));
     const value = this.progress(entry, now);
-    const opacity =
-      progress === 0
-        ? entry.from
-        : progress === 1
-          ? entry.to
-          : `calc(${entry.from} * ${1 - value} + ${entry.to} * ${value})`;
+    let opacity;
+    if (progress === 0) {
+      opacity = entry.from;
+    } else {
+      if (progress === 1) {
+        opacity = entry.to;
+      } else {
+        opacity = `calc(${entry.from} * ${1 - value} + ${entry.to} * ${value})`;
+      }
+    }
     writeImageOpacity(entry.node, opacity);
-    if (progress === 1) this.remove(entry);
+    if (progress === 1) {
+      this.remove(entry);
+    }
   }
 
   private progress(entry: ImageFade, now: number): number {
@@ -132,9 +146,11 @@ export class SceneImageFades {
 
   private endpoint(value: string): number {
     const numeric = Number(value);
-    if (Number.isFinite(numeric)) return numeric;
-    const generation = /--inkbook-history-active-(\d+)/.exec(value);
-    const base = /^calc\(([-+\d.eE]+)/.exec(value);
+    if (Number.isFinite(numeric)) {
+      return numeric;
+    }
+    const generation = /--inkbook-history-active-(?<generation>\d+)/.exec(value);
+    const base = /^calc\((?<base>[-+\d.eE]+)/.exec(value);
     return generation !== null && Number(generation[1]) <= this.#interruptedThrough
       ? Number(base?.[1] ?? 1)
       : 0;
@@ -142,6 +158,8 @@ export class SceneImageFades {
 
   private remove(entry: ImageFade): void {
     this.#active.delete(entry.node);
-    if (this.#active.size === 0) this.#cursor = undefined;
+    if (this.#active.size === 0) {
+      this.#cursor = undefined;
+    }
   }
 }

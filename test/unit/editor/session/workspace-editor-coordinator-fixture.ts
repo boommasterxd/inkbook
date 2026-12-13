@@ -1,20 +1,20 @@
-import { expect, vi } from "vitest";
-
 import type {
   DocumentSessionPort,
   DocumentSessionSnapshot,
   ExternalChangeOutcome,
   ExternalChangeResult,
-  RecoveryOperationIdentity,
   RecoveryCompletionPort,
+  RecoveryOperationIdentity,
   RecoveryResult,
   SaveResult,
   SessionIdentity,
   SessionOperationIdentity,
   UnlockResult,
 } from "../../../../src/editor/session/session-port";
-import { WorkspaceEditorCoordinator } from "../../../../src/editor/session/workspace-editor-coordinator";
+
+import { expect, vi } from "vitest";
 import type { ActivationTarget } from "../../../../src/editor/session/workspace-editor-coordinator-types";
+import { WorkspaceEditorCoordinator } from "../../../../src/editor/session/workspace-editor-coordinator";
 
 interface Deferred<Value> {
   readonly promise: Promise<Value>;
@@ -122,7 +122,9 @@ export class FakeSession implements DocumentSessionPort {
     readonly revision: number;
   }): void {
     const pending = this.unlocks[this.unlocks.length - 1];
-    if (pending === undefined) throw new Error("No unlock is pending");
+    if (pending === undefined) {
+      throw new Error("No unlock is pending");
+    }
     pending.deferred.resolve({
       ...pending.operation,
       actualSourceIdentity,

@@ -44,12 +44,16 @@ export class TestWorkScheduler implements WorkScheduler {
   public cancelFrame(_handle: number): void {}
 
   public checkpoint(signal?: FrameCancellation): Promise<void> | undefined {
-    if (signal?.aborted) return Promise.reject(abortReason(signal));
+    if (signal?.aborted) {
+      return Promise.reject(abortReason(signal));
+    }
     return this.#options.checkpoint?.(signal);
   }
 
   public nextFrame(signal?: FrameCancellation): Promise<void> {
-    if (signal?.aborted) return Promise.reject(abortReason(signal));
+    if (signal?.aborted) {
+      return Promise.reject(abortReason(signal));
+    }
     return this.#options.nextFrame?.(signal) ?? Promise.resolve();
   }
 

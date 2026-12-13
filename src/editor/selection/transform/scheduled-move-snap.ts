@@ -1,16 +1,16 @@
-import { rotatePointClockwise } from "../../../domain/geometry/public";
 import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import {
   ScheduledSnapCandidate,
   type ScheduledSnapResult,
 } from "../../snapping/scheduled-snap-candidate";
+import { type SelectionMoveSnap, moveSnapPrecedes } from "./move-snap";
 import type {
   SnapPointerType,
   SnapTargetReader,
   SpatialCandidateQuery,
 } from "../../snapping/snap-candidate";
-import { moveSnapPrecedes, type SelectionMoveSnap } from "./move-snap";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { rotatePointClockwise } from "../../../domain/geometry/public";
 
 interface MoveSnapOptions {
   readonly canConnect: (sourceId: string, targetId: string) => boolean;
@@ -28,10 +28,14 @@ export class ScheduledMoveSnap {
 
   public constructor(options: MoveSnapOptions) {
     this.#options = options;
-    const element = options.element;
-    if (element?.kind !== "line" && element?.kind !== "arrow") return;
+    const { element } = options;
+    if (element?.kind !== "line" && element?.kind !== "arrow") {
+      return;
+    }
     for (const endpoint of ["start", "end"] as const) {
-      if (element[endpoint === "start" ? "startConnection" : "endConnection"] !== null) continue;
+      if (element[endpoint === "start" ? "startConnection" : "endConnection"] !== null) {
+        continue;
+      }
       this.#lookups.set(
         endpoint,
         new ScheduledSnapCandidate(
@@ -53,7 +57,9 @@ export class ScheduledMoveSnap {
   }
 
   public get value(): SelectionMoveSnap | null {
-    if (this.pending) return null;
+    if (this.pending) {
+      return null;
+    }
     return this.#choose([...this.#lookups].map(([endpoint, lookup]) => [endpoint, lookup.value]));
   }
 
@@ -63,8 +69,10 @@ export class ScheduledMoveSnap {
     zoom: number,
     onReady: () => void,
   ): void {
-    const element = this.#options.element;
-    if (element?.kind !== "line" && element?.kind !== "arrow") return;
+    const { element } = this.#options;
+    if (element?.kind !== "line" && element?.kind !== "arrow") {
+      return;
+    }
     for (const [endpoint, lookup] of this.#lookups) {
       const world = rotatePointClockwise(element[endpoint], element.pivot, element.rotation);
       lookup.update(
@@ -85,22 +93,30 @@ export class ScheduledMoveSnap {
         async ([endpoint, lookup]) => [endpoint, await lookup.settle()] as const,
       ),
     );
-    if (results.some(([, candidate]) => candidate === "cancelled")) return "cancelled";
+    if (results.some(([, candidate]) => candidate === "cancelled")) {
+      return "cancelled";
+    }
     return this.#choose(results);
   }
 
   public cancel(): void {
-    for (const lookup of this.#lookups.values()) lookup.cancel();
+    for (const lookup of this.#lookups.values()) {
+      lookup.cancel();
+    }
   }
 
   #choose(
     results: readonly (readonly ["start" | "end", ScheduledSnapResult])[],
   ): SelectionMoveSnap | null {
-    const element = this.#options.element;
-    if (element?.kind !== "line" && element?.kind !== "arrow") return null;
+    const { element } = this.#options;
+    if (element?.kind !== "line" && element?.kind !== "arrow") {
+      return null;
+    }
     let best: SelectionMoveSnap | null = null;
     for (const [endpoint, candidate] of results) {
-      if (candidate === null || candidate === "cancelled") continue;
+      if (candidate === null || candidate === "cancelled") {
+        continue;
+      }
       const world = rotatePointClockwise(element[endpoint], element.pivot, element.rotation);
       const snap = {
         candidate,
@@ -108,7 +124,9 @@ export class ScheduledMoveSnap {
         elementId: element.id,
         endpoint,
       };
-      if (best === null || moveSnapPrecedes(snap, best)) best = snap;
+      if (best === null || moveSnapPrecedes(snap, best)) {
+        best = snap;
+      }
     }
     return best;
   }

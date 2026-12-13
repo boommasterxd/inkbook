@@ -19,14 +19,19 @@ export class PressureBoundaryScalarCache {
       !Number.isInteger(capacity) ||
       capacity < 0 ||
       capacity > MAX_PRESSURE_BOUNDARY_SCALAR_ENTRIES
-    )
+    ) {
       throw new RangeError("Invalid pressure boundary scalar capacity");
+    }
   }
 
   public read(boundary: Boundary): PressureBoundaryScalars | undefined {
     const cached = this.#entries.get(boundary);
-    if (cached !== undefined) return cached;
-    if (this.#entries.size >= this.capacity) return undefined;
+    if (cached !== undefined) {
+      return cached;
+    }
+    if (this.#entries.size >= this.capacity) {
+      return undefined;
+    }
     const endpointScale = Math.max(
       1,
       Math.abs(boundary.start.x),

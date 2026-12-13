@@ -15,12 +15,18 @@ export function removeLivePreviewMarkdown(
   mutate: () => void,
 ): boolean {
   const previousDocument = view.state.doc;
-  if (previousDocument.toString() !== expectedSource) return false;
+  if (previousDocument.toString() !== expectedSource) {
+    return false;
+  }
   const changes = view.state.changes({ from: range.from, to: range.to });
   const snapshot = view.scrollSnapshot().map(changes);
-  if (snapshot === undefined) return false;
+  if (snapshot === undefined) {
+    return false;
+  }
   mutate();
-  if (!view.state.doc.eq(changes.apply(previousDocument))) return false;
+  if (!view.state.doc.eq(changes.apply(previousDocument))) {
+    return false;
+  }
   try {
     view.dispatch({ effects: snapshot, scrollIntoView: false });
   } catch {

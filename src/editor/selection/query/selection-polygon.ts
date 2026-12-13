@@ -1,6 +1,6 @@
-import type { PointV1 } from "../../../domain/schema/public";
+import { crossesRay, indexedLassoEdges, indexedPointInPolygon } from "./lasso-edge-index";
 import type { Bounds } from "../../../domain/geometry/public";
-import { indexedLassoEdges, indexedPointInPolygon } from "./lasso-edge-index";
+import type { PointV1 } from "../../../domain/schema/public";
 
 const EPSILON = 1e-9;
 
@@ -31,9 +31,13 @@ export function* segmentInsidePolygon(
     for (const edge of edges) {
       times.push(...lineIntersectionTimes(start, end, edge.start, edge.end));
       visited += 1;
-      if (visited % 32 === 0) yield 32;
+      if (visited % 32 === 0) {
+        yield 32;
+      }
     }
-    if (visited % 32 !== 0) yield visited % 32;
+    if (visited % 32 !== 0) {
+      yield visited % 32;
+    }
   } else {
     for (let index = 0; index < polygon.length; index += 1) {
       times.push(
@@ -44,20 +48,26 @@ export function* segmentInsidePolygon(
           polygon[(index + 1) % polygon.length]!,
         ),
       );
-      if (index % 32 === 31) yield 32;
+      if (index % 32 === 31) {
+        yield 32;
+      }
     }
   }
   times.sort((left, right) => left - right);
   for (let index = 1; index < times.length; index += 1) {
     const previous = times[index - 1]!;
     const current = times[index]!;
-    if (current - previous <= EPSILON) continue;
+    if (current - previous <= EPSILON) {
+      continue;
+    }
     if (
       !(yield* polygonContains(pointAlong(start, end, (previous + current) / 2), polygon, bounds))
     ) {
       return false;
     }
-    if (bounds === undefined) yield polygon.length;
+    if (bounds === undefined) {
+      yield polygon.length;
+    }
   }
   return true;
 }
@@ -81,11 +91,10 @@ export function pointInPolygonInclusive(
   for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
     const start = polygon[previous]!;
     const end = polygon[index]!;
-    if (includeBoundary && pointOnSegment(point, start, end)) return true;
-    if (
-      start.y > point.y !== end.y > point.y &&
-      point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x
-    ) {
+    if (includeBoundary && pointOnSegment(point, start, end)) {
+      return true;
+    }
+    if (crossesRay(point, start, end)) {
       inside = !inside;
     }
   }
@@ -93,7 +102,9 @@ export function pointInPolygonInclusive(
 }
 
 function pointOnSegment(point: PointV1, start: PointV1, end: PointV1): boolean {
-  if (Math.abs(cross(start, end, point)) > EPSILON) return false;
+  if (Math.abs(cross(start, end, point)) > EPSILON) {
+    return false;
+  }
   return (
     point.x >= Math.min(start.x, end.x) - EPSILON &&
     point.x <= Math.max(start.x, end.x) + EPSILON &&
@@ -130,9 +141,13 @@ function lineIntersectionTimes(
       ? [clamp(time)]
       : [];
   }
-  if (Math.abs(vectorCross(direction, offset)) > EPSILON) return [];
+  if (Math.abs(vectorCross(direction, offset)) > EPSILON) {
+    return [];
+  }
   const lengthSquared = direction.x ** 2 + direction.y ** 2;
-  if (lengthSquared === 0) return [];
+  if (lengthSquared === 0) {
+    return [];
+  }
   const projected = (point: PointV1) =>
     ((point.x - start.x) * direction.x + (point.y - start.y) * direction.y) / lengthSquared;
   const low = Math.max(0, Math.min(projected(first), projected(last)));

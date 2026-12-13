@@ -1,9 +1,9 @@
 import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
-import type { PreparedPressurePathHint } from "../../serialization/output/prepared-pressure-hints";
-import type { ExistingFilePort } from "../save-ports";
-
 import { AutosaveCoordinator } from "./coordinator";
 import type { AutosaveSessionBaseOptions } from "./types";
+
+import type { ExistingFilePort } from "../save-ports";
+import type { PreparedPressurePathHint } from "../../serialization/output/prepared-pressure-hints";
 import type { RenderBand } from "../../../domain/commands/render-bands";
 
 interface AutosaveSessionOptions extends AutosaveSessionBaseOptions {

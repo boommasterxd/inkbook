@@ -1,19 +1,20 @@
-import { expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
 
-import { fakeNode } from "../../../../unit/rendering/scene/fakes";
 import {
   createInteractionFixture,
   createInteractionRenderer,
 } from "../interaction-refresh-profile-fixture";
 
+import { expect, it, vi } from "vitest";
+
 it("publishes 10,000 strokes in bounded SVG batches and releases the scene", () => {
   const { ids, store } = createInteractionFixture();
   const { renderer, scheduler } = createInteractionRenderer(store);
-  const content = fakeNode(renderer.svg).nodes[1]!.nodes[5]!;
+  const content = renderer.svg.children[1]!.children[5]!;
   const insertBefore = content.insertBefore.bind(content);
   let insertedRoots = 0;
   const insert = vi.spyOn(content, "insertBefore").mockImplementation((node, anchor) => {
-    insertedRoots += node.fragment ? node.nodes.length : 1;
+    insertedRoots += node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? node.childNodes.length : 1;
     return insertBefore(node, anchor);
   });
 
@@ -32,10 +33,12 @@ it("publishes 10,000 strokes in bounded SVG batches and releases the scene", () 
     }
     expect(publishedRoots).toBe(10_000);
     expect(renderer.mountedIds("content")).toEqual(ids);
-    const publishedCenters = content.nodes.map((node) => {
+    const publishedCenters = Array.from(content.children, (node) => {
       // Each test stroke is one dot with a radius below one unit on a ten-unit grid.
-      const start = /^M(\d+(?:\.\d+)?) (\d+(?:\.\d+)?)/u.exec(node.attributes.get("d") ?? "");
-      if (start === null) throw new Error("Expected a published dot path.");
+      const start = /^M(?<x>\d+(?:\.\d+)?) (?<y>\d+(?:\.\d+)?)/u.exec(node.getAttribute("d") ?? "");
+      if (start === null) {
+        throw new Error("Expected a published dot path.");
+      }
       return {
         x: Math.round(Number(start[1]) / 10) * 10,
         y: Math.round(Number(start[2]) / 10) * 10,

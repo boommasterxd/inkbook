@@ -1,10 +1,10 @@
 import {
+  type MotionPreference,
+  STANDARD_EASING,
   getTransitionDuration,
   isReducedMotion,
-  STANDARD_EASING,
-  type MotionPreference,
 } from "../../rendering/motion/transitions";
-import { observeEffectiveMotion, type ObserveMotion } from "../runtime/effective-motion";
+import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
 import { animateOwnedElement } from "../runtime/element-motion";
 
 /** Retargets an owned dialog's intrinsic height around complete synchronous mutations. */
@@ -32,14 +32,18 @@ export class DialogHeightMotion {
       surface,
       readMotion,
       (reduced) => {
-        if (reduced && !this.#disposed) this.#settle();
+        if (reduced && !this.#disposed) {
+          this.#settle();
+        }
       },
       observeMotion,
     );
   }
 
   public mutate(update: () => void): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     if (this.#depth > 0 || this.#frozen) {
       update();
       return;
@@ -48,7 +52,7 @@ export class DialogHeightMotion {
     const animate =
       this.#surface.isConnected &&
       ownerWindow !== null &&
-      ownerWindow.CSS?.supports("interpolate-size", "allow-keywords") === true &&
+      ownerWindow.CSS?.supports("interpolate-size", "allow-keywords") &&
       this.#duration() > 0;
     const current = animate ? ownerWindow.getComputedStyle(this.#surface).height : undefined;
     this.#stop();
@@ -57,15 +61,19 @@ export class DialogHeightMotion {
       update();
     } finally {
       this.#depth -= 1;
-      if (current !== undefined && !this.#disposed && !this.#frozen && this.#duration() > 0)
+      if (current !== undefined && !this.#disposed && !this.#frozen && this.#duration() > 0) {
         this.#animate(current);
-      else if (!this.#disposed && !this.#frozen) this.#restoreHeight();
+      } else if (!this.#disposed && !this.#frozen) {
+        this.#restoreHeight();
+      }
     }
   }
 
   /** Keep the visible shell stable while its owner performs exit and content teardown. */
   public freeze(): void {
-    if (this.#disposed || this.#frozen) return;
+    if (this.#disposed || this.#frozen) {
+      return;
+    }
     const ownerWindow = this.#surface.ownerDocument.defaultView;
     const current =
       this.#surface.isConnected && ownerWindow !== null
@@ -73,11 +81,15 @@ export class DialogHeightMotion {
         : undefined;
     this.#frozen = true;
     this.#stop();
-    if (current !== undefined) this.#surface.style.height = current;
+    if (current !== undefined) {
+      this.#surface.style.height = current;
+    }
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#releasePreference();
     this.#settle();
@@ -92,7 +104,9 @@ export class DialogHeightMotion {
         duration: this.#duration() / 1000,
         ease: STANDARD_EASING,
         onComplete: () => {
-          if (this.#animation !== animation) return;
+          if (this.#animation !== animation) {
+            return;
+          }
           this.#animation = undefined;
           this.#restoreHeight();
         },
@@ -124,7 +138,10 @@ export class DialogHeightMotion {
 
   #restoreHeight(): void {
     delete this.#surface.dataset.inkbookDialogResizing;
-    if (this.#height === "") this.#surface.style.removeProperty("height");
-    else this.#surface.style.setProperty("height", this.#height, this.#heightPriority);
+    if (this.#height === "") {
+      this.#surface.style.removeProperty("height");
+    } else {
+      this.#surface.style.setProperty("height", this.#height, this.#heightPriority);
+    }
   }
 }

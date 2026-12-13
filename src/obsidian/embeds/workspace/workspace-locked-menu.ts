@@ -1,15 +1,15 @@
-import type { ObsidianEmbedActions } from "../../commands";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { createOwnedMenuFactory } from "../../menus/owned-menu-factory";
-import { LockedEmbedMenu } from "../presentation/locked-embed-menu";
 import type {
   PresentationAttachment,
   PresentationSessionPort,
 } from "../presentation/presentation-port";
-import type { WorkspaceFeedbackHost } from "./workspace-feedback-router";
-import type { WorkspaceEmbedActionFeedbackPort } from "./workspace-embed-actions";
 import { deleteWorkspaceEmbed, openWorkspaceEmbedSvg } from "./workspace-embed-actions";
+import { LockedEmbedMenu } from "../presentation/locked-embed-menu";
+import type { ObsidianEmbedActions } from "../../commands";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { WorkspaceEmbedActionFeedbackPort } from "./workspace-embed-actions";
+import type { WorkspaceFeedbackHost } from "./workspace-feedback-router";
 import type { WorkspaceRefreshProfiles } from "./workspace-refresh-profiles";
+import { createOwnedMenuFactory } from "../../menus/owned-menu-factory";
 import { prepareEditorChrome } from "../active-scene/editor-chrome-loader";
 
 export function bindWorkspaceLockedMenu(
@@ -37,8 +37,10 @@ function createWorkspaceLockedMenu(options: {
   readonly feedback: WorkspaceEmbedActionFeedbackPort;
 }): LockedEmbedMenu | undefined {
   const { attachment, host } = options;
-  const preview = attachment.preview;
-  if (preview === undefined) return undefined;
+  const { preview } = attachment;
+  if (preview === undefined) {
+    return undefined;
+  }
   const isCurrent = () =>
     attachment.root.isConnected && attachment.root.dataset.inkbookState === "locked";
   const menu = new LockedEmbedMenu({
@@ -55,11 +57,14 @@ function createWorkspaceLockedMenu(options: {
     }),
     onEdit: options.activate,
     onOpenSvg: () => {
-      if (isCurrent())
+      if (isCurrent()) {
         void openWorkspaceEmbedSvg(options.actions, attachment.embedReference, options.feedback);
+      }
     },
     onDeleteEmbed: () => {
-      if (!isCurrent()) return;
+      if (!isCurrent()) {
+        return;
+      }
       void deleteWorkspaceEmbed({
         actions: options.actions,
         feedback: options.feedback,
@@ -82,13 +87,17 @@ function bindEditorChromeIntent(
   let ownerWindow: Window | null | undefined;
   const prepare = () => {
     const currentWindow = preview.ownerDocument.defaultView;
-    if (!isCurrent() || (pending !== undefined && ownerWindow === currentWindow)) return;
+    if (!isCurrent() || (pending !== undefined && ownerWindow === currentWindow)) {
+      return;
+    }
     pending?.release();
     ownerWindow = currentWindow;
     const candidate = prepareEditorChrome(currentWindow);
     pending = candidate;
     void candidate.ready.then((ready) => {
-      if (!ready && pending === candidate) pending = undefined;
+      if (!ready && pending === candidate) {
+        pending = undefined;
+      }
     });
   };
   menu.registerDomEvent(preview, "pointerenter", prepare);

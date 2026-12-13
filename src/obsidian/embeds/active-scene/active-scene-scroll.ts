@@ -1,4 +1,4 @@
-import { browserScrollListeners, type BrowserScrollElement } from "../../scrolling/index";
+import { type BrowserScrollElement, browserScrollListeners } from "../../scrolling/index";
 
 interface ActiveSceneScrollBindingOptions {
   readonly initialOwner: BrowserScrollElement;
@@ -25,12 +25,16 @@ export function bindActiveSceneScrollOwner(
     synchronize();
     const reused = options.reuseOwnScroll?.(owner) === true;
     options.onScroll?.();
-    if (!reused) options.invalidate();
+    if (!reused) {
+      options.invalidate();
+    }
   };
   let removeScrollListener = browserScrollListeners.listen(owner, handleScroll);
   const synchronize = (): void => {
     const current = options.provider?.();
-    if (current === null || current === undefined || current === owner) return;
+    if (current === null || current === undefined || current === owner) {
+      return;
+    }
     removeScrollListener();
     owner = current;
     options.transfer(current);

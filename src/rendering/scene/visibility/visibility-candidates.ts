@@ -1,6 +1,6 @@
-import type { Bounds } from "../../../domain/geometry/primitives";
 import type { MutableSceneInstrumentation, SceneStorePort, SpatialQuerySink } from "../types";
 import { cellRange, relevantToRange } from "./visibility-bounds";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import { clearVisibleReferences } from "./visibility-order";
 import { growVisibilityCapacity } from "./visibility-markers";
 
@@ -43,7 +43,9 @@ export class VisibilityCandidates implements SpatialQuerySink {
 
   public add(id: string): void {
     const slot = this.slotFor(id);
-    if (this.#markers[slot] === this.#epoch) return;
+    if (this.#markers[slot] === this.#epoch) {
+      return;
+    }
     this.#markers[slot] = this.#epoch;
     this.#positions[slot] = this.#count + 1;
     this.#capacity = growVisibilityCapacity(this.#count + 1, this.#capacity, this.instrumentation);
@@ -56,16 +58,24 @@ export class VisibilityCandidates implements SpatialQuerySink {
       this.instrumentation.visibilityCandidateCacheHits += 1;
       return true;
     }
-    if (this.#pendingKey !== range.key) this.beginRefresh(range);
-    if (this.#cursor === undefined) return true;
+    if (this.#pendingKey !== range.key) {
+      this.beginRefresh(range);
+    }
+    if (this.#cursor === undefined) {
+      return true;
+    }
     while (now() < deadline) {
       const step = this.#cursor.advance(1);
       if (step.stale) {
         this.invalidate();
         return false;
       }
-      for (const id of step.ids) this.add(id);
-      if (!step.done) continue;
+      for (const id of step.ids) {
+        this.add(id);
+      }
+      if (!step.done) {
+        continue;
+      }
       this.#cursor = undefined;
       this.#key = range.key;
       this.#pendingKey = undefined;
@@ -83,13 +93,16 @@ export class VisibilityCandidates implements SpatialQuerySink {
     if (this.#epoch === 0xffff_ffff) {
       this.#markers.fill(0);
       this.#epoch = 1;
-    } else this.#epoch += 1;
+    } else {
+      this.#epoch += 1;
+    }
     this.#bounds = range.bounds;
     this.#key = undefined;
     this.#pendingKey = range.key;
     this.instrumentation.spatialQueries += 1;
-    if (this.store.beginQuery !== undefined) this.#cursor = this.store.beginQuery(range.bounds);
-    else {
+    if (this.store.beginQuery !== undefined) {
+      this.#cursor = this.store.beginQuery(range.bounds);
+    } else {
       this.store.query(range.bounds, this);
       this.#key = range.key;
       this.#pendingKey = undefined;
@@ -105,7 +118,9 @@ export class VisibilityCandidates implements SpatialQuerySink {
   }
 
   public cancelPending(): void {
-    if (this.#pendingKey !== undefined) this.invalidate();
+    if (this.#pendingKey !== undefined) {
+      this.invalidate();
+    }
   }
 
   public invalidateForChanges(before?: Bounds | null, after?: Bounds | null, id?: string): void {
@@ -116,7 +131,9 @@ export class VisibilityCandidates implements SpatialQuerySink {
       before !== undefined &&
       after !== undefined
     ) {
-      if (relevantToRange(before, this.#bounds) === relevantToRange(after, this.#bounds)) return;
+      if (relevantToRange(before, this.#bounds) === relevantToRange(after, this.#bounds)) {
+        return;
+      }
       if (id === undefined) {
         this.invalidate();
         return;
@@ -124,7 +141,9 @@ export class VisibilityCandidates implements SpatialQuerySink {
       if (after !== null) {
         const slot = this.slotFor(id);
         this.releaseSlot(slot);
-        if (relevantToRange(after, this.#bounds)) this.add(id);
+        if (relevantToRange(after, this.#bounds)) {
+          this.add(id);
+        }
       }
       this.#generation += 1;
       return;

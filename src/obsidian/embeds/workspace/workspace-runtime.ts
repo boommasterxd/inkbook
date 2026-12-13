@@ -1,45 +1,39 @@
+import * as editor from "./workspace-runtime-editor";
+import * as trustedHeadStorage from "../../storage/trusted-document-head-ledger";
+import {
+  type ConfirmedOutputReceiver,
+  type HostWriteResolved,
+  WorkspaceRuntimeLifecycle,
+} from "./workspace-runtime-lifecycle";
 import type { FileManager, Vault } from "obsidian";
-import { workspaceEditorOpenings, type WorkspaceRuntimeSettings } from "./workspace-active-scene";
-import type { InkbookDeviceSettingsV2, InkbookSettingsV4 } from "../../../domain/settings/types";
-import type { PresentationLifecyclePort } from "../../../editor/session/session-port";
-import { WorkspaceEditorCoordinator } from "../../../editor/session/workspace-editor-coordinator";
-import type { AttachmentIdentity } from "../../../editor/session/session-state";
-import type { ColorSchemeBroadcaster } from "../../theme/color-scheme";
 import type { InkbookCommandAction, ObsidianEmbedActions } from "../../commands";
+import type { InkbookDeviceSettingsV2, InkbookSettingsV4 } from "../../../domain/settings/types";
 import {
   OwnerWindowRegistry,
   pruneOwnerWindowRegistry,
   resolveFallbackWindow,
 } from "../presentation/owner-window-registry";
 import {
-  presentationAttachmentKey,
   type PresentationAttachment,
   type PresentationSessionPort,
+  presentationAttachmentKey,
 } from "../presentation/presentation-port";
+import { WorkspaceFeedbackRouter, type WorkspaceRuntimeHost } from "./workspace-feedback-router";
 import {
-  type ConfirmedOutputReceiver,
-  type HostWriteResolved,
-  WorkspaceRuntimeLifecycle,
-} from "./workspace-runtime-lifecycle";
-import {
-  handleWorkspaceActivationFailure,
-  showWorkspaceLoadRecovery,
   type WorkspaceLoadFeedbackCode,
   type WorkspaceMountedPresentation,
+  handleWorkspaceActivationFailure,
+  showWorkspaceLoadRecovery,
 } from "./workspace-load-recovery";
+import { type WorkspaceRuntimeSettings, workspaceEditorOpenings } from "./workspace-active-scene";
 import {
   beginWorkspaceActivation,
   isCurrentPresentationActivation,
   mountWorkspaceActiveScene,
   presentationActivationReady,
 } from "./workspace-runtime-scene-readiness";
-import * as editor from "./workspace-runtime-editor";
-import { WorkspaceDocumentStatus } from "./workspace-document-status";
-import { createWorkspaceSessionFactory } from "./workspace-runtime-workers";
-import { showWorkspaceHeadlessRecovery } from "./workspace-recovery-actions";
-import type { VaultDocumentSessionFactory } from "../document-session/vault-document-session-factory";
-import { showAttachedRecoveryPanel, type HeadlessRecoveryNotice } from "./recovery-notice";
 import {
+  clearWorkspacePresentationFeedback,
   createWorkspaceMountedPresentation,
   createWorkspacePresentationStateSetter,
   disposeWorkspaceMountedPresentations,
@@ -47,11 +41,21 @@ import {
   resumeInitialWorkspacePreview,
   updateWorkspaceMountedSettings,
 } from "./workspace-mounted-presentation";
-import { WorkspaceRefreshProfiles } from "./workspace-refresh-profiles";
-import { WorkspaceFeedbackRouter, type WorkspaceRuntimeHost } from "./workspace-feedback-router";
-import * as trustedHeadStorage from "../../storage/trusted-document-head-ledger";
+import {
+  showWorkspaceAttachedRecovery,
+  showWorkspaceHeadlessRecovery,
+} from "./workspace-recovery-actions";
+import type { AttachmentIdentity } from "../../../editor/session/session-state";
+import type { ColorSchemeBroadcaster } from "../../theme/color-scheme";
+import type { HeadlessRecoveryNotice } from "./recovery-notice";
+import type { PresentationLifecyclePort } from "../../../editor/session/session-port";
 import type { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
+import type { VaultDocumentSessionFactory } from "../document-session/vault-document-session-factory";
+import { WorkspaceDocumentStatus } from "./workspace-document-status";
+import { WorkspaceEditorCoordinator } from "../../../editor/session/workspace-editor-coordinator";
+import { WorkspaceRefreshProfiles } from "./workspace-refresh-profiles";
 import { bindWorkspaceLockedMenu } from "./workspace-locked-menu";
+import { createWorkspaceSessionFactory } from "./workspace-runtime-workers";
 export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
   readonly #host: WorkspaceRuntimeHost;
   readonly #coordinator: WorkspaceEditorCoordinator;
@@ -148,7 +152,9 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
     });
   }
   mount(attachment: PresentationAttachment): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const key = presentationAttachmentKey(attachment);
     if (this.#mounted.has(key)) {
       this.#ownerWindows.observe(attachment.documentId, attachment.root.ownerDocument.defaultView);
@@ -177,21 +183,33 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
   }
   readonly activate = (attachment: PresentationAttachment): void => this.#activate(attachment);
   #activate(attachment: PresentationAttachment, autoActivationAttempt?: number): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const mounted = this.#mounted.get(presentationAttachmentKey(attachment));
-    if (mounted === undefined) return;
+    if (mounted === undefined) {
+      return;
+    }
     const activation = beginWorkspaceActivation(mounted, autoActivationAttempt);
-    if (activation === undefined) return;
+    if (activation === undefined) {
+      return;
+    }
     this.documentStatus.detach(attachment);
     const loadFeedback = activation.feedback;
+    const failAutoActivation = () =>
+      this.#lifecycle.failAutoActivation(attachment, activation.autoActivationAttempt);
+    const showLoadError = (code?: WorkspaceLoadFeedbackCode) => {
+      this.#setState(attachment, "load-error", loadFeedback);
+      this.#showLoadError(mounted, code);
+      failAutoActivation();
+    };
     this.#setState(attachment, "unlocking");
     const handle = this.#coordinator.requestActivation(attachment);
     void handle.outcome
       .then(async (outcome) => {
         if (outcome.kind !== "activated") {
           handleWorkspaceActivationFailure(outcome, {
-            failAutoActivation: () =>
-              this.#lifecycle.failAutoActivation(attachment, activation.autoActivationAttempt),
+            failAutoActivation,
             refreshPreview: (identity) =>
               this.#lifecycle.refreshPersistedPreview(attachment.documentId, identity),
             setState: (state) => this.#setState(attachment, state, loadFeedback),
@@ -200,7 +218,7 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
           return;
         }
         if (outcome.phase !== "active") {
-          this.#lifecycle.failAutoActivation(attachment, activation.autoActivationAttempt);
+          failAutoActivation();
           this.#setState(attachment, outcome.phase, loadFeedback);
           return;
         }
@@ -215,7 +233,7 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
           );
         if (!presented || context === undefined || current !== activation || !isActive()) {
           loadFeedback?.finish("immediate");
-          this.#lifecycle.failAutoActivation(attachment, activation.autoActivationAttempt);
+          failAutoActivation();
           return;
         }
         const settings = this.#settings();
@@ -250,24 +268,18 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
           vaultSettings: settings.vault,
           colorScheme: this.#scheme,
           mounted,
-          onFailure: () => {
-            this.#setState(attachment, "load-error", loadFeedback);
-            this.#showLoadError(mounted, "editor-start-failed");
-            this.#lifecycle.failAutoActivation(attachment, activation.autoActivationAttempt);
-          },
+          onFailure: () => showLoadError("editor-start-failed"),
           onReady: () => {
-            if (!isActive()) return;
+            if (!isActive()) {
+              return;
+            }
             this.documentStatus.bind(attachment, context.model);
             this.#setState(attachment, "active", loadFeedback);
             this.#lifecycle.completeAutoActivation(attachment, activation.autoActivationAttempt);
           },
         });
       })
-      .catch(() => {
-        this.#setState(attachment, "load-error", loadFeedback);
-        this.#showLoadError(mounted);
-        this.#lifecycle.failAutoActivation(attachment, activation.autoActivationAttempt);
-      })
+      .catch(() => showLoadError())
       .finally(activation.release);
   }
   detach(attachment: PresentationAttachment): void {
@@ -290,24 +302,32 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
   }
   execute(action: InkbookCommandAction): void {
     if (action === "lock") {
-      if (!this.lockActivePresentation()) throw new Error("No active Inkbook presentation.");
+      if (!this.lockActivePresentation()) {
+        throw new Error("No active Inkbook presentation.");
+      }
       return;
     }
     editor.executeWorkspaceSceneAction(action, this.#coordinator.getSnapshot(), this.#mounted);
   }
   isAvailable(action: InkbookCommandAction): boolean {
-    if (action === "lock") return this.hasActivePresentation();
+    if (action === "lock") {
+      return this.hasActivePresentation();
+    }
     const scene = editor.activeWorkspaceScene(this.#coordinator.getSnapshot(), this.#mounted);
     return scene?.isActionAvailable(action) ?? false;
   }
   readonly lockActivePresentation = (): boolean => this.#coordinator.requestLockCurrent();
   readonly getMotionPreference = () => this.#settings().device.motion;
   updateDeviceSettings(settings: InkbookDeviceSettingsV2): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     updateWorkspaceMountedSettings(this.#mounted.values(), settings);
   }
   updateVaultSettings(settings: InkbookSettingsV4): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.refreshRateProfiles.setPreference(settings.refreshRatePreference);
     for (const mounted of this.#mounted.values()) {
       mounted.scene?.updateDrawingPreferences(settings);
@@ -335,20 +355,26 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
     this.#safeStaticProof = provider;
   };
   handleMarkdownEditorChange(sourcePath: string, pane: HTMLElement, focused = false): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const owned = editor.recordWorkspaceMarkdownHistory(
       this.#coordinator.getSnapshot(),
       this.#mounted,
       { sourcePath, pane },
     );
-    if (owned && focused) this.#coordinator.requestLockCurrent();
+    if (owned && focused) {
+      this.#coordinator.requestLockCurrent();
+    }
   }
   readonly hasUnsavedChanges = (): boolean => this.#sessions.hasUnsavedChanges();
   readonly prepareStaticExport = (documentId: string): Promise<void> =>
     this.#sessions.prepareStaticExport(documentId);
   readonly prepareForQuit = (): Promise<void> => this.#sessions.prepareForUnload();
   dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.documentStatus.dispose();
     this.#safeStaticProof = undefined;
@@ -366,26 +392,25 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
     void persistenceDrained.then(releaseScheduling, () => undefined);
   }
   #reloadPresentation(documentId: string): void {
-    const current = this.#coordinator.getSnapshot().current;
-    if (current?.documentId !== documentId || current.attachment === undefined) return;
+    const { current } = this.#coordinator.getSnapshot();
+    if (current?.documentId !== documentId || current.attachment === undefined) {
+      return;
+    }
     const mounted = this.#mounted.get(presentationAttachmentKey(current.attachment));
-    if (mounted !== undefined) this.activate(mounted.attachment);
+    if (mounted !== undefined) {
+      this.activate(mounted.attachment);
+    }
   }
   #releaseScene(attachment: AttachmentIdentity, immediate = false): void {
     this.documentStatus.detach(attachment);
     const mounted = this.#mounted.get(presentationAttachmentKey(attachment));
-    if (mounted === undefined) return;
+    if (mounted === undefined) {
+      return;
+    }
     mounted.activation?.release();
     this.#feedback.closePresentation(mounted.attachment.root);
-    const current = this.#coordinator.getSnapshot().current;
-    mounted.disposeScheme?.();
-    mounted.disposeScheme = undefined;
-    mounted.feedback.finish();
-    mounted.savingFeedback = undefined;
-    mounted.recovery?.close();
-    mounted.recovery = undefined;
-    mounted.loadError?.close();
-    mounted.loadError = undefined;
+    const { current } = this.#coordinator.getSnapshot();
+    clearWorkspacePresentationFeedback(mounted);
     releaseWorkspaceScene(mounted, {
       prepareRelease: (release, failed) =>
         this.#sessions.deferPresentationRelease(mounted.attachment.documentId, release, failed),
@@ -406,57 +431,24 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
     readonly attachmentId: string;
     readonly documentId: string;
   }): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#headlessRecovery?.close();
     this.#headlessRecovery = undefined;
     const mounted = this.#mounted.get(presentationAttachmentKey(notice));
-    if (mounted === undefined) return;
+    if (mounted === undefined) {
+      return;
+    }
     this.#feedback.closePresentation(mounted.attachment.root);
-    mounted.savingFeedback?.finish();
-    mounted.savingFeedback = undefined;
-    mounted.scene?.restoreAfterFailedLock();
-    mounted.recovery?.close();
-    const recovery = showAttachedRecoveryPanel(
-      mounted.attachment.root,
-      {
-        cancel: () => {
-          if (!this.#coordinator.cancelAttachedRecovery()) return false;
-          mounted.scene?.enableInput();
-          this.#setState(mounted.attachment, "active");
-          return true;
-        },
-        retry: () => {
-          mounted.savingFeedback = mounted.feedback.begin("saving");
-          const started = this.#coordinator.retryRecovery();
-          if (!started) {
-            mounted.savingFeedback.finish();
-            mounted.savingFeedback = undefined;
-          }
-          return started;
-        },
-        saveLocalCopy: async () =>
-          (
-            await this.#coordinator.resolveRecovery("save-local-copy", {
-              replaceMarkdownTarget: async (savedPath, isCurrent) => {
-                const replaced = await this.#embedActions.replaceEmbedTarget(
-                  mounted.attachment.embedReference,
-                  savedPath,
-                  isCurrent,
-                );
-                if (replaced && isCurrent()) {
-                  this.#lifecycle.updateSavedCopyPreview(mounted, savedPath);
-                }
-                return replaced;
-              },
-            })
-          ).confirmed,
-      },
-      () => {
-        if (mounted.recovery === recovery) mounted.recovery = undefined;
-      },
-      this.#host.localization,
-    );
-    mounted.recovery = recovery;
+    showWorkspaceAttachedRecovery({
+      mounted,
+      coordinator: this.#coordinator,
+      embedActions: this.#embedActions,
+      localization: this.#host.localization,
+      setActive: () => this.#setState(mounted.attachment, "active"),
+      updateSavedCopyPreview: (path) => this.#lifecycle.updateSavedCopyPreview(mounted, path),
+    });
   }
   #showLoadError(
     mounted: WorkspaceMountedPresentation,
@@ -467,7 +459,9 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
       localization: this.#host.localization,
       activate: () => this.activate(mounted.attachment),
       discard: () => {
-        if (!this.#coordinator.dismissLoadError()) this.#coordinator.requestLockCurrent();
+        if (!this.#coordinator.dismissLoadError()) {
+          this.#coordinator.requestLockCurrent();
+        }
         this.#setState(mounted.attachment, "locked");
       },
       isCurrent: () =>
@@ -478,7 +472,9 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
     });
   }
   #showHeadlessRecovery(documentId: string): void {
-    if (this.#disposed || this.#host.openRecovery === undefined) return;
+    if (this.#disposed || this.#host.openRecovery === undefined) {
+      return;
+    }
     this.#headlessRecovery?.close();
     this.#headlessRecovery = showWorkspaceHeadlessRecovery({
       coordinator: this.#coordinator,

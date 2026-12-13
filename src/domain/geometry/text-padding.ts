@@ -1,10 +1,21 @@
-import type { TextElementV2 } from "../schema/types";
+import type {
+  TextElementV2,
+  TextLayoutLineV2,
+  TextMathLayoutV2,
+  TextTableLayoutV2,
+} from "../schema/types";
 import { canonicalizeGeometryNumber as canonical } from "../schema/canonical";
 
 /** Persisted field-local padding is authoritative; missing padding preserves legacy geometry. */
 export function textPaddingForWidth(fontSize: number, outerWidth: number): number {
-  if (!Number.isFinite(fontSize) || fontSize <= 0 || !Number.isFinite(outerWidth) || outerWidth < 0)
+  if (
+    !Number.isFinite(fontSize) ||
+    fontSize <= 0 ||
+    !Number.isFinite(outerWidth) ||
+    outerWidth < 0
+  ) {
     throw new RangeError("Text padding requires a positive font size and nonnegative width.");
+  }
   return Math.min(canonical(Math.max(fontSize, 28)), Math.floor(outerWidth * 250) / 1000);
 }
 
@@ -15,15 +26,17 @@ export function textContentWidth(outerWidth: number, padding = 0): number {
     !Number.isFinite(padding) ||
     padding < 0 ||
     padding > outerWidth / 4
-  )
+  ) {
     throw new RangeError("Text padding must fit inside a finite nonnegative field width.");
+  }
   return canonical(outerWidth - padding * 2);
 }
 
 /** Source edits retain stored/scaled insets; explicit font-size edits establish a new inset. */
 export function textPaddingForReflow(element: TextElementV2, previousFontSize?: number): number {
-  if (previousFontSize === element.style.fontSize)
+  if (previousFontSize === element.style.fontSize) {
     return Math.min(element.layout.padding ?? 0, Math.floor(element.width * 250) / 1000);
+  }
   return textPaddingForWidth(element.style.fontSize, element.width);
 }
 
@@ -34,11 +47,14 @@ export function* expandLegacyTextPaddingSteps(
   const previousPadding = element.layout.padding ?? 0;
   const innerWidth = textContentWidth(element.width, previousPadding);
   const padding = textPaddingForWidth(element.style.fontSize, innerWidth * 2);
-  if (element.layout.padding !== undefined && previousPadding >= padding) return element;
+  if (element.layout.padding !== undefined && previousPadding >= padding) {
+    return element;
+  }
   const expansion = canonical(padding - previousPadding);
-  const layout: TextElementV2["layout"] = { ...element.layout, padding, lines: [] };
+  const lines: TextLayoutLineV2[] = [];
+  const layout: TextElementV2["layout"] = { ...element.layout, padding, lines };
   for (const line of element.layout.lines) {
-    layout.lines.push({
+    lines.push({
       ...line,
       x: canonical(line.x + expansion),
       y: canonical(line.y + expansion),
@@ -46,26 +62,28 @@ export function* expandLegacyTextPaddingSteps(
     yield;
   }
   if (element.layout.math !== undefined) {
-    layout.math = [];
+    const mathLayouts: TextMathLayoutV2[] = [];
     for (const math of element.layout.math) {
-      layout.math.push({
+      mathLayouts.push({
         ...math,
         x: canonical(math.x + expansion),
         y: canonical(math.y + expansion),
       });
       yield;
     }
+    layout.math = mathLayouts;
   }
   if (element.layout.tables !== undefined) {
-    layout.tables = [];
+    const tables: TextTableLayoutV2[] = [];
     for (const table of element.layout.tables) {
-      layout.tables.push({
+      tables.push({
         ...table,
         x: canonical(table.x + expansion),
         y: canonical(table.y + expansion),
       });
       yield;
     }
+    layout.tables = tables;
   }
   const x = canonical(element.x - expansion);
   const y = canonical(element.y - expansion);

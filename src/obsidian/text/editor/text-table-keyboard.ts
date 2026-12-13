@@ -1,11 +1,11 @@
-import type { Extension } from "@codemirror/state";
+import { Direction, type EditorView, keymap } from "@codemirror/view";
 import {
   cursorCharLeft,
   cursorCharRight,
   cursorLineDown,
   cursorLineUp,
 } from "@codemirror/commands";
-import { Direction, keymap, type EditorView } from "@codemirror/view";
+import type { Extension } from "@codemirror/state";
 import type { TextTableMount } from "./text-field-editor-types";
 import type { TextTableSourceMap } from "./text-table-source-map";
 import { tableNavigationIndex } from "./text-table-editing-position";
@@ -33,7 +33,9 @@ export function textTableArrowBindings(
       key,
       run: (view: EditorView) => {
         const before = view.state.selection.main;
-        if (view.state.selection.ranges.length !== 1 || !before.empty) return run(view);
+        if (view.state.selection.ranges.length !== 1 || !before.empty) {
+          return run(view);
+        }
         const x = vertical ? view.coordsAtPos(before.head)?.left : undefined;
         const logicalForward =
           vertical || view.textDirectionAt(before.head) === Direction.LTR ? forward : !forward;
@@ -48,9 +50,11 @@ export function textTableArrowBindings(
           forward: logicalForward,
           x,
         });
-        if (position !== undefined) activate(position);
-        else if (!next.eq(before))
+        if (position !== undefined) {
+          activate(position);
+        } else if (!next.eq(before)) {
           view.dispatch({ selection: next, scrollIntoView: true, userEvent: "select" });
+        }
         return true;
       },
     })),
@@ -58,12 +62,14 @@ export function textTableArrowBindings(
 }
 
 function tableBounds(table: KeyboardTable) {
-  const rows = table.context.block.table!.rows;
+  const { rows } = table.context.block.table!;
   const first = table.sourceMap.cell(table.context, 0, 0);
   const lastRow = rows.length - 1;
   const last = table.sourceMap.cell(table.context, lastRow, rows[lastRow]!.cells.length - 1);
-  if (!first || !last) return undefined;
-  const doc = table.context.view.state.doc;
+  if (!first || !last) {
+    return undefined;
+  }
+  const { doc } = table.context.view.state;
   return { start: doc.lineAt(first.start).from, end: doc.lineAt(last.end).to };
 }
 
@@ -73,16 +79,28 @@ function tableArrowEntry(
 ): number | undefined {
   let result: { edge: number; position: number } | undefined;
   for (const table of tables) {
-    if (!table.sourceMap.matches(table.context.view.state.doc)) continue;
+    if (!table.sourceMap.matches(table.context.view.state.doc)) {
+      continue;
+    }
     const bounds = tableBounds(table);
-    if (!bounds) continue;
+    if (!bounds) {
+      continue;
+    }
     const { from, to, forward, x } = move;
-    if (Math.max(from, to) < bounds.start || Math.min(from, to) > bounds.end) continue;
-    if (from === to && from === (forward ? bounds.end : bounds.start)) continue;
+    if (Math.max(from, to) < bounds.start || Math.min(from, to) > bounds.end) {
+      continue;
+    }
+    if (from === to && from === (forward ? bounds.end : bounds.start)) {
+      continue;
+    }
     const edge = forward ? bounds.start : bounds.end;
-    if (result && (forward ? edge >= result.edge : edge <= result.edge)) continue;
+    if (result && (forward ? edge >= result.edge : edge <= result.edge)) {
+      continue;
+    }
     const position = entryCell(table, forward, x);
-    if (position !== undefined) result = { edge, position };
+    if (position !== undefined) {
+      result = { edge, position };
+    }
   }
   return result?.position;
 }
@@ -91,18 +109,22 @@ function entryCell(table: KeyboardTable, forward: boolean, x: number | undefined
   const grid = table.context.block.table!;
   const row = forward ? 0 : grid.rows.length - 1;
   const rect = x === undefined ? undefined : table.context.node.getBoundingClientRect();
-  const column =
-    x !== undefined && rect && rect.width > 0
-      ? Math.max(
-          0,
-          Math.min(
-            grid.alignments.length - 1,
-            Math.floor(((x - rect.left) / rect.width) * grid.alignments.length),
-          ),
-        )
-      : forward
-        ? 0
-        : grid.alignments.length - 1;
+  let column;
+  if (x !== undefined && rect && rect.width > 0) {
+    column = Math.max(
+      0,
+      Math.min(
+        grid.alignments.length - 1,
+        Math.floor(((x - rect.left) / rect.width) * grid.alignments.length),
+      ),
+    );
+  } else {
+    if (forward) {
+      column = 0;
+    } else {
+      column = grid.alignments.length - 1;
+    }
+  }
   const cell = table.sourceMap.cell(table.context, row, column);
   return cell && (forward ? cell.contentStart : cell.contentEnd);
 }
@@ -113,20 +135,29 @@ export function tableCellNavigation(
   direction: Exclude<TableCellDirection, "escape">,
   shape: { rows: number; columns: number },
 ) {
-  const movement =
-    direction === "forward"
-      ? "next"
-      : direction === "backward"
-        ? "previous"
-        : direction === "enter"
-          ? "down"
-          : direction;
+  let movement: "next" | "previous" | "up" | "down";
+  if (direction === "forward") {
+    movement = "next";
+  } else {
+    if (direction === "backward") {
+      movement = "previous";
+    } else {
+      if (direction === "enter") {
+        movement = "down";
+      } else {
+        movement = direction;
+      }
+    }
+  }
   const index = tableNavigationIndex(position, movement, shape.columns);
-  if (index < 0) return { kind: "leave", forward: false } as const;
-  if (index >= shape.rows * shape.columns)
+  if (index < 0) {
+    return { kind: "leave", forward: false } as const;
+  }
+  if (index >= shape.rows * shape.columns) {
     return direction === "next" || direction === "enter"
       ? ({ kind: "append", column: direction === "next" ? 0 : position.column } as const)
       : ({ kind: "leave", forward: true } as const);
+  }
   return {
     kind: "cell",
     row: Math.floor(index / shape.columns),
@@ -137,8 +168,10 @@ export function tableCellNavigation(
 
 export function focusOutsideTextTable(table: KeyboardTable, forward: boolean): void {
   const bounds = tableBounds(table);
-  if (!bounds) return;
-  const view = table.context.view;
+  if (!bounds) {
+    return;
+  }
+  const { view } = table.context;
   const position = Math.max(
     0,
     Math.min(view.state.doc.length, forward ? bounds.end + 1 : bounds.start - 1),

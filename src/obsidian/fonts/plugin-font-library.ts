@@ -1,11 +1,11 @@
+import { type LibraryFontFace, VaultFontLibrary, sanitizeImportedFont } from "./vault-font-library";
+import type { FontFaceRequest } from "../../persistence/fonts/font-resources";
+import type { FontResourceV2 } from "../../domain/schema/types";
+import type { InkbookSettingsStore } from "../settings/storage";
 import type { Plugin } from "obsidian";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { FontResourceV2 } from "../../domain/schema/types";
-import type { FontFaceRequest } from "../../persistence/fonts/font-resources";
-import { matchFontFace } from "../../domain/text/font-face-matching";
-import type { InkbookSettingsStore } from "../settings/storage";
-import { sanitizeImportedFont, VaultFontLibrary, type LibraryFontFace } from "./vault-font-library";
 import { fontLibraryChoices } from "./font-library-families";
+import { matchFontFace } from "../../domain/text/font-face-matching";
 
 export interface PluginFontLibrary {
   readonly library: VaultFontLibrary;
@@ -44,7 +44,9 @@ export function createPluginFontLibrary(
     },
     sanitize: (bytes, descriptor) => {
       const ownerWindow = plugin.app.workspace.containerEl.ownerDocument.defaultView;
-      if (ownerWindow === null) throw new Error("Font import requires an owning window.");
+      if (ownerWindow === null) {
+        throw new Error("Font import requires an owning window.");
+      }
       return sanitizeImportedFont(
         bytes,
         descriptor,
@@ -58,7 +60,9 @@ export function createPluginFontLibrary(
     resolve: async (request, signal, schedulerOverride) => {
       signal?.throwIfAborted();
       const face = matchFontFace(library.list(), request);
-      if (face === undefined) return undefined;
+      if (face === undefined) {
+        return undefined;
+      }
       const resource = await library.resource(face, signal, schedulerOverride);
       signal?.throwIfAborted();
       return resource;

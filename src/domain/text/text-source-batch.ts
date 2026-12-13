@@ -40,7 +40,9 @@ export function* applyTextEditsSteps(
       end: mapStylePosition(plan, range.end, true),
     };
   });
-  if (!plan.length) return state;
+  if (!plan.length) {
+    return state;
+  }
   const pieces: string[] = [];
   let previousEnd = 0;
   for (const { change } of plan) {
@@ -54,17 +56,23 @@ export function* applyTextEditsSteps(
   for (const range of state.ranges) {
     const start = mapStylePosition(plan, range.start, false);
     const end = mapStylePosition(plan, range.end, true);
-    if (start < end) ranges.push({ ...range, start, end });
+    if (start < end) {
+      ranges.push({ ...range, start, end });
+    }
     yield;
   }
   const paragraphs = new Map<number, TextParagraphStyleV2>();
-  if (state.paragraphs.length) yield* prepareParagraphStartsSteps(state.source, plan);
+  if (state.paragraphs.length) {
+    yield* prepareParagraphStartsSteps(state.source, plan);
+  }
   for (const paragraph of state.paragraphs) {
     const start = mapParagraphPosition(plan, paragraph.start, plan.length);
     paragraphs.set(start, { ...paragraph, start });
     yield;
   }
-  return { source, ranges, paragraphs: [...paragraphs.values()].sort((a, b) => a.start - b.start) };
+  const ordered = [...paragraphs.values()];
+  ordered.sort((a, b) => a.start - b.start);
+  return { source, ranges, paragraphs: ordered };
 }
 
 function* planChangesSteps(
@@ -79,8 +87,9 @@ function* planChangesSteps(
   for (let offset = 0; offset < changes.length; offset += 1) {
     const change = changes[ascending ? offset : changes.length - offset - 1]!;
     assertTextSourceRange(source, change);
-    if (change.start < previousEnd || change.start <= previousStart)
+    if (change.start < previousEnd || change.start <= previousStart) {
       throw new RangeError("Text changes must be sorted and disjoint.");
+    }
     previousStart = change.start;
     previousEnd = change.end;
     if (change.start !== change.end || change.insert.length) {
@@ -90,16 +99,21 @@ function* planChangesSteps(
     }
     yield;
   }
-  if (source.length + delta > MAX_TEXT_SOURCE_LENGTH)
+  if (source.length + delta > MAX_TEXT_SOURCE_LENGTH) {
     throw new RangeError("Text source capacity exceeded.");
+  }
   return result;
 }
 
 function mapStylePosition(plan: readonly PlannedChange[], position: number, end: boolean): number {
   const index = precedingChange(plan, position, true, plan.length);
-  if (index < 0) return position;
+  if (index < 0) {
+    return position;
+  }
   const { change, deltaBefore, deltaAfter } = plan[index]!;
-  if (position < change.end) return change.start + deltaBefore + (end ? change.insert.length : 0);
+  if (position < change.end) {
+    return change.start + deltaBefore + (end ? change.insert.length : 0);
+  }
   return position + deltaAfter;
 }
 
@@ -114,9 +128,12 @@ function precedingChange(
   let upper = length;
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
-    const start = plan[middle]!.change.start;
-    if (start < position || (inclusive && start === position)) lower = middle + 1;
-    else upper = middle;
+    const { start } = plan[middle]!.change;
+    if (start < position || (inclusive && start === position)) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
   }
   return lower - 1;
 }
@@ -124,8 +141,12 @@ function precedingChange(
 function* prepareParagraphStartsSteps(source: string, plan: PlannedChange[]): Generator<void> {
   const lineStarts = [0];
   for (let position = 0; position < source.length; position += 1) {
-    if (source[position] === "\n") lineStarts.push(position + 1);
-    if (position % 256 === 0) yield;
+    if (source[position] === "\n") {
+      lineStarts.push(position + 1);
+    }
+    if (position % 256 === 0) {
+      yield;
+    }
   }
   for (let index = 0; index < plan.length; index += 1) {
     const entry = plan[index]!;
@@ -144,8 +165,11 @@ function previousLineStart(starts: readonly number[], position: number): number 
   let upper = starts.length;
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
-    if (starts[middle]! <= position) lower = middle + 1;
-    else upper = middle;
+    if (starts[middle]! <= position) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
   }
   return starts[lower - 1]!;
 }
@@ -156,7 +180,9 @@ function mapParagraphPosition(
   length: number,
 ): number {
   const index = precedingChange(plan, position, false, length);
-  if (index < 0) return position;
+  if (index < 0) {
+    return position;
+  }
   const entry = plan[index]!;
   return position <= entry.change.end ? entry.paragraphStart : position + entry.deltaAfter;
 }

@@ -1,5 +1,5 @@
-import { handwritingDrawing } from "../../../rendering/ui/handwriting-path";
 import { animateOwnedElement } from "../../runtime/element-motion";
+import { handwritingDrawing } from "../../../rendering/ui/handwriting-path";
 
 /** Owns a bounded set of pen animations, never a document element or a frame loop. */
 export class OnboardingInk {
@@ -44,7 +44,9 @@ export class OnboardingInk {
   }
 
   public play(reduced: boolean): void {
-    if (reduced) return this.finish();
+    if (reduced) {
+      return this.finish();
+    }
     for (const { element, delay, duration } of this.#strokes) {
       const animation = animateOwnedElement(
         element,
@@ -65,6 +67,8 @@ export class OnboardingInk {
   }
 
   public dispose(): void {
-    for (const animation of this.#animations.splice(0)) animation.cancel();
+    for (const animation of this.#animations.splice(0)) {
+      animation.cancel();
+    }
   }
 }

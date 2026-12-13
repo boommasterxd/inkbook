@@ -1,3 +1,4 @@
+import type { ElementFragments, RenderBand } from "./element-fragments";
 import type {
   FontResourceV2,
   ImageResourceV3,
@@ -5,7 +6,6 @@ import type {
   PageV1,
 } from "../../../domain/schema/public";
 import type { ElementValidationDerivation } from "../../../domain/schema/public";
-import type { ElementFragments, RenderBand } from "./element-fragments";
 import type { EncodedByteBudget } from "./encoded-byte-budget";
 
 export interface PreparedDelta {

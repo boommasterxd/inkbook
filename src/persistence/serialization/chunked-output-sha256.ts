@@ -17,14 +17,20 @@ export class ChunkedSha256 {
   }
 
   public update(input: Uint8Array): void {
-    if (this.#digest !== null) throw new Error("Cannot update a finalized SHA-256 digest.");
-    if (input.byteLength === 0) return;
+    if (this.#digest !== null) {
+      throw new Error("Cannot update a finalized SHA-256 digest.");
+    }
+    if (input.byteLength === 0) {
+      return;
+    }
     if (!Number.isSafeInteger(this.#totalBytes + input.byteLength)) {
       throw new RangeError("SHA-256 input exceeds the supported byte length.");
     }
     this.#totalBytes += input.byteLength;
     let offset = 0;
-    if (this.#blockLength > 0) offset = this.#completeBufferedBlock(input);
+    if (this.#blockLength > 0) {
+      offset = this.#completeBufferedBlock(input);
+    }
     while (offset + 64 <= input.byteLength) {
       compress(this.#state, this.#schedule, this.#working, input, offset);
       offset += 64;
@@ -36,7 +42,9 @@ export class ChunkedSha256 {
   }
 
   public digestHex(): string {
-    if (this.#digest !== null) return this.#digest;
+    if (this.#digest !== null) {
+      return this.#digest;
+    }
     this.#block[this.#blockLength] = 0x80;
     this.#blockLength += 1;
     if (this.#blockLength > 56) {
@@ -80,7 +88,9 @@ function fractionalPrimeWords(count: number, root: "cube" | "square"): Uint32Arr
 
 function isPrime(candidate: number): boolean {
   for (let divisor = 2; divisor * divisor <= candidate; divisor += 1) {
-    if (candidate % divisor === 0) return false;
+    if (candidate % divisor === 0) {
+      return false;
+    }
   }
   return true;
 }
@@ -100,7 +110,9 @@ function compress(
   offset: number,
 ): void {
   const view = new DataView(input.buffer, input.byteOffset + offset, 64);
-  for (let index = 0; index < 16; index += 1) words[index] = view.getUint32(index * 4);
+  for (let index = 0; index < 16; index += 1) {
+    words[index] = view.getUint32(index * 4);
+  }
   for (let index = 16; index < words.length; index += 1) {
     const old = words[index - 15]!;
     const recent = words[index - 2]!;

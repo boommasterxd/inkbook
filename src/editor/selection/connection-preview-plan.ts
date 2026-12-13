@@ -81,8 +81,12 @@ function* bindConnectedPreviewSteps(
     const end = rootConnection(element.endConnection, selectedIds, bindings);
     const binding = { element, start, end };
     bindings.set(id, binding);
-    if (element.locked === true) lockedBindings.push(binding);
-    if (start !== null || end !== null) ids.push(id);
+    if (element.locked === true) {
+      lockedBindings.push(binding);
+    }
+    if (start !== null || end !== null) {
+      ids.push(id);
+    }
     if (++prepared === TOPOLOGY_RECORDS_PER_STEP) {
       prepared = 0;
       yield elements.size;
@@ -90,14 +94,18 @@ function* bindConnectedPreviewSteps(
     for (const dependent of downstream.get(id) ?? []) {
       const remaining = indegrees.get(dependent)! - 1;
       indegrees.set(dependent, remaining);
-      if (remaining === 0) ready.push(dependent);
+      if (remaining === 0) {
+        ready.push(dependent);
+      }
       if (++prepared === TOPOLOGY_RECORDS_PER_STEP) {
         prepared = 0;
         yield elements.size;
       }
     }
   }
-  if (prepared > 0) yield elements.size;
+  if (prepared > 0) {
+    yield elements.size;
+  }
   if (bindings.size !== elements.size) {
     throw new RangeError("Connected preview dependencies must remain acyclic.");
   }
@@ -113,23 +121,35 @@ function* dependentOrderSteps(
   for (const element of elements.values()) {
     let degree = 0;
     for (const connection of [element.startConnection, element.endConnection]) {
-      if (connection === null || !elements.has(connection.targetId)) continue;
+      if (connection === null || !elements.has(connection.targetId)) {
+        continue;
+      }
       degree += 1;
       const ids = downstream.get(connection.targetId) ?? [];
       ids.push(element.id);
       downstream.set(connection.targetId, ids);
     }
     indegrees.set(element.id, degree);
-    if (++visited % TOPOLOGY_RECORDS_PER_STEP === 0) yield elements.size;
+    if (++visited % TOPOLOGY_RECORDS_PER_STEP === 0) {
+      yield elements.size;
+    }
   }
-  if (visited % TOPOLOGY_RECORDS_PER_STEP !== 0) yield elements.size;
+  if (visited % TOPOLOGY_RECORDS_PER_STEP !== 0) {
+    yield elements.size;
+  }
   const ready: string[] = [];
   visited = 0;
   for (const [id, degree] of indegrees) {
-    if (degree === 0) ready.push(id);
-    if (++visited % TOPOLOGY_RECORDS_PER_STEP === 0) yield elements.size;
+    if (degree === 0) {
+      ready.push(id);
+    }
+    if (++visited % TOPOLOGY_RECORDS_PER_STEP === 0) {
+      yield elements.size;
+    }
   }
-  if (visited % TOPOLOGY_RECORDS_PER_STEP !== 0) yield elements.size;
+  if (visited % TOPOLOGY_RECORDS_PER_STEP !== 0) {
+    yield elements.size;
+  }
   return { indegrees, downstream, ready };
 }
 
@@ -138,7 +158,9 @@ function rootConnection(
   selectedIds: ReadonlySet<string>,
   bindings: ReadonlyMap<string, ConnectedPreviewBinding>,
 ): EndpointConnectionV1 | null {
-  if (connection === null || selectedIds.has(connection.targetId)) return connection;
+  if (connection === null || selectedIds.has(connection.targetId)) {
+    return connection;
+  }
   const target = bindings.get(connection.targetId);
   return connection.anchor.kind === "linear-endpoint"
     ? (target?.[connection.anchor.endpoint] ?? null)

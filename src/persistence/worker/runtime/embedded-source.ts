@@ -30,7 +30,9 @@ function decodeBase91(encoded: string): Uint8Array<ArrayBuffer> {
   let written = 0;
   for (let index = 0; index < encoded.length; index += 1) {
     const value = alphabetIndex[encoded.charCodeAt(index)];
-    if (value === undefined || value === 255) throw new Error("Invalid embedded source encoding.");
+    if (value === undefined || value === 255) {
+      throw new Error("Invalid embedded source encoding.");
+    }
     if (pending < 0) {
       pending = value;
       continue;

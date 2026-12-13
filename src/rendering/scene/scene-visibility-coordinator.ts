@@ -1,31 +1,31 @@
-import type { SceneContentRenderer } from "./content-renderer";
+import type {
+  MutableSceneInstrumentation,
+  SceneCamera,
+  SceneElementRecord,
+  SceneRendererOptions,
+  SceneStoreDelta,
+  SceneViewport,
+} from "./types";
 import {
   SceneResourcePolicy,
   validateScrollPreloadMargin,
   visibilityPageBounds,
 } from "./scene-resource-policy";
-import { DEFAULT_SCROLL_PRELOAD_MARGIN_PX } from "../../domain/settings/types";
-import type {
-  MutableSceneInstrumentation,
-  SceneElementRecord,
-  SceneCamera,
-  SceneRendererOptions,
-  SceneStoreDelta,
-  SceneViewport,
-} from "./types";
-import type { SceneVisibilityState } from "./visibility/visibility-state";
-import type { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
-import type { SceneElementPreviews } from "./presentation/scene-element-previews";
 import { sameViewport, validateViewport } from "./scene-runtime";
-import type { ScenePreviewCommitController } from "./presentation/preview-commit-handoff";
-import type { SceneLiveStrokeRenderer } from "./content/live-stroke-renderer";
-import type { SceneLivePathCommits } from "./content/live-path-commits";
-import type { SceneMotionController } from "./presentation/scene-motion-controller";
 import type { Bounds } from "../../domain/geometry/primitives";
-import type { SceneVisibilityPriority } from "./visibility/scene-entrant-priority";
-import { NavigationPathPreparation } from "./content/navigation-path-preparation";
-import type { ScenePathCache } from "./content/path-cache";
+import { DEFAULT_SCROLL_PRELOAD_MARGIN_PX } from "../../domain/settings/types";
 import { DocumentPathPreparation } from "./content/document-path-preparation";
+import { NavigationPathPreparation } from "./content/navigation-path-preparation";
+import type { SceneContentRenderer } from "./content-renderer";
+import type { SceneElementPreviews } from "./presentation/scene-element-previews";
+import type { SceneLivePathCommits } from "./content/live-path-commits";
+import type { SceneLiveStrokeRenderer } from "./content/live-stroke-renderer";
+import type { SceneMotionController } from "./presentation/scene-motion-controller";
+import type { ScenePathCache } from "./content/path-cache";
+import type { ScenePreviewCommitController } from "./presentation/preview-commit-handoff";
+import type { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
+import { SceneViewportPriority } from "./visibility/scene-entrant-priority";
+import type { SceneVisibilityState } from "./visibility/visibility-state";
 
 interface NavigationPreparationOptions {
   readonly cache: ScenePathCache;
@@ -46,9 +46,7 @@ export class SceneVisibilityCoordinator {
   #initialVisibleOnly = false;
   #scrollPreloadMarginPx = DEFAULT_SCROLL_PRELOAD_MARGIN_PX;
   #preloadMarginDirty = false;
-  #priorityViewport: Bounds | undefined;
-  #priorityZoom: number | undefined;
-  #priority: SceneVisibilityPriority | undefined;
+  readonly #priority = new SceneViewportPriority();
   readonly #navigation: NavigationPathPreparation | undefined;
   readonly #documentPaths: DocumentPathPreparation | undefined;
   #documentPrewarmEnabled = true;
@@ -62,14 +60,18 @@ export class SceneVisibilityCoordinator {
   }
 
   public setInitialVisibleOnly(active: boolean): void {
-    if (active === this.#initialVisibleOnly) return;
+    if (active === this.#initialVisibleOnly) {
+      return;
+    }
     this.#initialVisibleOnly = active;
     this.invalidate();
   }
 
   public setScrollPreloadMarginPx(value: number): boolean {
     validateScrollPreloadMargin(value);
-    if (value === this.#scrollPreloadMarginPx) return false;
+    if (value === this.#scrollPreloadMarginPx) {
+      return false;
+    }
     this.#scrollPreloadMarginPx = value;
     this.#preloadMarginDirty = true;
     this.invalidate();
@@ -108,7 +110,9 @@ export class SceneVisibilityCoordinator {
         navigationOptions.cache,
         () => this.scheduleNavigationFrame(),
         () => {
-          if (this.#content.hasPendingWork) navigationOptions.onPrepared();
+          if (this.#content.hasPendingWork) {
+            navigationOptions.onPrepared();
+          }
         },
       );
       this.setScrollPreloadMarginPx(
@@ -147,19 +151,28 @@ export class SceneVisibilityCoordinator {
   }
 
   public setDocumentPrewarmEnabled(enabled: boolean): void {
-    if (enabled === this.#documentPrewarmEnabled) return;
+    if (enabled === this.#documentPrewarmEnabled) {
+      return;
+    }
     this.#documentPrewarmEnabled = enabled;
     if (enabled) {
-      if (this.#documentPaths?.needsWork === true) this.scheduleNavigationFrame();
+      if (this.#documentPaths?.needsWork === true) {
+        this.scheduleNavigationFrame();
+      }
     } else {
       this.#documentPaths?.pause();
-      if (this.#navigation?.hasPendingPreparation !== true) this.cancelNavigationFrame();
+      if (this.#navigation?.hasPendingPreparation !== true) {
+        this.cancelNavigationFrame();
+      }
     }
   }
 
   public setActiveDocumentMemoryPressure(active: boolean): void {
-    if (active) this.cancelNavigationPreparation();
-    else if (this.#documentPaths?.needsWork === true) this.scheduleNavigationFrame();
+    if (active) {
+      this.cancelNavigationPreparation();
+    } else if (this.#documentPaths?.needsWork === true) {
+      this.scheduleNavigationFrame();
+    }
   }
 
   public cancelNavigationPreparation(): void {
@@ -170,7 +183,9 @@ export class SceneVisibilityCoordinator {
 
   /** Required camera work keeps useful directional preparation for the next target. */
   public invalidate(preservePending = false, preserveRemovalReuse = false): void {
-    if (!preserveRemovalReuse) this.#visibility.removalReuse.invalidate();
+    if (!preserveRemovalReuse) {
+      this.#visibility.removalReuse.invalidate();
+    }
     this.#dirty = true;
     this.#documentPaths?.pause();
     this.cancelNavigationFrame();
@@ -214,14 +229,18 @@ export class SceneVisibilityCoordinator {
       this.#capturedPreviewRelease = false;
       this.releasePreviews();
     }
-    if (!commits.releaseCommitted()) return;
+    if (!commits.releaseCommitted()) {
+      return;
+    }
     this.#elements.retainCommittedGeometry(this.#transforms.requestedValues);
     this.#transforms.clear();
     this.#elements.clear();
     this.releasePreviews();
   }
   public captureCommittedPreview(commits: ScenePreviewCommitController): void {
-    if (!commits.releaseCommitted()) return;
+    if (!commits.releaseCommitted()) {
+      return;
+    }
     this.#elements.retainCommittedGeometry(this.#transforms.requestedValues);
     this.#transforms.clear();
     this.#elements.release();
@@ -250,7 +269,9 @@ export class SceneVisibilityCoordinator {
   public releaseLostPreviews(
     ...args: Parameters<SceneContentRenderer["hasUnprotectedDeferredExit"]>
   ): void {
-    if (this.#content.hasUnprotectedDeferredExit(...args)) this.releasePreviews();
+    if (this.#content.hasUnprotectedDeferredExit(...args)) {
+      this.releasePreviews();
+    }
   }
 
   public readViewport(
@@ -262,7 +283,9 @@ export class SceneVisibilityCoordinator {
     const viewport = layout.readViewport();
     instrumentation.layoutReads += 1;
     validateViewport(viewport);
-    if (!sameViewport(previous, viewport)) this.setContext(camera, viewport);
+    if (!sameViewport(previous, viewport)) {
+      this.setContext(camera, viewport);
+    }
     return viewport;
   }
 
@@ -283,9 +306,19 @@ export class SceneVisibilityCoordinator {
     deadline = Infinity,
     now: () => number = () => this.navigationOptions?.scene.workScheduler.now() ?? 0,
   ): void {
-    if (viewport === undefined) return;
-    if (this.hasPreviews) this.#visibility.removalReuse.invalidate();
-    this.setPriority(viewport, camera);
+    if (viewport === undefined) {
+      return;
+    }
+    if (this.hasPreviews) {
+      this.#visibility.removalReuse.invalidate();
+    }
+    const priority = this.#priority.update(
+      visibilityPageBounds(viewport, camera, true).envelope,
+      camera.zoom,
+    );
+    if (priority !== undefined) {
+      this.#content.setVisibilityPriority(priority);
+    }
     if (!this.#dirty) {
       if (this.#orderDirty) {
         this.#orderDirty = false;
@@ -293,7 +326,9 @@ export class SceneVisibilityCoordinator {
         this.#content.replaceVisibility(visibility);
         this.#resources.updateVisibility(visibility);
       }
-      if (this.#content.hasPendingWork) this.prepareNavigation();
+      if (this.#content.hasPendingWork) {
+        this.prepareNavigation();
+      }
       return;
     }
     const { envelope, retained } = visibilityPageBounds(
@@ -301,10 +336,10 @@ export class SceneVisibilityCoordinator {
       camera,
       this.#initialVisibleOnly,
       this.#scrollPreloadMarginPx,
-      this.#priority?.direction,
+      this.#priority.current?.direction,
     );
     this.#envelope = envelope;
-    this.#navigation?.setTarget(this.#priority, envelope);
+    this.#navigation?.setTarget(this.#priority.current, envelope);
     const orderDirty = this.#orderDirty;
     const progressive = !orderDirty;
     this.#dirty = false;
@@ -328,7 +363,9 @@ export class SceneVisibilityCoordinator {
     this.#elements.refreshProgressiveContext(viewport, camera, envelope, result.changed);
     this.#content.settleMembershipVisibility((id) => this.#visibility.contains(id));
     if (!result.changed && !orderDirty && !this.#content.needsVisibilityRestart) {
-      if (this.#content.hasPendingWork) this.prepareNavigation();
+      if (this.#content.hasPendingWork) {
+        this.prepareNavigation();
+      }
       return;
     }
     const visibility =
@@ -339,7 +376,9 @@ export class SceneVisibilityCoordinator {
 
   private prepareNavigation(): void {
     const options = this.navigationOptions;
-    if (options === undefined || this.#envelope === undefined) return;
+    if (options === undefined || this.#envelope === undefined) {
+      return;
+    }
     if (
       options.scene.isInputActive?.() === true ||
       !this.#resources.allowsNavigationPreparation ||
@@ -366,8 +405,9 @@ export class SceneVisibilityCoordinator {
       if (
         this.#navigation!.hasReadyPaths &&
         this.#navigation!.adoptReady(scheduler.deadline(), () => scheduler.now())
-      )
+      ) {
         this.scheduleNavigationFrame();
+      }
       return;
     }
     if (this.waitForQuiet()) {
@@ -375,10 +415,11 @@ export class SceneVisibilityCoordinator {
       this.#navigation!.pause();
       return;
     }
-    this.#navigation!.setTarget(this.#priority, this.#envelope);
+    this.#navigation!.setTarget(this.#priority.current, this.#envelope);
     const scheduler = options.scene.workScheduler;
-    if (this.#navigation!.prepare(scheduler.deadline(), () => scheduler.now()))
+    if (this.#navigation!.prepare(scheduler.deadline(), () => scheduler.now())) {
       this.scheduleNavigationFrame();
+    }
     this.prepareDocumentPaths();
   }
 
@@ -389,29 +430,43 @@ export class SceneVisibilityCoordinator {
       !documentPaths.needsWork ||
       this.#content.hasPendingWork ||
       this.#navigation!.hasPendingPreparation
-    )
+    ) {
       return;
-    if (this.waitForQuiet()) return;
+    }
+    if (this.waitForQuiet()) {
+      return;
+    }
     const scheduler = this.navigationOptions!.scene.workScheduler;
-    if (documentPaths.prepare(scheduler.deadline(), () => scheduler.now()))
+    if (documentPaths.prepare(scheduler.deadline(), () => scheduler.now())) {
       this.scheduleNavigationFrame();
+    }
   }
 
   private waitForQuiet(): boolean {
-    if (this.#backgroundWait !== undefined) return true;
+    if (this.#backgroundWait !== undefined) {
+      return true;
+    }
     const wait = this.navigationOptions?.scene.waitForBackground?.();
-    if (wait === undefined) return false;
+    if (wait === undefined) {
+      return false;
+    }
     this.#documentPaths?.pause();
     this.#backgroundWait = wait;
     void wait.then(
       () => {
-        if (this.#released || this.#backgroundWait !== wait) return;
+        if (this.#released || this.#backgroundWait !== wait) {
+          return;
+        }
         this.#backgroundWait = undefined;
-        if (this.#content.hasPendingWork) this.navigationOptions?.onPrepared();
+        if (this.#content.hasPendingWork) {
+          this.navigationOptions?.onPrepared();
+        }
         this.scheduleNavigationFrame();
       },
       () => {
-        if (this.#backgroundWait === wait) this.#backgroundWait = undefined;
+        if (this.#backgroundWait === wait) {
+          this.#backgroundWait = undefined;
+        }
       },
     );
     return true;
@@ -422,8 +477,9 @@ export class SceneVisibilityCoordinator {
       this.#released ||
       this.#navigationHandle !== undefined ||
       (!this.#documentPrewarmEnabled && this.#navigation?.hasPendingPreparation !== true)
-    )
+    ) {
       return;
+    }
     this.#navigationHandle = this.navigationOptions!.scene.workScheduler.requestFrame(() => {
       this.#navigationHandle = undefined;
       this.prepareNavigation();
@@ -432,39 +488,10 @@ export class SceneVisibilityCoordinator {
   }
 
   private cancelNavigationFrame(): void {
-    if (this.#navigationHandle === undefined) return;
+    if (this.#navigationHandle === undefined) {
+      return;
+    }
     this.navigationOptions!.scene.workScheduler.cancelFrame(this.#navigationHandle);
     this.#navigationHandle = undefined;
-  }
-
-  private setPriority(viewport: SceneViewport, camera: SceneCamera): void {
-    const bounds = visibilityPageBounds(viewport, camera, true).envelope;
-    const previous = this.#priorityViewport;
-    const zoomChanged = this.#priorityZoom !== camera.zoom;
-    if (
-      !zoomChanged &&
-      previous?.minX === bounds.minX &&
-      previous.minY === bounds.minY &&
-      previous.maxX === bounds.maxX &&
-      previous.maxY === bounds.maxY
-    )
-      return;
-    // Host scrolling can move only one clip edge while the other stays at the page boundary.
-    const x =
-      previous === undefined || zoomChanged
-        ? 0
-        : bounds.minX + bounds.maxX - previous.minX - previous.maxX;
-    const y =
-      previous === undefined || zoomChanged
-        ? 0
-        : bounds.minY + bounds.maxY - previous.minY - previous.maxY;
-    const length = Math.hypot(x, y);
-    this.#priority = {
-      viewport: bounds,
-      direction: { x: length === 0 ? 0 : x / length, y: length === 0 ? 0 : y / length },
-    };
-    this.#content.setVisibilityPriority(this.#priority);
-    this.#priorityViewport = bounds;
-    this.#priorityZoom = camera.zoom;
   }
 }

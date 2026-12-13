@@ -1,75 +1,33 @@
-import { controlLabel, choiceLabel } from "./localized-style-labels";
-import {
-  menuTranslator,
-  updateMenuText,
-  type MenuLocalizationOptions,
-} from "./localized-menu-text";
-import { createChoicePreview } from "./style-choice-preview";
-import { createFontChoiceDropdown, type FontChoiceDropdownOptions } from "./font-choice-dropdown";
-
+import { type FontChoiceDropdownOptions, createFontChoiceDropdown } from "./font-choice-dropdown";
 import type { StyleChoiceOption, StyleControl } from "./editor-menu-types";
-import { OPACITY_ICON_ID, PRESSURE_SENSITIVITY_ICON_ID } from "../../rendering/ui/icon-ids";
-import { configureMenuTooltips, menuDomWindow } from "./menu-dom";
-import { createStyleControlSync } from "./style-control-sync";
-import { formatStyleNumber, valueCharacterWidth } from "./style-number-format";
+import { type StyleControlFieldOptions, addHeadingIcon, createField } from "./style-control-field";
 import {
+  type StyleToggleButtonsOptions,
   createStyleToggleButtons,
   isIconToggle,
-  type StyleToggleButtonsOptions,
 } from "./style-toggle-buttons";
+import { choiceLabel, controlLabel } from "./localized-style-labels";
+import { configureMenuTooltips, menuDomWindow } from "./menu-dom";
+import { formatStyleNumber, valueCharacterWidth } from "./style-number-format";
+import { menuTranslator, updateMenuText } from "./localized-menu-text";
+
+import { createChoicePreview } from "./style-choice-preview";
+import { createStyleControlSync } from "./style-control-sync";
 
 export interface StyleMenuContentOptions
   extends
-    MenuLocalizationOptions,
+    StyleControlFieldOptions,
     Omit<FontChoiceDropdownOptions, "workScheduler">,
     StyleToggleButtonsOptions {
   readonly workScheduler?: FontChoiceDropdownOptions["workScheduler"] | undefined;
-  readonly settingsCopy?: {
-    readonly descriptions: Readonly<Record<string, string>>;
-    readonly headingId?: string | undefined;
-  };
   readonly controls: readonly StyleControl[];
   readonly numberInputMode?: "clamp" | "reject";
-  readonly ownerDocument: Document;
   readonly mutateLayout?: ((update: () => void) => void) | undefined;
   readonly onChange: (controlId: string, value: boolean | number | string) => void;
   readonly onPreview?: ((controlId: string, value: boolean | number | string) => void) | undefined;
   readonly onInvalidValue?: (controlId: string) => void;
   readonly registerStyleSync?: (sync: (controls: readonly StyleControl[]) => void) => void;
-  readonly renderIcon: (element: HTMLElement, icon: string) => void;
 }
-
-let nextControlLabel = 0;
-
-const CONTROL_ICONS: Readonly<Record<string, string>> = {
-  "text-font-family": "type",
-  "text-font-size": "a-large-small",
-  "text-bold": "bold",
-  "text-italic": "italic",
-  "text-underline": "underline",
-  "text-strikethrough": "strikethrough",
-  "text-alignment": "align-left",
-  "text-background-color": "paint-bucket",
-  "text-background-opacity": OPACITY_ICON_ID,
-  color: "palette",
-  "stroke-width": "minus",
-  opacity: OPACITY_ICON_ID,
-  "pressure-enabled": PRESSURE_SENSITIVITY_ICON_ID,
-  "hold-to-shape-enabled": "shapes",
-  "snapping-enabled": "magnet",
-  "eraser-radius": "eraser",
-  "outline-color": "palette",
-  "outline-width": "minus",
-  "outline-style": "ellipsis",
-  "outline-opacity": OPACITY_ICON_ID,
-  "fill-color": "paint-bucket",
-  "fill-opacity": OPACITY_ICON_ID,
-  "arrow-start-node": "move-left",
-  "arrow-end-node": "move-right",
-  "coordinate-dimension": "box",
-  "table-columns": "columns-3",
-  "active-buffer-lines": "rows-3",
-};
 
 export function createStyleMenuContent(options: StyleMenuContentOptions): DocumentFragment {
   const original = options;
@@ -98,14 +56,17 @@ export function createStyleMenuContent(options: StyleMenuContentOptions): Docume
     });
     root.append(empty);
   } else {
-    let toggles: Extract<StyleControl, { kind: "toggle" }>[] = [];
+    let iconToggles: Extract<StyleControl, { kind: "toggle" }>[] = [];
     const flushToggles = (): void => {
-      if (toggles.length > 0) root.append(createStyleToggleButtons(options, toggles));
-      toggles = [];
+      if (iconToggles.length > 0) {
+        root.append(createStyleToggleButtons(options, iconToggles));
+      }
+      iconToggles = [];
     };
     for (const control of options.controls) {
-      if (isIconToggle(control)) toggles.push(control);
-      else {
+      if (isIconToggle(control)) {
+        iconToggles.push(control);
+      } else {
         flushToggles();
         root.append(createControl(options, control));
       }
@@ -119,7 +80,9 @@ export function createStyleMenuContent(options: StyleMenuContentOptions): Docume
 }
 
 function createControl(options: StyleMenuContentOptions, control: StyleControl): HTMLElement {
-  if (control.kind === "toggle") return createToggle(options, control);
+  if (control.kind === "toggle") {
+    return createToggle(options, control);
+  }
   if (control.kind === "number") {
     return control.id === "table-columns"
       ? createStepper(options, control)
@@ -128,88 +91,29 @@ function createControl(options: StyleMenuContentOptions, control: StyleControl):
   return createChoices(options, control);
 }
 
-function addHeadingIcon(
-  header: HTMLElement,
-  options: StyleMenuContentOptions,
-  controlId: string,
-): void {
-  if (options.settingsCopy !== undefined) return;
-  const icon = header.createSpan({ cls: "inkbook-menu-control-icon" });
-  icon.setAttribute("aria-hidden", "true");
-  options.renderIcon(icon, CONTROL_ICONS[controlId] ?? "settings-2");
-}
-
-function createField(
-  options: StyleMenuContentOptions,
-  control: StyleControl,
-): { readonly field: HTMLElement; readonly body: HTMLElement } {
-  const field = menuDomWindow(options.ownerDocument, "style menu").createEl("section", {
-    cls: "inkbook-menu-control",
-  });
-  field.dataset.control = control.id;
-  field.setAttribute("role", "group");
-  const externalHeading = options.settingsCopy?.headingId;
-  if (externalHeading === undefined) createFieldHeader(field, options, control);
-  else field.setAttribute("aria-labelledby", externalHeading);
-  const description = options.settingsCopy?.descriptions[control.id];
-  if (description !== undefined) {
-    field.createEl("p", { cls: "inkbook-menu-control-description", text: description });
-  }
-  const body = field.createDiv({ cls: "inkbook-menu-control-body" });
-  return { field, body };
-}
-
-function createFieldHeader(
-  field: HTMLElement,
-  options: StyleMenuContentOptions,
-  control: StyleControl,
-): void {
-  const header = field.createDiv({ cls: "inkbook-menu-control-header" });
-  addHeadingIcon(header, options, control.id);
-  const label = header.createSpan({ cls: "inkbook-menu-control-label" });
-  label.id = `inkbook-style-label-${++nextControlLabel}`;
-  field.setAttribute("aria-labelledby", label.id);
-  updateMenuText(options, () => {
-    label.textContent =
-      "mixed" in control && control.mixed === true
-        ? menuTranslator(options)("editor.style.mixed-label", {
-            label: controlLabel(options, control),
-          })
-        : controlLabel(options, control);
-    if (
-      control.kind === "choice" &&
-      (control.id === "arrow-start-node" || control.id === "arrow-end-node")
-    ) {
-      label.textContent = controlLabel(options, control);
-      const valueLabel =
-        header.querySelector<HTMLElement>(".inkbook-menu-control-value-label") ??
-        header.createSpan({ cls: "inkbook-menu-control-value-label" });
-      valueLabel.id = `${label.id}-value`;
-      valueLabel.textContent =
-        control.mixed === true
-          ? menuTranslator(options)("editor.style.mixed")
-          : (control.options.find((option) => option.value === control.value)?.label ??
-            menuTranslator(options)("editor.style.mixed"));
-      field.setAttribute("aria-labelledby", `${label.id} ${valueLabel.id}`);
-    }
-  });
-}
-
 function createChoices(
   options: StyleMenuContentOptions,
   control: Extract<StyleControl, { readonly kind: "choice" }>,
 ): HTMLElement {
   const { field, body } = createField(options, control);
   if (control.id === "text-font-family") {
-    const workScheduler = options.workScheduler;
-    if (workScheduler === undefined) throw new Error("Font choices require a work scheduler.");
+    const { workScheduler } = options;
+    if (workScheduler === undefined) {
+      throw new Error("Font choices require a work scheduler.");
+    }
     createFontChoiceDropdown(body, control, { ...options, workScheduler });
     return field;
   }
   body.classList.add("inkbook-menu-choice-grid");
-  if (control.id.endsWith("color")) body.classList.add("inkbook-menu-color-grid");
-  if (control.id.endsWith("width")) body.classList.add("inkbook-menu-width-grid");
-  if (control.id === "selection-area") body.classList.add("inkbook-menu-selection-area-grid");
+  if (control.id.endsWith("color")) {
+    body.classList.add("inkbook-menu-color-grid");
+  }
+  if (control.id.endsWith("width")) {
+    body.classList.add("inkbook-menu-width-grid");
+  }
+  if (control.id === "selection-area") {
+    body.classList.add("inkbook-menu-selection-area-grid");
+  }
   if (control.id === "selection-inclusion") {
     body.classList.add("inkbook-menu-selection-inclusion-grid");
   }
@@ -234,20 +138,28 @@ function createChoiceButton(
   button.setAttribute("aria-pressed", String(control.value === option.value));
   button.dataset.value = option.value;
   const emptyColor = control.id.endsWith("color") && option.value === "none";
-  if (emptyColor) button.classList.add("inkbook-menu-empty-color-choice");
-  if (control.id.endsWith("width")) button.classList.add("inkbook-menu-width-choice");
+  if (emptyColor) {
+    button.classList.add("inkbook-menu-empty-color-choice");
+  }
+  if (control.id.endsWith("width")) {
+    button.classList.add("inkbook-menu-width-choice");
+  }
   const preview = createChoicePreview(options, control.id, option.value);
   const label = button.createSpan({ cls: "inkbook-menu-choice-label" });
   updateMenuText(options, () => {
     const text = choiceLabel(options, control.id, option);
     button.setAttribute("aria-label", text);
     label.textContent = text;
-    if (valueLabel !== null && button.getAttribute("aria-pressed") === "true")
+    if (valueLabel !== null && button.getAttribute("aria-pressed") === "true") {
       valueLabel.textContent = text;
+    }
   });
-  if (isVisualOnlyChoice(control.id) && !emptyColor)
+  if (isVisualOnlyChoice(control.id) && !emptyColor) {
     label.classList.add("inkbook-menu-visually-hidden");
-  if (preview !== null) button.append(preview);
+  }
+  if (preview !== null) {
+    button.append(preview);
+  }
   button.append(label);
   button.addEventListener("click", (event: MouseEvent) => {
     event.preventDefault();
@@ -255,7 +167,9 @@ function createChoiceButton(
     for (const sibling of button.parentElement?.querySelectorAll("button") ?? []) {
       sibling.setAttribute("aria-pressed", String(sibling === button));
     }
-    if (valueLabel !== null) valueLabel.textContent = choiceLabel(options, control.id, option);
+    if (valueLabel !== null) {
+      valueLabel.textContent = choiceLabel(options, control.id, option);
+    }
     options.onChange(control.id, option.value);
   });
   return button;
@@ -276,40 +190,52 @@ function createSlider(
   range.type = "range";
   range.min = String(control.min * scale);
   range.max = String(control.max * scale);
-  range.step = control.step === "any" ? "any" : percent ? "1" : String(control.step * scale);
+  if (control.step === "any") {
+    range.step = "any";
+  } else {
+    range.step = percent ? "1" : String(control.step * scale);
+  }
   range.value = String((control.value ?? control.min) * scale);
   updateMenuText(options, () => range.setAttribute("aria-label", controlLabel(options, control)));
   if (control.mixed === true) {
     range.setAttribute("aria-valuetext", menuTranslator(options)("editor.style.mixed"));
     updateMenuText(options, () => {
-      if (range.hasAttribute("aria-valuetext"))
+      if (range.hasAttribute("aria-valuetext")) {
         range.setAttribute("aria-valuetext", menuTranslator(options)("editor.style.mixed"));
+      }
     });
   }
   range.addEventListener("input", () => {
     value.value = formatStyleNumber(range.valueAsNumber, control.id);
     value.defaultValue = value.value;
     range.removeAttribute("aria-valuetext");
-    if (control.id === "text-font-size") options.onPreview?.(control.id, range.valueAsNumber);
+    if (control.id === "text-font-size") {
+      options.onPreview?.(control.id, range.valueAsNumber);
+    }
   });
   range.addEventListener("change", () => {
     options.onChange(control.id, range.valueAsNumber / scale);
   });
   value.addEventListener("input", () => {
     const next = valueInRange(value, range, options.numberInputMode);
-    if (next === undefined) return;
+    if (next === undefined) {
+      return;
+    }
     range.value = String(next);
     value.defaultValue = formatStyleNumber(next, control.id);
     range.removeAttribute("aria-valuetext");
-    if (control.id === "text-font-size") options.onPreview?.(control.id, next);
+    if (control.id === "text-font-size") {
+      options.onPreview?.(control.id, next);
+    }
   });
   value.addEventListener("change", () => {
     if (
       control.id === "text-font-size" &&
       value.value === value.defaultValue &&
       (value.valueAsNumber < control.min || value.valueAsNumber > control.max)
-    )
+    ) {
       return;
+    }
     const next = valueInRange(value, range, options.numberInputMode);
     if (next === undefined) {
       value.value = value.defaultValue;
@@ -338,7 +264,9 @@ function createNumberValueField(
   value.className = "inkbook-menu-value";
   value.type = "number";
   value.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing || event.defaultPrevented) return;
+    if (event.key !== "Enter" || event.isComposing || event.defaultPrevented) {
+      return;
+    }
     event.preventDefault();
     value.blur();
   });
@@ -368,7 +296,9 @@ function valueInRange(
   range: HTMLInputElement,
   mode: StyleMenuContentOptions["numberInputMode"],
 ): number | undefined {
-  if (!Number.isFinite(value.valueAsNumber)) return undefined;
+  if (!Number.isFinite(value.valueAsNumber)) {
+    return undefined;
+  }
   if (
     mode === "reject" &&
     (value.valueAsNumber < Number(range.min) || value.valueAsNumber > Number(range.max))

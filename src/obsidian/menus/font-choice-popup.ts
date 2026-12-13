@@ -1,8 +1,8 @@
-import { readMenuViewport } from "./panels/menu-viewport";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { animateWideMenuEntry } from "./feedback/wide-menu-motion";
 import { effectiveTransitionDuration } from "../runtime/effective-motion";
 import { observeMenuMotionPreference } from "./feedback/menu-motion";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { readMenuViewport } from "./panels/menu-viewport";
 
 /** One floating listbox shares its owning panel's layer without changing panel layout. */
 export class FontChoicePopup {
@@ -33,7 +33,9 @@ export class FontChoicePopup {
   }
 
   public open(): void {
-    if (this.#open) return;
+    if (this.#open) {
+      return;
+    }
     this.#open = true;
     const { ownerDocument } = this.#anchor;
     const ownerWindow = ownerDocument.defaultView;
@@ -72,7 +74,9 @@ export class FontChoicePopup {
   }
 
   public close(): void {
-    if (!this.#open) return;
+    if (!this.#open) {
+      return;
+    }
     this.#open = false;
     if (this.#positionFrame !== undefined) {
       this.#workScheduler.cancelFrame(this.#positionFrame);
@@ -95,8 +99,11 @@ export class FontChoicePopup {
         ?.getAttribute("aria-owns")
         ?.split(/\s+/)
         .filter((id) => id !== this.#list.id) ?? [];
-    if (owned.length === 0) this.#dialog?.removeAttribute("aria-owns");
-    else this.#dialog?.setAttribute("aria-owns", owned.join(" "));
+    if (owned.length === 0) {
+      this.#dialog?.removeAttribute("aria-owns");
+    } else {
+      this.#dialog?.setAttribute("aria-owns", owned.join(" "));
+    }
     this.#dialog = null;
     this.#list.hidden = true;
     this.#home.append(this.#list);
@@ -106,27 +113,33 @@ export class FontChoicePopup {
     if (
       event.target instanceof this.#anchor.ownerDocument.defaultView!.Node &&
       this.#list.contains(event.target)
-    )
+    ) {
       return;
+    }
     this.#position();
   };
 
   readonly #requestPosition = (): void => {
-    if (!this.#open || this.#positionFrame !== undefined) return;
+    if (!this.#open || this.#positionFrame !== undefined) {
+      return;
+    }
     this.#positionFrame = this.#workScheduler.requestFrame(() => {
       this.#positionFrame = undefined;
       if (
         this.#open &&
         (this.#anchor.getBoundingClientRect().width !== this.#anchorWidth ||
           this.#list.offsetWidth !== this.#width)
-      )
+      ) {
         this.#position();
+      }
     });
   };
 
   readonly #position = (): void => {
     const ownerWindow = this.#anchor.ownerDocument.defaultView;
-    if (!this.#open || ownerWindow === null) return;
+    if (!this.#open || ownerWindow === null) {
+      return;
+    }
     const viewport = readMenuViewport(ownerWindow);
     const anchor = this.#anchor.getBoundingClientRect();
     const availableWidth = Math.max(0, viewport.width - 16);

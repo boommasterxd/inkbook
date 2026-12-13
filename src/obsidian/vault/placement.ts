@@ -1,15 +1,15 @@
-import type { FileManager } from "obsidian";
-
 import {
+  type RandomBytesSource,
   createInkbookFilename,
   findAvailableInkbookPath,
-  type RandomBytesSource,
 } from "../../persistence/documents/file-naming";
-import { parentVaultPath, type ValidatedVaultPath } from "../../persistence/documents/vault-path";
+
+import { type ValidatedVaultPath, parentVaultPath } from "../../persistence/documents/vault-path";
+import type { FileManager } from "obsidian";
 import type { FilePlacementV1 } from "../../domain/settings/types";
-import type { PathNormalizer } from "./boundary";
 import type { ObsidianVaultFileAdapter } from "./file-adapter";
 import { ObsidianVaultPathBoundary } from "./vault-path-boundary";
+import type { PathNormalizer } from "./boundary";
 
 const MAXIMUM_ATTACHMENT_PATH_ATTEMPTS = 32;
 
@@ -89,10 +89,13 @@ export class ObsidianCreationPathResolver {
     for (let attempt = 0; attempt < MAXIMUM_ATTACHMENT_PATH_ATTEMPTS; attempt += 1) {
       const filename = createInkbookFilename(date, random);
       const available = this.#paths.normalize(
+        // oxlint-disable-next-line no-await-in-loop -- Only request another host path when this attempt returns a collision.
         await this.#fileManager.getAvailablePathForAttachment(filename, sourcePath),
       );
       const basename = available.slice(available.lastIndexOf("/") + 1);
-      if (basename === filename && !this.#paths.exists(available)) return available;
+      if (basename === filename && !this.#paths.exists(available)) {
+        return available;
+      }
     }
     throw new Error("inkbook-attachment-path-collision-limit");
   }

@@ -1,7 +1,7 @@
-import { Platform } from "obsidian";
+import type { InkbookEditorChromeProps } from "../../../rendering/ui/editor-chrome";
 
 import type { PendingEditorChrome } from "./editor-chrome-loader";
-import type { InkbookEditorChromeProps } from "../../../rendering/ui/editor-chrome";
+import { Platform } from "obsidian";
 import { editorChromeLayoutKey } from "../../../rendering/ui/editor-chrome-snapshot";
 
 interface ActiveSceneChromeController {
@@ -26,12 +26,33 @@ export function createActiveSceneChromeElements(root: HTMLElement): ActiveSceneC
   return { chromeHost, container, editorChrome };
 }
 
-export function updateActiveSceneChrome(
-  chrome: PendingEditorChrome,
-  controller: ActiveSceneChromeController,
-  layout: ActiveSceneChromeLayout,
-): void {
-  const props = controller.chromeProps();
-  chrome.update(props);
-  layout.chromeChanged(editorChromeLayoutKey(props));
+export class ActiveSceneChromeUpdates {
+  public pending = false;
+  #committedHistory = { canUndo: false, canRedo: false };
+
+  public update(
+    chrome: PendingEditorChrome | undefined,
+    controller: ActiveSceneChromeController,
+    layout: ActiveSceneChromeLayout,
+    pending: boolean,
+  ): void {
+    this.pending = pending;
+    if (chrome === undefined) {
+      return;
+    }
+    const props = controller.chromeProps();
+    const state = props.toolbarState;
+    // New history actions wait for committed content; feedback and disabling never do.
+    if (!pending) {
+      this.#committedHistory = { canUndo: state.canUndo, canRedo: state.canRedo };
+    }
+    const toolbarState = {
+      ...state,
+      canUndo: state.canUndo && this.#committedHistory.canUndo,
+      canRedo: state.canRedo && this.#committedHistory.canRedo,
+    };
+    const next = { ...props, toolbarState };
+    chrome.update(next);
+    layout.chromeChanged(editorChromeLayoutKey(next));
+  }
 }

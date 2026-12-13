@@ -1,9 +1,9 @@
-import { keyframes } from "motion";
-import { STANDARD_EASING } from "../../../../rendering/motion/transitions";
-import { effectiveTransitionDuration } from "../../../runtime/effective-motion";
+import { planBoundsReveal, readNavigationLayout } from "./navigation-layout";
 import type { Bounds } from "../../../../domain/geometry/public";
 import type { BrowserScrollElement } from "../../../scrolling/index";
-import { planBoundsReveal, readNavigationLayout } from "./navigation-layout";
+import { STANDARD_EASING } from "../../../../rendering/motion/transitions";
+import { effectiveTransitionDuration } from "../../../runtime/effective-motion";
+import { keyframes } from "motion";
 
 interface RevealOptions {
   readonly bounds: Bounds;
@@ -30,7 +30,9 @@ export class NavigationBoundsReveal {
 
   public request(options: RevealOptions): { panX: number; panY: number } | undefined {
     let layout = readNavigationLayout(options.container, options.scrollOwner);
-    if (!layout) return undefined;
+    if (!layout) {
+      return undefined;
+    }
     let plan = planBoundsReveal(layout, options.bounds, options.camera, options.viewportBottom);
     if (plan.deficit > 0 && options.reserveBottom) {
       options.reserveBottom(options.pageHeight() + plan.deficit / options.camera.zoom);
@@ -58,7 +60,9 @@ export class NavigationBoundsReveal {
 
   public advance(timestamp: number, scrollTop: number, cameraX: number, zoom: number) {
     const target = this.#target;
-    if (!target || !this.#tween) return { panX: 0, panY: 0 };
+    if (!target || !this.#tween) {
+      return { panX: 0, panY: 0 };
+    }
     this.#started ??= timestamp;
     const sample = this.#tween.next(timestamp - this.#started);
     // Retarget from the actual position using only the remaining eased fraction.
@@ -69,7 +73,9 @@ export class NavigationBoundsReveal {
       panX: (target.cameraX - cameraX) * zoom * ratio,
       panY: (scrollTop - target.scrollTop) * ratio,
     };
-    if (sample.done) this.cancel();
+    if (sample.done) {
+      this.cancel();
+    }
     return delta;
   }
 

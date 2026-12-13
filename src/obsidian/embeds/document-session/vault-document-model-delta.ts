@@ -11,16 +11,18 @@ export function prepareVaultStoreDelta(delta: StoreDelta): {
   const changedElementDerivations: ElementValidationDerivation[] = [];
   const removedIds: string[] = [];
   for (const change of delta.changes) {
-    const after = change.after;
+    const { after } = change;
     if (after === null) {
       removedIds.push(change.id);
       continue;
     }
-    if (!requiresFragmentReplacement(change.domains)) continue;
-    const bounds = after.bounds;
+    if (!requiresFragmentReplacement(change.domains)) {
+      continue;
+    }
+    const { bounds } = after;
     const spatialMemberships = spatialCellMembershipCount(bounds);
     const spatialOverflow = spatialMemberships > MAX_ELEMENT_CELLS;
-    changedElements.push(after.element as InkElementV1);
+    changedElements.push(after.element);
     changedElementDerivations.push({
       bounds,
       elementId: change.id,

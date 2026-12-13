@@ -1,15 +1,15 @@
-import { selectionCenterlineBounds } from "./centerline-bounds";
-import { canonicalPoint, pointInPolygon, rotatePointClockwise } from "../../domain/geometry/public";
 import type { InkElementV1, PointV1 } from "../../domain/schema/public";
-
-import type { SelectionHandle } from "./handles";
-import { layoutSelectionHandles, ROTATE_HANDLE_OFFSET_PIXELS, selectionBounds } from "./handles";
-import type { SelectedElementGeometry, SelectionPreviewTransform } from "./handle-types";
 import {
+  type OrientedSelectionFrame,
   createSingleStrokeSelectionFrame,
   transformSelectionPoint,
-  type OrientedSelectionFrame,
 } from "./selection-frame";
+import { ROTATE_HANDLE_OFFSET_PIXELS, layoutSelectionHandles, selectionBounds } from "./handles";
+
+import type { SelectedElementGeometry, SelectionPreviewTransform } from "./handle-types";
+import { canonicalPoint, pointInPolygon, rotatePointClockwise } from "../../domain/geometry/public";
+import type { SelectionHandle } from "./handles";
+import { selectionCenterlineBounds } from "./centerline-bounds";
 
 export { transformSelectionPoint } from "./selection-frame";
 
@@ -33,11 +33,15 @@ export function selectionOverlayGeometry(
   transform: SelectionPreviewTransform | null = null,
   frame: OrientedSelectionFrame | null = null,
 ): SelectionOverlayGeometry | null {
-  if (selected.length === 0) return null;
+  if (selected.length === 0) {
+    return null;
+  }
   frame ??= singleStrokeFrame(selected);
   const outline = selectionOutline(selected, frame);
   const handles = layoutSelectionHandles(selected, { frame, zoom });
-  if (outline === null) return null;
+  if (outline === null) {
+    return null;
+  }
   return transformSelectionOverlay({ handles, outline }, transform, zoom);
 }
 
@@ -46,7 +50,9 @@ export function transformSelectionOverlay(
   transform: SelectionPreviewTransform | null,
   zoom: number,
 ): SelectionOverlayGeometry | null {
-  if (geometry === null || transform === null) return geometry;
+  if (geometry === null || transform === null) {
+    return geometry;
+  }
   const transformedOutline = transformOutline(geometry.outline, transform);
   return {
     handles: geometry.handles.map((handle) =>
@@ -117,9 +123,12 @@ function selectionOutline(
     selected.length === 1 &&
     (frame === null ||
       (selected[0]!.element.kind !== "stroke" && selected[0]!.element.kind !== "text"))
-  )
+  ) {
     return singleElementOutline(selected[0]!.element);
-  if (frame !== null) return { kind: "polygon", points: frame.points };
+  }
+  if (frame !== null) {
+    return { kind: "polygon", points: frame.points };
+  }
   const bounds = selectionBounds(selected);
   return bounds === null
     ? null

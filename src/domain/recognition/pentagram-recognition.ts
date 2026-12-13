@@ -1,4 +1,3 @@
-import { shapeVertices } from "../geometry/creation";
 import {
   boundsFromPoints,
   canonicalPoint,
@@ -10,6 +9,7 @@ import {
 import type { PointV1 } from "../schema/types";
 import type { RecognizedClosedShape } from "./recognition-types";
 import { preparePentagramPath } from "./pentagram-path";
+import { shapeVertices } from "../geometry/creation";
 
 const NATIVE_TIPS = shapeVertices({ kind: "star", x: 0, y: 0, width: 1000, height: 1000 })
   .filter((_, index) => index % 2 === 0)
@@ -34,19 +34,27 @@ export function recognizePentagram(
   points: readonly PointV1[],
   zoom: number,
 ): RecognizedClosedShape | null {
-  if (points.length < 6 || points.length > 256 || !Number.isFinite(zoom) || zoom <= 0) return null;
+  if (points.length < 6 || points.length > 256 || !Number.isFinite(zoom) || zoom <= 0) {
+    return null;
+  }
   const bounds = boundsFromPoints(points);
   const diagonal = Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
   const gap = pointDistance(points[0]!, points[points.length - 1]!);
-  if (diagonal * zoom < 24 || gap > diagonal * 0.08) return null;
+  if (diagonal * zoom < 24 || gap > diagonal * 0.08) {
+    return null;
+  }
   const tips = preparePentagramPath(points, { diagonal, zoom, gap });
-  if (tips === null) return null;
+  if (tips === null) {
+    return null;
+  }
   const prepared = { tips, center: meanPoint(tips), diagonal };
   let best: { shape: RecognizedClosedShape; error: number } | null = null;
   for (const direction of [-1, 1]) {
     for (let shift = 0; shift < 5; shift += 1) {
       const fit = fitTips(prepared, shift, direction);
-      if (fit !== null && (best === null || fit.error < best.error)) best = fit;
+      if (fit !== null && (best === null || fit.error < best.error)) {
+        best = fit;
+      }
     }
   }
   return best?.shape ?? null;
@@ -66,7 +74,9 @@ function fitTips(
   const width = Math.hypot(horizontal.x, horizontal.y);
   const height = Math.hypot(vertical.x, vertical.y);
   const determinant = horizontal.x * vertical.y - horizontal.y * vertical.x;
-  if (Math.min(width, height) < diagonal * 0.08 || determinant <= 0) return null;
+  if (Math.min(width, height) < diagonal * 0.08 || determinant <= 0) {
+    return null;
+  }
   const pivot = {
     x: center.x + horizontal.x * (0.5 - origin.x) + vertical.x * (0.5 - origin.y),
     y: center.y + horizontal.y * (0.5 - origin.x) + vertical.y * (0.5 - origin.y),

@@ -1,8 +1,8 @@
-import { createEnglishLocalization } from "../../../domain/localization";
-import { openCanvasImageCrop } from "../../images/canvas-image-crop";
-import type { BrowserScrollElement } from "../../scrolling/index";
 import type { ActiveEditorControllerOptions } from "./controller-types";
 import type { ActiveImageSessionOptions } from "./image-session";
+import type { BrowserScrollElement } from "../../scrolling/index";
+import { createEnglishLocalization } from "../../../domain/localization";
+import { openCanvasImageCrop } from "../../images/canvas-image-crop";
 
 /** Presentation-local crop chrome uses the same guarded image mutation as imported dialog results. */
 export function createCanvasImageCropOpening(

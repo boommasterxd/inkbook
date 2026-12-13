@@ -1,10 +1,10 @@
-import { calculateElementBounds } from "../../domain/geometry/public";
+import type { SceneDeltaEntry, SceneStoreDelta, SceneStorePort } from "./types";
 import type { Bounds } from "../../domain/geometry/public";
+import type { DetachedSceneElementCache } from "./content/detached-element-cache";
 import type { SceneContentRenderer } from "./content-renderer";
 import type { ScenePathCache } from "./content/path-cache";
-import type { SceneDeltaEntry, SceneStoreDelta, SceneStorePort } from "./types";
 import type { SceneVisibilityState } from "./visibility/visibility-state";
-import type { DetachedSceneElementCache } from "./content/detached-element-cache";
+import { calculateElementBounds } from "../../domain/geometry/public";
 
 export interface SceneDeltaRoutingPorts {
   readonly content: SceneContentRenderer;
@@ -36,9 +36,12 @@ export function routeSceneDelta(delta: SceneStoreDelta, ports: SceneDeltaRouting
         ports.content.markGeometry(affected.id, affected);
         geometryDirty = true;
         visibilityDirty = true;
-      } else if (domain === "paint") ports.content.markPaint(affected.id);
-      else if (domain === "order") {
-        if (localMembership) continue;
+      } else if (domain === "paint") {
+        ports.content.markPaint(affected.id);
+      } else if (domain === "order") {
+        if (localMembership) {
+          continue;
+        }
         orderIds ??= [];
         orderIds.push(affected.id);
         onlyNewOrder &&= affected.before === null && affected.after != null;
@@ -47,15 +50,20 @@ export function routeSceneDelta(delta: SceneStoreDelta, ports: SceneDeltaRouting
         visibilityDirty = true;
       }
     }
-    if (!visibilityDirty) continue;
+    if (!visibilityDirty) {
+      continue;
+    }
     visibilityChanges ??= [];
     visibilityChanges.push(affected);
   }
   routeOrderChanges(orderIds, onlyNewOrder, membershipChanged, ports);
   ports.content.finishGeometryDelta(geometryOnly);
   if (visibilityChanges !== undefined) {
-    if (onlyRemovals && ports.visibility.beginRemoval()) ports.invalidateVisibility(true);
-    else invalidateVisibility(visibilityChanges, ports);
+    if (onlyRemovals && ports.visibility.beginRemoval()) {
+      ports.invalidateVisibility(true);
+    } else {
+      invalidateVisibility(visibilityChanges, ports);
+    }
   }
   invalidateDetachedElements(delta, ports);
 }
@@ -67,10 +75,16 @@ function routeOrderChanges(
   ports: SceneDeltaRoutingPorts,
 ): void {
   // Membership shifts dense ranks while preserving retained SVG order.
-  if (membershipChanged) ports.detachedCache?.invalidateRanks();
-  if (orderIds === undefined) return;
+  if (membershipChanged) {
+    ports.detachedCache?.invalidateRanks();
+  }
+  if (orderIds === undefined) {
+    return;
+  }
   ports.content.markOrders(orderIds);
-  if (orderIds.length !== 1 || !onlyNewOrder) ports.markOrderVisibilityDirty();
+  if (orderIds.length !== 1 || !onlyNewOrder) {
+    ports.markOrderVisibilityDirty();
+  }
 }
 
 function completeRemoval(change: SceneDeltaEntry, membership: boolean): boolean {
@@ -88,14 +102,18 @@ function prepareMembershipFade(
   historyReplay: boolean | undefined,
   content: SceneContentRenderer,
 ): void {
-  if (affected.before === null && affected.after != null && historyReplay !== true)
+  if (affected.before === null && affected.after != null && historyReplay !== true) {
     content.setElementFade([affected.id], null);
-  if (affected.after === null && !(historyReplay === true && affected.before != null))
+  }
+  if (affected.after === null && !(historyReplay === true && affected.before != null)) {
     content.prepareElementRemoval(affected.id);
+  }
 }
 
 function invalidateDetachedElements(delta: SceneStoreDelta, ports: SceneDeltaRoutingPorts): void {
-  if (ports.detachedCache === undefined) return;
+  if (ports.detachedCache === undefined) {
+    return;
+  }
   for (const affected of delta.affected) {
     if (affected.domains.includes("geometry") || ports.store.get(affected.id) === undefined) {
       ports.detachedCache.invalidate(affected.id);
@@ -110,22 +128,27 @@ function invalidateVisibility(
   if (
     changes.length > 1 &&
     changes.some((change) => change.before === undefined || change.after === undefined)
-  )
+  ) {
     ports.visibility.invalidateForChanges();
-  else {
-    for (const affected of changes)
+  } else {
+    for (const affected of changes) {
       ports.visibility.invalidateForChanges(
         affected.beforeBounds ?? elementBounds(affected.before),
         affected.afterBounds ?? currentBounds(affected, ports.store),
         affected.before !== undefined && affected.after !== undefined ? affected.id : undefined,
       );
+    }
   }
   ports.invalidateVisibility();
 }
 
 function completeMembershipChange(change: SceneDeltaEntry, store: SceneStorePort): boolean {
-  if (!change.domains.includes("visibility")) return false;
-  if (change.before != null && change.after === null) return store.get(change.id) === undefined;
+  if (!change.domains.includes("visibility")) {
+    return false;
+  }
+  if (change.before != null && change.after === null) {
+    return store.get(change.id) === undefined;
+  }
   return (
     change.before === null && change.after != null && store.get(change.id)?.element === change.after
   );
@@ -136,8 +159,12 @@ function releaseRemovedElement(
   geometryDirty: boolean,
   ports: SceneDeltaRoutingPorts,
 ): void {
-  if (ports.store.get(id) !== undefined) return;
-  if (!geometryDirty) ports.pathCache.invalidate(id);
+  if (ports.store.get(id) !== undefined) {
+    return;
+  }
+  if (!geometryDirty) {
+    ports.pathCache.invalidate(id);
+  }
   ports.visibility.releaseId(id);
 }
 
@@ -145,8 +172,12 @@ function currentBounds(
   affected: SceneDeltaEntry,
   store: SceneStorePort,
 ): Bounds | null | undefined {
-  if (affected.after === undefined) return undefined;
-  if (affected.after === null) return null;
+  if (affected.after === undefined) {
+    return undefined;
+  }
+  if (affected.after === null) {
+    return null;
+  }
   return store.get(affected.id)?.bounds ?? calculateElementBounds(affected.after);
 }
 

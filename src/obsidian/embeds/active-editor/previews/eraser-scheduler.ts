@@ -21,14 +21,18 @@ export class EraserFrameScheduler implements EraserSliceScheduler {
   }
 
   public yieldControl(): Promise<void> {
-    if (this.#cancelled) return Promise.resolve();
+    if (this.#cancelled) {
+      return Promise.resolve();
+    }
     return this.#workScheduler.nextFrame(this.#abort.signal, "frame").catch(() => {
       this.#cancelled = true;
     });
   }
 
   public cancel(): void {
-    if (this.#cancelled) return;
+    if (this.#cancelled) {
+      return;
+    }
     this.#cancelled = true;
     this.#abort.abort();
   }

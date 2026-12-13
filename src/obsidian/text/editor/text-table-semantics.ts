@@ -22,25 +22,39 @@ export function* textTableSemanticsSteps(
   table.setAttribute("aria-rowcount", String(rows.length));
   table.setAttribute("aria-colcount", String(block.table?.alignments.length ?? 0));
   const indices = new Set<number>();
-  if (range.to > range.from) indices.add(0);
+  if (range.to > range.from) {
+    indices.add(0);
+  }
   for (let index = range.from; index < range.to; index += 1) {
     indices.add(index);
     yield;
   }
-  if (context.focused !== undefined) indices.add(context.focused);
+  if (context.focused !== undefined) {
+    indices.add(context.focused);
+  }
   const head = table.createTHead();
   const body = table.createTBody();
   let previous = 0;
-  for (const index of [...indices].sort((left, right) => left - right)) {
+  const ordered = [...indices];
+  ordered.sort((left, right) => left - right);
+  for (const index of ordered) {
     const row = rows[index];
-    if (!row) continue;
-    if (offsets) appendSpacer(body, offsets[index]! - offsets[previous]!, context);
+    if (!row) {
+      continue;
+    }
+    if (offsets) {
+      appendSpacer(body, offsets[index]! - offsets[previous]!, context);
+    }
     const element = (index === 0 ? head : body).insertRow();
     element.setAttribute("aria-rowindex", String(index + 1));
-    if (offsets) element.style.height = `${offsets[index + 1]! - offsets[index]!}px`;
+    if (offsets) {
+      element.style.height = `${offsets[index + 1]! - offsets[index]!}px`;
+    }
     for (const [column, cell] of row.cells.entries()) {
       const target = document.createElement(index === 0 ? "th" : "td");
-      if (index === 0) target.setAttribute("scope", "col");
+      if (index === 0) {
+        target.setAttribute("scope", "col");
+      }
       target.style.textAlign = block.table?.alignments[column] ?? "left";
       const button = document.createElement("button");
       button.type = "button";
@@ -55,12 +69,16 @@ export function* textTableSemanticsSteps(
     }
     previous = index + 1;
   }
-  if (offsets) appendSpacer(body, offsets[rows.length]! - offsets[previous]!, context);
+  if (offsets) {
+    appendSpacer(body, offsets[rows.length]! - offsets[previous]!, context);
+  }
   return table;
 }
 
 function appendSpacer(body: HTMLTableSectionElement, height: number, context: TextTableSemantics) {
-  if (height <= 0) return;
+  if (height <= 0) {
+    return;
+  }
   const row = body.insertRow();
   row.setAttribute("aria-hidden", "true");
   row.setAttribute("role", "presentation");

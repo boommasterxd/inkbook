@@ -1,16 +1,16 @@
-import { assertMathPathDataSteps } from "../geometry/text-math-path";
-import { canonicalizeGeometryNumber } from "./canonical";
-import { retainValidatedTextLayoutBytes, textBackgroundPayloadBytes } from "./text-payload-size";
 import {
+  MAX_TEXT_LAYOUT_ITEMS,
+  MAX_TEXT_SOURCE_LENGTH,
   assertTextArray,
   assertTextSourceRange,
   assertTextString,
   assertTextStyle,
-  MAX_TEXT_LAYOUT_ITEMS,
-  MAX_TEXT_SOURCE_LENGTH,
 } from "./text-validation-primitives";
 import {
+  type UnknownRecord,
+  type ValidationContext,
   assertBoolean,
+  assertBoxGeometry,
   assertExactKeys,
   assertGeometryNumber,
   assertIntegerRange,
@@ -18,16 +18,17 @@ import {
   assertOneOf,
   assertRecord,
   fail,
-  type UnknownRecord,
-  type ValidationContext,
 } from "./validation-internals";
+import { retainValidatedTextLayoutBytes, textBackgroundPayloadBytes } from "./text-payload-size";
+import { assertMathPathDataSteps } from "../geometry/text-math-path";
+import { canonicalizeGeometryNumber } from "./canonical";
 
 export function* assertTextLayoutSteps(
   value: unknown,
   sourceLength: number,
   elementPath: string,
   context: ValidationContext,
-): Generator<void, number> {
+): Generator<void, { bytes: number; padding: number }> {
   const path = `${elementPath}.layout`;
   assertRecord(value, path);
   assertExactKeys(
@@ -45,8 +46,9 @@ export function* assertTextLayoutSteps(
   assertLiteral(value.version, 1, `${path}.version`);
   if (value.padding !== undefined) {
     assertGeometryNumber(value.padding, `${path}.padding`, context.limits.absoluteCoordinate);
-    if (value.padding < 0)
+    if (value.padding < 0) {
       fail("invalid-range", `${path}.padding`, "Text padding must be nonnegative.");
+    }
   }
   assertFontResourceReference(value.baseFontResourceId, `${path}.baseFontResourceId`);
   assertTextArray(value.lines, MAX_TEXT_LAYOUT_ITEMS, `${path}.lines`);
@@ -61,12 +63,14 @@ export function* assertTextLayoutSteps(
     assertExactKeys(line, ["x", "y", "width", "height", "baseline", "runs"], location);
     assertBox(line, location, context);
     assertGeometryNumber(line.baseline, `${location}.baseline`, context.limits.absoluteCoordinate);
-    if (line.baseline < 0 || line.baseline > (line.height as number))
+    if (line.baseline < 0 || line.baseline > line.height) {
       fail("invalid-range", location, "Text baseline must lie inside its line.");
+    }
     assertTextArray(line.runs, MAX_TEXT_LAYOUT_ITEMS, `${location}.runs`);
     itemCount += line.runs.length + 1;
-    if (itemCount > MAX_TEXT_LAYOUT_ITEMS)
+    if (itemCount > MAX_TEXT_LAYOUT_ITEMS) {
       fail("invalid-range", path, "Text layout exceeds the item limit.");
+    }
     for (let runIndex = 0; runIndex < line.runs.length; runIndex += 1) {
       const run = assertRun(
         line.runs[runIndex],
@@ -79,8 +83,9 @@ export function* assertTextLayoutSteps(
       yield;
     }
     yield;
-    if (renderedLength > MAX_TEXT_SOURCE_LENGTH * 2)
+    if (renderedLength > MAX_TEXT_SOURCE_LENGTH * 2) {
       fail("invalid-range", path, "Rendered text exceeds the size limit.");
+    }
   }
   if (value.tables !== undefined) {
     const tables = yield* assertTables(
@@ -93,10 +98,11 @@ export function* assertTextLayoutSteps(
     bytes += tables.bytes;
     itemCount = tables.items;
   }
-  if (value.math !== undefined)
+  if (value.math !== undefined) {
     bytes += yield* assertMath(value.math, sourceLength, `${path}.math`, context, itemCount);
+  }
   retainValidatedTextLayoutBytes(value, bytes);
-  return bytes;
+  return { bytes, padding: value.padding ?? 0 };
 }
 
 function* assertTables(
@@ -123,8 +129,9 @@ function* assertTables(
     assertIntegerRange(table.columns, 1, MAX_TEXT_LAYOUT_ITEMS, `${location}.columns`);
     assertTextArray(table.rowHeights, MAX_TEXT_LAYOUT_ITEMS, `${location}.rowHeights`);
     items += table.rowHeights.length + table.columns + 1;
-    if (items > MAX_TEXT_LAYOUT_ITEMS)
+    if (items > MAX_TEXT_LAYOUT_ITEMS) {
       fail("invalid-range", path, "Text layout exceeds the item limit.");
+    }
     assertGeometryNumber(
       table.borderWidth,
       `${location}.borderWidth`,
@@ -134,13 +141,14 @@ function* assertTables(
       table.start === table.end ||
       table.rowHeights.length === 0 ||
       table.borderWidth < 0 ||
-      table.borderWidth > (table.width as number) / table.columns
-    )
+      table.borderWidth > table.width / table.columns
+    ) {
       fail(
         "invalid-range",
         location,
         "Table grids require positive source, rows and columns with nonnegative fitting borders.",
       );
+    }
     let height = 0;
     for (let row = 0; row < table.rowHeights.length; row += 1) {
       const rowHeight = table.rowHeights[row];
@@ -149,13 +157,15 @@ function* assertTables(
         `${location}.rowHeights[${row}]`,
         context.limits.absoluteCoordinate,
       );
-      if (rowHeight <= 0 || rowHeight < table.borderWidth)
+      if (rowHeight <= 0 || rowHeight < table.borderWidth) {
         fail("invalid-range", location, "Table rows must be positive and contain their border.");
+      }
       height += rowHeight;
       yield;
     }
-    if (canonicalizeGeometryNumber(height) !== table.height)
+    if (canonicalizeGeometryNumber(height) !== table.height) {
       fail("invalid-range", location, "Table row heights must equal the frame height.");
+    }
     bytes += 128 + table.rowHeights.length * 8;
     yield;
   }
@@ -188,35 +198,42 @@ function assertRun(
   assertTextSourceRange(value, sourceLength, path);
   assertGeometryNumber(value.x, `${path}.x`, context.limits.absoluteCoordinate);
   assertGeometryNumber(value.width, `${path}.width`, context.limits.absoluteCoordinate);
-  if (value.width < 0) fail("invalid-range", path, "Run width must be nonnegative.");
-  if (value.style !== undefined) assertTextStyle(value.style, `${path}.style`, true);
-  if (value.inkBounds !== undefined) assertInkBounds(value.inkBounds, `${path}.inkBounds`, context);
+  if (value.width < 0) {
+    fail("invalid-range", path, "Run width must be nonnegative.");
+  }
+  if (value.style !== undefined) {
+    assertTextStyle(value.style, `${path}.style`, true);
+  }
+  if (value.inkBounds !== undefined) {
+    assertInkBounds(value.inkBounds, `${path}.inkBounds`, context);
+  }
   return {
     textLength: value.text.length,
     bytes:
       128 +
       (value.inkBounds === undefined ? 0 : 64) +
       value.text.length * 2 +
-      ((value.style as { fontFamily?: string } | undefined)?.fontFamily?.length ?? 0) * 2 +
-      textBackgroundPayloadBytes(value.style as Parameters<typeof textBackgroundPayloadBytes>[0]),
+      (value.style?.fontFamily?.length ?? 0) * 2 +
+      textBackgroundPayloadBytes(value.style),
   };
 }
 
 function assertInkBounds(value: unknown, path: string, context: ValidationContext): void {
   assertRecord(value, path);
   assertExactKeys(value, ["minX", "minY", "maxX", "maxY"], path);
-  for (const key of ["minX", "minY", "maxX", "maxY"] as const)
-    assertGeometryNumber(value[key], `${path}.${key}`, context.limits.absoluteCoordinate);
-  if (
-    (value.minX as number) > (value.maxX as number) ||
-    (value.minY as number) > (value.maxY as number)
-  )
+  assertGeometryNumber(value.minX, `${path}.minX`, context.limits.absoluteCoordinate);
+  assertGeometryNumber(value.minY, `${path}.minY`, context.limits.absoluteCoordinate);
+  assertGeometryNumber(value.maxX, `${path}.maxX`, context.limits.absoluteCoordinate);
+  assertGeometryNumber(value.maxY, `${path}.maxY`, context.limits.absoluteCoordinate);
+  if (value.minX > value.maxX || value.minY > value.maxY) {
     fail("invalid-range", path, "Text ink bounds must be ordered.");
+  }
 }
 
 function assertFontResourceReference(value: unknown, path: string): void {
-  if (value !== undefined && (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)))
+  if (value !== undefined && (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value))) {
     fail("invalid-range", path, "Font resource references must be lowercase SHA-256 identifiers.");
+  }
 }
 
 function* assertMath(
@@ -244,8 +261,9 @@ function* assertMath(
     assertBoolean(entry.display, `${location}.display`);
     assertTextArray(entry.paths, MAX_TEXT_LAYOUT_ITEMS, `${location}.paths`);
     items += entry.paths.length + 1;
-    if (items > MAX_TEXT_LAYOUT_ITEMS)
+    if (items > MAX_TEXT_LAYOUT_ITEMS) {
       fail("invalid-range", path, "Math layout exceeds the item limit.");
+    }
     for (let pathIndex = 0; pathIndex < entry.paths.length; pathIndex += 1) {
       const length = yield* assertMathPath(
         entry.paths[pathIndex],
@@ -254,7 +272,9 @@ function* assertMath(
       pathLength += length;
       bytes += 64 + length * 2;
     }
-    if (pathLength > 2_000_000) fail("invalid-range", path, "Math paths exceed the storage limit.");
+    if (pathLength > 2_000_000) {
+      fail("invalid-range", path, "Math paths exceed the storage limit.");
+    }
   }
   return bytes;
 }
@@ -272,14 +292,19 @@ function* assertMathPath(value: unknown, path: string): Generator<void, number> 
       "Math paths require bounded normalized absolute coordinates.",
     );
   }
-  if (value.fillRule !== undefined)
+  if (value.fillRule !== undefined) {
     assertOneOf(value.fillRule, ["nonzero", "evenodd"] as const, `${path}.fillRule`);
+  }
   return value.d.length;
 }
 
-function assertBox(value: UnknownRecord, path: string, context: ValidationContext): void {
-  for (const key of ["x", "y", "width", "height"] as const)
-    assertGeometryNumber(value[key], `${path}.${key}`, context.limits.absoluteCoordinate);
-  if ((value.width as number) < 0 || (value.height as number) < 0)
+function assertBox(
+  value: UnknownRecord,
+  path: string,
+  context: ValidationContext,
+): asserts value is UnknownRecord & Record<"x" | "y" | "width" | "height", number> {
+  assertBoxGeometry(value, path, context.limits.absoluteCoordinate);
+  if (value.width < 0 || value.height < 0) {
     fail("invalid-range", path, "Layout dimensions must be nonnegative.");
+  }
 }

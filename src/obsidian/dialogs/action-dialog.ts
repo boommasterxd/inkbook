@@ -1,12 +1,12 @@
-import { bindElementLanguage } from "../../rendering/localization/element-language";
-import { Localization } from "../../domain/localization";
-import type { ObserveMotion } from "../runtime/effective-motion";
 import type { App } from "obsidian";
-
+import { InkbookModal } from "./inkbook-modal";
+import { Localization } from "../../domain/localization";
 import type { MotionPreference } from "../../rendering/motion/transitions";
+
+import type { ObserveMotion } from "../runtime/effective-motion";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
-import { InkbookModal } from "./inkbook-modal";
+import { bindElementLanguage } from "../../rendering/localization/element-language";
 import { registerNativeControlFeedback } from "../menus/feedback/native-control-feedback";
 
 type DialogText = string | (() => string);
@@ -91,7 +91,9 @@ class InkbookActionDialog<T extends string> extends InkbookModal {
       () => this.close(),
     );
     cancel.autofocus = true;
-    for (const action of this.#options.actions) this.#addAction(actions, action);
+    for (const action of this.#options.actions) {
+      this.#addAction(actions, action);
+    }
     this.#releaseFeedback = registerNativeControlFeedback(actions, {
       readMotion: this.#options.readMotion ?? (() => "system"),
       ...(this.#options.observeMotion === undefined
@@ -103,12 +105,16 @@ class InkbookActionDialog<T extends string> extends InkbookModal {
       this.closeImmediately();
     };
     const ownerWindow = this.contentEl.ownerDocument.defaultView;
-    if (ownerWindow !== null) this.listen(ownerWindow, "pagehide", cancelOwner);
+    if (ownerWindow !== null) {
+      this.listen(ownerWindow, "pagehide", cancelOwner);
+    }
     if (this.#options.signal !== undefined) {
       this.listen(this.#options.signal, "abort", cancelOwner);
     }
     const refresh = (): void => {
-      for (const update of this.#refreshText) update();
+      for (const update of this.#refreshText) {
+        update();
+      }
     };
     refresh();
     const releaseLanguage = bindElementLanguage(this.modalEl, this.#localization);
@@ -117,11 +123,15 @@ class InkbookActionDialog<T extends string> extends InkbookModal {
       unsubscribe();
       releaseLanguage();
     };
-    if (this.#options.signal?.aborted === true) this.closeImmediately();
+    if (this.#options.signal?.aborted === true) {
+      this.closeImmediately();
+    }
   }
 
   public override onClose(): void {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
     this.#releaseLanguage?.();
     this.#refreshText.length = 0;
     this.#releaseFeedback?.();
@@ -132,7 +142,9 @@ class InkbookActionDialog<T extends string> extends InkbookModal {
 
   #addAction(container: HTMLElement, action: DialogAction<T>): void {
     const button = this.#button(container, action.label, () => {
-      if (this.closed || this.closing) return;
+      if (this.closed || this.closing) {
+        return;
+      }
       this.#result = action.value;
       this.close();
     });
@@ -168,7 +180,9 @@ export function chooseInkbookAction<T extends string>(
   app: App,
   options: ActionDialogOptions<T>,
 ): Promise<T | null> {
-  if (options.signal?.aborted === true) return Promise.resolve(null);
+  if (options.signal?.aborted === true) {
+    return Promise.resolve(null);
+  }
   return new Promise((resolve) => new InkbookActionDialog(app, options, resolve).open());
 }
 

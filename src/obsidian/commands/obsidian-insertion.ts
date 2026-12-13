@@ -1,39 +1,33 @@
-import type { App } from "obsidian";
-
 import {
-  CANONICAL_LOCKED_BUFFER_LINES,
   type BackgroundV1,
+  CANONICAL_LOCKED_BUFFER_LINES,
   type InkSnapshotV1,
 } from "../../domain/schema/public";
-import type { InkbookSettingsStore } from "../settings";
-import { serializeInkbookDocument } from "../../persistence/serialization/public";
+
+import {
+  type DocumentOutputScheduling,
+  validateDocumentOutput,
+} from "./document-output-validation";
 import {
   EmptyLineInsertionController,
   type EmptyLineInsertionNotifications,
 } from "./empty-line-insertion";
-import type { PlacementFallbackFeedbackPort } from "./command-ports";
-import {
-  validateDocumentOutput,
-  type DocumentOutputScheduling,
-} from "./document-output-validation";
 import {
   activeMarkdownOwnerWindow,
   createObsidianCommandVaultPorts,
   notifyPlacementFallback,
 } from "./obsidian-host";
+import type { App } from "obsidian";
+import type { InkbookSettingsStore } from "../settings";
+import type { PlacementFallbackFeedbackPort } from "./command-ports";
+import { serializeInkbookDocument } from "../../persistence/serialization/public";
 
 function snapshotBackground(settings: InkbookSettingsStore): BackgroundV1 {
-  const page = settings.getVaultSettings().pageDefaults;
-  switch (page.backgroundType) {
-    case "none":
-      return { type: "none" };
-    case "lines":
-      return { spacing: page.backgroundSpacing.lines, type: "lines" };
-    case "dots":
-      return { spacing: page.backgroundSpacing.dots, type: "dots" };
-    case "squares":
-      return { spacing: page.backgroundSpacing.squares, type: "squares" };
+  const { backgroundType, backgroundSpacing } = settings.getVaultSettings().pageDefaults;
+  if (backgroundType === "none") {
+    return { type: "none" };
   }
+  return { type: backgroundType, spacing: backgroundSpacing[backgroundType] };
 }
 
 function emptySnapshot(settings: InkbookSettingsStore): InkSnapshotV1 {
@@ -79,7 +73,9 @@ export function createObsidianInsertionController(
         );
         notifyPlacementFallback(resolved.fallback, placementFeedback);
         const serialized = serializeInkbookDocument(emptySnapshot(settings));
-        if (!serialized.ok) throw new Error(serialized.error.message);
+        if (!serialized.ok) {
+          throw new Error(serialized.error.message);
+        }
         return { content: serialized.value.svg, path: resolved.path };
       },
       verifyCreated: (content) => {

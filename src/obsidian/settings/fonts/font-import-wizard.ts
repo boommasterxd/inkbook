@@ -1,19 +1,19 @@
-import type { MessageKey } from "../../../domain/localization";
+import { FontFamilyFaceConflictError, fontLibraryChoices } from "../../fonts/font-library-families";
+import { type FontImportViewHandle, renderFontImportView } from "./font-import-view";
+import { type FontLibrarySettingsOptions, mutateFontLibraryDialog } from "./font-library-options";
 import {
-  inspectFontImport,
   type FontImportSelection as ImportTarget,
+  inspectFontImport,
 } from "../../fonts/font-import-plan";
 import { FontImportError } from "../../fonts/vault-font-library";
-import { FontFamilyFaceConflictError, fontLibraryChoices } from "../../fonts/font-library-families";
+import { FontImportSelection } from "./font-import-selection";
+import { FontImportSpecimen } from "./font-import-specimen";
 import type { LibraryFontFace } from "../../fonts/vault-font-library";
-import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
+import type { MessageKey } from "../../../domain/localization";
 import { createSettingsLayoutMotion } from "../settings-layout-motion";
 import { createSettingsWriteError } from "../settings-write-feedback";
 import { refreshSettingsView } from "../settings-view-refresh";
-import { mutateFontLibraryDialog, type FontLibrarySettingsOptions } from "./font-library-options";
-import { FontImportSelection } from "./font-import-selection";
-import { FontImportSpecimen } from "./font-import-specimen";
-import { renderFontImportView, type FontImportViewHandle } from "./font-import-view";
+import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
 
 interface FontImportWizardOptions extends FontLibrarySettingsOptions {
   readonly back: () => void;
@@ -76,18 +76,27 @@ export class FontImportWizard {
   }
 
   #chooseFiles = (): void => {
-    if (this.#disposed || this.#busy || this.#step !== 1) return;
+    if (this.#disposed || this.#busy || this.#step !== 1) {
+      return;
+    }
     this.#content.querySelector<HTMLButtonElement>(".inkbook-font-import-dropzone")?.focus();
     this.#input.click();
   };
 
   #render(focus = false): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     mutateFontLibraryDialog(this.options, () => {
       this.#layout.mutate(() => {
-        if (focus) this.#renderStep();
-        else refreshSettingsView(this.#content, () => this.#renderStep());
-        if (focus) this.#view?.heading.focus();
+        if (focus) {
+          this.#renderStep();
+        } else {
+          refreshSettingsView(this.#content, () => this.#renderStep());
+        }
+        if (focus) {
+          this.#view?.heading.focus();
+        }
       });
     });
   }
@@ -95,8 +104,11 @@ export class FontImportWizard {
   #renderStep(): void {
     this.#content.replaceChildren();
     this.#footer.replaceChildren();
-    if (this.#step === 2) this.#showSpecimen();
-    else this.#specimen?.clear();
+    if (this.#step === 2) {
+      this.#showSpecimen();
+    } else {
+      this.#specimen?.clear();
+    }
     const faces = this.#step === 1 ? [] : this.options.library.list();
     this.#view = renderFontImportView(
       this.#content,
@@ -162,7 +174,9 @@ export class FontImportWizard {
   };
 
   #updateReview(faces: readonly LibraryFontFace[]): void {
-    if (this.#step === 1) return;
+    if (this.#step === 1) {
+      return;
+    }
     this.#targetSelection = {
       displayName: this.#displayName(faces).trim(),
       ...(this.#target === undefined ? {} : { family: this.#target }),
@@ -174,15 +188,18 @@ export class FontImportWizard {
   }
 
   #updatePrimary(): void {
-    if (this.#view !== undefined)
+    if (this.#view !== undefined) {
       this.#view.primary.disabled =
         this.#busy || this.#reviewBlocked || this.#targetSelection.displayName === "";
+    }
   }
 
   #showSpecimen(): void {
     const face =
       this.#selection.files.find((file) => file.id === this.#previewId) ?? this.#selection.files[0];
-    if (face === undefined || this.#busy) return;
+    if (face === undefined || this.#busy) {
+      return;
+    }
     this.#specimen ??= new FontImportSpecimen(this.#root, this.options);
     this.#specimen.show(face);
   }
@@ -194,7 +211,9 @@ export class FontImportWizard {
   };
 
   #selectFiles(files: readonly File[]): void {
-    if (this.#busy || this.#disposed || files.length === 0) return;
+    if (this.#busy || this.#disposed || files.length === 0) {
+      return;
+    }
     void this.#prepare(files);
   }
 
@@ -205,7 +224,9 @@ export class FontImportWizard {
     );
     const restoreFocus = row?.contains(this.#content.ownerDocument.activeElement) === true;
     this.#selection.remove(id);
-    if (this.#previewId === id) this.#previewId = undefined;
+    if (this.#previewId === id) {
+      this.#previewId = undefined;
+    }
     if (this.#selection.files.length === 0) {
       this.#name = "";
       this.#target = this.options.family;
@@ -226,26 +247,34 @@ export class FontImportWizard {
     this.#setBusy(true, "fonts.filesChecking");
     try {
       await this.#selection.add(files);
-      if (this.#disposed) return;
+      if (this.#disposed) {
+        return;
+      }
       this.#name ||= this.#selection.files[0]?.familyName ?? "";
       const existing = this.options.library
         .list()
         .find((face) => face.id === this.#selection.files[0]?.id);
       this.#target ??= existing?.family;
     } catch (error) {
-      if (!this.#disposed) this.#error.set(this.#message(error));
+      if (!this.#disposed) {
+        this.#error.set(this.#message(error));
+      }
     } finally {
       if (!this.#disposed) {
         this.#setBusy(false);
-        if (this.#view?.primary.disabled)
+        if (this.#view?.primary.disabled) {
           this.#view.root.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
-        else this.#view?.primary.focus();
+        } else {
+          this.#view?.primary.focus();
+        }
       }
     }
   }
 
   #next(): void {
-    if (this.#busy || this.#view?.primary.disabled !== false) return;
+    if (this.#busy || this.#view?.primary.disabled !== false) {
+      return;
+    }
     if (
       this.#step === 2 &&
       this.#target === undefined &&
@@ -261,7 +290,9 @@ export class FontImportWizard {
   }
 
   #back(): void {
-    if (this.#busy) return;
+    if (this.#busy) {
+      return;
+    }
     if (this.#step === 1) {
       this.options.back();
       return;
@@ -272,7 +303,9 @@ export class FontImportWizard {
   }
 
   async #commit(): Promise<void> {
-    if (this.#busy || this.#disposed || this.#view?.primary.disabled !== false) return;
+    if (this.#busy || this.#disposed || this.#view?.primary.disabled !== false) {
+      return;
+    }
     const target = this.#targetSelection;
     this.#setBusy(true, "fonts.importing");
     try {
@@ -283,13 +316,18 @@ export class FontImportWizard {
       );
       this.options.imported(faces);
     } catch (error) {
-      if (!this.#disposed) this.#error.set(this.#message(error));
+      if (!this.#disposed) {
+        this.#error.set(this.#message(error));
+      }
     } finally {
       if (!this.#disposed) {
         this.#setBusy(false);
         const view = this.#view;
-        if (view?.primary.disabled === false) view.primary.focus();
-        else view?.heading.focus();
+        if (!view?.primary.disabled) {
+          view.primary.focus();
+        } else {
+          view?.heading.focus();
+        }
       }
     }
   }
@@ -297,7 +335,9 @@ export class FontImportWizard {
   #setBusy(busy: boolean, message?: MessageKey): void {
     mutateFontLibraryDialog(this.options, () => {
       this.#busy = busy;
-      if (busy) this.#error.set("");
+      if (busy) {
+        this.#error.set("");
+      }
       this.#status.textContent = message ? this.options.localization.t(message) : "";
       this.#render();
     });
@@ -305,8 +345,12 @@ export class FontImportWizard {
 
   #message(error: unknown): string {
     const { t } = this.options.localization;
-    if (error instanceof FontFamilyFaceConflictError) return t("fonts.faceConflict");
-    if (!(error instanceof FontImportError)) return t("fonts.failure");
+    if (error instanceof FontFamilyFaceConflictError) {
+      return t("fonts.faceConflict");
+    }
+    if (!(error instanceof FontImportError)) {
+      return t("fonts.failure");
+    }
     const messages: Record<FontImportError["code"], MessageKey> = {
       "invalid-font": "fonts.invalidFile",
       "native-rejected": "fonts.nativeRejected",

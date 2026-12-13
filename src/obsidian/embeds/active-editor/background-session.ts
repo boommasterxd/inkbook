@@ -1,12 +1,12 @@
-import type { PageV1 } from "../../../domain/schema/public";
 import type { BackgroundSpacing, BackgroundType } from "../../menus/editor-menu-types";
-import type { EditableDocumentModel } from "../document-session/vault-document-session";
 import {
+  type BackgroundSpacingDefaults,
   pageWithBackgroundSpacing,
   pageWithBackgroundType,
-  type BackgroundSpacingDefaults,
 } from "./controller-helpers";
 import type { ActiveEditorHistory } from "./history";
+import type { EditableDocumentModel } from "../document-session/vault-document-session";
+import type { PageV1 } from "../../../domain/schema/public";
 
 export interface ActiveEditorBackgroundSessionOptions {
   readonly backgroundSpacing: () => BackgroundSpacingDefaults;
@@ -26,25 +26,35 @@ export class ActiveEditorBackgroundSession {
   }
 
   public changeSpacing(spacing: BackgroundSpacing): void {
-    const page = this.#options.model.page;
+    const { page } = this.#options.model;
     const replacement = pageWithBackgroundSpacing(page, spacing);
-    if (replacement === null) return;
+    if (replacement === null) {
+      return;
+    }
     const committed = this.#options.history.updatePage(page, replacement);
     this.#options.onPagePreviewFinish(committed);
-    if (committed) this.#changed();
+    if (committed) {
+      this.#changed();
+    }
   }
 
   public previewSpacing(spacing: BackgroundSpacing): void {
-    if (this.#options.model.mutationAvailability === "revision-exhausted") return;
-    const page = this.#options.model.page;
+    if (this.#options.model.mutationAvailability === "revision-exhausted") {
+      return;
+    }
+    const { page } = this.#options.model;
     this.#options.onPagePreview(pageWithBackgroundSpacing(page, spacing) ?? page);
   }
 
   public changeType(type: BackgroundType): void {
-    const page = this.#options.model.page;
+    const { page } = this.#options.model;
     const replacement = pageWithBackgroundType(page, type, this.#options.backgroundSpacing());
-    if (replacement === page) return;
-    if (this.#options.history.updatePage(page, replacement)) this.#changed();
+    if (replacement === page) {
+      return;
+    }
+    if (this.#options.history.updatePage(page, replacement)) {
+      this.#changed();
+    }
   }
 
   #changed(): void {
