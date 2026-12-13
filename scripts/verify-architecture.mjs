@@ -1,66 +1,48 @@
-import { createGraph } from "./ci-selection-graph.mjs";
-import { isBuiltin } from "node:module";
-import { readHeadFiles } from "./ci-selection-git.mjs";
+import { fileURLToPath } from "node:url";
+import { globSync } from "node:fs";
+import { registerHooks } from "node:module";
+import rules from "../.dependency-cruiser.mjs";
 
-const allowed = new Map([
-  ["main.ts", ["obsidian"]],
-  ["domain", ["domain"]],
-  ["editor", ["editor", "domain"]],
-  ["persistence", ["persistence", "domain"]],
-  ["rendering", ["rendering", "editor", "domain"]],
-  ["obsidian", ["obsidian", "rendering", "persistence", "editor", "domain"]],
+// TypeScript 7.0 lacks the compiler API dependency-cruiser needs. Scope the
+// compatible parser to its own imports in this process only.
+const parser = new Map([
+  ["typescript", import.meta.resolve("typescript-architecture")],
+  ["typescript/package.json", import.meta.resolve("typescript-architecture/package.json")],
 ]);
+const hook = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const url = parser.get(specifier);
+    if (url && context.parentURL?.includes("/node_modules/dependency-cruiser/")) {
+      return { url, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
 
-function checkGraph(edges) {
-  const active = new Set();
-  const visited = new Set();
-  function visit(file) {
-    if (active.has(file)) {
-      throw new Error(`Circular dependency through ${file}`);
-    }
-    if (visited.has(file)) {
-      return;
-    }
-    active.add(file);
-    const [, area] = file.split("/");
-    for (const target of edges.get(file) ?? []) {
-      const [, destination] = target.split("/");
-      const crossesSceneBoundary =
-        /^src\/rendering\/(?:scene|motion)\//u.test(file) && target.startsWith("src/rendering/ui/");
-      if (crossesSceneBoundary || !allowed.get(area)?.includes(destination)) {
-        throw new Error(`Invalid dependency: ${file} -> ${target}`);
-      }
-      visit(target);
-    }
-    active.delete(file);
-    visited.add(file);
+try {
+  const { cruise, format } = await import("dependency-cruiser");
+  const { options, ...ruleSet } = rules;
+  // Resolve the package export before esbuild adds its inline asset query.
+  const wasm = fileURLToPath(import.meta.resolve("brotli-dec-wasm/web/bg.wasm"));
+  const { output } = await cruise(
+    ["src"],
+    { ...options, ruleSet, validate: true },
+    {
+      alias: { "brotli-dec-wasm/web/bg.wasm$": wasm },
+    },
+  );
+  const modules = new Map(output.modules.map((item) => [item.source, item]));
+  const sources = globSync("src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}");
+  const missing = sources.find((file) => !modules.has(file.replaceAll("\\", "/")));
+  const entry = modules.get("src/main.ts");
+  if (missing || !entry?.dependencies.some(({ resolved }) => resolved.startsWith("src/"))) {
+    throw new Error(`Incomplete architecture scan: ${missing ?? "missing entry dependencies"}`);
   }
-  if (!edges.has("src/main.ts") || !edges.get("src/main.ts").size) {
-    throw new Error("Missing source graph entry or dependencies.");
+  const result = await format(output, { outputType: "err" });
+  process.stdout.write(result.output);
+  if (result.exitCode !== 0 || output.summary.error !== 0) {
+    process.exitCode = 1;
   }
-  for (const file of edges.keys()) {
-    visit(file);
-  }
+} finally {
+  hook.deregister();
 }
-
-function checkImport(file, specifier) {
-  if (isBuiltin(specifier) || /^(?:node:|(?:electron|moment)(?:\/|$))/u.test(specifier)) {
-    throw new Error(`Host-incompatible import in ${file}: ${specifier}`);
-  }
-  if (file.startsWith("src/obsidian/") || file === "src/main.ts") {
-    return;
-  }
-  if (
-    /^(?:obsidian|@codemirror)(?:\/|$)/u.test(specifier) ||
-    (!file.startsWith("src/rendering/ui/") && /^react(?:-dom)?(?:\/|$)/u.test(specifier))
-  ) {
-    throw new Error(`Host or UI dependency in ${file}: ${specifier}`);
-  }
-}
-
-const root = process.cwd();
-const files = await readHeadFiles(root);
-const sources = new Map([...files].filter(([file]) => file.startsWith("src/")));
-const { edges } = createGraph(root, sources, checkImport);
-checkGraph(edges);
-console.log(`Checked ${edges.size} source modules.`);

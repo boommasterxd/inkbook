@@ -79,7 +79,7 @@
 | `npm run audit`                                              | Production dependency audit with high/critical failures |
 | `npm run build`, `npm run package:verify`                    | Production build and package contract                   |
 
-Use the npm, esbuild, Vitest, Oxlint, Stylelint, Prettier and source-graph workflow in [Quality and Testing](docs/quality-and-testing.md#ci-gates). Keep the native type-aware Oxlint gate, rendering boundaries and package checks blocking. Review the [Obsidian-specific gaps](docs/obsidian-integration.md#community-directory-release-contract) before submission. See [README setup](README.md#development) for `npm run dev` and the [manual verification guide](docs/manual-release-checks.md#manual-obsidian-display-verification) for the Flatpak launch.
+Use the npm, esbuild, Vitest, Oxlint, Stylelint, Prettier and dependency-cruiser workflow in [Quality and Testing](docs/quality-and-testing.md#ci-gates). Keep the native type-aware Oxlint gate, dependency-cruiser architecture checks, rendering boundaries and package checks blocking. Review the [Obsidian-specific gaps](docs/obsidian-integration.md#community-directory-release-contract) before submission. See [README setup](README.md#development) for `npm run dev` and the [manual verification guide](docs/manual-release-checks.md#manual-obsidian-display-verification) for the Flatpak launch.
 
 ## Documentation
 

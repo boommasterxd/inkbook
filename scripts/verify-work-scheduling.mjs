@@ -1,5 +1,6 @@
 import { Visitor, parseSync, visitorKeys } from "oxc-parser";
 import { checkRenderingSyntax } from "./verify-scene.mjs";
+import { dynamicDependency } from "./embedded-entries.mjs";
 
 const NATIVE_APIS = new Set([
   "MessageChannel",
@@ -164,7 +165,11 @@ function checkSchedule(program, path, content, adapter, violations) {
         exitOwner();
       }
     },
-    ImportExpression: checkRendering,
+    ImportExpression(node) {
+      checkRendering(node);
+      // The dependency graph cannot resolve arbitrary computed import targets.
+      dynamicDependency(path, node.source);
+    },
     MemberExpression: checkRendering,
     MethodDefinition(node) {
       if (node.kind === "method") {
