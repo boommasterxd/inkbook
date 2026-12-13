@@ -52,7 +52,9 @@ export class RequestWatchdog {
   }
 
   #refresh(): void {
-    if (this.#cancelled) return;
+    if (this.#cancelled) {
+      return;
+    }
     const paused = this.#gatePaused || this.#admissionPauses > 0;
     if (paused && this.#cancelTimer !== undefined) {
       const elapsed = Math.max(0, this.#now() - this.#started);

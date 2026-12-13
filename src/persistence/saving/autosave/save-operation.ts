@@ -1,10 +1,4 @@
 import type { ConfirmedSave, PreparedSave, SaveRevisionSource } from "../save-existing";
-import {
-  saveExistingFileFromVerifiedPreflight,
-  type VerifiedExistingFilePreflight,
-} from "../save-existing";
-import { SaveError } from "../save-errors";
-import { saveNewFile } from "../save-new";
 import type {
   ExistingFilePort,
   MetadataGuardedFileRead,
@@ -12,7 +6,13 @@ import type {
   PersistedOutputVerifier,
 } from "../save-ports";
 import type { VaultBase, VerifiedPersistedOutput } from "../../worker/protocol";
+import {
+  type VerifiedExistingFilePreflight,
+  saveExistingFileFromVerifiedPreflight,
+} from "../save-existing";
 import { isExactPreparedOutput, sameVaultBase } from "./verification";
+import { SaveError } from "../save-errors";
+import { saveNewFile } from "../save-new";
 
 export type AutosaveExpectedBase =
   | {
@@ -46,8 +46,9 @@ export async function resolveAutosaveExpectedBase(
   const read = await options.read();
   const content = typeof read === "string" ? read : read.content;
   const persisted = await options.verify(read);
-  if (typeof read !== "string" && read.isCurrent?.() === false)
+  if (typeof read !== "string" && read.isCurrent?.() === false) {
     throw new SaveError("external-conflict");
+  }
   if (!sameVaultBase(persisted, options.confirmedBase) || persisted.type !== "confirmed") {
     throw new SaveError("external-conflict");
   }

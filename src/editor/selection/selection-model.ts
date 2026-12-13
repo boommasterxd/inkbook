@@ -1,13 +1,13 @@
-import type { PreparedPressureGeometryPort } from "../../domain/geometry/pressure/prepared-pressure-geometry";
-import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
-import type { Bounds } from "../../domain/geometry/public";
-import type { InkElementV1 } from "../../domain/schema/public";
-
 import {
-  elementMatchesSelectionAreaSteps,
   type SelectionArea,
   type SelectionAreaInclusion,
+  elementMatchesSelectionAreaSteps,
 } from "./query/selection-area";
+import type { Bounds } from "../../domain/geometry/public";
+import type { InkElementV1 } from "../../domain/schema/public";
+import type { PreparedPressureGeometryPort } from "../../domain/geometry/pressure/prepared-pressure-geometry";
+
+import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
 
 export type SelectionMode = "add" | "preserve-or-replace" | "replace";
 
@@ -19,11 +19,15 @@ export function selectElement(
   elementId: string,
   mode: SelectionMode,
 ): ReadonlySet<string> {
-  if (mode === "preserve-or-replace" && selection.has(elementId)) return selection;
-  if (mode === "replace") return singleton(elementId);
+  if (mode === "preserve-or-replace" && selection.has(elementId)) {
+    return selection;
+  }
+  if (mode === "replace") {
+    return singleton(elementId);
+  }
   const next = new Set(selection);
   next.add(elementId);
-  return setsEqual(selection, next) ? selection : next;
+  return sameSelection(selection, next) ? selection : next;
 }
 
 export interface SelectionAreaCandidate {
@@ -57,14 +61,15 @@ export function* selectBySelectionAreaCandidatesSteps(
             preparedPressure,
             textPaintGeometry,
           )
-        )
+        ) {
           next.add(id);
+        }
       }
       // Indexed lasso visits are charged by the geometry generator above.
       yield step.value === undefined ? undefined : 1;
       step = candidates.next();
     }
-    return !step.value || setsEqual(selection, next) ? selection : next;
+    return !step.value || sameSelection(selection, next) ? selection : next;
   } finally {
     candidates.return(false);
   }
@@ -74,8 +79,14 @@ function singleton(id: string): ReadonlySet<string> {
   return new Set([id]);
 }
 
-function setsEqual(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
-  if (left.size !== right.size) return false;
-  for (const id of left) if (!right.has(id)) return false;
+export function sameSelection(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const id of left) {
+    if (!right.has(id)) {
+      return false;
+    }
+  }
   return true;
 }

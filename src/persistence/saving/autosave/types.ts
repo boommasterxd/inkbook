@@ -1,12 +1,12 @@
-import type { InkElementV1, InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { ExportDelta } from "../../worker/coalesced-export";
-import type { DocumentRuntimePort } from "../../worker/runtime/public";
-import type { ExistingFilePort, MetadataGuardedFileRead, NewFilePort } from "../save-ports";
-import type { VaultBase } from "../../worker/protocol";
 import type { ActiveSaveProof, ExportSuccess } from "../../worker/protocol";
+import type { ExistingFilePort, MetadataGuardedFileRead, NewFilePort } from "../save-ports";
+import type { InkElementV1, InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
+import type { DocumentRuntimePort } from "../../worker/runtime/public";
+import type { ExportDelta } from "../../worker/coalesced-export";
 import type { PreparedPressurePathHint } from "../../serialization/output/prepared-pressure-hints";
 import type { RenderBand } from "../../../domain/commands/render-bands";
+import type { VaultBase } from "../../worker/protocol";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export type AutosaveStatus =
   | "clean"

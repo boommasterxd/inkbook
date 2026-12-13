@@ -1,4 +1,3 @@
-import type { ObsidianInkWarningCode } from "./warnings";
 import type {
   ArrowNodeV1,
   ColorV1,
@@ -6,9 +5,10 @@ import type {
   ShapeStyleV1,
   StrokeStyleV1,
 } from "../../../domain/schema/types";
-import { PEN_WIDTHS } from "../../../domain/settings/types";
+import { type SourceRecord, optionalNumber, text, unit, unsupported } from "./source-values";
 import { nearest, sourceColor } from "./source-style";
-import { optionalNumber, text, unit, unsupported, type SourceRecord } from "./source-values";
+import type { ObsidianInkWarningCode } from "./warnings";
+import { PEN_WIDTHS } from "../../../domain/settings/types";
 
 const COLORS: Readonly<Record<string, string>> = {
   grey: "#9FA8B2",
@@ -45,7 +45,9 @@ const SIZES: Readonly<Record<string, number>> = { s: 2, m: 3.5, l: 5, xl: 10 };
 
 function color(value: unknown, warnings: Set<ObsidianInkWarningCode>): ColorV1 {
   const name = text(value, "Tldraw color");
-  if (name === "black") return { type: "theme-text" };
+  if (name === "black") {
+    return { type: "theme-text" };
+  }
   if (COLORS[name] !== undefined) {
     warnings.add("legacyPaletteFrozen");
     return sourceColor(COLORS[name], warnings);
@@ -56,9 +58,13 @@ function color(value: unknown, warnings: Set<ObsidianInkWarningCode>): ColorV1 {
 function size(props: SourceRecord): number {
   const key = text(props.size, "Tldraw size");
   const width = SIZES[key];
-  if (width === undefined) unsupported("Unsupported tldraw width preset.");
+  if (width === undefined) {
+    unsupported("Unsupported tldraw width preset.");
+  }
   const scale = optionalNumber(props.scale, 1, "Tldraw scale");
-  if (scale <= 0) unsupported("Unsupported non-positive tldraw scale.");
+  if (scale <= 0) {
+    unsupported("Unsupported non-positive tldraw scale.");
+  }
   return width * scale;
 }
 
@@ -68,8 +74,9 @@ export function tldrawStrokeStyle(
   highlighter: boolean,
   warnings: Set<ObsidianInkWarningCode>,
 ): StrokeStyleV1 {
-  if (props.fill !== undefined && props.fill !== "none")
+  if (props.fill !== undefined && props.fill !== "none") {
     unsupported("Filled freehand shapes cannot be imported faithfully.");
+  }
   if (props.dash !== undefined && props.dash !== "draw" && props.dash !== "solid") {
     unsupported("Dashed freehand strokes cannot be imported faithfully.");
   }
@@ -90,9 +97,12 @@ export function tldrawOutlineStyle(
   warnings: Set<ObsidianInkWarningCode>,
 ): OutlineStyleV1 {
   const dash = props.dash ?? "solid";
-  if (typeof dash !== "string" || !["solid", "draw", "dashed", "dotted"].includes(dash))
+  if (typeof dash !== "string" || !["solid", "draw", "dashed", "dotted"].includes(dash)) {
     unsupported("Unsupported tldraw outline style.");
-  if (dash === "draw") warnings.add("handDrawnOutline");
+  }
+  if (dash === "draw") {
+    warnings.add("handDrawnOutline");
+  }
   return {
     outlineColor: color(props.color, warnings),
     outlineWidth: nearest(size(props), [1, 2, 4, 8, 12, 14, 22] as const, warnings, "outlineWidth"),
@@ -107,24 +117,33 @@ export function tldrawShapeStyle(
   warnings: Set<ObsidianInkWarningCode>,
 ): ShapeStyleV1 {
   const fill = props.fill ?? "none";
-  if (typeof fill !== "string" || !["none", "solid", "semi", "pattern"].includes(fill))
+  if (typeof fill !== "string" || !["none", "solid", "semi", "pattern"].includes(fill)) {
     unsupported("Unsupported tldraw shape fill.");
-  if (fill === "pattern") warnings.add("patternFill");
+  }
+  if (fill === "pattern") {
+    warnings.add("patternFill");
+  }
+  const outline = tldrawOutlineStyle(props, opacity, warnings);
+  let fillColor: ShapeStyleV1["fillColor"] = null;
+  if (fill === "solid") {
+    fillColor = color(props.color, warnings);
+  } else if (fill !== "none") {
+    fillColor = sourceColor(SEMI_COLORS[text(props.color, "Fill color")], warnings);
+  }
   return {
-    ...tldrawOutlineStyle(props, opacity, warnings),
-    fillColor:
-      fill === "none"
-        ? null
-        : fill === "solid"
-          ? color(props.color, warnings)
-          : sourceColor(SEMI_COLORS[text(props.color, "Fill color")], warnings),
+    ...outline,
+    fillColor,
     fillOpacity: unit(opacity, 1),
   };
 }
 
 export function tldrawArrowNode(value: unknown): ArrowNodeV1 {
   const node = value ?? "none";
-  if (node === "none" || node === "arrow" || node === "triangle" || node === "diamond") return node;
-  if (node === "dot") return "circle";
+  if (node === "none" || node === "arrow" || node === "triangle" || node === "diamond") {
+    return node;
+  }
+  if (node === "dot") {
+    return "circle";
+  }
   return unsupported("Unsupported tldraw arrowhead.");
 }

@@ -1,16 +1,18 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 
 const workflow = readFileSync(
   new URL("../../../.github/workflows/ci.yml", import.meta.url),
   "utf8",
 );
-const gate = workflow.split("\n  ci:\n")[1];
+const [, gate] = workflow.split("\n  ci:\n");
 const command = gate?.split("        run: |\n")[1];
 
 function runGate(overrides) {
-  if (!command) throw new Error("Missing required CI shell gate");
+  if (!command) {
+    throw new Error("Missing required CI shell gate");
+  }
   const result = spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-s"], {
     input: command,
     env: {

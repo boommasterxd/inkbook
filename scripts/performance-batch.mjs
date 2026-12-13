@@ -1,16 +1,19 @@
-import { spawn } from "node:child_process";
-import { isAbsolute, join, relative, resolve } from "node:path";
 import { clearTimeout as cancelTimer, setTimeout as scheduleTimer } from "node:timers";
-
 import { forwardSignal, waitForShutdown } from "./check-execution.mjs";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { compareStrings } from "./compare-strings.mjs";
+
+import { spawn } from "node:child_process";
 
 const OUTPUT_LIMIT = 32 * 1024 * 1024;
 const DURATION_LIMIT = 20 * 60 * 1000;
 const SHUTDOWN_LIMIT = 2_000;
-const REFRESH_RATES = [60, 90, 120, 144, 240];
+const REFRESH_RATES = new Set([60, 90, 120, 144, 240]);
 
 function normalizeFile(root, file) {
-  if (typeof file !== "string" || file.length === 0) throw new Error("Invalid test path.");
+  if (typeof file !== "string" || file.length === 0) {
+    throw new Error("Invalid test path.");
+  }
   const normalized = relative(resolve(root), resolve(root, file));
   if (normalized === "" || normalized.startsWith("..") || isAbsolute(normalized)) {
     throw new Error("Test path escapes the workspace.");
@@ -19,25 +22,35 @@ function normalizeFile(root, file) {
 }
 
 function expectedFiles(root, testFiles) {
-  if (!Array.isArray(testFiles) || testFiles.length === 0) throw new Error("Empty test batch.");
+  if (!Array.isArray(testFiles) || testFiles.length === 0) {
+    throw new Error("Empty test batch.");
+  }
   const files = testFiles.map((file) => normalizeFile(root, file));
-  if (new Set(files).size !== files.length) throw new Error("Duplicate expected test file.");
-  return files.toSorted();
+  if (new Set(files).size !== files.length) {
+    throw new Error("Duplicate expected test file.");
+  }
+  return files.toSorted(compareStrings);
 }
 
 function consumeFile(root, path, remaining) {
   const file = normalizeFile(root, path);
-  if (!remaining.delete(file)) throw new Error(`Unexpected or duplicate test file: ${file}.`);
+  if (!remaining.delete(file)) {
+    throw new Error(`Unexpected or duplicate test file: ${file}.`);
+  }
   return file;
 }
 
 function assertComplete(remaining, kind) {
-  if (remaining.size > 0) throw new Error(`Missing ${kind}: ${[...remaining].join(", ")}.`);
+  if (remaining.size > 0) {
+    throw new Error(`Missing ${kind}: ${[...remaining].join(", ")}.`);
+  }
 }
 
 function parseTestResults(stdout, context) {
   const report = JSON.parse(stdout);
-  if (!Array.isArray(report.testResults)) throw new Error("Missing Vitest test results.");
+  if (!Array.isArray(report.testResults)) {
+    throw new Error("Missing Vitest test results.");
+  }
   const remaining = new Set(context.files);
   const violations = [];
   for (const result of report.testResults) {
@@ -72,7 +85,9 @@ function parseTestResults(stdout, context) {
 }
 
 export function parseBatchReport({ root, testFiles, refreshRate, stdout }) {
-  if (!REFRESH_RATES.includes(refreshRate)) throw new Error("Unsupported refresh rate.");
+  if (!REFRESH_RATES.has(refreshRate)) {
+    throw new Error("Unsupported refresh rate.");
+  }
   const files = expectedFiles(root, testFiles);
   const violations = parseTestResults(stdout, { root, files, refreshRate });
   return { files, violations };
@@ -117,7 +132,9 @@ function captureBatch(child) {
       DURATION_LIMIT,
     );
     async function finish(code, signal) {
-      if (finishing) return;
+      if (finishing) {
+        return;
+      }
       finishing = true;
       cancelTimer(timeout);
       cancelTimer(shutdownTimer);
@@ -132,8 +149,9 @@ function captureBatch(child) {
         process.removeListener("SIGINT", interrupt);
         process.removeListener("SIGTERM", terminate);
       }
-      if (!stopped)
+      if (!stopped) {
         failure = `${failure} Performance process group shutdown could not be verified.`;
+      }
       complete({
         stdout,
         stderr,
@@ -144,7 +162,9 @@ function captureBatch(child) {
     }
     function stop(message, signal) {
       interruption ??= signal;
-      if (shutdownDeadline !== undefined) return;
+      if (shutdownDeadline !== undefined) {
+        return;
+      }
       failure ??= message;
       shutdownDeadline = performance.now() + SHUTDOWN_LIMIT;
       shutdownTimer = scheduleTimer(() => {
@@ -163,14 +183,19 @@ function captureBatch(child) {
     process.on("SIGINT", interrupt);
     process.on("SIGTERM", terminate);
     const append = (destination, chunk) => {
-      if (failure !== undefined) return;
+      if (failure !== undefined) {
+        return;
+      }
       outputBytes += Buffer.byteLength(chunk);
       if (outputBytes > OUTPUT_LIMIT) {
         stop("Performance batch output exceeded 32 MiB.");
         return;
       }
-      if (destination === "stdout") stdout += chunk;
-      else stderr += chunk;
+      if (destination === "stdout") {
+        stdout += chunk;
+      } else {
+        stderr += chunk;
+      }
     };
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -184,7 +209,9 @@ function captureBatch(child) {
 }
 
 export async function runPerformanceBatch({ root, testFiles, refreshRate }) {
-  if (!REFRESH_RATES.includes(refreshRate)) throw new Error("Unsupported refresh rate.");
+  if (!REFRESH_RATES.has(refreshRate)) {
+    throw new Error("Unsupported refresh rate.");
+  }
   const files = expectedFiles(root, testFiles);
   const captured = await captureBatch(spawnBatch({ root, files, refreshRate }));
   if (captured.interruption !== undefined || !captured.stopped) {

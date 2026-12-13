@@ -18,10 +18,13 @@ export async function readStrokeFragmentPaths(
   const decoder = new TextDecoder();
   for (const range of fragment.strokePaths ?? []) {
     const chunks: string[] = [];
-    for (let start = range.start; start < range.end; start += 64 * 1024) {
+    for (let { start } = range; start < range.end; start += 64 * 1024) {
       context.signal.throwIfAborted();
       const pending = context.checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
       context.signal.throwIfAborted();
       chunks.push(
         decoder.decode(fragment.svgUtf8.subarray(start, Math.min(range.end, start + 64 * 1024))),

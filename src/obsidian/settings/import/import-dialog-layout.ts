@@ -23,3 +23,20 @@ export function mountImportDialogLayout(
   });
   return compact;
 }
+
+export function captureImportDialogPosition(content: HTMLElement, body: HTMLElement): () => void {
+  const selector = "button, input, h3";
+  const active = content.ownerDocument.activeElement;
+  const focused = Array.from(content.querySelectorAll(selector)).findIndex(
+    (control) => control === active,
+  );
+  const scroll = body.scrollTop;
+  return () => {
+    body.scrollTop = scroll;
+    const target = content.querySelectorAll<HTMLElement>(selector)[focused];
+    if (target?.tagName === "H3") {
+      target.tabIndex = -1;
+    }
+    target?.focus({ preventScroll: true });
+  };
+}

@@ -1,48 +1,48 @@
-import { BUILT_IN_TEXT_FONT_OPTIONS } from "../menus/text-style-controls";
-import { FontOptionPreviews } from "../fonts/font-option-previews";
-import type { PluginFontLibrary } from "../fonts/plugin-font-library";
-import { bindElementLanguage } from "../../rendering/localization/element-language";
 import {
-  PluginSettingTab,
   type App,
   type Plugin,
+  PluginSettingTab,
   type SettingDefinitionGroup,
   type SettingDefinitionItem,
   type SettingDefinitionRender,
 } from "obsidian";
-
+import { DEFAULT_REFRESH_RATE, type RefreshRateProfileStatus } from "../performance";
 import {
+  type InkbookSettingsV4,
   createBuiltInDeviceSettings,
   createBuiltInSettings,
-  type InkbookSettingsV4,
 } from "../../domain/settings";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { confirmInkbookAction } from "../dialogs/action-dialog";
-import { DEFAULT_REFRESH_RATE, type RefreshRateProfileStatus } from "../performance";
-import { SettingsControlValues, type SettingsControlKey } from "./control-values";
-import { SettingsViewState } from "./settings-view-state";
-import { nativeSettingDefinitions } from "./setting-control-renderer";
-import { refreshSettingsView } from "./settings-view-refresh";
+import { type SettingsControlKey, SettingsControlValues } from "./control-values";
+import { appearanceGroup, generalGroup } from "./definitions/general-definitions";
+
+import { drawingToolsGroup, shapesAndStructuresGroup } from "./definitions/tool-definitions";
 import {
   resetAction,
   settingsAction,
   toggle,
   withSettingsActionFeedback,
 } from "./definitions/definition-helpers";
-import { appearanceGroup, generalGroup } from "./definitions/general-definitions";
+import { BUILT_IN_TEXT_FONT_OPTIONS } from "../menus/text-style-controls";
+import { FontOptionPreviews } from "../fonts/font-option-previews";
+import type { ImportHistoryState } from "./import/import-history";
+import type { InkImportSettingsAccess } from "./import/import-access";
+import { InkbookSettingsStore } from "./storage";
+import type { PluginFontLibrary } from "../fonts/plugin-font-library";
+import { ReadableLineWidthWarning } from "./readable-line-width-warning";
+import { SettingsViewState } from "./settings-view-state";
+import type { ToolSectionValues } from "./definitions/tool-section";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { bindElementLanguage } from "../../rendering/localization/element-language";
+import { confirmInkbookAction } from "../dialogs/action-dialog";
+import { createObsidianHotkeyAccess } from "./shortcuts/obsidian-hotkey-conflicts";
+import { holdToShapeGroup } from "./definitions/hold-to-shape-definitions";
+import { importSettingsGroup } from "./import/import-settings";
+import { nativeSettingDefinitions } from "./setting-control-renderer";
 import { pageDefaultsGroup } from "./definitions/page-defaults";
 import { performanceGroup } from "./definitions/performance-definitions";
-import { createObsidianHotkeyAccess } from "./shortcuts/obsidian-hotkey-conflicts";
-import { snappingGroup } from "./definitions/snapping-definitions";
-import { holdToShapeGroup } from "./definitions/hold-to-shape-definitions";
+import { refreshSettingsView } from "./settings-view-refresh";
 import { shortcutGroup } from "./shortcuts/shortcut-definitions";
-import { InkbookSettingsStore } from "./storage";
-import { drawingToolsGroup, shapesAndStructuresGroup } from "./definitions/tool-definitions";
-import type { ToolSectionValues } from "./definitions/tool-section";
-import type { InkImportSettingsAccess } from "./import/import-access";
-import { importSettingsGroup } from "./import/import-settings";
-import type { ImportHistoryState } from "./import/import-history";
-import { ReadableLineWidthWarning } from "./readable-line-width-warning";
+import { snappingGroup } from "./definitions/snapping-definitions";
 
 export interface CustomFolderPort {
   createFolder(path: string): Promise<void>;
@@ -108,12 +108,14 @@ export class InkbookSettingTab extends PluginSettingTab {
   }
 
   public override getControlValue(key: string): unknown {
-    return this.controls.get(key as SettingsControlKey);
+    return this.controls.get(key);
   }
 
   public override update(): void {
     refreshSettingsView(this.containerEl, () => super.update());
-    for (const listener of [...this.updateListeners]) listener();
+    for (const listener of Array.from(this.updateListeners)) {
+      listener();
+    }
   }
 
   public subscribeUpdates(listener: () => void): () => void {
@@ -124,8 +126,10 @@ export class InkbookSettingTab extends PluginSettingTab {
   }
 
   public override async setControlValue(key: string, value: unknown): Promise<void> {
-    await this.controls.set(key as SettingsControlKey, value);
-    if (key === "holdToShape.enabled") this.update();
+    await this.controls.set(key, value);
+    if (key === "holdToShape.enabled") {
+      this.update();
+    }
     this.refreshDomState();
   }
 
@@ -265,8 +269,9 @@ export class InkbookSettingTab extends PluginSettingTab {
   }
 
   public scheduler(ownerWindow: Window | null): WorkScheduler {
-    if (this.scheduling?.workScheduler === undefined)
+    if (this.scheduling?.workScheduler === undefined) {
       throw new Error("Settings require a work scheduler.");
+    }
     return this.scheduling.workScheduler(ownerWindow);
   }
 
@@ -286,7 +291,9 @@ export class InkbookSettingTab extends PluginSettingTab {
 
   private async createCustomFolder(element: HTMLElement): Promise<void> {
     const placement = this.store.getVaultSettings().filePlacement;
-    if (placement.mode !== "custom-vault-folder") return;
+    if (placement.mode !== "custom-vault-folder") {
+      return;
+    }
     const confirmed = await confirmInkbookAction(this.app, {
       title: () => this.store.localization.t("settings.folderTitle"),
       description: () =>
@@ -457,7 +464,9 @@ export class InkbookSettingTab extends PluginSettingTab {
       ...this.dialogOptions(),
       destructive: true,
     });
-    if (!confirmed || !element.isConnected) return;
+    if (!confirmed || !element.isConnected) {
+      return;
+    }
     await this.store.resetAll();
     this.widthWarning.resetSessionDismissal();
     this.update();

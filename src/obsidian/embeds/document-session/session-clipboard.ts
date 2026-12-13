@@ -5,13 +5,13 @@ import type {
   PastePlan,
   PasteRepeatState,
 } from "../../../persistence/clipboard/public";
-import type { FontResourceV2 } from "../../../domain/schema/public";
-import type { PurposeOperationIdentity } from "../../../persistence/worker/protocol";
 import type {
   DocumentRuntimePort,
   DocumentRuntimeRequest,
   DocumentRuntimeResult,
 } from "../../../persistence/worker/runtime/public";
+import type { FontResourceV2 } from "../../../domain/schema/public";
+import type { PurposeOperationIdentity } from "../../../persistence/worker/protocol";
 
 interface SessionClipboardOptions {
   readonly ensureFontResources?: (resources: readonly FontResourceV2[]) => void | Promise<void>;
@@ -34,7 +34,9 @@ export class SessionClipboardCoordinator {
   }
 
   async encode(selectedIds: ReadonlySet<string>): Promise<ClipboardWritePayload | null> {
-    if (selectedIds.size === 0) return null;
+    if (selectedIds.size === 0) {
+      return null;
+    }
     return this.#execute(
       (basisRevision, identity) => ({
         basisRevision,
@@ -74,9 +76,13 @@ export class SessionClipboardCoordinator {
           : null,
     );
     if (plan?.fontResources !== undefined && plan.fontResources.length > 0) {
-      if (this.#options.ensureFontResources === undefined) return null;
+      if (this.#options.ensureFontResources === undefined) {
+        return null;
+      }
       await this.#options.ensureFontResources(plan.fontResources);
-      if (this.#options.disposed()) return null;
+      if (this.#options.disposed()) {
+        return null;
+      }
     }
     return plan;
   }
@@ -91,21 +97,30 @@ export class SessionClipboardCoordinator {
   ): Promise<Result | null> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const executor = this.#options.executor();
-      if (executor === undefined) return null;
+      if (executor === undefined) {
+        return null;
+      }
       const identity = this.#nextIdentity();
+      // oxlint-disable-next-line no-await-in-loop -- Each attempt must synchronize its own current worker before invoking it.
       if (!(await this.#options.synchronizeWorkerBaseline(identity))) {
-        if (attempt === 0 && this.#options.workerEpoch() !== identity.workerEpoch) continue;
+        if (attempt === 0 && this.#options.workerEpoch() !== identity.workerEpoch) {
+          continue;
+        }
         return null;
       }
       const basisRevision = this.#options.revision();
       try {
         return accept(
+          // oxlint-disable-next-line no-await-in-loop -- Complete the current request before deciding whether to recover and retry.
           await executor.execute(request(basisRevision, identity)),
           identity,
           basisRevision,
         );
       } catch {
-        if (attempt === 0 && (await this.#options.recoverExecutorFailure())) continue;
+        // oxlint-disable-next-line no-await-in-loop -- Recovery selects the worker used by the next attempt.
+        if (attempt === 0 && (await this.#options.recoverExecutorFailure())) {
+          continue;
+        }
         return null;
       }
     }

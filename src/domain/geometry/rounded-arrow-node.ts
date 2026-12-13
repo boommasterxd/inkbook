@@ -1,5 +1,5 @@
-import type { PointV1 } from "../schema/types";
 import { arcTo, lineTo, moveTo } from "./svg-format";
+import type { PointV1 } from "../schema/types";
 
 /** Expands a counterclockwise triangle/diamond by its round-join outline radius. */
 export function roundedArrowNodePath(points: readonly PointV1[], radius: number): string {

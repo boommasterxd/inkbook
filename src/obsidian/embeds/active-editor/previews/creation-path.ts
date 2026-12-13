@@ -1,14 +1,16 @@
-import { buildElementPathParts } from "../../../../domain/geometry/public";
 import type { InkElementV1 } from "../../../../domain/schema/public";
-import { pathPresentation } from "../../../../rendering/scene/content/element-presentation";
 import type { LivePathState } from "../../../../rendering/scene/index";
+import { buildElementPathParts } from "../../../../domain/geometry/public";
+import { pathPresentation } from "../../../../rendering/scene/content/element-presentation";
 
 export function creationLivePath(element: InkElementV1, opacity = 1): LivePathState {
   return {
     band: element.kind === "straight-highlighter" ? "highlight" : "content",
     parts: buildElementPathParts(element).map((part) => {
       const presentation = pathPresentation(element, part);
-      if (opacity === 1) return { d: part.d, presentation };
+      if (opacity === 1) {
+        return { d: part.d, presentation };
+      }
       return {
         d: part.d,
         presentation: {

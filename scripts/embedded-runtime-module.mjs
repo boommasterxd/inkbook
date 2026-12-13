@@ -8,7 +8,9 @@ const pluginRuntimeHostModules = new Set([
 
 /** Exposes the bundled CommonJS runtime through the host's native module boundary. */
 export function wrapPluginRuntime(source) {
-  const requiredModules = [...source.matchAll(/require\("([^"]+)"\)/gu)].map((match) => match[1]);
+  const requiredModules = [...source.matchAll(/require\("(?<module>[^"]+)"\)/gu)].map(
+    (match) => match[1],
+  );
   const unsupportedModule = requiredModules.find(
     (moduleId) => moduleId === undefined || !pluginRuntimeHostModules.has(moduleId),
   );

@@ -14,8 +14,8 @@ interface MarkdownSuppressedRange {
   readonly to: number;
 }
 
-const WIKI_EMBED_PATTERN = /!\[\[([^\]\n]+)\]\]/gu;
-const MARKDOWN_EMBED_PATTERN = /!\[(?<description>[^\]\n]*)\]\(([^)\n]+)\)/gu;
+const WIKI_EMBED_PATTERN = /!\[\[(?<reference>[^\]\n]+)\]\]/gu;
+const MARKDOWN_EMBED_PATTERN = /!\[(?<description>[^\]\n]*)\]\((?<target>[^)\n]+)\)/gu;
 const AMBIGUOUS_MARKDOWN_DIMENSIONS =
   /(?:\\\||&#0*124;|&#x0*7c;|&(?:vert|verbar|VerticalLine);)\s*\d+(?:\s*x\s*\d+)?\s*$/iu;
 
@@ -54,7 +54,9 @@ function isWithinUtf8Limit(text: string, maximumBytes: number): boolean {
     } else {
       byteLength += 3;
     }
-    if (byteLength > maximumBytes) return false;
+    if (byteLength > maximumBytes) {
+      return false;
+    }
   }
   return true;
 }
@@ -70,10 +72,12 @@ function isEscaped(text: string, position: number): boolean {
 function fenceMarker(
   line: string,
 ): { readonly character: "`" | "~"; readonly length: number } | null {
-  const match = /^ {0,3}(`{3,}|~{3,})/u.exec(line);
+  const match = /^ {0,3}(?<fence>`{3,}|~{3,})/u.exec(line);
   const marker = match?.[1];
-  if (marker === undefined) return null;
-  return { character: marker[0] as "`" | "~", length: marker.length };
+  if (marker === undefined) {
+    return null;
+  }
+  return { character: marker.startsWith("`") ? "`" : "~", length: marker.length };
 }
 
 function isClosingFence(
@@ -82,7 +86,9 @@ function isClosingFence(
 ): boolean {
   const trimmed = line.replace(/^ {0,3}/u, "");
   let length = 0;
-  while (trimmed[length] === marker.character) length += 1;
+  while (trimmed[length] === marker.character) {
+    length += 1;
+  }
   return length >= marker.length && trimmed.slice(length).trim().length === 0;
 }
 
@@ -92,14 +98,20 @@ function fencedCodeEnd(
   marker: NonNullable<ReturnType<typeof fenceMarker>>,
 ): number {
   const openingNewline = text.indexOf("\n", opening);
-  if (openingNewline < 0) return text.length;
+  if (openingNewline < 0) {
+    return text.length;
+  }
   let lineFrom = openingNewline + 1;
   while (lineFrom <= text.length) {
     const newline = text.indexOf("\n", lineFrom);
     const lineTo = newline < 0 ? text.length : newline;
     const line = text.slice(lineFrom, lineTo);
-    if (isClosingFence(line, marker)) return newline < 0 ? text.length : newline + 1;
-    if (newline < 0) break;
+    if (isClosingFence(line, marker)) {
+      return newline < 0 ? text.length : newline + 1;
+    }
+    if (newline < 0) {
+      break;
+    }
     lineFrom = newline + 1;
   }
   return text.length;
@@ -111,17 +123,25 @@ function rangeContains(ranges: readonly MarkdownSuppressedRange[], position: num
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
     const range = ranges[middle];
-    if (range === undefined) return false;
-    if (position < range.from) high = middle - 1;
-    else if (position >= range.to) low = middle + 1;
-    else return true;
+    if (range === undefined) {
+      return false;
+    }
+    if (position < range.from) {
+      high = middle - 1;
+    } else if (position >= range.to) {
+      low = middle + 1;
+    } else {
+      return true;
+    }
   }
   return false;
 }
 
 function frontmatterRanges(text: string): MarkdownSuppressedRange[] {
   const opening = /^\uFEFF?---\r?\n/u.exec(text);
-  if (opening === null) return [];
+  if (opening === null) {
+    return [];
+  }
   const closing = /^(?:---|\.\.\.)[ \t]*\r?$/gmu;
   closing.lastIndex = opening[0].length;
   const end = closing.exec(text);
@@ -132,8 +152,12 @@ function inlineCodeEnd(text: string, from: number, delimiter: string): number | 
   const tokens = /(?<boundary>\n[ \t]*\r?\n|^ {0,3}(?:`{3,}|~{3,}|<!--))|`+/gmu;
   tokens.lastIndex = from;
   for (let token = tokens.exec(text); token !== null; token = tokens.exec(text)) {
-    if (token.groups?.["boundary"] !== undefined) return undefined;
-    if (token[0].length === delimiter.length) return tokens.lastIndex;
+    if (token.groups?.["boundary"] !== undefined) {
+      return undefined;
+    }
+    if (token[0].length === delimiter.length) {
+      return tokens.lastIndex;
+    }
   }
   return undefined;
 }
@@ -152,9 +176,13 @@ function suppressedMarkdownRanges(text: string): readonly MarkdownSuppressedRang
       const closing = text.indexOf("-->", tokens.lastIndex);
       to = closing < 0 ? text.length : closing + 3;
     } else {
-      if (isEscaped(text, from)) continue;
+      if (isEscaped(text, from)) {
+        continue;
+      }
       const closing = inlineCodeEnd(text, tokens.lastIndex, token[0]);
-      if (closing === undefined) continue;
+      if (closing === undefined) {
+        continue;
+      }
       to = closing;
     }
     ranges.push({ from, to });
@@ -165,17 +193,23 @@ function suppressedMarkdownRanges(text: string): readonly MarkdownSuppressedRang
 
 function nativeCandidateAllowed(text: string, from: number, target: string) {
   const lineFrom = text.lastIndexOf("\n", from - 1) + 1;
-  if (!/^ {0,3}$/u.test(text.slice(lineFrom, from))) return false;
+  if (!/^ {0,3}$/u.test(text.slice(lineFrom, from))) {
+    return false;
+  }
   return !target.includes("#");
 }
 
 function nativeImagePresentation(
   description: string,
 ): { readonly description?: string; readonly width?: number } | undefined {
-  const size = /(?:^|\|)\s*(\d+)(\s*x\s*\d+)?\s*$/iu.exec(description);
-  if (size === null) return description ? { description } : {};
+  const size = /(?:^|\|)\s*(?<width>\d+)(?<height>\s*x\s*\d+)?\s*$/iu.exec(description);
+  if (size === null) {
+    return description ? { description } : {};
+  }
   const width = Number(size[1]);
-  if (size[2] !== undefined || !Number.isSafeInteger(width) || width <= 0) return undefined;
+  if (size[2] !== undefined || !Number.isSafeInteger(width) || width <= 0) {
+    return undefined;
+  }
   const label = description.slice(0, size.index).trim();
   return { width, ...(label ? { description: label } : {}) };
 }
@@ -186,11 +220,13 @@ function nativeMarkdownTargetAllowed(target: string): boolean {
 }
 
 function allowedCandidate(text: string, match: RegExpMatchArray, target: string): boolean {
-  if (!nativeCandidateAllowed(text, match.index ?? 0, target)) return false;
+  if (!nativeCandidateAllowed(text, match.index ?? 0, target)) {
+    return false;
+  }
   return (
-    match.groups === undefined ||
+    match.groups?.reference !== undefined ||
     (nativeMarkdownTargetAllowed(target) &&
-      !AMBIGUOUS_MARKDOWN_DIMENSIONS.test(match.groups["description"] ?? ""))
+      !AMBIGUOUS_MARKDOWN_DIMENSIONS.test(match.groups?.description ?? ""))
   );
 }
 
@@ -204,24 +240,32 @@ function collectMatches(
   const matches: MarkdownInkbookEmbed[] = [];
   let candidateCount = 0;
   for (const match of text.matchAll(pattern)) {
-    if (candidateCount >= maximumMatches) return undefined;
+    if (candidateCount >= maximumMatches) {
+      return undefined;
+    }
     candidateCount += 1;
-    const markdown = match[0];
-    const target = match.groups === undefined ? match[1] : match[2];
+    const [markdown] = match;
+    const target = match.groups?.reference ?? match.groups?.target;
     const from = match.index;
     if (markdown === undefined || target === undefined || from === undefined) {
       continue;
     }
-    if (isEscaped(text, from) || rangeContains(suppressedRanges, from)) continue;
+    if (isEscaped(text, from) || rangeContains(suppressedRanges, from)) {
+      continue;
+    }
     const linkpath = toLinkpath(target);
     const to = from + markdown.length;
     if (linkpath.length === 0 || !isSvgLinkpath(linkpath) || !isStandaloneLine(text, from, to)) {
       continue;
     }
     const description = (match.groups?.description ?? target.split("|").slice(1).join("|")).trim();
-    if (!allowedCandidate(text, match, target)) continue;
+    if (!allowedCandidate(text, match, target)) {
+      continue;
+    }
     const presentation = nativeImagePresentation(description);
-    if (presentation === undefined) continue;
+    if (presentation === undefined) {
+      continue;
+    }
     matches.push({ from, linkpath, markdown, to, ...presentation });
   }
   return matches;
@@ -239,7 +283,9 @@ export function markdownInkbookEmbedDisplayText(embed: MarkdownInkbookEmbed): st
 }
 
 export function findMarkdownInkbookEmbeds(text: string): readonly MarkdownInkbookEmbed[] {
-  if (!isWithinUtf8Limit(text, MARKDOWN_EMBED_LIMITS.inputBytes)) return [];
+  if (!isWithinUtf8Limit(text, MARKDOWN_EMBED_LIMITS.inputBytes)) {
+    return [];
+  }
   const suppressedRanges = suppressedMarkdownRanges(text);
   const wikiMatches = collectMatches(
     text,
@@ -248,7 +294,9 @@ export function findMarkdownInkbookEmbeds(text: string): readonly MarkdownInkboo
     MARKDOWN_EMBED_LIMITS.matches,
     suppressedRanges,
   );
-  if (wikiMatches === undefined) return [];
+  if (wikiMatches === undefined) {
+    return [];
+  }
   const markdownMatches = collectMatches(
     text,
     MARKDOWN_EMBED_PATTERN,
@@ -256,8 +304,10 @@ export function findMarkdownInkbookEmbeds(text: string): readonly MarkdownInkboo
     MARKDOWN_EMBED_LIMITS.matches - wikiMatches.length,
     suppressedRanges,
   );
-  if (markdownMatches === undefined) return [];
-  return [...wikiMatches, ...markdownMatches].sort(
-    (left, right) => left.from - right.from || left.to - right.to,
-  );
+  if (markdownMatches === undefined) {
+    return [];
+  }
+  const ordered = [...wikiMatches, ...markdownMatches];
+  ordered.sort((left, right) => left.from - right.from || left.to - right.to);
+  return ordered;
 }

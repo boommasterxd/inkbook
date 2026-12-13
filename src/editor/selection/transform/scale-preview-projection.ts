@@ -1,22 +1,22 @@
-import { selectionCenterlineBounds } from "../centerline-bounds";
 import {
+  type Bounds,
   canonicalPoint,
   normalizeRotation,
   unionBounds,
-  type Bounds,
 } from "../../../domain/geometry/public";
 import type { BoxAnchorV1, InkElementV1, PointV1 } from "../../../domain/schema/public";
-
-import { oppositeBoxAnchor } from "../handles";
-import { SelectionScalePreviewFramePlan } from "./scale-preview-frame";
 import {
+  type OrientedSelectionFrame,
   selectionFrameElementAtRotation,
   selectionFrameFromLocalBounds,
   selectionFramePoint,
   translateSelectionFrame,
-  type OrientedSelectionFrame,
 } from "../selection-frame";
+
 import type { ScaleFactors } from "./transforms";
+import { SelectionScalePreviewFramePlan } from "./scale-preview-frame";
+import { oppositeBoxAnchor } from "../handles";
+import { selectionCenterlineBounds } from "../centerline-bounds";
 
 const MAXIMUM_PROJECTED_ELEMENTS = 256;
 
@@ -63,7 +63,9 @@ export class SelectionScalePreviewProjection {
       );
       bounds = bounds === null ? current : unionBounds(bounds, current);
     }
-    if (bounds === null) throw new RangeError("A scale projection needs selected geometry.");
+    if (bounds === null) {
+      throw new RangeError("A scale projection needs selected geometry.");
+    }
     const frame = selectionFrameFromLocalBounds(bounds, this.#rotation);
     const actual = selectionFramePoint(frame, oppositeBoxAnchor(input.position));
     const delta = canonicalPoint({ x: input.anchor.x - actual.x, y: input.anchor.y - actual.y });
@@ -72,13 +74,16 @@ export class SelectionScalePreviewProjection {
 }
 
 function needsProjection(element: InkElementV1, rotation: number): boolean {
-  if (element.kind === "arrow" || element.kind === "coordinate-system") return true;
+  if (element.kind === "arrow" || element.kind === "coordinate-system") {
+    return true;
+  }
   if (
     element.kind === "stroke" ||
     element.kind === "straight-highlighter" ||
     element.kind === "line"
-  )
+  ) {
     return false;
+  }
   const relative = normalizeRotation(element.rotation - rotation);
   return Math.abs(relative - Math.round(relative / 90) * 90) > 0.001;
 }

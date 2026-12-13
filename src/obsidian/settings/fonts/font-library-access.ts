@@ -20,7 +20,9 @@ export class FontLibraryAccess {
   public constructor(private readonly options: FontLibraryAccessOptions) {}
 
   public readonly open = (trigger: HTMLElement): void => {
-    if (this.options.signal.aborted || this.#dialog !== undefined) return;
+    if (this.options.signal.aborted || this.#dialog !== undefined) {
+      return;
+    }
     const { settings } = this.options;
     const label = trigger.getAttribute("aria-label");
     let changed = false;
@@ -35,13 +37,19 @@ export class FontLibraryAccess {
       trigger,
       onChanged: () => {
         changed = true;
-        if (closed && !this.options.signal.aborted) this.options.onChanged();
+        if (closed && !this.options.signal.aborted) {
+          this.options.onChanged();
+        }
       },
       onClosed: () => {
         closed = true;
-        if (this.#dialog !== dialog) return;
+        if (this.#dialog !== dialog) {
+          return;
+        }
         this.#dialog = undefined;
-        if (!changed || this.options.signal.aborted) return;
+        if (!changed || this.options.signal.aborted) {
+          return;
+        }
         this.options.onChanged();
         if (!trigger.isConnected && label !== null) {
           const replacement = [

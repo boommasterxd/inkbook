@@ -1,13 +1,14 @@
-import { createImageReferenceScope } from "../preview/preview-image-references";
+import { type LoadedPreviewSvg, configurePreviewSvg } from "../preview/safe-preview-svg";
+import {
+  type StaticExportFragment,
+  prepareStaticExportFragments,
+} from "../../../persistence/export/static-export-fragments";
+import { appendParsedPreviewElement, createPreviewSvgAsync } from "../preview/safe-preview-builder";
+import type { InkbookColorScheme } from "../../theme/color-scheme";
 import { PORTABLE_PALETTE_V1 } from "../../../domain/schema/public";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { appendParsedPreviewElement, createPreviewSvgAsync } from "../preview/safe-preview-builder";
-import { configurePreviewSvg, type LoadedPreviewSvg } from "../preview/safe-preview-svg";
-import type { InkbookColorScheme } from "../../theme/color-scheme";
-import {
-  prepareStaticExportFragments,
-  type StaticExportFragment,
-} from "../../../persistence/export/static-export-fragments";
+import { createImageReferenceScope } from "../preview/preview-image-references";
+import { isSvgRoot } from "../embed-dom";
 
 interface StaticExportSvgOptions {
   readonly workScheduler: WorkScheduler;
@@ -27,7 +28,9 @@ export async function createPreparedStaticExportSvg(
   descriptor: LoadedPreviewSvg,
   options: StaticExportSvgOptions,
 ): Promise<PreparedStaticExportSvg | undefined> {
-  if (options.signal.aborted) return undefined;
+  if (options.signal.aborted) {
+    return undefined;
+  }
   const parents: Element[] = [];
   const scopeImages = createImageReferenceScope();
   let svg: SVGSVGElement | undefined;
@@ -41,7 +44,12 @@ export async function createPreparedStaticExportSvg(
             scopeImages(created);
             configureExportElement(created, options.colorScheme ?? "light");
           });
-          svg ??= element as SVGSVGElement;
+          if (svg === undefined) {
+            if (!isSvgRoot(element)) {
+              throw new Error("The validated Inkbook export has an invalid SVG root.");
+            }
+            svg = element;
+          }
         },
         close: () => {
           parents.pop();
@@ -51,12 +59,16 @@ export async function createPreparedStaticExportSvg(
         },
       },
     });
-    if (fragments === undefined || svg === undefined || options.signal.aborted) return undefined;
+    if (fragments === undefined || svg === undefined || options.signal.aborted) {
+      return undefined;
+    }
     configurePreviewSvg(svg);
     configureExportRoot(svg, options.description);
     return { svg, fragments };
   } catch (error) {
-    if (options.signal.aborted) return undefined;
+    if (options.signal.aborted) {
+      return undefined;
+    }
     throw error;
   }
 }
@@ -67,7 +79,9 @@ export async function createStaticExportSvg(
   descriptor: LoadedPreviewSvg,
   options: StaticExportSvgOptions,
 ): Promise<SVGSVGElement | undefined> {
-  if (options.signal.aborted) return undefined;
+  if (options.signal.aborted) {
+    return undefined;
+  }
   let svg: SVGSVGElement | undefined;
   try {
     svg = await createPreviewSvgAsync(ownerDocument, descriptor.safeSvg, {
@@ -78,10 +92,14 @@ export async function createStaticExportSvg(
         configureExportElement(element, options.colorScheme ?? "light"),
     });
   } catch (error) {
-    if (options.signal.aborted) return undefined;
+    if (options.signal.aborted) {
+      return undefined;
+    }
     throw error;
   }
-  if (svg === undefined || options.signal.aborted) return undefined;
+  if (svg === undefined || options.signal.aborted) {
+    return undefined;
+  }
   configureExportRoot(svg, options.description);
   return svg;
 }
@@ -95,7 +113,9 @@ function configureExportRoot(svg: SVGSVGElement, description?: string): void {
 }
 
 function configureExportElement(element: Element, scheme: InkbookColorScheme): void {
-  if (element.localName === "style") return;
+  if (element.localName === "style") {
+    return;
+  }
   const palette = PORTABLE_PALETTE_V1[scheme];
   switch (element.getAttribute("class")) {
     case "inkbook-theme-page":
@@ -115,7 +135,11 @@ function configureExportElement(element: Element, scheme: InkbookColorScheme): v
       element.setAttribute("stroke", palette.text);
       element.setAttribute("fill", palette.text);
       break;
+    case null:
+      break;
   }
   element.removeAttribute("class");
-  if (element.localName !== "image") element.removeAttribute("id");
+  if (element.localName !== "image") {
+    element.removeAttribute("id");
+  }
 }

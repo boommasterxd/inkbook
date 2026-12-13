@@ -1,5 +1,5 @@
-import type { ValidationError } from "../../../domain/schema/public";
 import type { DocumentCodecError, DocumentCodecErrorCode, DocumentCodecResult } from "../types";
+import type { ValidationError } from "../../../domain/schema/public";
 
 export async function writeInputByteChunks(
   parser: { write(chunk: Uint8Array): Promise<DocumentCodecResult<undefined>> },
@@ -7,13 +7,18 @@ export async function writeInputByteChunks(
   chunkBytes: number,
 ): Promise<void> {
   for (let offset = 0; offset < input.byteLength; offset += chunkBytes) {
+    // oxlint-disable-next-line no-await-in-loop -- Feed the stateful parser in source order.
     const written = await parser.write(input.subarray(offset, offset + chunkBytes));
-    if (!written.ok) return;
+    if (!written.ok) {
+      return;
+    }
   }
 }
 
 export function combineInputBytes(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
-  if (chunks.length === 1) return chunks[0]!;
+  if (chunks.length === 1) {
+    return chunks[0]!;
+  }
   const combined = new Uint8Array(totalBytes);
   let offset = 0;
   for (const chunk of chunks) {
@@ -42,7 +47,9 @@ export function inputFailure<T>(
 export function metadataSliceEnd(input: string, offset: number, limit: number): number {
   let end = Math.min(offset + limit, input.length);
   const trailing = input.charCodeAt(end - 1);
-  if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) end -= 1;
+  if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) {
+    end -= 1;
+  }
   return end;
 }
 

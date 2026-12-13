@@ -1,8 +1,8 @@
-import { assertFinitePoint, type Bounds } from "../../domain/geometry/public";
+import { type Bounds, assertFinitePoint } from "../../domain/geometry/public";
 import type { InkElementV1, PointV1 } from "../../domain/schema/public";
-import { createSweptCapsuleCheck, type SweptCapsuleCheck } from "./eraser-intersection";
-import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
+import { type SweptCapsuleCheck, createSweptCapsuleCheck } from "./eraser-intersection";
 import { EraserStrokeIndexCache } from "./eraser-stroke-index";
+import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
 
 const FINALIZATION_WORK_UNITS_PER_QUANTUM = 12_288;
 const QUERY_BATCH_WORK_UNITS = 128;
@@ -87,8 +87,9 @@ export class EraserSweep {
     sliceBudgetMs: () => number = () => 8,
     updateShouldYield?: () => boolean,
   ) {
-    if (!Number.isFinite(radius) || radius <= 0)
+    if (!Number.isFinite(radius) || radius <= 0) {
       throw new RangeError("Eraser radius must be positive.");
+    }
     this.#previous = finitePoint(start);
     this.#radius = radius;
     this.#query = query;
@@ -125,18 +126,26 @@ export class EraserSweep {
   }
 
   public updateBatch(points: readonly PointV1[]): EraserUpdateResult {
-    if (this.enqueueBatch(points) === "cancelled") return "cancelled";
+    if (this.enqueueBatch(points) === "cancelled") {
+      return "cancelled";
+    }
     this.#processUpdatePending();
     this.#publishUpdateAdded();
     return this.#isCancelled() ? "cancelled" : "accepted";
   }
 
   public enqueueBatch(points: readonly PointV1[]): EraserUpdateResult {
-    if (this.#state === "cancelled") return "cancelled";
-    if (this.#state !== "active") throw new Error("A finalized eraser sweep cannot be updated.");
+    if (this.#state === "cancelled") {
+      return "cancelled";
+    }
+    if (this.#state !== "active") {
+      throw new Error("A finalized eraser sweep cannot be updated.");
+    }
     for (const pointValue of points) {
       assertFinitePoint(pointValue);
-      if (pointValue.x === this.#previous.x && pointValue.y === this.#previous.y) continue;
+      if (pointValue.x === this.#previous.x && pointValue.y === this.#previous.y) {
+        continue;
+      }
       const point = { x: pointValue.x, y: pointValue.y };
       if (this.retainedSweepCount >= MAX_RETAINED_ERASER_SWEEPS) {
         this.revert();
@@ -152,8 +161,12 @@ export class EraserSweep {
     remove: (ids: ReadonlySet<string>) => boolean | Promise<boolean>,
     scheduler: EraserSliceScheduler,
   ): Promise<boolean> {
-    if (this.#state === "cancelled") return false;
-    if (this.#state !== "active") throw new Error("An eraser sweep can only be committed once.");
+    if (this.#state === "cancelled") {
+      return false;
+    }
+    if (this.#state !== "active") {
+      throw new Error("An eraser sweep can only be committed once.");
+    }
     this.#state = "finishing";
     const added: string[] = [];
     while (this.retainedSweepCount > 0) {
@@ -162,21 +175,28 @@ export class EraserSweep {
       let remaining = FINALIZATION_WORK_UNITS_PER_QUANTUM;
       let shouldWait = false;
       do {
-        if (scheduler.isCancelled() || this.#isCancelled()) return this.#cancelFinalization();
+        if (scheduler.isCancelled() || this.#isCancelled()) {
+          return this.#cancelFinalization();
+        }
         const checkpoint = Math.min(remaining, workUnits);
         this.#processPending(checkpoint, added);
         remaining -= checkpoint;
-        if (this.retainedSweepCount === 0) break;
+        if (this.retainedSweepCount === 0) {
+          break;
+        }
         shouldWait = scheduler.shouldYield();
       } while (remaining > 0 && !shouldWait);
       this.#publishAdded(added);
       added.length = 0;
       if (this.retainedSweepCount > 0 && (shouldWait || scheduler.shouldYield())) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
         await scheduler.yieldControl();
       }
     }
     this.#publishAdded(added);
-    if (scheduler.isCancelled() || this.#isCancelled()) return this.#cancelFinalization();
+    if (scheduler.isCancelled() || this.#isCancelled()) {
+      return this.#cancelFinalization();
+    }
     try {
       return this.#candidates.size > 0 && (await remove(this.#candidates));
     } finally {
@@ -188,7 +208,9 @@ export class EraserSweep {
   }
 
   public revert(): void {
-    if (this.#state === "finished" || this.#state === "cancelled") return;
+    if (this.#state === "finished" || this.#state === "cancelled") {
+      return;
+    }
     this.#feedback.clearCandidateFade(this.#candidates);
     this.#candidates.clear();
     this.#activeSweep?.cursor.cancel();
@@ -212,7 +234,9 @@ export class EraserSweep {
     const added = this.#updateAdded;
     while (this.retainedSweepCount > 0) {
       this.#processPending(UPDATE_CHECKPOINT_WORK_UNITS, added);
-      if (this.#updateShouldYield?.() === true) break;
+      if (this.#updateShouldYield?.() === true) {
+        break;
+      }
     }
   }
 
@@ -225,28 +249,41 @@ export class EraserSweep {
   #processPending(workUnits: number, added: string[]): void {
     let remaining = workUnits;
     while (remaining > 0) {
-      if (this.#activeSweep === null) remaining -= 1;
+      if (this.#activeSweep === null) {
+        remaining -= 1;
+      }
       const sweep = this.#activeSweep ?? this.#activateNextSweep();
-      if (sweep === null) break;
+      if (sweep === null) {
+        break;
+      }
       const before = remaining;
       remaining = this.#advanceActiveSweep(sweep, remaining, added);
       if (sweep.queryDone && sweep.index >= sweep.ids.length) {
         sweep.cursor.cancel();
         this.#activeSweep = null;
       }
-      if (remaining === before && this.#activeSweep !== null) break;
+      if (remaining === before && this.#activeSweep !== null) {
+        break;
+      }
     }
   }
 
   #publishAdded(added: readonly string[]): void {
-    if (added.length === 0) return;
-    if (this.#feedback.addCandidateFade !== undefined) this.#feedback.addCandidateFade(added);
-    else this.#feedback.setCandidateFade(this.#candidates);
+    if (added.length === 0) {
+      return;
+    }
+    if (this.#feedback.addCandidateFade !== undefined) {
+      this.#feedback.addCandidateFade(added);
+    } else {
+      this.#feedback.setCandidateFade(this.#candidates);
+    }
   }
 
   #activateNextSweep(): ActiveSweep | null {
     const pending = this.#pendingSweeps.shift();
-    if (pending === undefined) return null;
+    if (pending === undefined) {
+      return null;
+    }
     const cursor = this.#query.beginQuery(sweepBounds(pending.start, pending.end, this.#radius));
     this.#activeSweep = { ...pending, check: null, cursor, ids: [], index: 0, queryDone: false };
     return this.#activeSweep;
@@ -256,11 +293,19 @@ export class EraserSweep {
     let remaining = workUnits;
     while (remaining > 0) {
       if (sweep.index >= sweep.ids.length) {
-        if (sweep.queryDone) break;
+        if (sweep.queryDone) {
+          break;
+        }
         remaining = this.#queryNextBatch(sweep, remaining, added);
-        if (this.#isCancelled()) return 0;
-        if (sweep.ids.length === 0) continue;
-        if (remaining <= 0) break;
+        if (this.#isCancelled()) {
+          return 0;
+        }
+        if (sweep.ids.length === 0) {
+          continue;
+        }
+        if (remaining <= 0) {
+          break;
+        }
       }
       remaining = this.#advanceCandidate(sweep, remaining, added);
     }
@@ -269,7 +314,9 @@ export class EraserSweep {
 
   #advanceCandidate(sweep: ActiveSweep, remaining: number, added: string[]): number {
     const id = sweep.ids[sweep.index]!;
-    if (sweep.check === null) remaining -= 1;
+    if (sweep.check === null) {
+      remaining -= 1;
+    }
     if (this.#candidates.has(id)) {
       sweep.index += 1;
       sweep.check = null;
@@ -280,9 +327,13 @@ export class EraserSweep {
       sweep.index += 1;
       return remaining;
     }
-    if (remaining <= 0) return 0;
+    if (remaining <= 0) {
+      return 0;
+    }
     const progress = check.advance(remaining);
-    if (progress.result === null) return 0;
+    if (progress.result === null) {
+      return 0;
+    }
     sweep.check = null;
     sweep.index += 1;
     if (progress.result) {
@@ -306,9 +357,13 @@ export class EraserSweep {
   }
 
   #ensureCheck(sweep: ActiveSweep, id: string): SweptCapsuleCheck | null {
-    if (sweep.check !== null) return sweep.check;
+    if (sweep.check !== null) {
+      return sweep.check;
+    }
     const element = this.#query.getElement(id);
-    if (element === undefined || element.locked === true) return null;
+    if (element === undefined || element.locked === true) {
+      return null;
+    }
     sweep.check = createSweptCapsuleCheck(
       sweep.start,
       sweep.end,
@@ -322,7 +377,9 @@ export class EraserSweep {
 }
 
 function finalizationWorkUnits(sliceBudgetMs: number): number {
-  if (!Number.isFinite(sliceBudgetMs) || sliceBudgetMs <= 0) return 1;
+  if (!Number.isFinite(sliceBudgetMs) || sliceBudgetMs <= 0) {
+    return 1;
+  }
   return Math.max(
     1,
     Math.min(

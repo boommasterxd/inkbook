@@ -1,15 +1,15 @@
+import type { ClipboardResult, ElementBounds } from "./types";
 import type { InkElementV1, PageV1 } from "../../domain/schema/public";
-import { calculateElementBoundsSteps } from "../../domain/geometry/bounds";
-import { derivePageExtent } from "../../domain/geometry/public";
 import {
   MAX_ELEMENT_CELLS,
+  type SpatialBounds,
   measureSpatialCapacitySteps,
   spatialCellMembershipCount,
-  type SpatialBounds,
 } from "../../domain/spatial/index";
 import type { AggregateFacts } from "../serialization/output/incremental-validation";
 import { DOCUMENT_LIMITS } from "./constants";
-import type { ClipboardResult, ElementBounds } from "./types";
+import { calculateElementBoundsSteps } from "../../domain/geometry/bounds";
+import { derivePageExtent } from "../../domain/geometry/public";
 
 const failure = (message: string): ClipboardResult<never> => ({
   ok: false,
@@ -22,8 +22,9 @@ export function* countDocumentLimitsSteps(
   page: PageV1,
   insertedBounds?: readonly ElementBounds[],
 ): Generator<void, ClipboardResult<void>> {
-  if (existing.length + inserted.length > DOCUMENT_LIMITS.elements)
+  if (existing.length + inserted.length > DOCUMENT_LIMITS.elements) {
     return failure("Document element limit is exceeded.");
+  }
   let strokes = 0;
   let points = 0;
   let endpoints = 0;
@@ -43,7 +44,9 @@ export function* countDocumentLimitsSteps(
     }
     if (element.kind === "line" || element.kind === "arrow") {
       for (const connection of [element.startConnection, element.endConnection]) {
-        if (connection === null) continue;
+        if (connection === null) {
+          continue;
+        }
         endpoints += 1;
         fanout.set(connection.targetId, (fanout.get(connection.targetId) ?? 0) + 1);
       }
@@ -59,8 +62,9 @@ export function* countDocumentLimitsSteps(
     return failure("Document connected-endpoint limit is exceeded.");
   }
   for (const count of fanout.values()) {
-    if (count > DOCUMENT_LIMITS.connectedEndpointsPerTarget)
+    if (count > DOCUMENT_LIMITS.connectedEndpointsPerTarget) {
       return failure("Document per-target connected-endpoint limit is exceeded.");
+    }
     yield;
   }
   const spatial = yield* measureSpatialCapacitySteps(spatialBounds);
@@ -100,14 +104,16 @@ export function* countValidatedDocumentLimitsSteps(
   if (existing.elements + inserted.length > DOCUMENT_LIMITS.elements) {
     return failure("Document element limit is exceeded.");
   }
-  let strokes = existing.strokes;
+  let { strokes } = existing;
   let points = existing.strokePoints;
   let endpoints = existing.connectedEndpoints;
   let memberships = existing.spatialMemberships;
   let overflow = existing.spatialOverflow;
-  let maximumBottom = existing.maximumBottom;
+  let { maximumBottom } = existing;
   const insertedEndpoints = yield* countInsertedConnectionsSteps(inserted);
-  if (!insertedEndpoints.ok) return insertedEndpoints;
+  if (!insertedEndpoints.ok) {
+    return insertedEndpoints;
+  }
   endpoints += insertedEndpoints.value;
   if (endpoints > DOCUMENT_LIMITS.connectedEndpoints) {
     return failure("Document connected-endpoint limit is exceeded.");
@@ -120,8 +126,11 @@ export function* countValidatedDocumentLimitsSteps(
     }
     const bounds = insertedBounds?.[index] ?? (yield* calculateElementBoundsSteps(element));
     const cells = spatialCellMembershipCount(bounds);
-    if (cells > MAX_ELEMENT_CELLS) overflow += 1;
-    else memberships += cells;
+    if (cells > MAX_ELEMENT_CELLS) {
+      overflow += 1;
+    } else {
+      memberships += cells;
+    }
     maximumBottom = Math.max(maximumBottom ?? bounds.maxY, bounds.maxY);
     yield;
   }
@@ -151,7 +160,9 @@ function* countInsertedConnectionsSteps(
   for (const element of inserted) {
     if (element.kind === "line" || element.kind === "arrow") {
       for (const connection of [element.startConnection, element.endConnection]) {
-        if (connection === null) continue;
+        if (connection === null) {
+          continue;
+        }
         endpoints += 1;
         const count = (insertedFanout.get(connection.targetId) ?? 0) + 1;
         if (count > DOCUMENT_LIMITS.connectedEndpointsPerTarget) {

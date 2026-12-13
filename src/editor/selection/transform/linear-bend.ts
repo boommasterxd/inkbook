@@ -1,3 +1,4 @@
+import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
 import {
   assertFinitePoint,
   canonicalPoint,
@@ -6,7 +7,6 @@ import {
   quadraticPoint,
   rotatePointClockwise,
 } from "../../../domain/geometry/public";
-import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
 
 const DEFAULT_STRAIGHT_TOLERANCE = 0.001;
 
@@ -21,7 +21,9 @@ export function editLinearBend(element: InkElementV1, bend: PointV1 | null): Ink
   if (!supportsBend(element)) {
     throw new TypeError("Only linear drawing elements support bend editing.");
   }
-  if (bend !== null) assertFinitePoint(bend);
+  if (bend !== null) {
+    assertFinitePoint(bend);
+  }
   const canonicalBend = normalizeLinearBend(element.start, element.end, bend);
   return {
     ...element,
@@ -75,7 +77,9 @@ export function normalizeLinearBend(
   bend: PointV1 | null,
   straightTolerance = DEFAULT_STRAIGHT_TOLERANCE,
 ): PointV1 | null {
-  if (bend === null) return null;
+  if (bend === null) {
+    return null;
+  }
   assertFinitePoint(bend);
   assertStraightTolerance(straightTolerance);
   const curvePoint = quadraticPoint(start, bend, end, 0.5);
@@ -90,7 +94,9 @@ function editLinearFromWorld(
   worldEnd: PointV1,
   worldControl: PointV1 | null,
 ): InkElementV1 {
-  if (element.rotation === 0) return editLinearBend(element, worldControl);
+  if (element.rotation === 0) {
+    return editLinearBend(element, worldControl);
+  }
   const origin = { x: 0, y: 0 };
   const uncenteredStart = rotatePointClockwise(worldStart, origin, -element.rotation);
   const uncenteredEnd = rotatePointClockwise(worldEnd, origin, -element.rotation);
@@ -127,10 +133,14 @@ function snapCurvePointToMidline(
   const deltaX = end.x - start.x;
   const deltaY = end.y - start.y;
   const length = Math.hypot(deltaX, deltaY);
-  if (length === 0) return point;
+  if (length === 0) {
+    return point;
+  }
   const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
   const along = ((point.x - midpoint.x) * deltaX + (point.y - midpoint.y) * deltaY) / length;
-  if (Math.abs(along) > tolerance) return point;
+  if (Math.abs(along) > tolerance) {
+    return point;
+  }
   return {
     x: point.x - (along * deltaX) / length,
     y: point.y - (along * deltaY) / length,

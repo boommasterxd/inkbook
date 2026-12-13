@@ -1,16 +1,16 @@
-import { mkdtemp, realpath, writeFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
-import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-
-import { build } from "esbuild";
-import { createDenseFixture } from "./manual-performance-dense.mjs";
 import {
   createStandardFixture,
   createStressFixture,
   verifyStressLimits,
 } from "./manual-performance-standard.mjs";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { build } from "esbuild";
+import { createDenseFixture } from "./manual-performance-dense.mjs";
+
+import { fileURLToPath } from "node:url";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
 
 const FIXTURE_VERSION = 1;
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -26,29 +26,21 @@ function fixtureId(number) {
 
 async function outputDirectory(args) {
   const [mode] = args;
-  if (args.length > 1 || (mode !== undefined && mode !== "--stress"))
+  if (args.length > 1 || (mode !== undefined && mode !== "--stress")) {
     throw new Error("Usage: node scripts/manual-performance-fixtures.mjs [--stress]");
+  }
   const temporary = await realpath(tmpdir());
   const fromRoot = relative(await realpath(ROOT), temporary);
-  if (!isAbsolute(fromRoot) && fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`))
+  if (!isAbsolute(fromRoot) && fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`)) {
     throw new Error("The system temporary directory must be outside the checkout.");
+  }
   const directory = await mkdtemp(join(temporary, "inkbook-performance-"));
   return { directory, stress: mode === "--stress" };
 }
 
 async function productionCodec() {
   const { outputFiles } = await build({
-    stdin: {
-      contents: [
-        'export { serializeInkbookDocument } from "./src/persistence/serialization/document-codec.ts";',
-        'export { FILE_SCHEMA_LIMITS, PAGE_MARGIN, PAGE_WIDTH } from "./src/domain/schema/constants.ts";',
-        'export { validateInkSnapshotV1 } from "./src/domain/schema/snapshot-validation.ts";',
-        'export { elementSnapshotVersion } from "./src/domain/schema/snapshot-version.ts";',
-        'export { BUILT_IN_COLORS } from "./src/domain/settings/color-palette.ts";',
-      ].join("\n"),
-      resolveDir: ROOT,
-      sourcefile: "manual-performance-codec.ts",
-    },
+    entryPoints: [join(ROOT, "scripts/manual-performance-codec.mjs")],
     bundle: true,
     format: "esm",
     platform: "node",
@@ -58,13 +50,14 @@ async function productionCodec() {
   // Resolve one fixed internal import to the bundle just built from repository sources.
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
-      if (specifier === "inkbook:manual-performance-codec" && context.parentURL === import.meta.url)
+      if (specifier === "./manual-performance-codec.mjs" && context.parentURL === import.meta.url) {
         return { url, shortCircuit: true };
+      }
       return nextResolve(specifier, context);
     },
   });
   try {
-    return await import("inkbook:manual-performance-codec");
+    return await import("./manual-performance-codec.mjs");
   } finally {
     hook.deregister();
   }
@@ -85,7 +78,9 @@ function encodeFixture(codec, elements) {
     elements,
   };
   const result = codec.serializeInkbookDocument(snapshot);
-  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  if (!result.ok) {
+    throw new Error(JSON.stringify(result.error));
+  }
   return result.value;
 }
 
@@ -114,8 +109,9 @@ async function writeReferenceFixtures(directory, codec) {
   const standard = createStandardFixture(fixtureId, codec.BUILT_IN_COLORS);
   const dense = createDenseFixture(fixtureId);
   const encoded = encodeFixture(codec, standard.elements);
-  if (encoded.lockedHeight < standard.expected.minimumLockedHeight)
+  if (encoded.lockedHeight < standard.expected.minimumLockedHeight) {
     throw new Error("The standard fixture does not reach the required page height.");
+  }
   const standardFiles = await writeDrawing(directory, "standard", encoded);
   const denseFiles = await writeDrawing(directory, "dense", encodeFixture(codec, dense.elements));
   await writeJson(directory, "dense-expectations.json", {
@@ -129,7 +125,7 @@ async function writeReferenceFixtures(directory, codec) {
 }
 
 async function writeStressFixture(directory, codec) {
-  const fixedBlack = codec.BUILT_IN_COLORS[1];
+  const [, fixedBlack] = codec.BUILT_IN_COLORS;
   const fixture = createStressFixture(fixtureId, fixedBlack, codec.FILE_SCHEMA_LIMITS);
   const encoded = encodeFixture(codec, fixture.elements);
   const rejection = verifyStressLimits(encoded.snapshot, codec.validateInkSnapshotV1, fixtureId);

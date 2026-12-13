@@ -35,14 +35,18 @@ async function decodeUtf8Output(
   options: Utf8AdoptionOptions,
   prefix?: DecodedPrefix,
 ): Promise<string> {
-  if (typeof output === "string") return output;
+  if (typeof output === "string") {
+    return output;
+  }
   const chunkBytes = options.chunkBytes ?? DEFAULT_CHUNK_BYTES;
   if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 1) {
     throw new RangeError("UTF-8 adoption chunk size must be a positive safe integer.");
   }
   const checkpoint = options.checkpoint ?? createMainThreadCheckpoint(options.workScheduler);
   const initialCheckpoint = checkpoint();
-  if (initialCheckpoint !== undefined) await initialCheckpoint;
+  if (initialCheckpoint !== undefined) {
+    await initialCheckpoint;
+  }
   options.signal?.throwIfAborted();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const segments: Array<string | undefined> = [];
@@ -55,14 +59,19 @@ async function decodeUtf8Output(
     prefix?.append(decoded);
     appendSegment(segments, decoded);
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
   }
   options.signal?.throwIfAborted();
   const decoded = decoder.decode();
   prefix?.append(decoded);
   appendSegment(segments, decoded);
   const finalCheckpoint = checkpoint();
-  if (finalCheckpoint !== undefined) await finalCheckpoint;
+  if (finalCheckpoint !== undefined) {
+    await finalCheckpoint;
+  }
   options.signal?.throwIfAborted();
   return concatenateSegments(segments);
 }
@@ -84,7 +93,9 @@ class DecodedPrefix {
 }
 
 function appendSegment(segments: Array<string | undefined>, decoded: string): void {
-  if (decoded.length === 0) return;
+  if (decoded.length === 0) {
+    return;
+  }
   let segment = decoded;
   let level = 0;
   while (segments[level] !== undefined) {

@@ -59,8 +59,12 @@ function preferredNoteLeft(
 ): number {
   const left = endX - title.left - title.width - 48;
   const right = endX + 48 - title.left;
-  if (left >= limits.min && left <= limits.max) return left;
-  if (right >= limits.min && right <= limits.max) return right;
+  if (left >= limits.min && left <= limits.max) {
+    return left;
+  }
+  if (right >= limits.min && right <= limits.max) {
+    return right;
+  }
   return endX - limits.width / 2;
 }
 

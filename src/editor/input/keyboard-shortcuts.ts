@@ -1,12 +1,12 @@
 import {
   CONFIGURABLE_SHORTCUT_ACTIONS,
-  canonicalShortcutBinding,
-  canonicalShortcutKey,
-  shortcutBindingSignature,
   type ConfigurableShortcutActionV1,
   type KeyboardShortcutBindingV1,
   type KeyboardShortcutSettingsV1,
   type ShortcutModifierV1,
+  canonicalShortcutBinding,
+  canonicalShortcutKey,
+  shortcutBindingSignature,
 } from "../../domain/settings/index";
 
 const RESERVED_KEYS = new Set(["Escape", "Tab", "Enter", "ContextMenu", "F10"]);
@@ -36,8 +36,12 @@ export function resolveConfiguredShortcut(
 }
 
 export function captureShortcutBinding(event: ShortcutKeyboardInput): ShortcutCaptureResult {
-  if (isModifierKey(event.key)) return { kind: "ignored" };
-  if (RESERVED_KEYS.has(event.key)) return { kind: "reserved" };
+  if (isModifierKey(event.key)) {
+    return { kind: "ignored" };
+  }
+  if (RESERVED_KEYS.has(event.key)) {
+    return { kind: "reserved" };
+  }
   const binding = canonicalShortcutBinding({
     key: event.key,
     modifiers: eventModifiers(event),
@@ -54,16 +58,26 @@ function matchesShortcutBinding(
   action?: ConfigurableShortcutActionV1,
 ): boolean {
   const binding = canonicalShortcutBinding(bindingValue);
-  if (!matchesKey(event.key, binding.key, action)) return false;
+  if (!matchesKey(event.key, binding.key, action)) {
+    return false;
+  }
   const expected = new Set(binding.modifiers);
   const modActive = event.ctrlKey || event.metaKey;
   if (expected.has("mod")) {
-    if (!modActive) return false;
+    if (!modActive) {
+      return false;
+    }
   } else {
-    if (expected.has("ctrl") !== event.ctrlKey) return false;
-    if (expected.has("meta") !== event.metaKey) return false;
+    if (expected.has("ctrl") !== event.ctrlKey) {
+      return false;
+    }
+    if (expected.has("meta") !== event.metaKey) {
+      return false;
+    }
   }
-  if (expected.has("alt") !== event.altKey) return false;
+  if (expected.has("alt") !== event.altKey) {
+    return false;
+  }
   return expected.has("shift") === event.shiftKey || shiftedPrintableKey(binding.key, event.key);
 }
 
@@ -73,17 +87,29 @@ function matchesKey(
   action: ConfigurableShortcutActionV1 | undefined,
 ): boolean {
   const actual = canonicalShortcutKey(eventKey);
-  if (actual === bindingKey) return true;
-  if (action === "zoom-in" && bindingKey === "+") return actual === "=" || actual === "Add";
-  if (action === "zoom-out" && bindingKey === "-") return actual === "_" || actual === "Subtract";
+  if (actual === bindingKey) {
+    return true;
+  }
+  if (action === "zoom-in" && bindingKey === "+") {
+    return actual === "=" || actual === "Add";
+  }
+  if (action === "zoom-out" && bindingKey === "-") {
+    return actual === "_" || actual === "Subtract";
+  }
   return false;
 }
 
 function eventModifiers(event: ShortcutKeyboardInput): ShortcutModifierV1[] {
   const modifiers: ShortcutModifierV1[] = [];
-  if (event.ctrlKey || event.metaKey) modifiers.push("mod");
-  if (event.shiftKey) modifiers.push("shift");
-  if (event.altKey) modifiers.push("alt");
+  if (event.ctrlKey || event.metaKey) {
+    modifiers.push("mod");
+  }
+  if (event.shiftKey) {
+    modifiers.push("shift");
+  }
+  if (event.altKey) {
+    modifiers.push("alt");
+  }
   return modifiers;
 }
 

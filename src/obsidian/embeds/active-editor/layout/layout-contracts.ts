@@ -1,10 +1,10 @@
+import type { ActiveEditorResizeAnchor, ActiveEditorResizeUpdate } from "./layout-resize";
+import type { ElementBoxMeasurement } from "./element-content-box";
+import type { NavigationLayoutRead } from "../navigation/navigation-layout";
 import type { PageV1 } from "../../../../domain/schema/public";
 import type { SvgSceneRenderer } from "../../../../rendering/scene/index";
 import type { ToolbarLayoutStage } from "../../../../rendering/ui/index";
-import type { ActiveEditorResizeAnchor, ActiveEditorResizeUpdate } from "./layout-resize";
 import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
-import type { NavigationLayoutRead } from "../navigation/navigation-layout";
-import type { ElementBoxMeasurement } from "./element-content-box";
 
 export interface ActiveEditorLayoutOptions {
   readonly workScheduler: WorkScheduler;

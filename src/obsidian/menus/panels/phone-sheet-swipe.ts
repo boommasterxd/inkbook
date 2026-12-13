@@ -53,11 +53,15 @@ export class PhoneSheetSwipeController {
   }
 
   public finishMotion(): void {
-    if (this.#options.surface.dataset.swipeState === "settling") this.#finishSettle();
+    if (this.#options.surface.dataset.swipeState === "settling") {
+      this.#finishSettle();
+    }
   }
 
   public handleClick = (event: Event): void => {
-    if (!this.#suppressClick) return;
+    if (!this.#suppressClick) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
@@ -65,9 +69,13 @@ export class PhoneSheetSwipeController {
   };
 
   public handleLostPointerCapture = (event: PointerEvent): void => {
-    const surface = this.#options.surface;
-    if (event.target !== surface || surface.hasPointerCapture?.(event.pointerId)) return;
-    if (this.#capturedPointerId === event.pointerId) this.#capturedPointerId = undefined;
+    const { surface } = this.#options;
+    if (event.target !== surface || surface.hasPointerCapture?.(event.pointerId)) {
+      return;
+    }
+    if (this.#capturedPointerId === event.pointerId) {
+      this.#capturedPointerId = undefined;
+    }
     this.#interruptGesture(event);
   };
 
@@ -77,18 +85,28 @@ export class PhoneSheetSwipeController {
 
   #interruptGesture(event: PointerEvent): void {
     const gesture = this.#gesture;
-    if (gesture?.pointerId !== event.pointerId) return;
+    if (gesture?.pointerId !== event.pointerId) {
+      return;
+    }
     this.#gesture = undefined;
     this.#releasePointer();
-    if (gesture.dragging) this.#settle();
+    if (gesture.dragging) {
+      this.#settle();
+    }
   }
 
   public handlePointerDown = (event: PointerEvent): void => {
-    if (event.pointerType === "mouse" || this.#gesture !== undefined) return;
-    const target = event.target;
-    if (!isElement(target)) return;
+    if (event.pointerType === "mouse" || this.#gesture !== undefined) {
+      return;
+    }
+    const { target } = event;
+    if (!isElement(target)) {
+      return;
+    }
     const fromHandle = target.closest(".inkbook-adaptive-panel-drag-region") !== null;
-    if (!fromHandle && this.#options.scroll.scrollTop > 0) return;
+    if (!fromHandle && this.#options.scroll.scrollTop > 0) {
+      return;
+    }
     this.#gesture = {
       dragging: false,
       height: 0,
@@ -99,15 +117,21 @@ export class PhoneSheetSwipeController {
       startY: event.clientY,
       target,
     };
-    if (fromHandle) this.#beginDrag(event);
+    if (fromHandle) {
+      this.#beginDrag(event);
+    }
   };
 
   public handlePointerMove = (event: PointerEvent): void => {
     const gesture = this.#gesture;
-    if (gesture?.pointerId !== event.pointerId) return;
+    if (gesture?.pointerId !== event.pointerId) {
+      return;
+    }
     const deltaX = event.clientX - gesture.startX;
     const deltaY = event.clientY - gesture.startY;
-    if (!gesture.dragging && !this.#claimDownwardGesture(event, deltaX, deltaY)) return;
+    if (!gesture.dragging && !this.#claimDownwardGesture(event, deltaX, deltaY)) {
+      return;
+    }
     event.preventDefault();
     const distance = Math.max(0, gesture.offset + deltaY);
     this.#renderDrag(distance, gesture.height);
@@ -115,17 +139,21 @@ export class PhoneSheetSwipeController {
 
   public handlePointerUp = (event: PointerEvent): void => {
     const gesture = this.#gesture;
-    if (gesture?.pointerId !== event.pointerId) return;
+    if (gesture?.pointerId !== event.pointerId) {
+      return;
+    }
     this.#gesture = undefined;
     this.#releasePointer();
-    if (!gesture.dragging) return;
+    if (!gesture.dragging) {
+      return;
+    }
     event.preventDefault();
     this.#suppressFollowingClick(gesture.target);
     const distance = Math.max(0, gesture.offset + event.clientY - gesture.startY);
     this.#renderDrag(distance, gesture.height);
     this.#flushPendingDrag();
     const elapsed = Math.max(1, event.timeStamp - gesture.startTime);
-    const height = gesture.height;
+    const { height } = gesture;
     const threshold = height > 0 ? height * DISMISS_DISTANCE_RATIO : Infinity;
     if (
       distance >= threshold ||
@@ -156,13 +184,17 @@ export class PhoneSheetSwipeController {
 
   #beginDrag(event: PointerEvent): void {
     const gesture = this.#gesture;
-    if (gesture === undefined || gesture.dragging) return;
+    if (gesture === undefined || gesture.dragging) {
+      return;
+    }
     gesture.dragging = true;
     gesture.height = this.#options.surface.getBoundingClientRect().height;
-    const surface = this.#options.surface;
+    const { surface } = this.#options;
     const interrupted =
       surface.dataset.swipeState === "settling" || surface.dataset.presence === "entering";
-    if (interrupted) gesture.offset = this.#visibleDistance(gesture.height);
+    if (interrupted) {
+      gesture.offset = this.#visibleDistance(gesture.height);
+    }
     this.#options.onDragStart?.();
     this.#cancelResetWork();
     this.#cancelDragFrame();
@@ -170,14 +202,18 @@ export class PhoneSheetSwipeController {
     this.#options.backdrop.dataset.swipeState = "dragging";
     delete surface.dataset.presence;
     this.#clearExitPosition();
-    if (interrupted) this.#applyDrag(gesture.offset, gesture.height);
+    if (interrupted) {
+      this.#applyDrag(gesture.offset, gesture.height);
+    }
     this.#capturePointer(gesture.pointerId);
     event.preventDefault();
   }
 
   #capturePointer(pointerId: number): void {
-    const surface = this.#options.surface;
-    if (typeof surface.setPointerCapture !== "function") return;
+    const { surface } = this.#options;
+    if (typeof surface.setPointerCapture !== "function") {
+      return;
+    }
     try {
       surface.setPointerCapture(pointerId);
       this.#capturedPointerId = pointerId;
@@ -189,14 +225,14 @@ export class PhoneSheetSwipeController {
   #releasePointer(): void {
     const pointerId = this.#capturedPointerId;
     this.#capturedPointerId = undefined;
-    const surface = this.#options.surface;
+    const { surface } = this.#options;
     if (pointerId !== undefined && surface.hasPointerCapture?.(pointerId)) {
       surface.releasePointerCapture(pointerId);
     }
   }
 
   #visibleDistance(height: number): number {
-    const translate = this.#options.ownerWindow.getComputedStyle(this.#options.surface).translate;
+    const { translate } = this.#options.ownerWindow.getComputedStyle(this.#options.surface);
     const vertical = translate.trim().split(/\s+/)[1] ?? "0";
     const value = Number.parseFloat(vertical);
     return Number.isFinite(value)
@@ -205,7 +241,9 @@ export class PhoneSheetSwipeController {
   }
 
   #claimDownwardGesture(event: PointerEvent, deltaX: number, deltaY: number): boolean {
-    if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < DIRECTION_THRESHOLD_PX) return false;
+    if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < DIRECTION_THRESHOLD_PX) {
+      return false;
+    }
     if (deltaY <= 0 || Math.abs(deltaY) <= Math.abs(deltaX)) {
       this.#gesture = undefined;
       return false;
@@ -218,7 +256,9 @@ export class PhoneSheetSwipeController {
     this.#suppressClick = false;
     this.#clickTarget?.removeEventListener("click", this.handleClick, true);
     this.#clickTarget = undefined;
-    if (this.#clickTimer === undefined) return;
+    if (this.#clickTimer === undefined) {
+      return;
+    }
     this.#options.ownerWindow.clearTimeout(this.#clickTimer);
     this.#clickTimer = undefined;
   }
@@ -226,14 +266,18 @@ export class PhoneSheetSwipeController {
   #renderDrag(distance: number, height: number): void {
     this.#pendingDragDistance = distance;
     this.#pendingDragHeight = height;
-    if (this.#dragFrame !== undefined) return;
+    if (this.#dragFrame !== undefined) {
+      return;
+    }
     this.#dragFrame = this.#options.workScheduler.requestFrame(() => {
       this.#dragFrame = undefined;
       const pendingDistance = this.#pendingDragDistance;
       const pendingHeight = this.#pendingDragHeight;
       this.#pendingDragDistance = undefined;
       this.#pendingDragHeight = undefined;
-      if (pendingDistance === undefined || pendingHeight === undefined) return;
+      if (pendingDistance === undefined || pendingHeight === undefined) {
+        return;
+      }
       this.#applyDrag(pendingDistance, pendingHeight);
     }, "input");
   }
@@ -310,7 +354,9 @@ export class PhoneSheetSwipeController {
     const height = this.#pendingDragHeight;
     this.#pendingDragDistance = undefined;
     this.#pendingDragHeight = undefined;
-    if (distance !== undefined && height !== undefined) this.#applyDrag(distance, height);
+    if (distance !== undefined && height !== undefined) {
+      this.#applyDrag(distance, height);
+    }
   }
 
   #resetPresentation(): void {
@@ -333,12 +379,15 @@ export class PhoneSheetSwipeController {
     const opacity = moving
       ? ownerWindow.getComputedStyle(backdrop).opacity
       : backdrop.style.opacity;
-    if (translate)
+    if (translate) {
       surface.style.setProperty(
         "--inkbook-adaptive-panel-drag",
         translate.trim().split(/\s+/)[1] ?? "0px",
       );
-    if (opacity) backdrop.style.setProperty("--inkbook-adaptive-panel-backdrop-opacity", opacity);
+    }
+    if (opacity) {
+      backdrop.style.setProperty("--inkbook-adaptive-panel-backdrop-opacity", opacity);
+    }
     surface.style.removeProperty("translate");
     backdrop.style.removeProperty("opacity");
   }

@@ -1,5 +1,5 @@
-import type { RenderBand } from "../commands/render-bands";
 import type { InkElementV1, InkSnapshotV1, PageV1 } from "../schema/public";
+import type { RenderBand } from "../commands/render-bands";
 import type { SpatialBounds } from "../spatial/index";
 import type { TextPaintGeometry } from "../geometry/text-paint-geometry";
 
@@ -12,11 +12,9 @@ export interface ElementRank {
 
 export type DeepReadonly<T> = T extends (...arguments_: never[]) => unknown
   ? T
-  : T extends readonly (infer Item)[]
-    ? readonly DeepReadonly<Item>[]
-    : T extends object
-      ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
-      : T;
+  : T extends object
+    ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
+    : T;
 
 export type ImmutableInkElement = DeepReadonly<InkElementV1>;
 
@@ -115,10 +113,14 @@ export interface ElementReplacementCommitResult extends TimeSlicedStoreResult {
   readonly history: ElementReplacementHistoryData | null;
 }
 
-declare const PREPARED_ELEMENT_REPLACEMENT: unique symbol;
+const PREPARED_ELEMENT_REPLACEMENT = Symbol("PreparedElementReplacement");
 
 export interface PreparedElementReplacement {
   readonly [PREPARED_ELEMENT_REPLACEMENT]: true;
+}
+
+export function createPreparedElementReplacement(): PreparedElementReplacement {
+  return Object.freeze<PreparedElementReplacement>({ [PREPARED_ELEMENT_REPLACEMENT]: true });
 }
 
 export interface PreparedElementReplacementResult {
@@ -141,7 +143,7 @@ export interface AppliedElementMutation {
   readonly retainedOnly?: true;
 }
 
-declare const RETAINED_ELEMENT_MUTATION: unique symbol;
+export const RETAINED_ELEMENT_MUTATION = Symbol("RetainedElementMutation");
 
 /** An opaque direction handle; its element payload is held privately by its Store. */
 export interface RetainedElementMutation extends ElementMutation {
@@ -154,10 +156,14 @@ export interface AppliedRetainedElementMutation extends AppliedElementMutation {
   readonly retainedOnly: true;
 }
 
-declare const PREPARED_ELEMENT_MUTATION: unique symbol;
+const PREPARED_ELEMENT_MUTATION = Symbol("PreparedElementMutation");
 
 export interface PreparedElementMutation {
   readonly [PREPARED_ELEMENT_MUTATION]: true;
+}
+
+export function createPreparedElementMutation(): PreparedElementMutation {
+  return Object.freeze<PreparedElementMutation>({ [PREPARED_ELEMENT_MUTATION]: true });
 }
 
 export interface PreparedElementMutationResult {

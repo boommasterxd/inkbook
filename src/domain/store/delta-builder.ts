@@ -1,5 +1,5 @@
-import type { RenderBand } from "../commands/render-bands";
 import { DELTA_DOMAINS, type DeltaDomain, type ElementRecord, type StoreDelta } from "./types";
+import type { RenderBand } from "../commands/render-bands";
 
 interface PendingDelta {
   after: ElementRecord | null;
@@ -46,7 +46,9 @@ export class DeltaBuilder {
       return;
     }
     current.after = after;
-    if (current.before === null) current.before = before;
+    if (current.before === null) {
+      current.before = before;
+    }
     current.domains |= domains;
   }
 
@@ -55,7 +57,9 @@ export class DeltaBuilder {
   }
 
   public build(geometryVersion: number, paintVersion: number): StoreDelta | null {
-    if (this.#changes.size === 0) return null;
+    if (this.#changes.size === 0) {
+      return null;
+    }
     const changes = [...this.#changes].map(([id, change]) =>
       Object.freeze({
         after: change.after,
@@ -80,6 +84,8 @@ export class DeltaBuilder {
 
 function domainMask(domains: readonly DeltaDomain[]): number {
   let mask = 0;
-  for (const domain of domains) mask |= DOMAIN_BITS[domain];
+  for (const domain of domains) {
+    mask |= DOMAIN_BITS[domain];
+  }
   return mask;
 }

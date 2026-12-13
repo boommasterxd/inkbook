@@ -16,8 +16,12 @@ export function preparePentagramPath(
   const tolerance = Math.max(2 / options.zoom, options.diagonal * 0.018);
   const coarseTolerance = Math.max(tolerance, options.diagonal * 0.04);
   let tips = extractTips(points, tolerance);
-  if (tips.length !== 5 && coarseTolerance > tolerance) tips = extractTips(points, coarseTolerance);
-  if (tips.length !== 5 || !hasPentagramTopology(tips)) return null;
+  if (tips.length !== 5 && coarseTolerance > tolerance) {
+    tips = extractTips(points, coarseTolerance);
+  }
+  if (tips.length !== 5 || !hasPentagramTopology(tips)) {
+    return null;
+  }
   return followsTipEdges(points, tips, options) ? tips : null;
 }
 
@@ -40,17 +44,24 @@ function extractTips(points: readonly PointV1[], tolerance: number): PointV1[] {
         selected = index;
       }
     }
-    if (selected < 0) break;
+    if (selected < 0) {
+      break;
+    }
     tips.splice(selected, 1);
   }
   if (tips.length === 6 && pointDistance(tips[0]!, tips[5]!) <= tolerance * 2) {
     const center = tips
       .slice(1, -1)
       .reduce((sum, point) => ({ x: sum.x + point.x / 4, y: sum.y + point.y / 4 }), { x: 0, y: 0 });
-    if (pointDistance(tips[0]!, center) >= pointDistance(tips[5]!, center)) tips.pop();
-    else tips.shift();
+    if (pointDistance(tips[0]!, center) >= pointDistance(tips[5]!, center)) {
+      tips.pop();
+    } else {
+      tips.shift();
+    }
   }
-  if (tips.length === 5) retainOuterSeamPoint(tips, points, tolerance);
+  if (tips.length === 5) {
+    retainOuterSeamPoint(tips, points, tolerance);
+  }
   return tips;
 }
 
@@ -65,17 +76,24 @@ function retainOuterSeamPoint(
   const index = tips.findIndex(
     (tip) => pointDistance(tip, start) <= tolerance * 2 && pointDistance(tip, end) <= tolerance * 2,
   );
-  if (index < 0) return;
+  if (index < 0) {
+    return;
+  }
   const others = tips.filter((_, offset) => offset !== index);
   const center = others.reduce(
     (sum, point) => ({ x: sum.x + point.x / 4, y: sum.y + point.y / 4 }),
     { x: 0, y: 0 },
   );
   const endpoint = pointDistance(start, center) >= pointDistance(end, center) ? start : end;
-  if (pointDistance(endpoint, center) <= pointDistance(tips[index]!, center)) return;
+  if (pointDistance(endpoint, center) <= pointDistance(tips[index]!, center)) {
+    return;
+  }
   tips.splice(index, 1);
-  if (endpoint === start) tips.unshift(endpoint);
-  else tips.push(endpoint);
+  if (endpoint === start) {
+    tips.unshift(endpoint);
+  } else {
+    tips.push(endpoint);
+  }
 }
 
 function hasPentagramTopology(tips: readonly PointV1[]): boolean {
@@ -83,7 +101,8 @@ function hasPentagramTopology(tips: readonly PointV1[]): boolean {
     x: 0,
     y: 0,
   });
-  const ordered = [...tips].sort(
+  const ordered = [...tips];
+  ordered.sort(
     (a, b) =>
       Math.atan2(a.y - center.y, a.x - center.x) - Math.atan2(b.y - center.y, b.x - center.x),
   );
@@ -91,16 +110,24 @@ function hasPentagramTopology(tips: readonly PointV1[]): boolean {
     const a = ordered[index]!;
     const b = ordered[(index + 1) % 5]!;
     const c = ordered[(index + 2) % 5]!;
-    if ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) <= 0) return false;
+    if ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) <= 0) {
+      return false;
+    }
   }
   const ranks = tips.map((tip) => ordered.indexOf(tip));
   const step = (ranks[1]! - ranks[0]! + 5) % 5;
-  if (step !== 2 && step !== 3) return false;
-  if (ranks.some((rank, index) => (ranks[(index + 1) % 5]! - rank + 5) % 5 !== step)) return false;
+  if (step !== 2 && step !== 3) {
+    return false;
+  }
+  if (ranks.some((rank, index) => (ranks[(index + 1) % 5]! - rank + 5) % 5 !== step)) {
+    return false;
+  }
   let crossings = 0;
   for (let index = 0; index < 5; index++) {
     for (let other = index + 1; other < 5; other++) {
-      if (other === index + 1 || (other + 1) % 5 === index) continue;
+      if (other === index + 1 || (other + 1) % 5 === index) {
+        continue;
+      }
       if (
         segmentsIntersect(
           tips[index]!,
@@ -108,8 +135,9 @@ function hasPentagramTopology(tips: readonly PointV1[]): boolean {
           tips[other]!,
           tips[(other + 1) % 5]!,
         )
-      )
+      ) {
         crossings++;
+      }
     }
   }
   return crossings === 5;

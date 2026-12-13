@@ -51,12 +51,18 @@ export function updateTextTableMode(
           ? { start: Math.min(typed.start, start), end: Math.max(typed.end, end) }
           : { start, end };
       });
-    } else typed = undefined;
+    } else {
+      typed = undefined;
+    }
   }
   for (const effect of transaction.effects) {
-    if (!effect.is(setTextTableSource)) continue;
+    if (!effect.is(setTextTableSource)) {
+      continue;
+    }
     source = source.filter((range) => !overlaps(range, effect.value));
-    if (effect.value.source) source.push(effect.value);
+    if (effect.value.source) {
+      source.push(effect.value);
+    }
   }
   if (tables && typed) {
     for (const table of tables) {
@@ -64,8 +70,9 @@ export function updateTextTableMode(
         overlaps(table, typed) &&
         !known.some((range) => overlaps(range, table)) &&
         selectionInside(transaction, table)
-      )
+      ) {
         source.push(table);
+      }
     }
     typed = undefined;
   }

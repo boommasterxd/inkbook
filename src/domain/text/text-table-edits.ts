@@ -2,13 +2,13 @@ import {
   MAX_TEXT_LAYOUT_ITEMS,
   MAX_TEXT_SOURCE_LENGTH,
 } from "../schema/text-validation-primitives";
-import { textTableBodySteps } from "./markdown-tables";
 import type {
   TextMarkdownBlock,
   TextMarkdownTable,
   TextMarkdownTableRow,
   TextSourceChange,
 } from "./text-types";
+import { textTableBodySteps } from "./markdown-tables";
 
 type ColumnAlignment = TextMarkdownTable["alignments"][number];
 
@@ -26,15 +26,19 @@ export function* textTableEditSteps(
   block: TextMarkdownBlock,
   edit: TextTableEdit,
 ): Generator<void, readonly TextSourceChange[]> {
-  const table = block.table;
-  if (block.kind !== "table" || !table) throw new RangeError("Expected a Markdown table.");
+  const { table } = block;
+  if (block.kind !== "table" || !table) {
+    throw new RangeError("Expected a Markdown table.");
+  }
   const changes = yield* tableChangesSteps(source, block, table, edit);
-  let length = source.length;
+  let { length } = source;
   for (const change of changes) {
     length += change.insert.length - (change.end - change.start);
     yield;
   }
-  if (length > MAX_TEXT_SOURCE_LENGTH) throw new RangeError("Text source capacity exceeded.");
+  if (length > MAX_TEXT_SOURCE_LENGTH) {
+    throw new RangeError("Text source capacity exceeded.");
+  }
   return changes;
 }
 
@@ -60,14 +64,19 @@ function* tableChangesSteps(
     return yield* deleteRowChangesSteps(source, block, table, edit.row);
   }
   assertIndex(edit.column, table.alignments.length + (edit.kind === "insert-column" ? 1 : 0));
-  if (edit.kind === "delete-column" && table.alignments.length === 1)
+  if (edit.kind === "delete-column" && table.alignments.length === 1) {
     return [{ start: block.start, end: block.end, insert: "" }];
-  if (edit.kind === "insert-column") assertCapacity(table.rows.length, table.alignments.length + 1);
+  }
+  if (edit.kind === "insert-column") {
+    assertCapacity(table.rows.length, table.alignments.length + 1);
+  }
   const delimiter = yield* textTableBodySteps(
     { ...table.delimiter, content: source.slice(table.delimiter.start, table.delimiter.end) },
     table.alignments.length,
   );
-  if (!delimiter) throw new RangeError("Invalid Markdown table delimiter.");
+  if (!delimiter) {
+    throw new RangeError("Invalid Markdown table delimiter.");
+  }
   if (edit.kind === "align-column") {
     const cell = delimiter.cells[edit.column]!;
     return [
@@ -78,7 +87,9 @@ function* tableChangesSteps(
   for (const row of [table.rows[0]!, delimiter, ...table.rows.slice(1)]) {
     const insert = row === delimiter ? " --- " : " ";
     const change = yield* columnChangeSteps(source, row, edit, insert);
-    if (change) changes.push(change);
+    if (change) {
+      changes.push(change);
+    }
     yield;
   }
   return changes;
@@ -91,8 +102,10 @@ function* columnChangeSteps(
   insert: string,
 ): Generator<void, TextSourceChange | undefined> {
   const count = yield* actualCellCountSteps(row);
-  const column = edit.column;
-  if (column >= count && count < row.cells.length) return undefined;
+  const { column } = edit;
+  if (column >= count && count < row.cells.length) {
+    return undefined;
+  }
   if (edit.kind === "insert-column") {
     if (column < count) {
       const position = row.cells[column]!.start;
@@ -103,7 +116,9 @@ function* columnChangeSteps(
     const suffix = source.slice(position, row.end).includes("|") ? "" : "|";
     return { start: position, end: position, insert: "|" + insert + suffix };
   }
-  if (count === 1) return { start: row.start, end: row.end, insert: "|  |" };
+  if (count === 1) {
+    return { start: row.start, end: row.end, insert: "|  |" };
+  }
   const cell = row.cells[column]!;
   return column + 1 < count
     ? {
@@ -129,8 +144,10 @@ function* deleteRowChangesSteps(
     const previousEnd = index === 1 ? table.delimiter.end : table.rows[index - 1]!.end;
     return [{ start: previousEnd, end: row.end, insert: "" }];
   }
-  const promoted = table.rows[1];
-  if (!promoted) return [{ start: block.start, end: block.end, insert: "" }];
+  const [, promoted] = table.rows;
+  if (!promoted) {
+    return [{ start: block.start, end: block.end, insert: "" }];
+  }
   const count = yield* actualCellCountSteps(promoted);
   const last = promoted.cells[count - 1]!;
   const missing = table.alignments.length - count;
@@ -152,8 +169,11 @@ function* actualCellCountSteps(row: TextMarkdownTableRow): Generator<void, numbe
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
     const cell = row.cells[middle]!;
-    if (cell.start === row.end && cell.end === row.end) upper = middle;
-    else lower = middle + 1;
+    if (cell.start === row.end && cell.end === row.end) {
+      upper = middle;
+    } else {
+      lower = middle + 1;
+    }
     yield;
   }
   return lower;
@@ -164,16 +184,20 @@ function tableNewline(source: string, table: TextMarkdownTable): string {
 }
 
 function assertIndex(index: number, length: number): void {
-  if (!Number.isInteger(index) || index < 0 || index >= length)
+  if (!Number.isInteger(index) || index < 0 || index >= length) {
     throw new RangeError("Invalid Markdown table index.");
+  }
 }
 
 function assertCapacity(rows: number, columns: number): void {
-  if (rows + columns + 1 > MAX_TEXT_LAYOUT_ITEMS)
+  if (rows + columns + 1 > MAX_TEXT_LAYOUT_ITEMS) {
     throw new RangeError("Text table layout capacity exceeded.");
+  }
 }
 
 function alignmentSource(alignment: ColumnAlignment): string {
-  if (alignment === "center") return ":---:";
+  if (alignment === "center") {
+    return ":---:";
+  }
   return alignment === "right" ? "---:" : ":---";
 }

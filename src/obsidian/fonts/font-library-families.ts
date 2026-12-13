@@ -15,7 +15,9 @@ export function resolveImportedFontFamily(
   requested: string,
   id: string,
 ): string {
-  if (requested === "upload") return faces.find((face) => face.id === id)?.family ?? `custom-${id}`;
+  if (requested === "upload") {
+    return faces.find((face) => face.id === id)?.family ?? `custom-${id}`;
+  }
   if (
     !/^custom-[a-f0-9]{64}$/.test(requested) ||
     !faces.some((face) => face.family === requested)
@@ -30,8 +32,9 @@ export function assertAvailableFamilyFace(
   candidate: Pick<FontLibraryEntryV2, "id" | "family" | "weight" | "style" | "weightRange">,
 ): void {
   for (const face of faces) {
-    if (face.id !== candidate.id && fontFacesOverlap(face, candidate))
+    if (face.id !== candidate.id && fontFacesOverlap(face, candidate)) {
       throw new FontFamilyFaceConflictError();
+    }
   }
 }
 
@@ -41,11 +44,12 @@ export function fontLibraryChoices(
 ): readonly { label: string; value: string }[] {
   const choices = new Map<string, { label: string; value: string }>();
   for (const face of faces) {
-    if (!choices.has(face.family))
+    if (!choices.has(face.family)) {
       choices.set(face.family, {
         label: face.displayName,
         value: face.family,
       });
+    }
   }
   return [...choices.values()];
 }

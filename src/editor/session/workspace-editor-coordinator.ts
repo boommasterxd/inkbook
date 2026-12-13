@@ -1,9 +1,34 @@
 import type {
+  ActivationCancellationReason,
+  ActivationHandle,
+  ActivationTarget,
+  WorkspaceEditorCoordinatorOptions,
+  WorkspaceEditorCoordinatorSnapshot,
+} from "./workspace-editor-coordinator-types";
+import {
+  type ActivationRecord,
+  AttachmentRegistry,
+  type CurrentSession,
+  NOOP_NOTIFICATIONS,
+  SessionOperationTracker,
+  canResolveRecovery,
+  cancelActivationRecord,
+  cancelRecoveryOperation,
+  createActivationRecord,
+  createCurrentSession,
+  hasAttachment,
+  isCurrentActivation,
+  notifyHeadlessRecovery,
+  projectCurrent,
+  sameTarget,
+} from "./workspace-editor-coordinator-model";
+import { type AttachmentIdentity, isAttachedSession, transitionSession } from "./session-state";
+import type {
   DocumentSessionSnapshot,
   ExternalChangeOutcome,
+  PresentationLifecyclePort,
   RecoveryCompletionPort,
   RecoveryOperationIdentity,
-  PresentationLifecyclePort,
   RecoveryResult,
   SaveResult,
   SessionFactory,
@@ -11,26 +36,6 @@ import type {
   UnlockResult,
   WorkspaceSessionNotifications,
 } from "./session-port";
-import { observeSave, observeUnlock, requestRecovery } from "./session-operation-outcomes";
-import { isAttachedSession, transitionSession, type AttachmentIdentity } from "./session-state";
-import {
-  cancelActivationRecord,
-  cancelRecoveryOperation,
-  canResolveRecovery,
-  createActivationRecord,
-  createCurrentSession,
-  hasAttachment,
-  isCurrentActivation,
-  notifyHeadlessRecovery,
-  NOOP_NOTIFICATIONS,
-  projectCurrent,
-  sameTarget,
-  type ActivationRecord,
-  type CurrentSession,
-  AttachmentRegistry,
-  SessionOperationTracker,
-} from "./workspace-editor-coordinator-model";
-import { handoffSession, tryActivateSameAttachment } from "./workspace-session-activation";
 import {
   adoptRecoveryResult,
   isCurrentExternalOperation,
@@ -39,13 +44,8 @@ import {
   stopPresentation,
 } from "./workspace-session-recovery";
 import { adoptSaveResult, adoptUnlockResult } from "./workspace-session-outcomes";
-import type {
-  ActivationCancellationReason,
-  ActivationHandle,
-  ActivationTarget,
-  WorkspaceEditorCoordinatorOptions,
-  WorkspaceEditorCoordinatorSnapshot,
-} from "./workspace-editor-coordinator-types";
+import { handoffSession, tryActivateSameAttachment } from "./workspace-session-activation";
+import { observeSave, observeUnlock, requestRecovery } from "./session-operation-outcomes";
 
 export class WorkspaceEditorCoordinator {
   readonly #attachments = new AttachmentRegistry();
@@ -92,8 +92,10 @@ export class WorkspaceEditorCoordinator {
 
   dismissLoadError(): boolean {
     const current = this.#current;
-    if (current === undefined || current.state.phase !== "load-error") return false;
-    const attachment = current.state.attachment;
+    if (current === undefined || current.state.phase !== "load-error") {
+      return false;
+    }
+    const { attachment } = current.state;
     current.state = transitionSession(current.state, "dismiss-load-error");
     this.#releaseTerminalSession(current, attachment);
     return true;
@@ -134,7 +136,9 @@ export class WorkspaceEditorCoordinator {
 
   async notifyExternalChange(documentId: string): Promise<ExternalChangeOutcome | "ignored"> {
     const current = this.#current;
-    if (current === undefined || !canObserveExternalChange(current, documentId)) return "ignored";
+    if (current === undefined || !canObserveExternalChange(current, documentId)) {
+      return "ignored";
+    }
     const operation = this.#operations.create(current, this.#workspaceToken);
     return requestExternalChange({
       current,
@@ -443,7 +447,9 @@ export class WorkspaceEditorCoordinator {
     const attachment = isAttachedSession(current.state)
       ? current.state.attachment
       : priorAttachment;
-    if (attachment !== undefined) this.#presentations.release(attachment);
+    if (attachment !== undefined) {
+      this.#presentations.release(attachment);
+    }
     this.#releaseCurrent(current, false);
     this.#activatePending();
   }
@@ -478,11 +484,10 @@ export class WorkspaceEditorCoordinator {
   }
 
   #cancelPending(reason: ActivationCancellationReason): void {
-    if (this.#pending === undefined) {
-      return;
+    if (this.#pending !== undefined) {
+      cancelActivationRecord(this.#pending, reason);
+      this.#pending = undefined;
     }
-    cancelActivationRecord(this.#pending, reason);
-    this.#pending = undefined;
   }
 }
 

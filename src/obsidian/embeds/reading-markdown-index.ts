@@ -1,7 +1,7 @@
 import {
-  findMarkdownInkbookEmbeds,
   MARKDOWN_EMBED_LIMITS,
   type MarkdownInkbookEmbed,
+  findMarkdownInkbookEmbeds,
 } from "./markdown-embed";
 
 interface ReadingMarkdownSection {
@@ -24,12 +24,14 @@ export const READING_MARKDOWN_INDEX_LIMITS = Object.freeze({
 
 function indexLineStarts(text: string): Uint32Array {
   let lines = 1;
-  for (let offset = text.indexOf("\n"); offset >= 0; offset = text.indexOf("\n", offset + 1))
+  for (let offset = text.indexOf("\n"); offset >= 0; offset = text.indexOf("\n", offset + 1)) {
     lines += 1;
+  }
   const starts = new Uint32Array(lines);
   let line = 1;
-  for (let offset = text.indexOf("\n"); offset >= 0; offset = text.indexOf("\n", offset + 1))
+  for (let offset = text.indexOf("\n"); offset >= 0; offset = text.indexOf("\n", offset + 1)) {
     starts[line++] = offset + 1;
+  }
   return starts;
 }
 
@@ -38,8 +40,11 @@ function firstEmbedAtOrAfter(embeds: readonly MarkdownInkbookEmbed[], from: numb
   let high = embeds.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if ((embeds[middle]?.from ?? Infinity) < from) low = middle + 1;
-    else high = middle;
+    if ((embeds[middle]?.from ?? Infinity) < from) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
   }
   return low;
 }
@@ -82,18 +87,25 @@ export class ReadingMarkdownIndex {
       !Number.isSafeInteger(section.lineEnd) ||
       section.lineEnd < section.lineStart ||
       section.text.length > MARKDOWN_EMBED_LIMITS.inputBytes
-    )
+    ) {
       return undefined;
+    }
     const index = this.#currentSource(sourcePath, section.text);
     const from = index.lineStarts[section.lineStart];
     const nextLine = index.lineStarts[section.lineEnd + 1];
-    if (from === undefined || section.lineEnd >= index.lineStarts.length) return undefined;
+    if (from === undefined || section.lineEnd >= index.lineStarts.length) {
+      return undefined;
+    }
     const to = nextLine === undefined ? section.text.length : nextLine - 1;
     const position = firstEmbedAtOrAfter(index.embeds, from);
     const embed = index.embeds[position];
-    if (embed === undefined || embed.to > to) return undefined;
+    if (embed === undefined || embed.to > to) {
+      return undefined;
+    }
     const following = index.embeds[position + 1];
-    if (following !== undefined && following.to <= to) return undefined;
+    if (following !== undefined && following.to <= to) {
+      return undefined;
+    }
     return section.text.slice(from, to).trim() === embed.markdown ? embed : undefined;
   }
 
@@ -111,7 +123,9 @@ export class ReadingMarkdownIndex {
       this.#retainedBytes + current.bytes > READING_MARKDOWN_INDEX_LIMITS.retainedBytes
     ) {
       const oldest = this.#sources.entries().next().value;
-      if (oldest === undefined) return current;
+      if (oldest === undefined) {
+        return current;
+      }
       this.#sources.delete(oldest[0]);
       this.#retainedBytes -= oldest[1].bytes;
     }

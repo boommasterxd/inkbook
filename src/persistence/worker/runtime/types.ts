@@ -1,12 +1,3 @@
-import type { ObsidianInkWarningCode } from "../../import/obsidian-ink/warnings";
-import type {
-  ElementValidationDerivation,
-  FontResourceV2,
-  ImageResourceV3,
-  InkElementV1,
-  InkSnapshotV1,
-  PageV1,
-} from "../../../domain/schema/public";
 import type {
   ClipboardCandidates,
   ClipboardResult,
@@ -17,6 +8,14 @@ import type {
   PasteRepeatState,
 } from "../../clipboard/types";
 import type {
+  ElementValidationDerivation,
+  FontResourceV2,
+  ImageResourceV3,
+  InkElementV1,
+  InkSnapshotV1,
+  PageV1,
+} from "../../../domain/schema/public";
+import type {
   ExportIdentity,
   ExportRequest,
   ExportResult,
@@ -24,8 +23,9 @@ import type {
   PurposeOperationIdentity,
   VerifiedPersistedOutput,
 } from "../protocol";
-import type { SafeStaticProof } from "../../serialization/input/safe-static-proof";
 import type { ExportInterval } from "../../../domain/export/export-pagination";
+import type { ObsidianInkWarningCode } from "../../import/obsidian-ink/warnings";
+import type { SafeStaticProof } from "../../serialization/input/safe-static-proof";
 
 export type DocumentExportRequest = ExportRequest<InkElementV1, PageV1, InkSnapshotV1>;
 

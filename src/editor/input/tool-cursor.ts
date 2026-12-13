@@ -44,16 +44,24 @@ const PAN_CURSOR: ToolCursor = { system: "grabbing", overlay: undefined };
 
 export function resolveToolCursor(options: ToolCursorOptions): ToolCursor {
   const { state, defaults, pointer } = options;
-  if (options.suppressed === true || pointer === undefined) return DEFAULT_CURSOR;
-  const interaction = state.interaction;
+  if (options.suppressed === true || pointer === undefined) {
+    return DEFAULT_CURSOR;
+  }
+  const { interaction } = state;
   const activeCursor = interactionCursor(interaction, pointer, defaults);
-  if (activeCursor !== undefined) return activeCursor;
-  if (pointer.pointerType === "touch") return DEFAULT_CURSOR;
+  if (activeCursor !== undefined) {
+    return activeCursor;
+  }
+  if (pointer.pointerType === "touch") {
+    return DEFAULT_CURSOR;
+  }
   const tool =
     interaction !== undefined && interaction.phase !== "pinch"
       ? interaction.tool
       : state.activeTool;
-  if (interaction === undefined && usesHoverEraser(options)) return eraserCursor(defaults);
+  if (interaction === undefined && usesHoverEraser(options)) {
+    return eraserCursor(defaults);
+  }
   if (
     interaction === undefined &&
     options.systemHint !== undefined &&
@@ -61,7 +69,9 @@ export function resolveToolCursor(options: ToolCursorOptions): ToolCursor {
   ) {
     return { system: options.systemHint, overlay: undefined };
   }
-  if (tool === "eraser") return eraserCursor(defaults);
+  if (tool === "eraser") {
+    return eraserCursor(defaults);
+  }
   return {
     system: "crosshair",
     overlay: { kind: "tool", tool, ...toolPaint(tool, defaults) },
@@ -73,9 +83,12 @@ function interactionCursor(
   pointer: NonNullable<ToolCursorOptions["pointer"]>,
   defaults: ToolDefaultsV1,
 ): ToolCursor | undefined {
-  if (interaction === undefined) return undefined;
-  if (interaction.phase === "pinch" || interaction.pointerId !== pointer.pointerId)
+  if (interaction === undefined) {
+    return undefined;
+  }
+  if (interaction.phase === "pinch" || interaction.pointerId !== pointer.pointerId) {
     return DEFAULT_CURSOR;
+  }
   switch (interaction.phase) {
     case "element-move":
       return interaction.previewStarted ? MOVE_CURSOR : undefined;
@@ -92,11 +105,15 @@ function interactionCursor(
     case "select-pending":
     case "tool-gesture":
       return undefined;
+    default:
+      return undefined;
   }
 }
 
 function usesHoverEraser({ state, pointer }: ToolCursorOptions): boolean {
-  if (state.activeTool === "select" || pointer === undefined) return false;
+  if (state.activeTool === "select" || pointer === undefined) {
+    return false;
+  }
   return (
     pointer.controlOrMeta === true ||
     (pointer.pointerType === "mouse" && pointer.penRole === "eraser") ||
@@ -134,7 +151,17 @@ function toolPaint(
       };
     case "select":
       return { color: { type: "theme-text" }, opacity: 1 };
-    default: {
+    case "arrow":
+    case "coordinate-system":
+    case "diamond":
+    case "ellipse":
+    case "line":
+    case "octagon":
+    case "parallelogram":
+    case "rectangle":
+    case "star":
+    case "table":
+    case "triangle": {
       const style = defaults.shapes[tool];
       return {
         color: style.outlineColor,
@@ -144,5 +171,7 @@ function toolPaint(
           : {}),
       };
     }
+    default:
+      throw new TypeError("Unsupported cursor tool.");
   }
 }

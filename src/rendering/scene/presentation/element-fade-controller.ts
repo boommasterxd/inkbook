@@ -1,7 +1,7 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { SceneContentRenderer } from "../content-renderer";
 import type { SceneDeltaCoordinator } from "../scene-delta-coordinator";
 import type { SceneMotionController } from "./scene-motion-controller";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { validateNonNegativeDuration } from "../scene-runtime";
 
 interface FadeControllerOptions {
@@ -26,7 +26,9 @@ export class SceneElementFadeController {
       ? undefined
       : { deadline: scheduler.deadline(), now: () => scheduler.now() };
     content.setElementFade(ids, motion.duration(durationMs), slice);
-    if (content.pendingElementFades) this.options.schedule();
+    if (content.pendingElementFades) {
+      this.options.schedule();
+    }
   }
 
   public clear(ids: readonly string[]): void {

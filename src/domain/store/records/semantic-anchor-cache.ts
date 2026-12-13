@@ -1,9 +1,9 @@
-import { VersionedCache } from "../../cache/versioned-cache";
 import {
-  semanticAnchors,
   type AnchorTargetView,
   type ResolvedShapeAnchor,
+  semanticAnchors,
 } from "../../geometry/anchors";
+import { VersionedCache } from "../../cache/versioned-cache";
 
 const DEFAULT_MAXIMUM_ENTRIES = 4_096;
 const DEFAULT_MAXIMUM_BYTES = 8 * 1_024 * 1_024;
@@ -30,7 +30,9 @@ export class SemanticAnchorCache extends VersionedCache<readonly ResolvedShapeAn
     target: AnchorTargetView,
   ): SemanticAnchorCacheResult {
     const cached = this.getCached(id, geometryVersion);
-    if (cached !== undefined) return { anchors: cached, hit: true };
+    if (cached !== undefined) {
+      return { anchors: cached, hit: true };
+    }
 
     const anchors = semanticAnchors(target);
     this.recordBuild();

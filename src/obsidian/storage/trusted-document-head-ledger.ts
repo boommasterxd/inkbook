@@ -82,8 +82,12 @@ export class TrustedDocumentHeadLedger {
 
   public ready(): StorageError | undefined | Promise<StorageError | undefined> {
     const loaded = this.#loaded;
-    if ("status" in loaded) return loaded;
-    if (loaded.version === 2) return undefined;
+    if ("status" in loaded) {
+      return loaded;
+    }
+    if (loaded.version === 2) {
+      return undefined;
+    }
     this.#migration ??= this.#migrate(loaded).finally(() => {
       this.#migration = undefined;
     });
@@ -96,10 +100,14 @@ export class TrustedDocumentHeadLedger {
 
   #reconcile(observed: TrustedDocumentHead, confirm: boolean): TrustedDocumentHeadResult {
     const prepared = this.#prepare(observed);
-    if ("status" in prepared) return prepared;
+    if ("status" in prepared) {
+      return prepared;
+    }
     observed = copyHead(observed);
     const stored = prepared.heads.find((head) => head.documentKey === prepared.next.documentKey);
-    if (stored === undefined) return this.#persist(prepared, observed, "created");
+    if (stored === undefined) {
+      return this.#persist(prepared, observed, "created");
+    }
     const trusted = {
       documentId: observed.documentId,
       outputHash: stored.outputHash,
@@ -109,8 +117,12 @@ export class TrustedDocumentHeadLedger {
       return { observed, reason: "lower-revision", status: "external-version", trusted };
     }
     if (observed.revision === trusted.revision) {
-      if (observed.outputHash === trusted.outputHash) return { head: trusted, status: "unchanged" };
-      if (confirm) return this.#persist(prepared, observed, "confirmed");
+      if (observed.outputHash === trusted.outputHash) {
+        return { head: trusted, status: "unchanged" };
+      }
+      if (confirm) {
+        return this.#persist(prepared, observed, "confirmed");
+      }
       return {
         observed,
         reason: "same-revision-different-hash",
@@ -133,9 +145,15 @@ export class TrustedDocumentHeadLedger {
   }
 
   #prepare(observed: TrustedDocumentHead): PreparedHead | StorageError {
-    if (!isTrustedHead(observed)) return storageError("validate");
-    if ("status" in this.#loaded) return this.#loaded;
-    if (this.#loaded.version !== 2) return storageError("load");
+    if (!isTrustedHead(observed)) {
+      return storageError("validate");
+    }
+    if ("status" in this.#loaded) {
+      return this.#loaded;
+    }
+    if (this.#loaded.version !== 2) {
+      return storageError("load");
+    }
     return { heads: this.#loaded.heads, next: storedHead(observed) };
   }
 
@@ -166,19 +184,30 @@ export class TrustedDocumentHeadLedger {
     try {
       for (const head of legacy.heads) {
         const pending = this.checkpoint();
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         heads.push(storedHead(head));
       }
       const pending = this.checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        await pending;
+      }
     } catch {
       return storageError("load");
     }
     const latest = loadHeads(this.storage);
-    if (latest === null) return storageError("load");
-    if ("status" in latest) return latest;
+    if (latest === null) {
+      return storageError("load");
+    }
+    if ("status" in latest) {
+      return latest;
+    }
     if (latest.version === 2) {
-      if (latest.heads.length === 0 && legacy.heads.length > 0) return storageError("load");
+      if (latest.heads.length === 0 && legacy.heads.length > 0) {
+        return storageError("load");
+      }
       this.#loaded = latest;
       return undefined;
     }
@@ -203,8 +232,9 @@ export class TrustedDocumentHeadLedger {
       "status" in confirmed ||
       confirmed.version !== 2 ||
       !sameHeads(heads, confirmed.heads, (head) => head.documentKey)
-    )
+    ) {
       return storageError("save");
+    }
     this.#loaded = confirmed;
     return undefined;
   }
@@ -222,21 +252,25 @@ function loadHeads(storage: DeviceLocalStoragePort): LoadedHeads | null {
   } catch {
     return storageError("load");
   }
-  if (stored === null || stored === undefined) return null;
+  if (stored === null || stored === undefined) {
+    return null;
+  }
   if (
     !isRecord(stored) ||
     !Array.isArray(stored.heads) ||
     stored.heads.length > MAXIMUM_TRUSTED_DOCUMENT_HEADS
-  )
+  ) {
     return storageError("validate");
+  }
   const heads: readonly unknown[] = stored.heads;
-  if (stored.version === 1 && uniqueHeads(heads, isTrustedHead, (head) => head.documentId))
+  if (stored.version === 1 && uniqueHeads(heads, isTrustedHead, (head) => head.documentId)) {
     return { heads: heads.map(copyHead), version: 1 };
+  }
   if (
     stored.version === 2 &&
     Object.keys(stored).length === 2 &&
     uniqueHeads(heads, isStoredHead, (head) => head.documentKey)
-  )
+  ) {
     return {
       heads: heads.map(({ documentKey, outputHash, revision }) => ({
         documentKey,
@@ -245,6 +279,7 @@ function loadHeads(storage: DeviceLocalStoragePort): LoadedHeads | null {
       })),
       version: 2,
     };
+  }
   return storageError("validate");
 }
 
@@ -289,9 +324,13 @@ function uniqueHeads<Head>(
 ): values is readonly Head[] {
   const keys = new Set<string>();
   for (const head of values) {
-    if (!validate(head)) return false;
+    if (!validate(head)) {
+      return false;
+    }
     const key = keyOf(head);
-    if (keys.has(key)) return false;
+    if (keys.has(key)) {
+      return false;
+    }
     keys.add(key);
   }
   return true;

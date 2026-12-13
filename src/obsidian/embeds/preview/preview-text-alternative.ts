@@ -22,8 +22,9 @@ export class PreviewTextAlternative {
       band.getAttribute("id") !== "inkbook-content" ||
       field?.localName !== "text" ||
       span?.localName !== "tspan"
-    )
+    ) {
       return;
+    }
     if (field !== this.#field) {
       this.#finishField();
       this.#field = field;
@@ -44,9 +45,11 @@ export class PreviewTextAlternative {
     const hasGap = this.#runEnd !== undefined && x - this.#runEnd > RUN_GAP_ROUNDING_TOLERANCE;
     const previous = this.#runs[this.#runs.length - 1];
     if (previous !== undefined) {
-      if (baseline !== this.#baseline) this.#runs.push("\n");
-      else if ((hasGap || this.#skippedRunOnLine) && /\S$/u.test(previous) && /^\S/u.test(text))
+      if (baseline !== this.#baseline) {
+        this.#runs.push("\n");
+      } else if ((hasGap || this.#skippedRunOnLine) && /\S$/u.test(previous) && /^\S/u.test(text)) {
         this.#runs.push(" ");
+      }
     }
     this.#skippedRunOnLine = false;
     this.#baseline = baseline;

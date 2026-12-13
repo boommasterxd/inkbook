@@ -1,13 +1,13 @@
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { FontPreviewSource } from "./font-preview-source";
-import { resolveFontPreview } from "./font-preview-source";
 import {
+  type FontPreviewBudget,
+  type NativeFontPreview,
   applyFontPreview,
   captureFontPreviewStyle,
   loadNativeFontPreview,
-  type FontPreviewBudget,
-  type NativeFontPreview,
 } from "./native-font-preview";
+import type { FontPreviewSource } from "./font-preview-source";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { resolveFontPreview } from "./font-preview-source";
 
 const MAX_FACES = 8;
 const MAX_LEASES = 32;
@@ -57,9 +57,12 @@ export class FontOptionPreviews {
 
   public acquire(element: HTMLElement, family: string): () => void {
     this.#leases.get(element)?.release();
-    if (this.#disposed || this.#leases.size >= MAX_LEASES) return () => undefined;
-    if (element.ownerDocument !== this.#options.document)
+    if (this.#disposed || this.#leases.size >= MAX_LEASES) {
+      return () => undefined;
+    }
+    if (element.ownerDocument !== this.#options.document) {
       throw new Error("Font preview window mismatch.");
+    }
     const entry = this.#entries.get(family) ?? this.#createEntry(family);
     const restoreStyle = captureFontPreviewStyle(element);
     const previousState = element.dataset.inkbookFontPreview;
@@ -68,28 +71,44 @@ export class FontOptionPreviews {
       element,
       restore: () => {
         restoreStyle();
-        if (previousState === undefined) delete element.dataset.inkbookFontPreview;
-        else element.dataset.inkbookFontPreview = previousState;
+        if (previousState === undefined) {
+          delete element.dataset.inkbookFontPreview;
+        } else {
+          element.dataset.inkbookFontPreview = previousState;
+        }
       },
       release: () => {
-        if (released) return;
+        if (released) {
+          return;
+        }
         released = true;
         this.#release(entry, lease);
       },
     };
     entry.leases.add(lease);
     this.#leases.set(element, lease);
-    if (entry.face !== undefined) applyFontPreview(element, entry.face.preview);
-    element.dataset.inkbookFontPreview =
-      entry.state === "ready" ? "ready" : entry.state === "failed" ? "unavailable" : "loading";
+    if (entry.face !== undefined) {
+      applyFontPreview(element, entry.face.preview);
+    }
+    let previewState = "loading";
+    if (entry.state === "ready") {
+      previewState = "ready";
+    } else if (entry.state === "failed") {
+      previewState = "unavailable";
+    }
+    element.dataset.inkbookFontPreview = previewState;
     this.#start();
     return lease.release;
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
-    for (const lease of [...this.#leases.values()]) lease.release();
+    for (const lease of this.#leases.values()) {
+      lease.release();
+    }
   }
 
   #createEntry(family: string): PreviewEntry {
@@ -107,10 +126,12 @@ export class FontOptionPreviews {
     lease.restore();
     this.#leases.delete(lease.element);
     entry.leases.delete(lease);
-    if (entry.leases.size !== 0) return;
+    if (entry.leases.size !== 0) {
+      return;
+    }
     entry.cancellation.abort();
     this.#entries.delete(entry.family);
-    const face = entry.face;
+    const { face } = entry;
     if (face !== undefined && --face.references === 0) {
       face.preview.dispose();
       this.#faces.delete(entry.id!);
@@ -138,7 +159,9 @@ export class FontOptionPreviews {
   }
 
   #start(): void {
-    if (this.#disposed || this.#running !== undefined || this.#next() === undefined) return;
+    if (this.#disposed || this.#running !== undefined || this.#next() === undefined) {
+      return;
+    }
     this.#running = this.#drain().finally(() => {
       this.#running = undefined;
       this.#start();
@@ -150,16 +173,19 @@ export class FontOptionPreviews {
     while (entry !== undefined && !this.#disposed) {
       entry.state = "loading";
       try {
+        // oxlint-disable-next-line no-await-in-loop -- Each load updates the retained-face budget and determines which entry can run next.
         await this.#load(entry);
       } catch {
-        if (!entry.cancellation.signal.aborted) this.#mark(entry, "failed");
+        if (!entry.cancellation.signal.aborted) {
+          this.#mark(entry, "failed");
+        }
       }
       entry = this.#next();
     }
   }
 
   async #load(entry: PreviewEntry): Promise<void> {
-    const signal = entry.cancellation.signal;
+    const { signal } = entry.cancellation;
     const cached = entry.id === undefined ? undefined : this.#faces.get(entry.id);
     if (cached !== undefined) {
       this.#attach(entry, cached);
@@ -209,13 +235,16 @@ export class FontOptionPreviews {
   #attach(entry: PreviewEntry, face: RetainedFace): void {
     entry.face = face;
     face.references += 1;
-    for (const lease of entry.leases) applyFontPreview(lease.element, face.preview);
+    for (const lease of entry.leases) {
+      applyFontPreview(lease.element, face.preview);
+    }
     this.#mark(entry, "ready");
   }
 
   #mark(entry: PreviewEntry, state: "ready" | "failed"): void {
     entry.state = state;
-    for (const lease of entry.leases)
+    for (const lease of entry.leases) {
       lease.element.dataset.inkbookFontPreview = state === "ready" ? "ready" : "unavailable";
+    }
   }
 }

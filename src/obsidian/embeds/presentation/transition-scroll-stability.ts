@@ -33,7 +33,9 @@ export class PresentationScrollRangeReserve {
     this.#reserve = reserve;
     this.#trailingContent = trailingContent;
     const owner = this.#ownerProvider();
-    if (owner === null) return;
+    if (owner === null) {
+      return;
+    }
     this.#owner = owner;
     owner.addEventListener("touchmove", this.#release, { capture: true, passive: true });
     owner.addEventListener("wheel", this.#release, { capture: true, passive: true });
@@ -54,14 +56,18 @@ export class PresentationScrollRangeReserve {
   }
 
   readonly #handleKeyDown = (event: KeyboardEvent): void => {
-    if (SCROLL_KEYS.has(event.key)) this.dispose();
+    if (SCROLL_KEYS.has(event.key)) {
+      this.dispose();
+    }
   };
 
   readonly #release = (): void => this.dispose();
 
   #detachOwner(): void {
     const owner = this.#owner;
-    if (owner === undefined) return;
+    if (owner === undefined) {
+      return;
+    }
     owner.removeEventListener("touchmove", this.#release, true);
     owner.removeEventListener("wheel", this.#release, true);
     owner.ownerDocument.removeEventListener("keydown", this.#handleKeyDown, true);
@@ -100,20 +106,29 @@ export class TransitionScrollStability {
   }
 
   public begin(minimumRangeReserve = 0): () => void {
-    if (this.#disposed) return () => undefined;
+    if (this.#disposed) {
+      return () => undefined;
+    }
     this.#activeLeases += 1;
-    if (this.#activeLeases === 1) this.#activate(minimumRangeReserve);
-    else this.#ensureRangeReserve(minimumRangeReserve);
+    if (this.#activeLeases === 1) {
+      this.#activate(minimumRangeReserve);
+    } else {
+      this.#ensureRangeReserve(minimumRangeReserve);
+    }
     let released = false;
     return () => {
-      if (released) return;
+      if (released) {
+        return;
+      }
       released = true;
       this.#release();
     };
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#activeLeases = 0;
     this.#settlementFrames = 0;
@@ -124,7 +139,9 @@ export class TransitionScrollStability {
   }
 
   public waitForSettlement(): Promise<void> {
-    if (this.#isSettled()) return Promise.resolve();
+    if (this.#isSettled()) {
+      return Promise.resolve();
+    }
     return new Promise((resolve) => this.#settlementWaiters.add(resolve));
   }
 
@@ -149,9 +166,13 @@ export class TransitionScrollStability {
   }
 
   #release(): void {
-    if (this.#activeLeases === 0) return;
+    if (this.#activeLeases === 0) {
+      return;
+    }
     this.#activeLeases -= 1;
-    if (this.#activeLeases > 0) return;
+    if (this.#activeLeases > 0) {
+      return;
+    }
     this.#root.classList.remove(LAYOUT_TRANSITION_CLASS);
     this.#settlementFrames = SETTLEMENT_FRAMES;
     this.#settlementAttempts = 0;
@@ -160,7 +181,9 @@ export class TransitionScrollStability {
 
   #synchronizeOwner(): void {
     const owner = this.#ownerProvider();
-    if (owner === this.#owner) return;
+    if (owner === this.#owner) {
+      return;
+    }
     this.#detachOwner();
     this.#owner = owner;
     this.#captureReference(owner);
@@ -180,7 +203,9 @@ export class TransitionScrollStability {
   #detachOwner(): void {
     this.#removeRangeReserve();
     const owner = this.#owner;
-    if (owner === undefined) return;
+    if (owner === undefined) {
+      return;
+    }
     owner.classList.remove(SCROLL_ANCHOR_SUPPRESSED_CLASS);
     owner.removeEventListener("scroll", this.#handleScroll);
     owner.removeEventListener("touchmove", this.#handleUserScrollIntent, true);
@@ -191,34 +216,49 @@ export class TransitionScrollStability {
   }
 
   readonly #handleKeyDown = (event: KeyboardEvent): void => {
-    if (SCROLL_KEYS.has(event.key)) this.#acceptUserControl();
+    if (SCROLL_KEYS.has(event.key)) {
+      this.#acceptUserControl();
+    }
   };
 
   readonly #handleUserScrollIntent = (): void => this.#acceptUserControl();
 
   readonly #handleScroll = (): void => {
     const owner = this.#owner;
-    if (owner === undefined || this.#correctingScroll) return;
-    if (this.#userControlled) this.#captureReference(owner);
-    else this.#stabilize();
+    if (owner === undefined || this.#correctingScroll) {
+      return;
+    }
+    if (this.#userControlled) {
+      this.#captureReference(owner);
+    } else {
+      this.#stabilize();
+    }
   };
 
   #acceptUserControl(): void {
     this.#userControlled = true;
     this.#removeRangeReserve();
-    if (this.#owner !== undefined) this.#captureReference(this.#owner);
+    if (this.#owner !== undefined) {
+      this.#captureReference(this.#owner);
+    }
   }
 
   #scheduleFrame(): void {
-    if (this.#frame !== undefined || this.#disposed) return;
+    if (this.#frame !== undefined || this.#disposed) {
+      return;
+    }
     this.#frame = this.#workScheduler.requestFrame(this.#tick);
   }
 
   readonly #tick = (): void => {
     this.#frame = undefined;
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#synchronizeOwner();
-    if (this.#activeLeases === 0) this.#releaseRangeReserveIfReachable();
+    if (this.#activeLeases === 0) {
+      this.#releaseRangeReserveIfReachable();
+    }
     this.#stabilize();
     if (this.#activeLeases > 0) {
       this.#scheduleFrame();
@@ -238,8 +278,11 @@ export class TransitionScrollStability {
     const reserve = this.#rangeReserve;
     this.#rangeReserve = undefined;
     if (reserve !== undefined) {
-      if (this.#persistentRangeReserve === undefined) reserve.remove();
-      else this.#persistentRangeReserve.retain(reserve, this.#rangeReserveTrailingContent);
+      if (this.#persistentRangeReserve === undefined) {
+        reserve.remove();
+      } else {
+        this.#persistentRangeReserve.retain(reserve, this.#rangeReserveTrailingContent);
+      }
     }
     this.#detachOwner();
     this.#resolveSettlementWaiters();
@@ -247,7 +290,9 @@ export class TransitionScrollStability {
 
   #stabilize(): void {
     const owner = this.#owner;
-    if (owner === undefined) return;
+    if (owner === undefined) {
+      return;
+    }
     if (this.#userControlled) {
       this.#captureReference(owner);
       return;
@@ -259,7 +304,9 @@ export class TransitionScrollStability {
       this.#reserveScrollRange(rangeDeficit);
       reachable = clampScrollTop(owner, desired);
     }
-    if (Math.abs(owner.scrollTop - reachable) <= 0.5) return;
+    if (Math.abs(owner.scrollTop - reachable) <= 0.5) {
+      return;
+    }
     this.#correctingScroll = true;
     owner.scrollTop = reachable;
     this.#correctingScroll = false;
@@ -276,7 +323,9 @@ export class TransitionScrollStability {
   }
 
   #cancelFrame(): void {
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
   }
 
@@ -290,13 +339,17 @@ export class TransitionScrollStability {
   }
 
   #ensureRangeReserve(minimumAdditionalRange: number): void {
-    if (!Number.isFinite(minimumAdditionalRange) || minimumAdditionalRange <= 0.5) return;
+    if (!Number.isFinite(minimumAdditionalRange) || minimumAdditionalRange <= 0.5) {
+      return;
+    }
     const current = this.#rangeReserve;
     const parsedSize = current === undefined ? 0 : Number.parseFloat(current.style.blockSize);
     const currentSize = Number.isFinite(parsedSize) ? parsedSize : 0;
     const reserve = current ?? this.#createRangeReserve();
     const minimumSize = this.#rangeReserveTrailingContent + minimumAdditionalRange;
-    if (currentSize < minimumSize) reserve.style.blockSize = `${String(minimumSize)}px`;
+    if (currentSize < minimumSize) {
+      reserve.style.blockSize = `${String(minimumSize)}px`;
+    }
   }
 
   #createRangeReserve(): HTMLElement {
@@ -317,7 +370,9 @@ export class TransitionScrollStability {
   #releaseRangeReserveIfReachable(): void {
     const owner = this.#owner;
     const reserve = this.#rangeReserve;
-    if (owner === undefined || reserve === undefined) return;
+    if (owner === undefined || reserve === undefined) {
+      return;
+    }
     const desired = this.#desiredScrollTop(owner);
     const naturalMaximum = Math.max(
       0,
@@ -325,7 +380,9 @@ export class TransitionScrollStability {
         this.#rangeReserveTrailingContent -
         owner.clientHeight,
     );
-    if (desired > naturalMaximum + 0.5) return;
+    if (desired > naturalMaximum + 0.5) {
+      return;
+    }
     this.#removeRangeReserve();
   }
 
@@ -359,14 +416,20 @@ export class TransitionScrollStability {
   }
 
   #resolveSettlementWaiters(): void {
-    for (const resolve of this.#settlementWaiters) resolve();
+    for (const resolve of this.#settlementWaiters) {
+      resolve();
+    }
     this.#settlementWaiters.clear();
   }
 }
 
 function clampScrollTop(owner: BrowserScrollElement, value: number): number {
-  if (!Number.isFinite(value)) return owner.scrollTop;
-  if (owner.scrollHeight === 0 && owner.clientHeight === 0) return Math.max(0, value);
+  if (!Number.isFinite(value)) {
+    return owner.scrollTop;
+  }
+  if (owner.scrollHeight === 0 && owner.clientHeight === 0) {
+    return Math.max(0, value);
+  }
   const maximum = Math.max(0, owner.scrollHeight - owner.clientHeight);
   return Math.min(maximum, Math.max(0, value));
 }

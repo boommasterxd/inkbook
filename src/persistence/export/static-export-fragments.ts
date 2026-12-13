@@ -1,23 +1,23 @@
-import type { ImageResourceV3 } from "../../domain/schema/public";
+import {
+  type SvgTotals,
+  isBandGroup,
+  validPressureGroup,
+  validatePathAttributesSteps,
+} from "../documents/safe-svg-validator";
 import {
   hasSafeImageBand,
   parseSafeImageDefinitionsSteps,
   parseSafeImageInstance,
 } from "../documents/safe-svg-images";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import {
-  isBandGroup,
-  validPressureGroup,
-  validatePathAttributesSteps,
-  type SvgTotals,
-} from "../documents/safe-svg-validator";
 import { parseOpeningTag, skipWhitespace } from "../documents/svg-tag";
-import { parseSafeSvgRoot } from "../documents/svg-envelope-root";
-import { consumeSerializationSteps } from "../serialization/output/serialization-model-preparation";
+import type { ImageResourceV3 } from "../../domain/schema/public";
 import { StaticPathBounds } from "./static-path-bounds";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { consumeSerializationSteps } from "../serialization/output/serialization-model-preparation";
 import { findStaticSvgTokenSteps } from "./static-svg-scanner";
-import { validateTextElementSteps } from "../documents/safe-svg-text";
+import { parseSafeSvgRoot } from "../documents/svg-envelope-root";
 import { validateFontStylesheetSteps } from "../documents/safe-svg-fonts";
+import { validateTextElementSteps } from "../documents/safe-svg-text";
 export interface StaticExportFragment {
   readonly minY: number;
   readonly maxY: number;
@@ -65,7 +65,9 @@ export async function prepareStaticExportFragments(
   };
   options.signal?.throwIfAborted();
   const pending = context.checkpoint();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   return consumeSerializationSteps(
     prepareFragmentSteps(safeSvg, () => options.workScheduler.shouldYield(), options.visitor),
     context,
@@ -79,8 +81,10 @@ function* prepareFragmentSteps(
 ): Generator<void, readonly StaticExportFragment[] | undefined> {
   const fragments: StaticExportFragment[] = [];
   const prefix = yield* skipPrefixSteps(svg, exhausted, visitor);
-  if (prefix === undefined) return undefined;
-  let cursor = prefix.cursor;
+  if (prefix === undefined) {
+    return undefined;
+  }
+  let { cursor } = prefix;
   const totals = { commands: 0, groups: 0, pathBytes: 0, paths: 0 };
   const bands = [
     BANDS[0]!,
@@ -89,7 +93,9 @@ function* prepareFragmentSteps(
   ];
   for (const band of bands) {
     const opening = parseOpeningTag(svg, cursor);
-    if (!isBandGroup(opening, band)) return undefined;
+    if (!isBandGroup(opening, band)) {
+      return undefined;
+    }
     visitor?.open(opening!);
     cursor = skipWhitespace(svg, opening!.next);
     const context = {
@@ -102,16 +108,21 @@ function* prepareFragmentSteps(
     };
     while (!svg.startsWith("</g>", cursor)) {
       const fragment = yield* parseFragmentSteps(svg, cursor, context);
-      if (fragment === undefined) return undefined;
+      if (fragment === undefined) {
+        return undefined;
+      }
       fragments.push({ ...fragment.bounds, background: band === BANDS[0] });
       cursor = fragment.next;
-      if (exhausted()) yield;
+      if (exhausted()) {
+        yield;
+      }
     }
     visitor?.close();
     cursor = skipWhitespace(svg, cursor + 4);
   }
-  if (!svg.startsWith("</svg>", cursor) || skipWhitespace(svg, cursor + 6) !== svg.length)
+  if (!svg.startsWith("</svg>", cursor) || skipWhitespace(svg, cursor + 6) !== svg.length) {
     return undefined;
+  }
   visitor?.close();
   return fragments;
 }
@@ -121,7 +132,9 @@ function* parseFragmentSteps(
   cursor: number,
   context: FragmentParseContext,
 ): Generator<void, ParsedFragment | undefined> {
-  if (context.band === "inkbook-images-band") return parseImageFragment(svg, cursor, context);
+  if (context.band === "inkbook-images-band") {
+    return parseImageFragment(svg, cursor, context);
+  }
   if (context.version >= 2 && svg.startsWith("<text", cursor)) {
     const next = yield* validateTextElementSteps(svg, cursor, context.visitor);
     // Font tables may contain glyph overhang beyond nominal em bounds. Without trusted
@@ -130,18 +143,30 @@ function* parseFragmentSteps(
       ? undefined
       : { bounds: { minY: -Infinity, maxY: Infinity }, next: skipWhitespace(svg, next) };
   }
-  const exhausted = context.exhausted;
+  const { exhausted } = context;
   const start = yield* findStaticSvgTokenSteps(svg, "<", cursor, exhausted);
-  if (start !== cursor) return undefined;
+  if (start !== cursor) {
+    return undefined;
+  }
   const end = yield* findStaticSvgTokenSteps(svg, ">", start, exhausted);
-  if (end < 0) return undefined;
+  if (end < 0) {
+    return undefined;
+  }
   const tag = parseOpeningTag(svg.slice(start, end + 1), 0);
-  if (tag === null) return undefined;
+  if (tag === null) {
+    return undefined;
+  }
   cursor = skipWhitespace(svg, end + 1);
-  if (tag.name === "g") return yield* parseGroupedFragmentSteps(svg, cursor, tag, context);
-  if (tag.name !== "path" || !tag.selfClosing) return undefined;
+  if (tag.name === "g") {
+    return yield* parseGroupedFragmentSteps(svg, cursor, tag, context);
+  }
+  if (tag.name !== "path" || !tag.selfClosing) {
+    return undefined;
+  }
   const bounds = yield* preparePathBoundsSteps(tag, 0, exhausted, context.version);
-  if (bounds === undefined) return undefined;
+  if (bounds === undefined) {
+    return undefined;
+  }
   context.visitor?.open(tag);
   return { bounds, next: cursor };
 }
@@ -152,22 +177,32 @@ function* parseGroupedFragmentSteps(
   group: SvgTag,
   context: FragmentParseContext,
 ): Generator<void, ParsedFragment | undefined> {
-  if (!validPressureGroup(group, context.band, null, context.totals)) return undefined;
+  if (!validPressureGroup(group, context.band, null, context.totals)) {
+    return undefined;
+  }
   context.visitor?.open(group);
   const pathEnd = yield* findStaticSvgTokenSteps(svg, ">", start, context.exhausted);
-  if (pathEnd < 0) return undefined;
+  if (pathEnd < 0) {
+    return undefined;
+  }
   const tag = parseOpeningTag(svg.slice(start, pathEnd + 1), 0);
-  if (tag?.name !== "path" || !tag.selfClosing) return undefined;
+  if (tag?.name !== "path" || !tag.selfClosing) {
+    return undefined;
+  }
   const bounds = yield* preparePathBoundsSteps(
     tag,
     parseTranslationY(group),
     context.exhausted,
     context.version,
   );
-  if (bounds === undefined) return undefined;
+  if (bounds === undefined) {
+    return undefined;
+  }
   context.visitor?.open(tag);
   const cursor = skipWhitespace(svg, pathEnd + 1);
-  if (!svg.startsWith("</g>", cursor)) return undefined;
+  if (!svg.startsWith("</g>", cursor)) {
+    return undefined;
+  }
   context.visitor?.close();
   return { bounds, next: skipWhitespace(svg, cursor + 4) };
 }
@@ -185,7 +220,9 @@ function* skipPrefixSteps(
 ): Generator<void, StaticPrefix | undefined> {
   const root = parseOpeningTag(svg, skipWhitespace(svg, 0));
   const parsed = root === null ? null : parseSafeSvgRoot(root, "editable");
-  if (root === null || parsed === null) return undefined;
+  if (root === null || parsed === null) {
+    return undefined;
+  }
   visitor?.open(root);
   const theme = yield* skipTextContainerSteps(
     svg,
@@ -193,13 +230,17 @@ function* skipPrefixSteps(
     "style",
     exhausted,
   );
-  if (theme === undefined) return undefined;
+  if (theme === undefined) {
+    return undefined;
+  }
   const resources = yield* visitResourcePrefixSteps(svg, theme, {
     root: parsed,
     exhausted,
     visitor,
   });
-  if (resources === undefined) return undefined;
+  if (resources === undefined) {
+    return undefined;
+  }
   const cursor = yield* skipTextContainerSteps(
     svg,
     resources.cursor,
@@ -218,7 +259,9 @@ function* skipTextContainerSteps(
   parsedTag?: SvgTag | null,
 ): Generator<void, number | undefined> {
   const tag = parsedTag === undefined ? parseOpeningTag(svg, cursor) : parsedTag;
-  if (tag?.name !== name || tag.selfClosing) return undefined;
+  if (tag?.name !== name || tag.selfClosing) {
+    return undefined;
+  }
   const close = `</${name}>`;
   const end = yield* findStaticSvgTokenSteps(svg, close, tag.next, exhausted);
   return end < 0 ? undefined : skipWhitespace(svg, end + close.length);
@@ -241,14 +284,18 @@ function* visitResourcePrefixSteps(
   let tag = parseOpeningTag(svg, cursor);
   if (tag?.name === "style") {
     const next = yield* visitFontStylesheetSteps(svg, tag, exhausted, visitor);
-    if (root.version < 2 || next === undefined) return undefined;
+    if (root.version < 2 || next === undefined) {
+      return undefined;
+    }
     cursor = skipWhitespace(svg, next);
     tag = parseOpeningTag(svg, cursor);
   }
   let imageResources: ReadonlyMap<string, ImageResourceV3> = new Map();
   if (tag?.attributes.get("id") === "inkbook-images" && root.version >= 3) {
     const definitions = yield* visitImageDefinitionsSteps(svg, cursor, visitor);
-    if (definitions === undefined) return undefined;
+    if (definitions === undefined) {
+      return undefined;
+    }
     imageResources = definitions.resources;
     cursor = definitions.next;
     tag = parseOpeningTag(svg, cursor);
@@ -262,12 +309,21 @@ function* visitFontStylesheetSteps(
   exhausted: () => boolean,
   visitor?: StaticExportTagVisitor,
 ): Generator<void, number | undefined> {
-  if (tag.selfClosing || tag.attributes.size !== 1 || tag.attributes.get("id") !== "inkbook-fonts")
+  if (
+    tag.selfClosing ||
+    tag.attributes.size !== 1 ||
+    tag.attributes.get("id") !== "inkbook-fonts"
+  ) {
     return undefined;
+  }
   const end = yield* findStaticSvgTokenSteps(svg, "</style>", tag.next, exhausted);
-  if (end < 0) return undefined;
+  if (end < 0) {
+    return undefined;
+  }
   const text = svg.slice(tag.next, end);
-  if (!(yield* validateFontStylesheetSteps(text))) return undefined;
+  if (!(yield* validateFontStylesheetSteps(text))) {
+    return undefined;
+  }
   visitor?.open(tag);
   visitor?.text?.(text);
   visitor?.close();
@@ -293,7 +349,9 @@ function* preparePathBoundsSteps(
       bounds.observe(command, values, startY, endY, startX),
     version,
   );
-  if (result === null) return undefined;
+  if (result === null) {
+    return undefined;
+  }
   const transform = tag.attributes.get("transform");
   if (tag.attributes.get("class") === "inkbook-theme-guide" || transform?.startsWith("rotate(")) {
     // Guides depend on print scale; rotated geometry lacks a proven vertical extent here.
@@ -313,8 +371,12 @@ function parseImageFragment(
   context: FragmentParseContext,
 ): ParsedFragment | undefined {
   const image = parseSafeImageInstance(svg, cursor, context.imageResources);
-  if (image === null) return undefined;
-  for (const tag of image.tags) context.visitor?.open(tag);
+  if (image === null) {
+    return undefined;
+  }
+  for (const tag of image.tags) {
+    context.visitor?.open(tag);
+  }
   context.visitor?.close();
   context.visitor?.close();
   return { bounds: { minY: image.minY, maxY: image.maxY }, next: skipWhitespace(svg, image.next) };
@@ -326,7 +388,9 @@ function* visitImageDefinitionsSteps(
   visitor?: StaticExportTagVisitor,
 ): Generator<void, { resources: ReadonlyMap<string, ImageResourceV3>; next: number } | undefined> {
   const definitions = yield* parseSafeImageDefinitionsSteps(svg, cursor, false);
-  if (definitions === null) return undefined;
+  if (definitions === null) {
+    return undefined;
+  }
   visitor?.open(parseOpeningTag(svg, cursor)!);
   for (const resource of definitions.resources) {
     visitor?.open({

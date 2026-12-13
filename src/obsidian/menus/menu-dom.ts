@@ -1,6 +1,6 @@
-import { setTooltip } from "obsidian";
-
 import type { MenuItemPort } from "./menu-ports";
+
+import { setTooltip } from "obsidian";
 
 let nextSurfaceLabel = 0;
 
@@ -16,16 +16,27 @@ export interface MenuDomWindow extends Window {
 
 export function menuDomWindow(ownerDocument: Document, menuName: string): MenuDomWindow {
   const ownerWindow = ownerDocument.defaultView;
-  if (ownerWindow === null) throw new Error(`The ${menuName} requires an owning window.`);
+  if (ownerWindow === null) {
+    throw new Error(`The ${menuName} requires an owning window.`);
+  }
   return ownerWindow;
+}
+
+export function isMenuNode(ownerDocument: Document, target: EventTarget | null): target is Node {
+  const NodeType = ownerDocument.defaultView?.Node ?? Node;
+  return target instanceof NodeType;
 }
 
 export function configureMenuTooltips(container: HTMLElement | DocumentFragment): void {
   const elements = [...container.querySelectorAll<HTMLElement>("[aria-label]")];
-  if ("getAttribute" in container) elements.unshift(container);
+  if ("getAttribute" in container) {
+    elements.unshift(container);
+  }
   for (const element of elements) {
     const label = element.getAttribute("aria-label");
-    if (label) setTooltip(element, label, { delay: 700 });
+    if (label) {
+      setTooltip(element, label, { delay: 700 });
+    }
   }
 }
 

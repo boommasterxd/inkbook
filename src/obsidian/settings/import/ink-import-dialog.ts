@@ -1,47 +1,35 @@
-import type { Localization, MessageKey } from "../../../domain/localization";
-import { bindElementLanguage } from "../../../rendering/localization/element-language";
-import { Setting, type App, type WorkspaceLeaf } from "obsidian";
-
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { MotionPreference } from "../../../rendering/motion/transitions";
-import type { ObsidianInkImportService } from "../../import/service";
-import type { InkImportJournal, InkImportPreview, InkImportResult } from "../../import/types";
-import { InkbookModal } from "../../dialogs/inkbook-modal";
-import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
-import { playMenuMotion } from "../../menus/feedback/menu-motion";
+import type { App, WorkspaceLeaf } from "obsidian";
 import {
-  effectiveTransitionDuration,
-  observeEffectiveMotion,
-} from "../../runtime/effective-motion";
-import {
+  type ImportOperation,
+  type ImportViewContext,
   renderImportEntry,
   renderImportImpact,
   renderImportJournal,
   renderImportPreview,
   renderImportResult,
-  type ImportOperation,
-  type ImportViewContext,
 } from "./import-view";
-import { renderImportStatus, type PendingImportOperation } from "./import-status";
-import { renderImportFailure } from "./import-failure";
-import type { ImportViewState } from "./import-findings";
-import { mountImportDialogLayout } from "./import-dialog-layout";
-import { finishImportNoteHandoff, openImportNote } from "./open-import-note";
+import type { InkImportJournal, InkImportPreview, InkImportResult } from "../../import/types";
 
-export interface InkImportDialogOptions {
-  readonly localization: Localization;
-  readonly service: Pick<
-    ObsidianInkImportService,
-    "scan" | "apply" | "history" | "undo" | "cleanup"
-  >;
-  readonly readMotion: () => MotionPreference;
-  readonly observeMotion?: (listener: () => void) => () => void;
-  readonly workScheduler: (ownerWindow: Window | null) => WorkScheduler;
-  readonly signal?: AbortSignal | undefined;
-  readonly initialJournal?: InkImportJournal | undefined;
-  readonly onClose?: () => void;
-  readonly closeOwnerOnNoteOpen?: (() => void) | undefined;
-}
+import { type PendingImportOperation, renderImportStatus } from "./import-status";
+import { captureImportDialogPosition, mountImportDialogLayout } from "./import-dialog-layout";
+import {
+  effectiveTransitionDuration,
+  observeEffectiveMotion,
+} from "../../runtime/effective-motion";
+import { finishImportNoteHandoff, openImportNote } from "./open-import-note";
+import {
+  renderImportRecoveryActions,
+  renderImportRecoveryConfirmation,
+} from "./import-recovery-view";
+import type { ImportViewState } from "./import-findings";
+import type { InkImportDialogOptions } from "./import-dialog-options";
+import { InkbookModal } from "../../dialogs/inkbook-modal";
+import type { MessageKey } from "../../../domain/localization";
+import { bindElementLanguage } from "../../../rendering/localization/element-language";
+import { focusedSettingsElement } from "../settings-focus";
+import { playMenuMotion } from "../../menus/feedback/menu-motion";
+import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
+import { renderImportFailure } from "./import-failure";
 
 /** One settings-owned import surface; all writes go through the journaled service. */
 export class InkImportDialog extends InkbookModal {
@@ -57,7 +45,7 @@ export class InkImportDialog extends InkbookModal {
   #updatingPage = false;
   #viewMotion: (() => void) | undefined;
   #releaseMotion: (() => void) | undefined;
-  #returnFocus: HTMLElement | undefined;
+  #returnFocus: HTMLElement | SVGElement | null = null;
   #closedNotified = false;
   #renderView: (() => void) | undefined;
   #viewState: ImportViewState = { findings: new Map() };
@@ -94,8 +82,7 @@ export class InkImportDialog extends InkbookModal {
     super.onOpen();
     this.setTitle(this.#options.localization.t("import.title"));
     this.#compactLayout = mountImportDialogLayout(this, this.#lifetime.signal);
-    const active = this.contentEl.ownerDocument.activeElement;
-    if (active !== null && "focus" in active) this.#returnFocus = active as HTMLElement;
+    this.#returnFocus = focusedSettingsElement(this.contentEl.ownerDocument);
     this.#status = this.contentEl.createDiv({
       cls: "inkbook-import-status-message inkbook-menu-visually-hidden",
     });
@@ -112,12 +99,17 @@ export class InkImportDialog extends InkbookModal {
       this.#body,
       this.#options.readMotion,
       (reduced) => {
-        if (reduced) this.#finishViewMotion();
+        if (reduced) {
+          this.#finishViewMotion();
+        }
       },
       this.#options.observeMotion,
     );
-    if (this.#options.initialJournal === undefined) this.#entry();
-    else this.#journal(this.#options.initialJournal);
+    if (this.#options.initialJournal === undefined) {
+      this.#entry();
+    } else {
+      this.#journal(this.#options.initialJournal);
+    }
     this.#feedback = registerNativeControlFeedback(this.contentEl, this.#options);
     const releaseLanguage = bindElementLanguage(this.modalEl, this.#options.localization);
     const unsubscribe = this.#options.localization.subscribe(this.#refreshLanguage);
@@ -129,7 +121,9 @@ export class InkImportDialog extends InkbookModal {
       signal: this.#lifetime.signal,
     });
     this.#actions.querySelector<HTMLButtonElement>(".mod-cta")?.focus();
-    if (this.#options.signal?.aborted === true) this.closeImmediately();
+    if (this.#options.signal?.aborted === true) {
+      this.closeImmediately();
+    }
   }
 
   public override close(): void {
@@ -138,7 +132,9 @@ export class InkImportDialog extends InkbookModal {
   }
 
   public override onClose(): void {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
     this.#operation?.abort();
     this.#lifetime.abort();
     this.#disposeView();
@@ -157,12 +153,17 @@ export class InkImportDialog extends InkbookModal {
       );
       return;
     }
-    if (this.#returnFocus?.isConnected === true) this.#returnFocus.focus();
+    const previous = this.#returnFocus;
+    if (previous?.isConnected) {
+      previous.focus();
+    }
     this.#notifyClosed();
   }
 
   #notifyClosed = (): void => {
-    if (!this.closed || this.busy || this.#closedNotified) return;
+    if (!this.closed || this.busy || this.#closedNotified) {
+      return;
+    }
     this.#closedNotified = true;
     this.#options.onClose?.();
   };
@@ -186,13 +187,17 @@ export class InkImportDialog extends InkbookModal {
   #button(label: string, activate: () => void, primary = false): HTMLButtonElement {
     const button = this.#actions.createEl("button", { text: label });
     button.type = "button";
-    if (primary) button.classList.add("mod-cta");
+    if (primary) {
+      button.classList.add("mod-cta");
+    }
     button.addEventListener("click", activate);
     return button;
   }
 
   #mutatePage = (update: () => void): void => {
-    if (this.#updatingPage) return update();
+    if (this.#updatingPage) {
+      return update();
+    }
     this.#updatingPage = true;
     try {
       update();
@@ -231,7 +236,7 @@ export class InkImportDialog extends InkbookModal {
   }
 
   #review(preview: InkImportPreview): void {
-    const localization = this.#options.localization;
+    const { localization } = this.#options;
     if (preview.sources.length === 0) {
       renderImportPreview(this.#body, preview, this.#context());
       this.#button(localization.t("import.back"), () => this.#entry());
@@ -244,7 +249,9 @@ export class InkImportDialog extends InkbookModal {
       localization.t("import.import"),
       () => {
         const selected = selectedPreview();
-        if (selected.sources.length > 0) this.#apply(selected);
+        if (selected.sources.length > 0) {
+          this.#apply(selected);
+        }
       },
       true,
     );
@@ -271,62 +278,34 @@ export class InkImportDialog extends InkbookModal {
   #journal(journal: InkImportJournal): void {
     this.#view(() => {
       renderImportJournal(this.#body, journal, this.#context());
-      if (journal.status !== "undone" && journal.unreadable !== true) {
-        this.#recoveryAction(
-          this.#options.localization.t("import.embeds"),
-          this.#options.localization.t("import.undo"),
-          this.#options.localization.t("import.undoDescription"),
-          () => this.#confirm(journal, "undo"),
-        );
-        this.#recoveryAction(
-          this.#options.localization.t("import.originals"),
-          this.#options.localization.t("import.cleanup"),
-          this.#options.localization.t("import.cleanupDescription"),
-          () => this.#confirm(journal, "cleanup"),
-        );
-      }
+      renderImportRecoveryActions(this.#body, journal, this.#options.localization, (action) =>
+        this.#confirm(journal, action),
+      );
       this.#button(this.#options.localization.t("host.dialog.close"), () => this.close());
     });
     this.#focusHeading();
   }
 
-  #recoveryAction(name: string, label: string, description: string, activate: () => void): void {
-    new Setting(this.#body)
-      .setName(name)
-      .setDesc(description)
-      .addButton((button) => button.setButtonText(label).onClick(activate));
-  }
-
   #confirm(journal: InkImportJournal, action: "undo" | "cleanup"): void {
+    const { localization, service } = this.#options;
     this.#view(() => {
-      this.#body.createEl("h3", {
-        text:
-          action === "undo"
-            ? this.#options.localization.t("import.undoConfirm")
-            : this.#options.localization.t("import.cleanupConfirm"),
-      });
-      this.#body.createEl("p", {
-        text:
-          action === "undo"
-            ? this.#options.localization.t("import.undoConfirmDescription")
-            : this.#options.localization.t("import.cleanupConfirmDescription"),
-      });
-      this.#button(this.#options.localization.t("import.cancel"), () => this.#journal(journal));
+      const { label, pending } = renderImportRecoveryConfirmation(this.#body, action, localization);
+      this.#button(localization.t("import.cancel"), () => this.#journal(journal));
       const confirm = this.#button(
-        action === "undo"
-          ? this.#options.localization.t("import.restore")
-          : this.#options.localization.t("import.trash"),
+        label,
         () => {
           void this.#run(
-            action === "undo" ? "import.undoPending" : "import.cleanupPending",
-            (signal) => this.#options.service[action](journal.id, signal),
+            pending,
+            (signal) => service[action](journal.id, signal),
             (result) => this.#result(result, action),
             action,
           );
         },
         true,
       );
-      if (action === "cleanup") confirm.classList.add("inkbook-import-danger");
+      if (action === "cleanup") {
+        confirm.classList.add("inkbook-import-danger");
+      }
     });
     this.#actions.querySelector<HTMLButtonElement>("button")?.focus();
   }
@@ -346,21 +325,27 @@ export class InkImportDialog extends InkbookModal {
 
   async #openNote(path: string): Promise<void> {
     const owner = this.contentEl.ownerDocument.defaultView;
-    if (owner === null || this.closed || this.closing || this.#openingNote) return;
+    if (owner === null || this.closed || this.closing || this.#openingNote) {
+      return;
+    }
     this.#openingNote = true;
     const view = this.#renderView;
     this.#announce("import.openNotePending");
     try {
       const leaf = await openImportNote(this.app, path, owner);
-      if (this.#renderView !== view || this.closed || this.closing) return;
-      if (leaf === undefined) this.#announce("import.openNoteFailure");
-      else {
+      if (this.#renderView !== view || this.closed || this.closing) {
+        return;
+      }
+      if (leaf === undefined) {
+        this.#announce("import.openNoteFailure");
+      } else {
         this.#openedNote = leaf;
         this.close();
       }
     } catch {
-      if (this.#renderView === view && !this.closed && !this.closing)
+      if (this.#renderView === view && !this.closed && !this.closing) {
         this.#announce("import.openNoteFailure");
+      }
     } finally {
       this.#openingNote = false;
     }
@@ -373,21 +358,22 @@ export class InkImportDialog extends InkbookModal {
   }
 
   #refreshLanguage = (): void => {
-    if (this.closed || this.closing || this.#renderView === undefined) return;
-    const controls = [...this.contentEl.querySelectorAll<HTMLElement>("button, input, h3")];
-    const focused = controls.indexOf(this.contentEl.ownerDocument.activeElement as HTMLElement);
-    const scroll = this.#body.scrollTop;
+    if (this.closed || this.closing || this.#renderView === undefined) {
+      return;
+    }
+    const restorePosition = captureImportDialogPosition(this.contentEl, this.#body);
     this.setTitle(this.#options.localization.t("import.title"));
     this.#view(this.#renderView, true);
-    if (this.#statusKey !== undefined) this.#announce(this.#statusKey);
-    this.#body.scrollTop = scroll;
-    const target = this.contentEl.querySelectorAll<HTMLElement>("button, input, h3")[focused];
-    if (target?.tagName === "H3") target.tabIndex = -1;
-    target?.focus({ preventScroll: true });
+    if (this.#statusKey !== undefined) {
+      this.#announce(this.#statusKey);
+    }
+    restorePosition();
   };
 
   #disposeView(): void {
-    for (const dispose of this.#viewDisposers.splice(0)) dispose();
+    for (const dispose of this.#viewDisposers.splice(0)) {
+      dispose();
+    }
   }
 
   #view(render: () => void, preserve = false): void {
@@ -455,7 +441,9 @@ export class InkImportDialog extends InkbookModal {
       if (controller.signal.aborted) {
         pending.stop();
         button.disabled = true;
-      } else button.focus();
+      } else {
+        button.focus();
+      }
     });
   }
 
@@ -465,21 +453,29 @@ export class InkImportDialog extends InkbookModal {
     complete: (value: T) => void,
     kind: PendingImportOperation = "scan",
   ): Promise<void> {
-    if (this.#operation !== undefined || this.closed || this.closing) return;
+    if (this.#operation !== undefined || this.closed || this.closing) {
+      return;
+    }
     const controller = new AbortController();
     this.#operation = controller;
     this.#pending(status, controller, kind);
     this.#body.setAttribute("aria-busy", "true");
     try {
       const result = await operation(controller.signal);
-      if (!this.closed && !this.closing) complete(result);
+      if (!this.closed && !this.closing) {
+        complete(result);
+      }
     } catch (error) {
-      if (!this.closed && !this.closing) this.#failure(controller.signal.aborted, kind, error);
+      if (!this.closed && !this.closing) {
+        this.#failure(controller.signal.aborted, kind, error);
+      }
     } finally {
       this.#operation = undefined;
       this.#notifyClosed();
       this.#body.removeAttribute("aria-busy");
-      if (!this.closed && !this.closing) this.#focusHeading();
+      if (!this.closed && !this.closing) {
+        this.#focusHeading();
+      }
     }
   }
 

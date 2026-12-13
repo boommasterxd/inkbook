@@ -1,14 +1,14 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
-import type { ObserveMotion } from "../../runtime/effective-motion";
 import type { Setting, SettingDefinitionGroup, SettingDefinitionRender } from "obsidian";
+import { SettingsWriteFeedback, createSettingsWriteError } from "../settings-write-feedback";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
 
 import type { InkbookDeviceSettingsV2 } from "../../../domain/settings";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { ObserveMotion } from "../../runtime/effective-motion";
 import type { SettingsControlKey } from "../control-values";
-import { resetAction } from "./definition-helpers";
 import { SettingsPanelMotion } from "../settings-panel-motion";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { nameSettingToggle } from "../settings-row";
-import { createSettingsWriteError, SettingsWriteFeedback } from "../settings-write-feedback";
+import { resetAction } from "./definition-helpers";
 
 export interface SnappingGroupCallbacks {
   readonly t?: Translator;
@@ -80,7 +80,9 @@ function enabledDefinition(
         t("settings.controls.snappingEnabled"),
         () => {
           const enabled = callbacks.get("snapping.enabled") === true;
-          for (const motion of dependentMotions) motion.setExpanded(enabled);
+          for (const motion of dependentMotions) {
+            motion.setExpanded(enabled);
+          }
         },
       );
     },

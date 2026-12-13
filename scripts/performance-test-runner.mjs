@@ -1,10 +1,11 @@
-import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
-
+import { PERFORMANCE_TEST_MANIFEST } from "./performance-test-manifest.mjs";
+import { compareStrings } from "./compare-strings.mjs";
 import { executePerformanceGate } from "./performance-gate.mjs";
 
-import { PERFORMANCE_TEST_MANIFEST } from "./performance-test-manifest.mjs";
+import { fileURLToPath } from "node:url";
+
+import { readdir } from "node:fs/promises";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const performanceRoot = join(projectRoot, "test", "performance");
@@ -26,10 +27,14 @@ export async function collectTestFiles(directory = performanceRoot) {
   const files = [];
   for (const entry of entries) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...(await collectTestFiles(path)));
-    else if (entry.isFile() && /\.test\.(?:ts|tsx|mjs)$/.test(entry.name)) files.push(path);
+    if (entry.isDirectory()) {
+      // oxlint-disable-next-line no-await-in-loop -- Traverse depth first to bound pending directory reads.
+      files.push(...(await collectTestFiles(path)));
+    } else if (entry.isFile() && /\.test\.(?:ts|tsx|mjs)$/.test(entry.name)) {
+      files.push(path);
+    }
   }
-  return files.sort();
+  return files.toSorted(compareStrings);
 }
 
 export async function collectPerformanceTestPlan() {
@@ -75,11 +80,15 @@ function cadenceRuns(plan) {
 }
 
 export function selectPerformanceRuns(plan, suite) {
-  if (suite === "shared") return [invariantRun(plan.invariant)];
+  if (suite === "shared") {
+    return [invariantRun(plan.invariant)];
+  }
   if (suite === "cadence") {
     return cadenceRuns(plan);
   }
-  if (suite !== "all") throw new TypeError(`Unsupported performance suite: ${suite}`);
+  if (suite !== "all") {
+    throw new TypeError(`Unsupported performance suite: ${suite}`);
+  }
   return [invariantRun(plan.invariant), ...cadenceRuns(plan)];
 }
 

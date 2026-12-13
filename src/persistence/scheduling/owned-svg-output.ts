@@ -1,12 +1,12 @@
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
-import { parseSafeSvgRoot } from "../documents/svg-envelope-root";
-import { parseOpeningTag } from "../documents/svg-tag";
 import {
-  adoptUtf8OutputWithPrefix,
   UTF8_OUTPUT_PREFIX_CODE_UNITS,
   type Utf8AdoptionOptions,
+  adoptUtf8OutputWithPrefix,
 } from "./utf8-adoption";
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
 import { isNativeArrayBuffer } from "../serialization/transfer-array";
+import { parseOpeningTag } from "../documents/svg-tag";
+import { parseSafeSvgRoot } from "../documents/svg-envelope-root";
 
 const HASH = /^[0-9a-f]{64}$/u;
 
@@ -21,7 +21,9 @@ export async function adoptOwnedSvgOutput(
   options.signal?.throwIfAborted();
   assertOwnedOutput(output, outputHash);
   const ready = options.waitForBackground?.();
-  if (ready !== undefined) await ready;
+  if (ready !== undefined) {
+    await ready;
+  }
   options.signal?.throwIfAborted();
   const { content, prefix } = await adoptUtf8OutputWithPrefix(output, options);
   options.signal?.throwIfAborted();
@@ -36,14 +38,17 @@ export function adoptOwnedSvgOutputSync(output: string | Uint8Array, outputHash:
 }
 
 function assertOwnedOutput(output: string | Uint8Array, outputHash: string): void {
-  if (!HASH.test(outputHash)) throw new TypeError("Invalid canonical output hash.");
+  if (!HASH.test(outputHash)) {
+    throw new TypeError("Invalid canonical output hash.");
+  }
   if (
     typeof output !== "string" &&
     (!isNativeArrayBuffer(output.buffer) ||
       output.byteOffset !== 0 ||
       output.byteLength !== output.buffer.byteLength)
-  )
+  ) {
     throw new TypeError("Canonical output must exclusively own a full-span ArrayBuffer.");
+  }
   // The canonical serializer enforces UTF-8 byte capacity before producing strings.
   const size = typeof output === "string" ? output.length : output.byteLength;
   if (size > FILE_SCHEMA_LIMITS.totalInputBytes) {
@@ -58,7 +63,9 @@ function describeOwnedOutput(
 ) {
   const tag = parseOpeningTag(prefix, 0);
   const root = tag === null ? null : parseSafeSvgRoot(tag, "current");
-  if (root === null) throw new TypeError("Invalid canonical SVG root.");
+  if (root === null) {
+    throw new TypeError("Invalid canonical SVG root.");
+  }
   return {
     content,
     outputHash,

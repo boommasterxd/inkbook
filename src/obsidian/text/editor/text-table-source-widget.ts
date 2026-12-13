@@ -1,6 +1,6 @@
-import { WidgetType, type EditorView } from "@codemirror/view";
-import { setIcon } from "obsidian";
+import { type EditorView, WidgetType } from "@codemirror/view";
 import type { TextSourceRange } from "../../../domain/text/text-types";
+import { setIcon } from "obsidian";
 import { setTextTableSource } from "./text-table-mode";
 
 /** The explicit source surface always offers a keyboard-accessible return to the table. */

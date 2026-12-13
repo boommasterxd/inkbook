@@ -24,22 +24,25 @@ export function registerBackgroundChoiceMotion(
       ),
     );
     for (const [button, motion] of checks) {
-      if (buttons.has(button)) continue;
+      if (buttons.has(button)) {
+        continue;
+      }
       motion.dispose();
       checks.delete(button);
     }
     for (const button of buttons) {
       const motion = checks.get(button);
-      if (motion !== undefined) motion.update();
-      else {
+      if (motion !== undefined) {
+        motion.update();
+      } else {
         const created = createCheckMotion(button, anchor, ownerWindow);
-        if (created !== undefined) checks.set(button, created);
+        if (created !== undefined) {
+          checks.set(button, created);
+        }
       }
     }
   };
-  const observerConstructor = (
-    ownerWindow as Window & { MutationObserver: typeof MutationObserver }
-  ).MutationObserver;
+  const observerConstructor = root.ownerDocument.defaultView?.MutationObserver ?? MutationObserver;
   const observer = new observerConstructor(refresh);
   refresh();
   observer.observe(root, {
@@ -51,11 +54,15 @@ export function registerBackgroundChoiceMotion(
   return {
     finish: () => {
       refresh();
-      for (const motion of checks.values()) motion.finish();
+      for (const motion of checks.values()) {
+        motion.finish();
+      }
     },
     dispose: () => {
       observer.disconnect();
-      for (const motion of checks.values()) motion.dispose();
+      for (const motion of checks.values()) {
+        motion.dispose();
+      }
       checks.clear();
     },
   };
@@ -67,7 +74,9 @@ function createCheckMotion(
   ownerWindow: Window,
 ): CheckMotion | undefined {
   const check = button.querySelector<HTMLElement>(".inkbook-menu-background-choice-check");
-  if (check === null) return undefined;
+  if (check === null) {
+    return undefined;
+  }
   const originalOpacity = check.style.getPropertyValue("opacity");
   const originalPriority = check.style.getPropertyPriority("opacity");
   let selected = button.getAttribute("aria-pressed") === "true";
@@ -84,7 +93,9 @@ function createCheckMotion(
   return {
     update: () => {
       const next = button.getAttribute("aria-pressed") === "true";
-      if (next === selected) return;
+      if (next === selected) {
+        return;
+      }
       const current = ownerWindow.getComputedStyle(check).opacity || (selected ? "1" : "0");
       stop?.();
       selected = next;
@@ -103,8 +114,11 @@ function createCheckMotion(
     dispose: () => {
       finish();
       delete check.dataset.inkbookMotionCheck;
-      if (originalOpacity) check.style.setProperty("opacity", originalOpacity, originalPriority);
-      else check.style.removeProperty("opacity");
+      if (originalOpacity) {
+        check.style.setProperty("opacity", originalOpacity, originalPriority);
+      } else {
+        check.style.removeProperty("opacity");
+      }
     },
   };
 }

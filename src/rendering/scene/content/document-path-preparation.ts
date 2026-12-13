@@ -1,13 +1,13 @@
 import {
   MAX_PREPARED_SCENE_PATH_BYTES,
   MAX_PREPARED_SCENE_PATH_IDS,
-  preparedScenePathBytes,
   type PreparedScenePathEntry,
+  preparedScenePathBytes,
 } from "../../../domain/geometry/prepared-scene-paths";
+import type { SceneElementRecord, SceneStoreDelta, SceneStorePort } from "../types";
+import type { ScenePathCache } from "./path-cache";
 import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
 import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
-import type { ScenePathCache } from "./path-cache";
-import type { SceneElementRecord, SceneStoreDelta, SceneStorePort } from "../types";
 import { localPressureGeometry } from "./stroke-position";
 
 interface DocumentPathBatch {
@@ -64,7 +64,9 @@ export class DocumentPathPreparation {
       batch.failed = false;
       batch.capacityRefused = false;
       for (const id of batch.versions.keys()) {
-        if (batch.ready.has(id)) continue;
+        if (batch.ready.has(id)) {
+          continue;
+        }
         this.#retry.add(id);
         batch.versions.delete(id);
       }
@@ -85,11 +87,16 @@ export class DocumentPathPreparation {
           batch.ready.delete(entry.id);
           batch.versions.delete(entry.id);
           batch.received.delete(entry.id);
-          if (batch.ready.size === 0) this.#batch = undefined;
+          if (batch.ready.size === 0) {
+            this.#batch = undefined;
+          }
         }
       }
-      if (entry.after === null) this.#retry.delete(entry.id);
-      else if (entry.domains.includes("geometry")) this.#retry.add(entry.id);
+      if (entry.after === null) {
+        this.#retry.delete(entry.id);
+      } else if (entry.domains.includes("geometry")) {
+        this.#retry.add(entry.id);
+      }
     }
   }
 
@@ -107,11 +114,15 @@ export class DocumentPathPreparation {
 
   /** Transfers complete current contours only from an admitted foreground mount slice. */
   public takeReady(record: SceneElementRecord): readonly SvgPathPart[] | undefined {
-    if (this.#released) return undefined;
+    if (this.#released) {
+      return undefined;
+    }
     const batch = this.#batch;
-    const id = record.id;
+    const { id } = record;
     const path = batch?.ready.get(id);
-    if (batch === undefined || path === undefined) return undefined;
+    if (batch === undefined || path === undefined) {
+      return undefined;
+    }
     batch.ready.delete(id);
     const version = batch.versions.get(id);
     batch.versions.delete(id);
@@ -122,7 +133,9 @@ export class DocumentPathPreparation {
     }
     const current = this.store.get(id);
     if (record.geometryVersion !== version || current?.geometryVersion !== version) {
-      if (current !== undefined) this.#retry.add(id);
+      if (current !== undefined) {
+        this.#retry.add(id);
+      }
       return undefined;
     }
     return path.parts;
@@ -130,22 +143,38 @@ export class DocumentPathPreparation {
 
   /** Returns true only when another admitted frame can perform synchronous work. */
   public prepare(deadline: number, now: () => number): boolean {
-    if (!this.needsWork) return false;
-    if (this.#batch !== undefined) return this.adopt(deadline, now);
+    if (!this.needsWork) {
+      return false;
+    }
+    if (this.#batch !== undefined) {
+      return this.adopt(deadline, now);
+    }
     const maxBytes = Math.min(MAX_PREPARED_SCENE_PATH_BYTES, this.cache.speculativeCapacityBytes());
-    if (maxBytes === 0) return false;
+    if (maxBytes === 0) {
+      return false;
+    }
     const versions = new Map<string, number>();
     while (versions.size < MAX_PREPARED_SCENE_PATH_IDS && now() < deadline) {
       const id = this.nextId();
-      if (id === undefined) break;
+      if (id === undefined) {
+        break;
+      }
       const record = this.store.get(id);
-      if (record?.element.kind !== "stroke") continue;
-      if (this.cache.has(id, record.geometryVersion)) continue;
+      if (record?.element.kind !== "stroke") {
+        continue;
+      }
+      if (this.cache.has(id, record.geometryVersion)) {
+        continue;
+      }
       const pressure = this.store.pressureGeometry?.(id, record.geometryVersion);
-      if (this.cache.read(record.element, pressure, record.geometryVersion)) continue;
+      if (this.cache.read(record.element, pressure, record.geometryVersion)) {
+        continue;
+      }
       versions.set(id, record.geometryVersion);
     }
-    if (versions.size === 0) return !this.#orderComplete || this.#retry.size > 0;
+    if (versions.size === 0) {
+      return !this.#orderComplete || this.#retry.size > 0;
+    }
     const batch: DocumentPathBatch = {
       controller: new AbortController(),
       versions,
@@ -168,7 +197,9 @@ export class DocumentPathPreparation {
       this.#retry.delete(retry);
       return retry;
     }
-    if (this.#orderComplete) return undefined;
+    if (this.#orderComplete) {
+      return undefined;
+    }
     this.#cursor ??= this.store.beginOrder!();
     let step = this.#cursor.advance();
     if (step.stale) {
@@ -193,26 +224,39 @@ export class DocumentPathPreparation {
           speculative: true,
           navigationReserve: false,
           maxBytes: batch.maxBytes,
-          onProgress: (paths) => this.receive(batch, paths),
+          onProgress: (progress) => this.receive(batch, progress),
           setRetarget: () => undefined,
         },
       );
-      if (this.#batch !== batch || batch.controller.signal.aborted) return;
-      if (paths === undefined) batch.failed = true;
-      else this.receive(batch, paths);
+      if (this.#batch !== batch || batch.controller.signal.aborted) {
+        return;
+      }
+      if (paths === undefined) {
+        batch.failed = true;
+      } else {
+        this.receive(batch, paths);
+      }
     } catch {
-      if (this.#batch !== batch || batch.controller.signal.aborted) return;
+      if (this.#batch !== batch || batch.controller.signal.aborted) {
+        return;
+      }
       batch.failed = true;
     }
-    if (this.#batch !== batch || batch.controller.signal.aborted) return;
+    if (this.#batch !== batch || batch.controller.signal.aborted) {
+      return;
+    }
     batch.terminal = true;
     this.onReady();
   }
 
   private receive(batch: DocumentPathBatch, paths: readonly PreparedScenePathEntry[]): void {
-    if (this.#batch !== batch || batch.controller.signal.aborted) return;
+    if (this.#batch !== batch || batch.controller.signal.aborted) {
+      return;
+    }
     for (const path of paths) {
-      if (!batch.versions.has(path.id) || batch.received.has(path.id)) continue;
+      if (!batch.versions.has(path.id) || batch.received.has(path.id)) {
+        continue;
+      }
       const bytes = preparedScenePathBytes(path.id, path.parts);
       if (batch.bytes + bytes > batch.maxBytes) {
         batch.controller.abort();
@@ -225,7 +269,9 @@ export class DocumentPathPreparation {
       batch.received.add(path.id);
       batch.ready.set(path.id, path);
     }
-    if (batch.ready.size > 0) this.onReady();
+    if (batch.ready.size > 0) {
+      this.onReady();
+    }
   }
 
   private adopt(deadline: number, now: () => number): boolean {
@@ -236,7 +282,9 @@ export class DocumentPathPreparation {
       const record = this.store.get(path.id);
       if (record === undefined || record.geometryVersion !== batch.versions.get(path.id)) {
         batch.versions.delete(path.id);
-        if (record !== undefined) this.#retry.add(path.id);
+        if (record !== undefined) {
+          this.#retry.add(path.id);
+        }
         continue;
       }
       if (
@@ -250,10 +298,16 @@ export class DocumentPathPreparation {
       localPressureGeometry(record.element, pressure)?.publishPath?.(path.parts);
       batch.versions.delete(path.id);
     }
-    if (batch.ready.size > 0) return true;
-    if (!batch.terminal) return false;
+    if (batch.ready.size > 0) {
+      return true;
+    }
+    if (!batch.terminal) {
+      return false;
+    }
     this.#batch = undefined;
-    for (const id of batch.versions.keys()) this.#retry.add(id);
+    for (const id of batch.versions.keys()) {
+      this.#retry.add(id);
+    }
     // A refused or empty batch waits for an explicit context change instead of polling.
     this.#unavailable = batch.failed || batch.capacityRefused || batch.bytes === 0;
     return this.needsWork;

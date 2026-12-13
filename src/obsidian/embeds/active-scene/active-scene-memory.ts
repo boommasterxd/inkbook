@@ -1,7 +1,7 @@
-import type { EditableDocumentModel } from "../document-session/document-model-port";
 import { ActiveDocumentMemoryCoordinator } from "../../../editor/session/active-document-memory-coordinator";
-import type { SvgSceneRenderer } from "../../../rendering/scene";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
 import { ElementSceneStore } from "../active-editor/scene-store";
+import type { SvgSceneRenderer } from "../../../rendering/scene";
 
 export class ActiveSceneMemoryBinding {
   #coordinator: ActiveDocumentMemoryCoordinator | undefined;

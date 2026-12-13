@@ -7,20 +7,29 @@ export function runTextEditorWork<Value>(
   signal: AbortSignal,
   complete: (value: Value) => void,
 ): Promise<void> | undefined {
-  if (signal.aborted) return;
+  if (signal.aborted) {
+    return undefined;
+  }
   let step = steps.next();
   while (!step.done) {
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      return undefined;
+    }
     const continuation = scheduler.checkpoint(signal, "input");
-    if (continuation)
+    if (continuation) {
       return continuation.then(
         () => runTextEditorWork(steps, scheduler, signal, complete),
         (error: unknown) => {
-          if (!signal.aborted) throw error;
+          if (!signal.aborted) {
+            throw error;
+          }
         },
       );
+    }
     step = steps.next();
   }
-  if (!signal.aborted) complete(step.value);
+  if (!signal.aborted) {
+    complete(step.value);
+  }
   return undefined;
 }

@@ -1,14 +1,14 @@
-import { createTestWorkScheduler } from "../../../fixtures/persistence/work-scheduler";
-import { describe, expect, it, vi } from "vitest";
+import { AutosaveDocumentFixture, serializeSnapshot } from "./fixtures";
+import {
+  type DocumentRuntimePort,
+  DocumentWorkerRuntime,
+} from "../../../../src/persistence/worker/runtime/public";
 
+import { describe, expect, it, vi } from "vitest";
+import { rectangle, snapshot } from "../../../unit/persistence/worker/runtime/fixtures";
 import { AutosaveCoordinator } from "../../../../src/persistence/saving/autosave/public";
 import type { MetadataGuardedFileRead } from "../../../../src/persistence/saving/save-ports";
-import {
-  DocumentWorkerRuntime,
-  type DocumentRuntimePort,
-} from "../../../../src/persistence/worker/runtime/public";
-import { rectangle, snapshot } from "../../../unit/persistence/worker/runtime/fixtures";
-import { AutosaveDocumentFixture, serializeSnapshot } from "./fixtures";
+import { createTestWorkScheduler } from "../../../fixtures/persistence/work-scheduler";
 
 class IntegrityVault {
   content: string;
@@ -114,7 +114,9 @@ function tamperingExecutor(
     acknowledgeExport: (identity, accepted) => runtime.acknowledgeExport(identity, accepted),
     execute: async (request, observer) => {
       const result = await runtime.execute(request, observer);
-      if (result.type !== "export-success") return result;
+      if (result.type !== "export-success") {
+        return result;
+      }
       exportTypes.push(request.type);
       return shouldTamper()
         ? {

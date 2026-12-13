@@ -1,9 +1,9 @@
+import type { ElementRecord } from "../types";
+import type { StrokeElementV1 } from "../../schema/public";
+import type { SvgPathPart } from "../../geometry/svg-path-part";
 import { VersionedCache } from "../../cache/versioned-cache";
 import { isStoredStroke } from "../../elements/stroke-replacement-proof";
 import { strokeLocalGeometry } from "../../geometry/stroke-position";
-import type { SvgPathPart } from "../../geometry/svg-path-part";
-import type { StrokeElementV1 } from "../../schema/public";
-import type { ElementRecord } from "../types";
 
 interface LocalShapeWitness {
   readonly samples: WeakRef<object>;
@@ -45,17 +45,23 @@ export class PreparedPressurePathCache extends VersionedCache<PreparedPressurePa
     if (ids.size < this.#versions.size) {
       for (const id of ids) {
         const version = this.#versions.get(id);
-        if (version !== undefined) yield [id, version];
+        if (version !== undefined) {
+          yield [id, version];
+        }
       }
     } else {
       for (const [id, version] of this.#versions) {
-        if (ids.has(id)) yield [id, version];
+        if (ids.has(id)) {
+          yield [id, version];
+        }
       }
     }
   }
 
   public read(id: string, version: number): readonly SvgPathPart[] | undefined {
-    if (this.#versions.get(id) === LOCAL_PATH_VERSION || version === LOCAL_PATH_VERSION) return;
+    if (this.#versions.get(id) === LOCAL_PATH_VERSION || version === LOCAL_PATH_VERSION) {
+      return undefined;
+    }
     return this.getCached(id, version)?.parts;
   }
 
@@ -64,11 +70,17 @@ export class PreparedPressurePathCache extends VersionedCache<PreparedPressurePa
   }
 
   public readLocal(id: string, stroke: StrokeElementV1): readonly SvgPathPart[] | undefined {
-    if (!isStoredStroke(stroke) || !stroke.style.pressureEnabled) return;
-    if (this.#versions.get(id) !== LOCAL_PATH_VERSION) return;
+    if (!isStoredStroke(stroke) || !stroke.style.pressureEnabled) {
+      return undefined;
+    }
+    if (this.#versions.get(id) !== LOCAL_PATH_VERSION) {
+      return undefined;
+    }
     const cached = this.getCached(id, LOCAL_PATH_VERSION);
     const witness = cached?.local;
-    if (witness?.samples.deref() !== stroke.points || !matchesLocalShape(witness, stroke)) return;
+    if (witness?.samples.deref() !== stroke.points || !matchesLocalShape(witness, stroke)) {
+      return undefined;
+    }
     return cached?.parts;
   }
 
@@ -80,14 +92,18 @@ export class PreparedPressurePathCache extends VersionedCache<PreparedPressurePa
       after.element.kind !== "stroke" ||
       !isStoredStroke(after.element) ||
       !after.element.style.pressureEnabled
-    )
+    ) {
       return;
-    const original = before.element as StrokeElementV1;
-    const replacement = after.element as StrokeElementV1;
-    if (original.points === replacement.points || this.readLocal(id, original) === undefined)
+    }
+    const original = before.element;
+    const replacement = after.element;
+    if (original.points === replacement.points || this.readLocal(id, original) === undefined) {
       return;
+    }
     const cached = this.getCached(id, LOCAL_PATH_VERSION)!;
-    if (!matchesLocalShape(cached.local!, replacement)) return;
+    if (!matchesLocalShape(cached.local!, replacement)) {
+      return;
+    }
     this.retainCached(
       id,
       LOCAL_PATH_VERSION,
@@ -102,8 +118,12 @@ export class PreparedPressurePathCache extends VersionedCache<PreparedPressurePa
   }
 
   public publishLocal(id: string, stroke: StrokeElementV1, parts: readonly SvgPathPart[]): void {
-    if (!isStoredStroke(stroke) || !stroke.style.pressureEnabled) return;
-    if (this.readLocal(id, stroke) !== undefined) return;
+    if (!isStoredStroke(stroke) || !stroke.style.pressureEnabled) {
+      return;
+    }
+    if (this.readLocal(id, stroke) !== undefined) {
+      return;
+    }
     const local = strokeLocalGeometry(stroke);
     this.#publish(id, LOCAL_PATH_VERSION, parts, {
       samples: new WeakRef(stroke.points),
@@ -117,7 +137,9 @@ export class PreparedPressurePathCache extends VersionedCache<PreparedPressurePa
   }
 
   public invalidateWorld(id: string): void {
-    if (this.#versions.get(id) !== LOCAL_PATH_VERSION) this.invalidate(id);
+    if (this.#versions.get(id) !== LOCAL_PATH_VERSION) {
+      this.invalidate(id);
+    }
   }
 
   #publish(
@@ -126,13 +148,17 @@ export class PreparedPressurePathCache extends VersionedCache<PreparedPressurePa
     parts: readonly SvgPathPart[],
     local?: LocalShapeWitness,
   ): void {
-    if (!this.retentionEnabled || parts.length !== 1 || parts[0]!.paint !== "fill") return;
+    if (!this.retentionEnabled || parts.length !== 1 || parts[0]!.paint !== "fill") {
+      return;
+    }
     const bytes =
       128 +
       id.length * 2 +
       parts[0]!.d.length * 2 +
       (local === undefined ? 0 : LOCAL_SHAPE_WITNESS_BYTES);
-    if (bytes > this.maximumBytes) return;
+    if (bytes > this.maximumBytes) {
+      return;
+    }
     this.retainCached(
       id,
       version,

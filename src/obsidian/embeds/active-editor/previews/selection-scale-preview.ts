@@ -1,8 +1,8 @@
-import type { InkElementV1 } from "../../../../domain/schema/public";
 import type {
   SelectedElementGeometry,
   SelectionHandlePreview,
 } from "../../../../editor/selection/public";
+import type { InkElementV1 } from "../../../../domain/schema/public";
 
 export interface SelectionScalePreview {
   readonly elements: readonly InkElementV1[];
@@ -45,7 +45,9 @@ export class SelectionScalePreviewPlan {
   }
 
   public resolve(preview: SelectionHandlePreview): SelectionScalePreview {
-    if (preview.transform?.kind !== "scale" || preview.exactPreviewTruncated) return EMPTY_PREVIEW;
+    if (preview.transform?.kind !== "scale" || preview.exactPreviewTruncated) {
+      return EMPTY_PREVIEW;
+    }
     return {
       elements: preview.exactElements.filter(
         (element) => element.kind !== "stroke" && this.#elements.has(element.id),

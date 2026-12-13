@@ -1,16 +1,16 @@
-import { CommandHistory, type HistoryCommand } from "../../../domain/commands/history";
 import type {
   AppliedElementMutation,
   ElementMutation,
   PreparedElementMutationResult,
 } from "../../../domain/store/public";
+import { CommandHistory, type HistoryCommand } from "../../../domain/commands/history";
+import type { ActiveEditorHistory } from "./history";
 import type { ArrangeAction } from "../../../domain/commands/arrange";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
 import type { ElementStore } from "../../../domain/store/public";
 import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
-import type { EditableDocumentModel } from "../document-session/document-model-port";
 
-import type { ActiveEditorHistory } from "./history";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export type DocumentMutationOutcome = "applied" | "busy" | "failed" | "noop" | "stale";
 
@@ -48,7 +48,9 @@ export class ActiveDocumentHistory {
     ids: readonly string[],
     isCurrent: () => boolean = () => true,
   ): Promise<DocumentMutationOutcome> {
-    if (ids.length === 0) return Promise.resolve("noop");
+    if (ids.length === 0) {
+      return Promise.resolve("noop");
+    }
     return this.#run(
       (isCancelled) => this.#model.prepareElementRemoval(ids, { isCancelled }),
       isCurrent,
@@ -63,8 +65,12 @@ export class ActiveDocumentHistory {
   ): Promise<DocumentMutationOutcome> {
     return this.#run(async (isCancelled) => {
       const wait = scheduler.checkpoint(undefined, "frame");
-      if (wait !== undefined) await wait;
-      if (isCancelled()) return { status: "cancelled", token: null };
+      if (wait !== undefined) {
+        await wait;
+      }
+      if (isCancelled()) {
+        return { status: "cancelled", token: null };
+      }
       return this.#model.prepareElementArrangement(action, selection, { isCancelled });
     }, isCurrent);
   }
@@ -87,7 +93,9 @@ export class ActiveDocumentHistory {
   ): Promise<DocumentMutationOutcome> {
     return this.#run(async (isCancelled) => {
       const bands = await this.#collectBandOrder(scheduler, isCancelled);
-      if (bands === "cancelled") return { status: "cancelled", token: null };
+      if (bands === "cancelled") {
+        return { status: "cancelled", token: null };
+      }
       const ids = (function* () {
         yield* bands.image;
         yield* bands.highlight;
@@ -106,13 +114,24 @@ export class ActiveDocumentHistory {
     const ids: string[] = [];
     for (const id of source) {
       const wait = scheduler.checkpoint(undefined, "frame");
-      if (wait !== undefined) await wait;
-      if (isCancelled()) return { status: "cancelled", token: null };
+      if (wait !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await wait;
+      }
+      if (isCancelled()) {
+        return { status: "cancelled", token: null };
+      }
       const element = this.#model.store.get(id)?.element;
-      if (element !== undefined && element.locked !== true) ids.push(id);
+      if (element !== undefined && element.locked !== true) {
+        ids.push(id);
+      }
     }
-    if (isCancelled()) return { status: "cancelled", token: null };
-    if (ids.length === 0) return { status: "noop", token: null };
+    if (isCancelled()) {
+      return { status: "cancelled", token: null };
+    }
+    if (ids.length === 0) {
+      return { status: "noop", token: null };
+    }
     onCollected?.(ids);
     return this.#model.prepareElementRemoval(ids, { isCancelled });
   }
@@ -129,7 +148,9 @@ export class ActiveDocumentHistory {
     prepare: (isCancelled: () => boolean) => Promise<PreparedElementMutationResult>,
     isCurrent: () => boolean,
   ): Promise<DocumentMutationOutcome> {
-    if (this.#pending || this.#history.isTraversing || this.#disposed) return "busy";
+    if (this.#pending || this.#history.isTraversing || this.#disposed) {
+      return "busy";
+    }
     const generation = ++this.#generation;
     const basisRevision = this.#model.revision;
     const release = this.#model.beginInteractiveOperation?.();
@@ -138,18 +159,28 @@ export class ActiveDocumentHistory {
     this.#setPending(true);
     try {
       const prepared = await prepare(isCancelled);
-      if (prepared.status === "noop") return "noop";
-      if (prepared.status !== "prepared" || prepared.token === null) return "stale";
-      if (isCancelled()) return "stale";
+      if (prepared.status === "noop") {
+        return "noop";
+      }
+      if (prepared.status !== "prepared" || prepared.token === null) {
+        return "stale";
+      }
+      if (isCancelled()) {
+        return "stale";
+      }
       const applied = this.#model.commitPreparedElementMutation(prepared.token);
-      if (applied === null) return "stale";
+      if (applied === null) {
+        return "stale";
+      }
       registerAppliedDocumentMutation(this.#history, this.#model, applied);
       return "applied";
     } catch {
       return "failed";
     } finally {
       release?.();
-      if (generation === this.#generation) this.#setPending(false);
+      if (generation === this.#generation) {
+        this.#setPending(false);
+      }
     }
   }
 
@@ -160,7 +191,9 @@ export class ActiveDocumentHistory {
   }
 
   #setPending(pending: boolean): void {
-    if (pending === this.#pending) return;
+    if (pending === this.#pending) {
+      return;
+    }
     this.#pending = pending;
     this.#onPendingChanged(pending);
   }
@@ -175,14 +208,23 @@ export async function collectDocumentBandOrder(
   try {
     while (!scheduler.isCancelled?.()) {
       if (scheduler.shouldYield()) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
         await scheduler.yieldControl();
-        if (scheduler.isCancelled?.()) return "cancelled";
+        if (scheduler.isCancelled?.()) {
+          return "cancelled";
+        }
       }
       const step = cursor.advance();
-      if (step.stale) return "cancelled";
-      if (step.done) return bands;
+      if (step.stale) {
+        return "cancelled";
+      }
+      if (step.done) {
+        return bands;
+      }
       const rank = store.getRank(step.id!);
-      if (rank === undefined) return "cancelled";
+      if (rank === undefined) {
+        return "cancelled";
+      }
       bands[rank.band].push(step.id!);
     }
     return "cancelled";
@@ -213,7 +255,9 @@ export async function applyDocumentHistoryMutation(
 ): Promise<boolean> {
   const basisRevision = model.revision;
   const cancelled = () => isCancelled() || model.revision !== basisRevision;
-  if (cancelled()) return false;
+  if (cancelled()) {
+    return false;
+  }
   try {
     const prepared = await model.prepareElementMutation(mutation, {
       protectLocked: false,
@@ -221,7 +265,9 @@ export async function applyDocumentHistoryMutation(
       replaySource: "retained",
       isCancelled: cancelled,
     });
-    if (prepared.status !== "prepared" || prepared.token === null || cancelled()) return false;
+    if (prepared.status !== "prepared" || prepared.token === null || cancelled()) {
+      return false;
+    }
     return model.commitPreparedElementMutation(prepared.token) !== null;
   } catch {
     return false;
@@ -271,13 +317,17 @@ export class PaneDocumentHistoryAdapter {
   }
 
   public clear(): void {
-    if (this.#pending) return;
+    if (this.#pending) {
+      return;
+    }
     this.#history.clear();
     this.#state = {};
   }
 
   public record(source: UnifiedHistorySource): boolean {
-    if (this.#pending) throw new Error("Unified history cannot record during traversal.");
+    if (this.#pending) {
+      throw new Error("Unified history cannot record during traversal.");
+    }
     if (source === "markdown" && this.#suppressNextMarkdownMarker) {
       this.#suppressNextMarkdownMarker = false;
       this.#markdownSuppressionGeneration += 1;
@@ -292,7 +342,9 @@ export class PaneDocumentHistoryAdapter {
     direction: UnifiedHistoryDirection,
     canvasLocked: boolean,
   ): UnifiedHistoryShortcutOutcome {
-    if (canvasLocked) return { status: "pass-through", source: "locked" };
+    if (canvasLocked) {
+      return { status: "pass-through", source: "locked" };
+    }
     if (this.#pending) {
       return {
         completion: Promise.resolve({ status: "failed", source: "canvas" }),
@@ -339,7 +391,9 @@ export class PaneDocumentHistoryAdapter {
   #restoreCursor(direction: UnifiedHistoryDirection): void {
     const restored =
       direction === "undo" ? this.#history.redo(this.#state) : this.#history.undo(this.#state);
-    if (!restored.changed) throw new Error("Unified history cursor could not be restored.");
+    if (!restored.changed) {
+      throw new Error("Unified history cursor could not be restored.");
+    }
     this.#state = restored.state;
   }
 
@@ -361,4 +415,17 @@ function sourceMarker(source: UnifiedHistorySource): HistoryCommand<UnifiedHisto
     apply: () => ({ source }),
     revert: () => ({ source }),
   };
+}
+
+export function commitDocumentRemoval(
+  history: ActiveEditorHistory,
+  model: EditableDocumentModel,
+  token: Parameters<EditableDocumentModel["commitPreparedElementMutation"]>[0],
+): boolean {
+  const applied = model.commitPreparedElementMutation(token);
+  if (applied === null) {
+    return false;
+  }
+  registerAppliedDocumentMutation(history, model, applied);
+  return true;
 }

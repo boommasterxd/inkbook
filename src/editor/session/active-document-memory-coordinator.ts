@@ -57,17 +57,25 @@ export class ActiveDocumentMemoryCoordinator {
   }
 
   public evaluate(): ActiveDocumentMemoryUsage {
-    if (this.#released) return EMPTY_USAGE;
+    if (this.#released) {
+      return EMPTY_USAGE;
+    }
     const usage = { ...this.#options.store.memoryUsage(), ...this.#options.scene.memoryUsage() };
     const total = totalBytes(usage);
     const next = this.#active ? total > this.#releaseBytes : total >= this.#pressureBytes;
-    if (next !== this.#active) this.apply(next);
+    if (next !== this.#active) {
+      this.apply(next);
+    }
     return usage;
   }
 
   public release(): void {
-    if (this.#released) return;
-    if (this.#active) this.apply(false);
+    if (this.#released) {
+      return;
+    }
+    if (this.#active) {
+      this.apply(false);
+    }
     this.#released = true;
   }
 

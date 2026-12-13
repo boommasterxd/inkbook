@@ -1,6 +1,6 @@
+import { hasExactAttributes, parseOpeningTag } from "./svg-tag";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
 import { MAXIMUM_TOTAL_PATH_DATA_BYTES } from "./svg-output-limits";
-import { hasExactAttributes, parseOpeningTag } from "./svg-tag";
 import { validStrokeGroupAttributes } from "./safe-svg-transform";
 
 export interface SvgTotals {
@@ -23,8 +23,9 @@ export function validPressureGroup(
     pressurePaths !== null ||
     tag.selfClosing ||
     !validStrokeGroupAttributes(tag.attributes)
-  )
+  ) {
     return false;
+  }
   totals.groups += 1;
   return totals.groups <= FILE_SCHEMA_LIMITS.elements;
 }

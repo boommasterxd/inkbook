@@ -16,7 +16,9 @@ export class PenScrollGuard<ElementType> {
 
   public begin(pointerType: string, owner: ElementType): boolean {
     this.stop();
-    if (pointerType !== "pen") return false;
+    if (pointerType !== "pen") {
+      return false;
+    }
 
     this.owner = owner;
     this.scrollTop = this.options.metrics.getScrollTop(owner);
@@ -40,7 +42,9 @@ export class PenScrollGuard<ElementType> {
   }
 
   private onScroll(): void {
-    if (this.owner === null || this.frame !== null) return;
+    if (this.owner === null || this.frame !== null) {
+      return;
+    }
     this.frame = this.options.scheduler.request(() => this.restore());
   }
 
@@ -50,7 +54,7 @@ export class PenScrollGuard<ElementType> {
   }
 
   private restorePosition(): void {
-    const owner = this.owner;
+    const { owner } = this;
     if (owner !== null && this.options.metrics.getScrollTop(owner) !== this.scrollTop) {
       this.options.metrics.setScrollTop(owner, this.scrollTop);
     }

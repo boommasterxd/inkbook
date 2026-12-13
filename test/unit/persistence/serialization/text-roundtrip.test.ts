@@ -1,22 +1,24 @@
-import { Platform } from "obsidian";
-import { describe, expect, it } from "vitest";
 import type { FontResourceV2, InkSnapshotV1 } from "../../../../src/domain/schema/public";
-import { textElement } from "../../domain/schema/fixtures";
-import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
-import type { SerializedInkbookDocument } from "../../../../src/persistence/serialization/types";
-import { serializeInkbookDocument } from "../../../../src/persistence/serialization/document-codec";
-import { IncrementalDocumentSerializer } from "../../../../src/persistence/serialization/output/incremental-document-serializer";
+import { describe, expect, it } from "vitest";
 import { CanonicalMetadataCache } from "../../../../src/persistence/serialization/metadata/canonical-metadata-cache";
+import { IncrementalDocumentSerializer } from "../../../../src/persistence/serialization/output/incremental-document-serializer";
+import { Platform } from "obsidian";
+import type { SerializedInkbookDocument } from "../../../../src/persistence/serialization/types";
 import { canonicalMetadataSha256 } from "../../../../src/persistence/serialization/metadata/canonical-metadata";
-import { validateSafeSvg } from "../../../../src/persistence/documents/safe-svg-validator";
 import { createSnapshot } from "./fixtures";
+import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
+import { serializeInkbookDocument } from "../../../../src/persistence/serialization/document-codec";
+import { textElement } from "../../domain/schema/fixtures";
+import { validateSafeSvg } from "../../../../src/persistence/documents/safe-svg-validator";
 
 async function face(
   family: string,
   weight: number,
   style: "normal" | "italic" = "normal",
 ): Promise<FontResourceV2> {
-  if (!Platform.isDesktop) throw new Error("Font fixtures require desktop test runtime.");
+  if (!Platform.isDesktop) {
+    throw new Error("Font fixtures require desktop test runtime.");
+  }
   const { createHash } = await import("node:crypto");
   const { readFile } = await import("node:fs/promises");
   const bytes = await readFile(
@@ -95,7 +97,9 @@ describe("portable text documents", () => {
     const snapshot = await fixture();
     const serialized = serializeInkbookDocument(snapshot);
     expect(serialized.ok).toBe(true);
-    if (!serialized.ok) return;
+    if (!serialized.ok) {
+      return;
+    }
     expect(serialized.value.snapshot.fontResources).toHaveLength(2);
     expect(serialized.value.svg.match(/@font-face\{/g)).toHaveLength(2);
     expect(serialized.value.svg).toContain('data-inkbook-version="2"');
@@ -130,14 +134,18 @@ describe("portable text documents", () => {
     ).toBe(true);
     const empty = incremental.serialize();
     expect(empty).toMatchObject({ ok: true, value: { snapshot: { version: 1 } } });
-    if (empty.ok) expect(empty.value.svg).not.toContain("@font-face");
+    if (empty.ok) {
+      expect(empty.value.svg).not.toContain("@font-face");
+    }
   });
 
   it("rejects font content substitution, missing resources and unsafe text markup", async () => {
     const serialized = serializeInkbookDocument(await fixture());
     expect(serialized.ok).toBe(true);
-    if (!serialized.ok) return;
-    const svg = serialized.value.svg;
+    if (!serialized.ok) {
+      return;
+    }
+    const { svg } = serialized.value;
     const tampered = svg.replace("base64,d09GM", "base64,A09GM");
     expect(await parseInkbookDocumentForTest(tampered)).toMatchObject({
       ok: false,

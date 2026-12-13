@@ -1,13 +1,13 @@
-import type { App } from "obsidian";
-import { FRAME_WORK_SHARE, type WorkScheduler } from "../../domain/scheduling/work-scheduler";
-
 import {
-  createDocumentRuntime,
-  DocumentWorkerRuntime,
-  GestureAwareSliceScheduler,
   type DocumentRuntimePort,
   type DocumentRuntimeResult,
+  DocumentWorkerRuntime,
+  GestureAwareSliceScheduler,
+  createDocumentRuntime,
 } from "../../persistence/worker/runtime/public";
+import { FRAME_WORK_SHARE, type WorkScheduler } from "../../domain/scheduling/work-scheduler";
+
+import type { App } from "obsidian";
 import { activeMarkdownOwnerWindow } from "./obsidian-host";
 
 export interface DocumentOutputScheduling {
@@ -58,7 +58,9 @@ export async function validateDocumentOutput(
         subscribeSchedulingProfile: scheduling.subscribeSchedulingProfile,
       });
       const workerResult = await executeVerification(runtime, sessionId, workerEpoch, content);
-      if (workerResult.type !== "runtime-failure") return verified(workerResult);
+      if (workerResult.type !== "runtime-failure") {
+        return verified(workerResult);
+      }
     } catch {
       // Construction and execution failures use the same bounded algorithms below.
     } finally {

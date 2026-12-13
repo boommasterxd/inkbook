@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { installObsidianDomHelpers } from "../../../../adapters/obsidian/dom";
 import { createHarness } from "../../../../fixtures/obsidian/active-controller";
+import { installObsidianDomHelpers } from "../../../../adapters/obsidian/dom";
 
 beforeEach(installObsidianDomHelpers);
 afterEach(() => {
@@ -12,12 +12,12 @@ afterEach(() => {
 
 it("does not access Clipboard content on activation, enablement, hover or menu opening", async () => {
   const getType = vi.fn(async () => new Blob(["INKBOOK/1:{}"]));
-  const read = vi.fn(async () => [{ types: ["text/plain"], getType }]);
-  const readText = vi.fn(async () => "INKBOOK/1:{}");
-  const clipboard = vi.spyOn(window.navigator, "clipboard", "get").mockReturnValue({
-    read,
-    readText,
-  } as unknown as Clipboard);
+  const item = new ClipboardItem({ "text/plain": new Blob(["INKBOOK/1:{}"]) });
+  vi.spyOn(item, "getType").mockImplementation(getType);
+  const read = vi.spyOn(window.navigator.clipboard, "read").mockResolvedValue([item]);
+  const readText = vi
+    .spyOn(window.navigator.clipboard, "readText")
+    .mockResolvedValue("INKBOOK/1:{}");
   const harness = createHarness();
   try {
     harness.controller.setEnabled(false);
@@ -42,6 +42,5 @@ it("does not access Clipboard content on activation, enablement, hover or menu o
     expect(readText).not.toHaveBeenCalled();
   } finally {
     harness.dispose();
-    clipboard.mockRestore();
   }
 });

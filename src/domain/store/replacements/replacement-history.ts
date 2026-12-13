@@ -1,5 +1,5 @@
-import { createRetainedRecordPayload } from "../mutations/owned-mutation-history";
 import type { ElementRecord, ElementReplacementHistoryData, ImmutableInkElement } from "../types";
+import { createRetainedRecordPayload } from "../mutations/owned-mutation-history";
 
 export interface ReplacementHistoryBuilder {
   append(before: ElementRecord, after: ElementRecord): void;
@@ -20,7 +20,9 @@ export class ReplacementHistory {
     const payload = createRetainedRecordPayload();
     return {
       append: (before, after) => {
-        if (before === after) return;
+        if (before === after) {
+          return;
+        }
         this.#records.set(before.element, before);
         this.#records.set(after.element, after);
         previous.push(before.element);

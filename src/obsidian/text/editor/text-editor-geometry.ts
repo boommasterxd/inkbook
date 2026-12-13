@@ -1,13 +1,13 @@
 import type { ChangeDesc, Text } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
-import type { TextElementV2 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { TextMarkdownDocument, TextSourceState } from "../../../domain/text/text-types";
-import type { TextPreviewController } from "./text-preview-controller";
+import { type TextSourceController, normalizedTextSourceSteps } from "./text-source-controller";
+import type { EditorView } from "@codemirror/view";
 import type { IndexedTextPreview } from "./text-preview-index";
-import { normalizedTextSourceSteps, type TextSourceController } from "./text-source-controller";
-import { runTextEditorWork } from "./text-editor-work";
 import type { PreparedTextDecorations } from "./text-preview-decorations";
+import type { TextElementV2 } from "../../../domain/schema/public";
+import type { TextPreviewController } from "./text-preview-controller";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { runTextEditorWork } from "./text-editor-work";
 import { sameTextStyle } from "../../../domain/text/text-layout-style";
 
 interface PreparedEditorGeometry {
@@ -73,12 +73,16 @@ export class TextEditorGeometry {
     this.#preparing = preparing;
     const cancel = () => preparing.abort();
     signal.addEventListener("abort", cancel, { once: true, signal: preparing.signal });
-    if (signal.aborted || this.#disposed) preparing.abort();
+    if (signal.aborted || this.#disposed) {
+      preparing.abort();
+    }
     try {
       await this.#prepare(element, preparing.signal, cached);
     } finally {
       signal.removeEventListener("abort", cancel);
-      if (this.#preparing === preparing) this.#preparing = undefined;
+      if (this.#preparing === preparing) {
+        this.#preparing = undefined;
+      }
     }
   }
 
@@ -99,15 +103,20 @@ export class TextEditorGeometry {
     );
     signal.throwIfAborted();
     const { state, normalization } = normalized!;
-    if (this.#disposed || state.source !== document.toString()) return;
+    if (this.#disposed || state.source !== document.toString()) {
+      return;
+    }
     const preview = await this.options.preview.prepare(state, element.style, signal, cached);
     const decorations = await this.options.prepareDecorations(preview, element, signal);
-    if (!this.#disposed && document === this.options.view.state.doc)
+    if (!this.#disposed && document === this.options.view.state.doc) {
       this.#prepared = { element, document, preview, state, normalization, decorations };
+    }
   }
 
   public update(element: TextElementV2): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const { source, preview } = this.options;
     const previous = this.options.element();
     const prepared = this.#take(element);
@@ -124,8 +133,9 @@ export class TextEditorGeometry {
       element.paragraphs !== previous.paragraphs;
     this.#retainNative(element, prepared);
     this.options.setElement(element);
-    if (prepared) source.adoptNormalized(prepared.state, prepared.normalization);
-    else if (!preserveNative) {
+    if (prepared) {
+      source.adoptNormalized(prepared.state, prepared.normalization);
+    } else if (!preserveNative) {
       source.replace({
         source: element.source,
         ranges: element.ranges,
@@ -134,14 +144,21 @@ export class TextEditorGeometry {
       source.normalizeLineEndings(element.source);
     }
     this.options.updateStyle();
-    if (sourceChanged) this.options.replaceSource(element.source);
-    if (prepared)
+    if (sourceChanged) {
+      this.options.replaceSource(element.source);
+    }
+    if (prepared) {
       preview.adopt(prepared.preview, source.state, element.style, prepared.decorations);
-    else if (sourceChanged || stylesChanged) preview.invalidate(true);
-    else if (bindingsChanged) preview.invalidate(false);
+    } else if (sourceChanged || stylesChanged) {
+      preview.invalidate(true);
+    } else if (bindingsChanged) {
+      preview.invalidate(false);
+    }
     this.options.invalidateBackground();
     this.#backgroundPending = true;
-    if (stylesChanged && !sourceChanged) this.options.refreshTables();
+    if (stylesChanged && !sourceChanged) {
+      this.options.refreshTables();
+    }
   }
 
   public dispose(): void {
@@ -155,7 +172,9 @@ export class TextEditorGeometry {
   }
 
   public measureHeight(onMeasured?: TextHeightMeasured): number | undefined {
-    if (this.#disposed) return undefined;
+    if (this.#disposed) {
+      return undefined;
+    }
     if (onMeasured) {
       if (this.#heightCompletion !== onMeasured) {
         this.#heightCompletion?.(undefined);
@@ -172,14 +191,18 @@ export class TextEditorGeometry {
   }
 
   #completeHeight(onMeasured: TextHeightMeasured, height: number | undefined): void {
-    if (this.#heightCompletion !== onMeasured) return;
+    if (this.#heightCompletion !== onMeasured) {
+      return;
+    }
     this.#heightCompletion = undefined;
     onMeasured(height);
   }
 
   #readHeight(publish = false): number | undefined {
-    if (this.#disposed) return undefined;
-    const view = this.options.view;
+    if (this.#disposed) {
+      return undefined;
+    }
+    const { view } = this.options;
     const style = view.dom.ownerDocument.defaultView?.getComputedStyle(view.dom);
     const height = Number.parseFloat(style?.height ?? "");
     if (publish && this.#backgroundPending) {
@@ -192,13 +215,18 @@ export class TextEditorGeometry {
   #take(element: TextElementV2): PreparedEditorGeometry | undefined {
     const prepared = this.#prepared;
     const matches = this.#matches(prepared, element);
-    if (matches || prepared?.document !== this.options.view.state.doc) this.#prepared = undefined;
+    if (matches || prepared?.document !== this.options.view.state.doc) {
+      this.#prepared = undefined;
+    }
     return matches ? prepared : undefined;
   }
 
   #retainNative(element: TextElementV2, prepared: PreparedEditorGeometry | undefined): void {
-    if (prepared) this.#native = { element, document: prepared.document };
-    else if (!this.#matches(this.#native, element)) this.#native = undefined;
+    if (prepared) {
+      this.#native = { element, document: prepared.document };
+    } else if (!this.#matches(this.#native, element)) {
+      this.#native = undefined;
+    }
   }
 
   #matches(native: NativeEditorGeometry | undefined, element: TextElementV2): boolean {

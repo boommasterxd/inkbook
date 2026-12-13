@@ -1,6 +1,6 @@
+import { type ResolvedTextMath, type TextLayoutPorts, admitTextLayout } from "./text-layout-types";
 import { canonicalizeGeometryNumber as canonical } from "../../domain/schema/canonical";
 import { normalizeMathPath } from "./math-path-normalizer";
-import { admitTextLayout, type ResolvedTextMath, type TextLayoutPorts } from "./text-layout-types";
 
 /** Operator linebreaking runs first; indivisible matrices/glyph groups retain their aspect ratio. */
 export async function fitTextMathGeometry(
@@ -8,15 +8,19 @@ export async function fitTextMathGeometry(
   availableWidth: number | undefined,
   admission: Pick<TextLayoutPorts, "scheduler" | "signal">,
 ): Promise<ResolvedTextMath> {
-  if (availableWidth === undefined || value.width <= availableWidth || value.width === 0)
+  if (availableWidth === undefined || value.width <= availableWidth || value.width === 0) {
     return value;
+  }
   const width = Math.max(0, availableWidth);
   const scale = width / value.width;
-  const paths: ResolvedTextMath["paths"] = [];
+  const paths: ResolvedTextMath["paths"][number][] = [];
   for (const path of value.paths) {
     const handoff = admitTextLayout(admission);
-    if (handoff) await handoff;
-    const fillRule = path.fillRule;
+    if (handoff) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+      await handoff;
+    }
+    const { fillRule } = path;
     paths.push({
       d: normalizeMathPath(path.d, [scale, 0, 0, scale, 0, 0]),
       ...(fillRule ? { fillRule } : {}),

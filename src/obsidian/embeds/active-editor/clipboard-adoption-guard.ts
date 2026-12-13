@@ -1,26 +1,26 @@
-import { renderBandOf } from "../../../domain/commands/render-bands";
-import { derivePageExtent } from "../../../domain/geometry/public";
 import {
   CLIPBOARD_SCHEMA_LIMITS,
-  FILE_SCHEMA_LIMITS,
   type EndpointConnectionV1,
+  FILE_SCHEMA_LIMITS,
   type InkElementV1,
   type PageV1,
 } from "../../../domain/schema/public";
+import type { ElementStore, StoreDelta, StoreSliceScheduler } from "../../../domain/store/public";
 import {
   MAX_ELEMENT_CELLS,
   MAX_SPATIAL_MEMBERSHIPS,
   SPATIAL_CELL_SIZE,
 } from "../../../domain/spatial/index";
-import type { ElementStore, StoreDelta, StoreSliceScheduler } from "../../../domain/store/public";
-import { MutationPreparationScheduler } from "../../../domain/store/mutations/mutation-preparation-scheduler";
 import {
   prepareInsertionElementSteps,
   preparedInsertionBounds,
 } from "../../../domain/store/mutations/prepared-insertion-element";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
+import { MutationPreparationScheduler } from "../../../domain/store/mutations/mutation-preparation-scheduler";
 import type { PastePlan } from "../../../persistence/clipboard/public";
 import { capturePastePlan } from "../../../persistence/clipboard/paste-plan-snapshot";
-import type { EditableDocumentModel } from "../document-session/document-model-port";
+import { derivePageExtent } from "../../../domain/geometry/public";
+import { renderBandOf } from "../../../domain/commands/render-bands";
 
 type ClipboardDocumentBasis = Pick<EditableDocumentModel, "revision" | "page"> & {
   readonly fontResources: EditableDocumentModel["fontResources"];
@@ -44,10 +44,15 @@ export function clipboardDocumentBasisCurrent(
   basis: ClipboardDocumentBasis,
   plan?: PastePlan | null,
 ): boolean {
-  if (model.store.mutationVersion !== basis.storeVersion || model.page !== basis.page) return false;
-  if (model.revision === basis.revision) return true;
-  if (model.revision !== basis.revision + 1 || model.fontResources === basis.fontResources)
+  if (model.store.mutationVersion !== basis.storeVersion || model.page !== basis.page) {
     return false;
+  }
+  if (model.revision === basis.revision) {
+    return true;
+  }
+  if (model.revision !== basis.revision + 1 || model.fontResources === basis.fontResources) {
+    return false;
+  }
   return (
     plan?.fontResources?.some(
       (font) =>
@@ -93,7 +98,9 @@ export class ClipboardAdoptionGuard {
     for (const band of ["image", "highlight", "content"] as const) {
       for (const id of store.materializeBandOrder(band)) {
         const record = store.get(id);
-        if (record === undefined) throw new Error("The element store order is inconsistent.");
+        if (record === undefined) {
+          throw new Error("The element store order is inconsistent.");
+        }
         addElementFacts(this.#facts, this.#fanout, record.element, record.bounds, 1);
       }
     }
@@ -110,32 +117,46 @@ export class ClipboardAdoptionGuard {
   ): Promise<PreparedClipboardAdoption | null> {
     try {
       const captured = capturePastePlan(plan);
-      if (captured === null) return null;
+      if (captured === null) {
+        return null;
+      }
       plan = captured;
       const work = new MutationPreparationScheduler(scheduler);
       const ids = new Set(plan.selectedIds);
-      if (ids.size !== plan.elements.length || ids.size > CLIPBOARD_SCHEMA_LIMITS.elements)
+      if (ids.size !== plan.elements.length || ids.size > CLIPBOARD_SCHEMA_LIMITS.elements) {
         return null;
+      }
       const facts = emptyFacts();
       const fanout = new Map<string, number>();
       const targetIds = new Set<string>();
       const elements: InkElementV1[] = [];
       let maximumBottom: number | null = null;
       for (const input of plan.elements) {
-        if (!(work.checkpoint() || (await work.resume()))) return null;
+        // oxlint-disable-next-line no-await-in-loop -- Resume admission before preparing the next element.
+        if (!(work.checkpoint() || (await work.resume()))) {
+          return null;
+        }
         const pending = work.run(prepareInsertionElementSteps(input));
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
         const element = pending instanceof Promise ? await pending : pending;
-        if (element === "cancelled") return null;
+        if (element === "cancelled") {
+          return null;
+        }
         const bounds = preparedInsertionBounds(element)!;
         elements.push(element);
         maximumBottom = Math.max(maximumBottom ?? bounds.maxY, bounds.maxY);
         addElementFacts(facts, fanout, element, bounds, 1);
-        if (!connectionsHaveTargets(element, ids, this.#store)) return null;
+        if (!connectionsHaveTargets(element, ids, this.#store)) {
+          return null;
+        }
         addConnectionTargets(element, targetIds);
       }
-      if (scheduler.isCancelled?.() || consistentPlanIds({ ...plan, elements }) === null)
+      if (scheduler.isCancelled?.() || consistentPlanIds({ ...plan, elements }) === null) {
         return null;
-      if (!withinClipboardLimits(facts, fanout)) return null;
+      }
+      if (!withinClipboardLimits(facts, fanout)) {
+        return null;
+      }
       return { elements: Object.freeze(elements), facts, fanout, ids, maximumBottom, targetIds };
     } catch {
       return null;
@@ -143,10 +164,18 @@ export class ClipboardAdoptionGuard {
   }
 
   public accepts(prepared: PreparedClipboardAdoption, page: PageV1): boolean {
-    if (this.#facts.elements !== this.#store.size) return false;
-    for (const id of prepared.ids) if (this.#store.get(id) !== undefined) return false;
+    if (this.#facts.elements !== this.#store.size) {
+      return false;
+    }
+    for (const id of prepared.ids) {
+      if (this.#store.get(id) !== undefined) {
+        return false;
+      }
+    }
     for (const targetId of prepared.targetIds) {
-      if (!prepared.ids.has(targetId) && this.#store.get(targetId) === undefined) return false;
+      if (!prepared.ids.has(targetId) && this.#store.get(targetId) === undefined) {
+        return false;
+      }
     }
     const currentBottom = this.#store.getMaximumBottom() ?? null;
     const maximumBottom = Math.max(currentBottom ?? 0, prepared.maximumBottom ?? 0);
@@ -158,7 +187,9 @@ export class ClipboardAdoptionGuard {
 
   #applyDelta(delta: StoreDelta): void {
     for (const change of delta.changes) {
-      if (change.domains.length === 1 && change.domains[0] === "interaction") continue;
+      if (change.domains.length === 1 && change.domains[0] === "interaction") {
+        continue;
+      }
       if (change.before !== null) {
         addElementFacts(this.#facts, this.#fanout, change.before.element, change.before.bounds, -1);
       }
@@ -198,15 +229,25 @@ function addElementFacts(
     facts.strokePoints += direction * ((element.points?.length ?? 0) / 3);
   }
   const memberships = spatialMemberships(bounds);
-  if (memberships === 0) facts.overflowElements += direction;
-  else facts.spatialMemberships += direction * memberships;
-  if (element.kind !== "line" && element.kind !== "arrow") return;
+  if (memberships === 0) {
+    facts.overflowElements += direction;
+  } else {
+    facts.spatialMemberships += direction * memberships;
+  }
+  if (element.kind !== "line" && element.kind !== "arrow") {
+    return;
+  }
   for (const connection of [element.startConnection, element.endConnection]) {
-    if (connection === null || connection === undefined) continue;
+    if (connection === null || connection === undefined) {
+      continue;
+    }
     facts.connectedEndpoints += direction;
     const count = (fanout.get(connection.targetId) ?? 0) + direction;
-    if (count === 0) fanout.delete(connection.targetId);
-    else fanout.set(connection.targetId, count);
+    if (count === 0) {
+      fanout.delete(connection.targetId);
+    } else {
+      fanout.set(connection.targetId, count);
+    }
   }
 }
 
@@ -227,7 +268,7 @@ function spatialMemberships(bounds: {
 
 function consistentPlanIds(plan: PastePlan): Set<string> | null {
   if (
-    plan.insertAtBandFront !== true ||
+    !plan.insertAtBandFront ||
     plan.activateTool !== "select" ||
     !Number.isSafeInteger(plan.commandTimestamp) ||
     plan.commandTimestamp < 0
@@ -238,10 +279,10 @@ function consistentPlanIds(plan: PastePlan): Set<string> | null {
   const images = new Set<string>();
   const highlights = new Set<string>();
   const contents = new Set<string>();
+  const bands = { image: images, highlight: highlights, content: contents };
   for (const element of plan.elements) {
     ids.add(element.id);
-    const band = renderBandOf(element);
-    (band === "image" ? images : band === "highlight" ? highlights : contents).add(element.id);
+    bands[renderBandOf(element)].add(element.id);
   }
   return ids.size === plan.elements.length &&
     sameIds(ids, plan.selectedIds) &&
@@ -265,7 +306,9 @@ function connectionsHaveTargets(
   insertedIds: ReadonlySet<string>,
   store: ElementStore,
 ): boolean {
-  if (element.kind !== "line" && element.kind !== "arrow") return true;
+  if (element.kind !== "line" && element.kind !== "arrow") {
+    return true;
+  }
   return [element.startConnection, element.endConnection].every(
     (connection) =>
       connection === null ||
@@ -275,9 +318,15 @@ function connectionsHaveTargets(
 }
 
 function addConnectionTargets(element: InkElementV1, targetIds: Set<string>): void {
-  if (element.kind !== "line" && element.kind !== "arrow") return;
-  if (element.startConnection !== null) targetIds.add(element.startConnection.targetId);
-  if (element.endConnection !== null) targetIds.add(element.endConnection.targetId);
+  if (element.kind !== "line" && element.kind !== "arrow") {
+    return;
+  }
+  if (element.startConnection !== null) {
+    targetIds.add(element.startConnection.targetId);
+  }
+  if (element.endConnection !== null) {
+    targetIds.add(element.endConnection.targetId);
+  }
 }
 
 function withinClipboardLimits(facts: DocumentFacts, fanout: ReadonlyMap<string, number>): boolean {
@@ -327,7 +376,9 @@ function withinLimits(
   }
   if (fanout !== undefined) {
     for (const count of fanout.values()) {
-      if (count > limits.connectedEndpointsPerTarget) return false;
+      if (count > limits.connectedEndpointsPerTarget) {
+        return false;
+      }
     }
   }
   return true;

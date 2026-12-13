@@ -28,11 +28,12 @@ export class ValidatedSnapshotAdoption {
   ): void {
     try {
       const pending = consumer?.(snapshot, derivations, this.#signal);
-      if (pending !== undefined)
+      if (pending !== undefined) {
         this.#pending = pending.catch((error: unknown) => {
           this.#failed = true;
           this.#error = error;
         });
+      }
     } catch (error) {
       this.#failed = true;
       this.#error = error;
@@ -42,7 +43,9 @@ export class ValidatedSnapshotAdoption {
   public async finish(): Promise<void> {
     await this.#pending;
     this.#signal.throwIfAborted();
-    if (this.#failed) throw this.#error;
+    if (this.#failed) {
+      throw this.#error;
+    }
   }
 
   public cancel(): void {

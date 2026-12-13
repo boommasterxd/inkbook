@@ -1,13 +1,13 @@
-import { expect, it } from "vitest";
+import { RECTANGLE_ID, arrow, page, rectangle, textElement, validFontResource } from "./fixtures";
 import {
   encodeRuntimeSelection,
   resolveClipboardPayload,
 } from "../../../../src/persistence/clipboard/codec";
-import { planPaste } from "../../../../src/persistence/clipboard/operations";
-import { validateClipboardPayload } from "../../../../src/persistence/clipboard/validation";
-import { validFontResource, page, RECTANGLE_ID, rectangle, textElement, arrow } from "./fixtures";
-import { resolveShapeAnchor } from "../../../../src/domain/geometry/public";
+import { expect, it } from "vitest";
 import type { LineElementV1 } from "../../../../src/domain/schema/public";
+import { planPaste } from "../../../../src/persistence/clipboard/operations";
+import { resolveShapeAnchor } from "../../../../src/domain/geometry/public";
+import { validateClipboardPayload } from "../../../../src/persistence/clipboard/validation";
 
 it("roundtrips text box anchors and remaps connected line and arrow targets during paste", async () => {
   const text = textElement();
@@ -26,9 +26,13 @@ it("roundtrips text box anchors and remaps connected line and arrow targets duri
   const originals = [text, line, connectedArrow];
   const fonts = [await validFontResource()];
   const encoded = encodeRuntimeSelection(originals, new Set(originals.map(({ id }) => id)), fonts);
-  if (!encoded.ok) throw new Error(encoded.error.message);
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
   const decoded = resolveClipboardPayload({ customText: encoded.value.customText });
-  if (!decoded.ok) throw new Error(decoded.error.message);
+  if (!decoded.ok) {
+    throw new Error(decoded.error.message);
+  }
   const ids = [
     "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -43,15 +47,20 @@ it("roundtrips text box anchors and remaps connected line and arrow targets duri
     commandTimestamp: 100,
     createId: () => ids[nextId++]!,
   });
-  if (!pasted.ok) throw new Error(pasted.error.message);
+  if (!pasted.ok) {
+    throw new Error(pasted.error.message);
+  }
   expect(pasted.value.selectedIds).toEqual(ids);
   expect(pasted.value.fontResources).toEqual(fonts);
   const pastedText = pasted.value.elements[0]!;
-  if (pastedText.kind !== "text") throw new Error("Expected pasted text.");
+  if (pastedText.kind !== "text") {
+    throw new Error("Expected pasted text.");
+  }
   expect(pastedText.source).toBe(text.source);
   for (const dependent of pasted.value.elements.slice(1)) {
-    if (dependent.kind !== "line" && dependent.kind !== "arrow")
+    if (dependent.kind !== "line" && dependent.kind !== "arrow") {
       throw new Error("Expected a connected linear element.");
+    }
     expect(dependent.startConnection?.targetId).toBe(pastedText.id);
     expect(dependent.startConnection?.targetId).not.toBe(text.id);
     expect(dependent.start).toEqual(
@@ -66,8 +75,10 @@ it("rejects missing font faces and legacy text while preserving legacy selection
   const font = await validFontResource();
   expect(encodeRuntimeSelection([text], new Set([text.id])).ok).toBe(false);
   const encoded = encodeRuntimeSelection([text], new Set([text.id]), [font]);
-  if (!encoded.ok) throw new Error(encoded.error.message);
-  const payload = encoded.value.payload;
+  if (!encoded.ok) {
+    throw new Error(encoded.error.message);
+  }
+  const { payload } = encoded.value;
   expect(validateClipboardPayload({ ...payload, version: 1 }).ok).toBe(false);
   expect(validateClipboardPayload({ ...payload, fontResources: [] }).ok).toBe(false);
   expect(

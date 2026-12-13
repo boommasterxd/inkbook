@@ -3,12 +3,12 @@ import * as CodeMirrorLanguage from "@codemirror/language";
 import * as CodeMirrorState from "@codemirror/state";
 import * as CodeMirrorView from "@codemirror/view";
 import * as Obsidian from "obsidian";
-import { Plugin, type App, type PluginManifest } from "obsidian";
+import { type App, Plugin, type PluginManifest } from "obsidian";
 
 import {
+  type EmbeddedSourceWindow,
   decodeEmbeddedSource,
   isEmbeddedSourceWindow,
-  type EmbeddedSourceWindow,
 } from "../persistence/worker/runtime/embedded-source";
 import { PLUGIN_RUNTIME_GZIP } from "./plugin-runtime-source";
 
@@ -55,11 +55,15 @@ export class PluginRuntimeModuleLoader implements PluginRuntimeLoaderPort {
   public load(ownerWindow: unknown): Promise<PluginRuntimeModule> {
     const browserWindow = requirePluginRuntimeWindow(ownerWindow);
     const existing = this.#modules.get(browserWindow);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      return existing;
+    }
     const pending = this.#loadOwnedModule(browserWindow);
     this.#modules.set(browserWindow, pending);
     void pending.catch(() => {
-      if (this.#modules.get(browserWindow) === pending) this.#modules.delete(browserWindow);
+      if (this.#modules.get(browserWindow) === pending) {
+        this.#modules.delete(browserWindow);
+      }
     });
     return pending;
   }
@@ -112,13 +116,18 @@ export default class InkbookPluginLoader extends Plugin {
     const generation = ++this.#activationGeneration;
     const ownerWindow = this.app.workspace.containerEl.ownerDocument.defaultView;
     const module = await this.#runtimeLoader.load(ownerWindow);
-    if (this.#activationGeneration !== generation) return;
+    if (this.#activationGeneration !== generation) {
+      return;
+    }
     const deactivate = await module.activateInkbookPlugin(
       this,
       () => this.#activationGeneration === generation,
     );
-    if (this.#activationGeneration === generation) this.#deactivate = deactivate;
-    else deactivate?.();
+    if (this.#activationGeneration === generation) {
+      this.#deactivate = deactivate;
+    } else {
+      deactivate?.();
+    }
   }
 
   override onunload(): void {
@@ -133,37 +142,48 @@ async function importOwnedModule(url: string): Promise<unknown> {
 }
 
 function sanitizeOwnedModuleUrl(url: string): string {
-  if (!url.startsWith("blob:")) throw new Error("Inkbook received an invalid runtime module URL.");
+  if (!url.startsWith("blob:")) {
+    throw new Error("Inkbook received an invalid runtime module URL.");
+  }
   return url;
 }
 
 function requirePluginRuntimeModule(value: unknown): PluginRuntimeModule {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("activateInkbookPlugin" in value) ||
-    typeof value.activateInkbookPlugin !== "function"
-  ) {
+  if (!isPluginRuntimeModule(value)) {
     throw new Error("The embedded inkbook-plugin-bootstrap runtime is invalid.");
   }
-  return value as PluginRuntimeModule;
+  return value;
+}
+
+function isPluginRuntimeModule(value: unknown): value is PluginRuntimeModule {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "activateInkbookPlugin" in value &&
+    typeof value.activateInkbookPlugin === "function"
+  );
 }
 
 function requirePluginRuntimeWindow(value: unknown): PluginRuntimeWindow {
   if (!isEmbeddedSourceWindow(value) || !("URL" in value)) {
     throw new Error("The owning window does not provide embedded runtime APIs.");
   }
-  const url: unknown = value.URL;
-  if (url === null || (typeof url !== "object" && typeof url !== "function")) {
+  if (!hasObjectUrlApi(value)) {
     throw new Error("The owning window does not provide object URL APIs.");
   }
-  if (
-    !("createObjectURL" in url) ||
-    typeof url.createObjectURL !== "function" ||
-    !("revokeObjectURL" in url) ||
-    typeof url.revokeObjectURL !== "function"
-  ) {
-    throw new Error("The owning window does not provide object URL APIs.");
-  }
-  return value as PluginRuntimeWindow;
+  return value;
+}
+
+function hasObjectUrlApi(
+  value: EmbeddedSourceWindow & { readonly URL: unknown },
+): value is EmbeddedSourceWindow & Pick<PluginRuntimeWindow, "URL"> {
+  const { URL: url } = value;
+  return (
+    url !== null &&
+    (typeof url === "object" || typeof url === "function") &&
+    "createObjectURL" in url &&
+    typeof url.createObjectURL === "function" &&
+    "revokeObjectURL" in url &&
+    typeof url.revokeObjectURL === "function"
+  );
 }

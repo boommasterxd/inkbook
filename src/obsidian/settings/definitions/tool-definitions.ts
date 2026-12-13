@@ -1,19 +1,19 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
-import type { SettingDefinitionGroup } from "obsidian";
-
 import {
   CLOSED_SHAPE_TOOLS,
   type ClosedShapeToolV1,
   type OutlineOnlyToolV1,
 } from "../../../domain/settings";
-import type { SettingsControlKey } from "../control-values";
-import { resetAction } from "./definition-helpers";
-import { createLabels } from "./general-definitions";
 import {
-  toolSectionDefinition,
   type ToolSectionSpec,
   type ToolSectionValues,
+  toolSectionDefinition,
 } from "./tool-section";
+
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
+import type { SettingDefinitionGroup } from "obsidian";
+import type { SettingsControlKey } from "../control-values";
+import { createLabels } from "./general-definitions";
+import { resetAction } from "./definition-helpers";
 
 const strokeDescriptions = (t: Translator) =>
   ({
@@ -189,7 +189,9 @@ function strokeSpec(options: StrokeSpecOptions, t: Translator): ToolSectionSpec 
     "stroke-width": `toolDefaults.${options.root}.width`,
     opacity: `toolDefaults.${options.root}.opacity`,
   };
-  if (options.pressure) controlKeys["pressure-enabled"] = "toolDefaults.pen.pressureEnabled";
+  if (options.pressure) {
+    controlKeys["pressure-enabled"] = "toolDefaults.pen.pressureEnabled";
+  }
   if (options.tool === "draw") {
     controlKeys["hold-to-shape-enabled"] = "toolDefaults.pen.holdToShapeEnabled";
   }
@@ -245,7 +247,9 @@ function shapeControlKeys(
   if (tool === "coordinate-system") {
     keys["coordinate-dimension"] = "toolDefaults.coordinateSystem.dimension";
   }
-  if (tool === "table") keys["table-columns"] = "toolDefaults.table.columns";
+  if (tool === "table") {
+    keys["table-columns"] = "toolDefaults.table.columns";
+  }
   if (tool === "line" || tool === "arrow") {
     keys["snapping-enabled"] = `toolDefaults.${tool}.snappingEnabled`;
   }

@@ -1,26 +1,26 @@
-import { mix } from "motion";
-import { FILE_SCHEMA_LIMITS, type InkElementV1 } from "../../../domain/schema/public";
-import { TRANSITION_DURATIONS } from "../../motion/transitions";
-import type { SceneContentRenderer } from "../content-renderer";
 import * as interpolation from "./motion-interpolation";
+import type {
+  CrossfadeMotion,
+  GeometryMotionEntry,
+  MotionEntry,
+  PendingSuppression,
+} from "./scene-motion-types";
+import { FILE_SCHEMA_LIMITS, type InkElementV1 } from "../../../domain/schema/public";
+import { MAX_MOTION_BYTES, MAX_MOTION_PATHS } from "../constants";
+import type { MutableSceneInstrumentation, SceneStoreDelta } from "../types";
 import { createCrossfadeMotion, crossfadeRetarget } from "./crossfade-visual";
 import {
   createMotionVisual,
-  sceneMotionGeometryReader,
   removeMotionVisual,
+  sceneMotionGeometryReader,
   writeMotionStyle,
   writeMotionVisual,
 } from "./motion-visual";
-import type {
-  GeometryMotionEntry,
-  CrossfadeMotion,
-  MotionEntry,
-  OverlayMotion,
-  PendingSuppression,
-} from "./scene-motion-types";
+import type { SceneContentRenderer } from "../content-renderer";
 import type { SceneDom } from "../scene-dom";
-import type { MutableSceneInstrumentation, SceneStoreDelta } from "../types";
-import { MAX_MOTION_BYTES, MAX_MOTION_PATHS } from "../constants";
+import { SceneOverlayMotion } from "./scene-overlay-motion";
+import { TRANSITION_DURATIONS } from "../../motion/transitions";
+import { mix } from "motion";
 export class SceneMotionController {
   readonly #content: SceneContentRenderer;
   readonly #dom: SceneDom;
@@ -37,9 +37,7 @@ export class SceneMotionController {
   #lastFrameTime: number | undefined;
   #resourceConstrained = false;
   #reducedMotion: boolean;
-  #selectionMotion: OverlayMotion | undefined;
-  #lastSelectionFrameTime: number | undefined;
-  #selectionHandleMotion: OverlayMotion | undefined;
+  readonly #overlays: SceneOverlayMotion;
   public constructor(
     dom: SceneDom,
     content: SceneContentRenderer,
@@ -47,6 +45,7 @@ export class SceneMotionController {
     reducedMotion = false,
   ) {
     this.#dom = dom;
+    this.#overlays = new SceneOverlayMotion(dom);
     this.#content = content;
     this.#instrumentation = instrumentation;
     this.#reducedMotion = reducedMotion;
@@ -90,18 +89,24 @@ export class SceneMotionController {
     return token;
   }
   public cancelSuppression(token: number): void {
-    if (this.#pendingSuppression?.token === token) this.#pendingSuppression = undefined;
+    if (this.#pendingSuppression?.token === token) {
+      this.#pendingSuppression = undefined;
+    }
   }
   public expireSuppression(): void {
     this.#pendingSuppression = undefined;
   }
   public bindMountedEntrances(ids: readonly string[], frameTime: number): void {
     if (this.#reducedMotion || this.#resourceConstrained) {
-      for (const id of ids) this.#pendingEntrances.delete(id);
+      for (const id of ids) {
+        this.#pendingEntrances.delete(id);
+      }
       return;
     }
     for (const id of ids) {
-      if (!this.#pendingEntrances.delete(id)) continue;
+      if (!this.#pendingEntrances.delete(id)) {
+        continue;
+      }
       this.startEntrance([id], frameTime);
     }
   }
@@ -118,7 +123,9 @@ export class SceneMotionController {
     return this.#cacheBytes;
   }
   public setReducedMotion(reduced: boolean): void {
-    if (reduced === this.#reducedMotion) return;
+    if (reduced === this.#reducedMotion) {
+      return;
+    }
     this.#reducedMotion = reduced;
     if (reduced) {
       this.#pendingEntrances.clear();
@@ -127,11 +134,16 @@ export class SceneMotionController {
     }
   }
   public setResourceConstrained(constrained: boolean): void {
-    if (constrained === this.#resourceConstrained) return;
+    if (constrained === this.#resourceConstrained) {
+      return;
+    }
     this.#resourceConstrained = constrained;
-    if (!constrained) return;
+    if (!constrained) {
+      return;
+    }
     this.#pendingEntrances.clear();
-    for (const entry of [...this.#entries.values()]) {
+    const pending = Array.from(this.#entries.values());
+    for (const entry of pending) {
       if (entry.kind === "entrance" || entry.kind === "exit" || entry.kind === "crossfade") {
         this.#instrumentation.motionEvictions +=
           entry.kind === "entrance" ? 0 : entry.visual.nodes.length;
@@ -144,15 +156,7 @@ export class SceneMotionController {
     handlePath: string | null,
     fill: "accent" | "none",
   ): void {
-    const node = this.#dom.selectionOverlayPath;
-    if (node.getAttribute("data-selection-fill") !== fill)
-      node.setAttribute("data-selection-fill", fill);
-    this.#selectionMotion = this.setOverlay(node, path, this.#selectionMotion);
-    this.#selectionHandleMotion = this.setOverlay(
-      this.#dom.selectionHandlePath,
-      handlePath,
-      this.#selectionHandleMotion,
-    );
+    this.#overlays.applySelectionPath(path, handlePath, fill, this.#reducedMotion);
   }
   public applySnapPath(path: string | null): void {
     this.#dom.snapMarkerPath.setAttribute("d", path ?? "");
@@ -161,7 +165,9 @@ export class SceneMotionController {
   public interruptForPointerDown(): void {
     this.#pendingSuppression = undefined;
     this.#pendingEntrances.clear();
-    if (!this.hasPending()) return;
+    if (!this.hasPending()) {
+      return;
+    }
     this.#instrumentation.motionInterruptions += 1;
     this.finishAll(false);
   }
@@ -169,36 +175,25 @@ export class SceneMotionController {
     return this.hasPending();
   }
   public write(frameTime: number, deadline: number, now: () => number, first = false): boolean {
-    if (!this.hasPending()) return false;
-    if (!first && now() >= deadline) return true;
+    if (!this.hasPending()) {
+      return false;
+    }
+    if (!first && now() >= deadline) {
+      return true;
+    }
     const effectiveTime =
       this.#lastFrameTime === undefined ? frameTime : Math.max(frameTime, this.#lastFrameTime);
     this.#lastFrameTime = effectiveTime;
     this.#instrumentation.motionFrames += 1;
     this.writeEntries(effectiveTime, deadline, now, first);
     const pending = this.hasPending();
-    if (!pending) this.#lastFrameTime = undefined;
+    if (!pending) {
+      this.#lastFrameTime = undefined;
+    }
     return pending;
   }
   public writeSelectionFeedback(frameTime: number): void {
-    if (this.#selectionMotion === undefined && this.#selectionHandleMotion === undefined) return;
-    const effectiveTime =
-      this.#lastSelectionFrameTime === undefined
-        ? frameTime
-        : Math.max(frameTime, this.#lastSelectionFrameTime);
-    this.#lastSelectionFrameTime = effectiveTime;
-    this.#selectionMotion = this.writeOverlay(
-      this.#dom.selectionOverlayPath,
-      this.#selectionMotion,
-      effectiveTime,
-    );
-    this.#selectionHandleMotion = this.writeOverlay(
-      this.#dom.selectionHandlePath,
-      this.#selectionHandleMotion,
-      effectiveTime,
-    );
-    if (this.#selectionMotion === undefined && this.#selectionHandleMotion === undefined)
-      this.#lastSelectionFrameTime = undefined;
+    this.#overlays.writeSelectionFeedback(frameTime);
   }
   private writeEntries(
     frameTime: number,
@@ -209,7 +204,9 @@ export class SceneMotionController {
     this.#frameCursor ??= this.#entries.values();
     const entries = this.#entries.size;
     for (let count = 0; count < entries; count += 1) {
-      if ((count > 0 || !first) && now() >= deadline) return;
+      if ((count > 0 || !first) && now() >= deadline) {
+        return;
+      }
       let next = this.#frameCursor.next();
       if (next.done === true && count === 0 && this.#entries.size > 0) {
         this.#frameCursor = this.#entries.values();
@@ -230,7 +227,9 @@ export class SceneMotionController {
   }
   private startEntrance(ids: readonly string[], frameTime: number): void {
     const visible = ids.filter((id) => this.#content.hasMounted(id));
-    if (visible.length === 0) return;
+    if (visible.length === 0) {
+      return;
+    }
     this.#content.setElementMotion(visible, 0, 0.96);
     this.add({ id: ++this.#nextId, ids: visible, kind: "entrance", startTime: frameTime });
     this.#instrumentation.motionEntrances += visible.length;
@@ -240,7 +239,9 @@ export class SceneMotionController {
     const ids = visible.map(({ id }) => id);
     const visual = this.createVisual(visible);
     this.#content.setElementMotion(ids, 0);
-    if (visual.nodes.length === 0) return;
+    if (visual.nodes.length === 0) {
+      return;
+    }
     this.add({ id: ++this.#nextId, ids, kind: "exit", startTime: undefined, visual });
     this.#instrumentation.motionTombstones += visual.nodes.length;
   }
@@ -257,7 +258,9 @@ export class SceneMotionController {
       visibleFrom.push(source);
       visibleTo.push(target);
     }
-    if (visibleTo.length === 0) return;
+    if (visibleTo.length === 0) {
+      return;
+    }
     this.add({
       current: visibleFrom,
       from: visibleFrom,
@@ -276,7 +279,9 @@ export class SceneMotionController {
       previous,
     );
     if (next === undefined) {
-      if (previous !== undefined) this.finishEntry(previous, false);
+      if (previous !== undefined) {
+        this.finishEntry(previous, false);
+      }
       return;
     }
     this.add(next, previous);
@@ -291,13 +296,16 @@ export class SceneMotionController {
       this.#content.setElementMotion(entry.ids, progress, mix(0.96, 1, progress));
     } else if (entry.kind === "exit") {
       writeMotionVisual(entry.visual, mix(1, 0, progress), mix(1, 0.96, progress));
-    } else if (entry.kind === "geometry") this.writeGeometry(entry, progress);
-    else {
+    } else if (entry.kind === "geometry") {
+      this.writeGeometry(entry, progress);
+    } else {
       entry.progress = progress;
       this.#content.setElementMotion(entry.ids, progress);
       writeMotionVisual(entry.visual, mix(1, 0, progress), 1);
     }
-    if (raw >= 1) this.finishEntry(entry, false);
+    if (raw >= 1) {
+      this.finishEntry(entry, false);
+    }
   }
   private writeGeometry(entry: GeometryMotionEntry, progress: number): void {
     const current: InkElementV1[] = [];
@@ -313,7 +321,9 @@ export class SceneMotionController {
     entry.current = current;
   }
   private finishEntry(entry: MotionEntry, releasing: boolean): void {
-    if (!this.#entries.delete(entry.id)) return;
+    if (!this.#entries.delete(entry.id)) {
+      return;
+    }
     if (entry.kind === "exit" || entry.kind === "crossfade") {
       removeMotionVisual(entry.visual);
       this.#cacheEntries -= entry.visual.nodes.length;
@@ -322,11 +332,15 @@ export class SceneMotionController {
     if (!releasing && entry.kind !== "exit") {
       this.#content.setElementMotion(entry.ids, null);
       if (entry.kind === "geometry") {
-        for (const id of entry.ids) this.#content.clearElementPreview(id);
+        for (const id of entry.ids) {
+          this.#content.clearElementPreview(id);
+        }
       }
     }
     for (const id of entry.ids) {
-      if (this.#entryByElementId.get(id) === entry.id) this.#entryByElementId.delete(id);
+      if (this.#entryByElementId.get(id) === entry.id) {
+        this.#entryByElementId.delete(id);
+      }
     }
     this.refreshCacheSize();
   }
@@ -334,7 +348,9 @@ export class SceneMotionController {
   private cancelId(id: string): InkElementV1 | undefined {
     const entryId = this.#entryByElementId.get(id);
     const entry = entryId === undefined ? undefined : this.#entries.get(entryId);
-    if (entry === undefined) return undefined;
+    if (entry === undefined) {
+      return undefined;
+    }
     const index = entry.ids.indexOf(id);
     const rendered = entry.kind === "geometry" ? entry.current[index] : undefined;
     this.finishEntry(entry, false);
@@ -342,7 +358,9 @@ export class SceneMotionController {
   }
 
   private createVisual(elements: readonly InkElementV1[], retaining = false) {
-    if (!retaining && this.#cacheEntries >= MAX_MOTION_PATHS) this.evictOldestVisual();
+    if (!retaining && this.#cacheEntries >= MAX_MOTION_PATHS) {
+      this.evictOldestVisual();
+    }
     return createMotionVisual(
       this.#dom.ownerDocument,
       this.#dom.motionGroup,
@@ -355,97 +373,47 @@ export class SceneMotionController {
 
   private evictOldestVisual(): void {
     for (const entry of this.#entries.values()) {
-      if (entry.kind !== "exit" && entry.kind !== "crossfade") continue;
+      if (entry.kind !== "exit" && entry.kind !== "crossfade") {
+        continue;
+      }
       this.#instrumentation.motionEvictions += entry.visual.nodes.length;
       this.finishEntry(entry, false);
       return;
     }
   }
 
-  private setOverlay(
-    node: SVGPathElement,
-    path: string | null,
-    current: OverlayMotion | undefined,
-  ): OverlayMotion | undefined {
-    const next = path ?? "";
-    const previous = node.getAttribute("d") ?? "";
-    // Selection geometry is essential feedback, even when optional scene work is deferred.
-    if (next !== "") {
-      if (next !== previous) node.setAttribute("d", next);
-      writeMotionStyle(node, 1, 1);
-      return undefined;
-    }
-    if (next === previous) return current;
-    if (this.#reducedMotion) {
-      this.clearOverlay(node);
-      writeMotionStyle(node, 1, 1);
-      return undefined;
-    }
-    if (current !== undefined) return current;
-    writeMotionStyle(node, 1, 1);
-    return { startTime: undefined };
-  }
-
-  private writeOverlay(
-    node: SVGPathElement,
-    motion: OverlayMotion | undefined,
-    frameTime: number,
-  ): OverlayMotion | undefined {
-    if (motion === undefined) return undefined;
-    motion.startTime ??= frameTime;
-    const raw = Math.min(1, (frameTime - motion.startTime) / TRANSITION_DURATIONS.fallback);
-    const progress = interpolation.standardMotionProgress(raw);
-    const visible = mix(1, 0, progress);
-    writeMotionStyle(node, visible, 1);
-    if (raw < 1) return motion;
-    this.clearOverlay(node);
-    writeMotionStyle(node, 1, 1);
-    return undefined;
-  }
-
   private finishAll(releasing: boolean): void {
-    this.#lastSelectionFrameTime = undefined;
     this.#frameCursor = undefined;
-    for (const entry of this.#entries.values()) this.finishEntry(entry, releasing);
+    for (const entry of this.#entries.values()) {
+      this.finishEntry(entry, releasing);
+    }
     this.#entryByElementId.clear();
-    this.finishOverlay(this.#dom.selectionOverlayPath, this.#selectionMotion);
-    this.finishOverlay(this.#dom.selectionHandlePath, this.#selectionHandleMotion);
-    this.#selectionMotion = undefined;
-    this.#selectionHandleMotion = undefined;
+    this.#overlays.finish();
     this.#lastFrameTime = undefined;
     this.refreshCacheSize();
   }
 
-  private clearOverlay(node: SVGPathElement): void {
-    node.setAttribute("d", "");
-  }
-
-  private finishOverlay(node: SVGPathElement, motion: OverlayMotion | undefined): void {
-    if (motion !== undefined) this.clearOverlay(node);
-    writeMotionStyle(node, 1, 1);
-  }
-
   private hasPending(): boolean {
-    return (
-      this.#entries.size > 0 ||
-      this.#selectionMotion !== undefined ||
-      this.#selectionHandleMotion !== undefined
-    );
+    return this.#entries.size > 0 || this.#overlays.pending;
   }
 
   private add(entry: MotionEntry, replacing?: CrossfadeMotion): void {
-    if (replacing !== undefined) this.#entries.delete(replacing.id);
+    if (replacing !== undefined) {
+      this.#entries.delete(replacing.id);
+    }
     this.#entries.set(entry.id, entry);
     if (entry.kind === "exit" || entry.kind === "crossfade") {
       this.#cacheEntries += entry.visual.nodes.length - (replacing?.visual.nodes.length ?? 0);
       this.#cacheBytes += entry.visual.bytes - (replacing?.visual.bytes ?? 0);
       this.refreshCacheSize();
     }
-    for (const id of entry.ids) this.#entryByElementId.set(id, entry.id);
+    for (const id of entry.ids) {
+      this.#entryByElementId.set(id, entry.id);
+    }
   }
   private applyChange(change: SceneStoreDelta["affected"][number], suppressBatch: boolean): void {
-    const before = change.before;
-    const after = change.after;
+    const { before } = change;
+    const { after } = change;
     const current = this.#entries.get(this.#entryByElementId.get(change.id) ?? -1);
     const retarget = crossfadeRetarget(change, current, !this.motionDisabled(suppressBatch));
     if (retarget !== undefined) {
@@ -457,7 +425,9 @@ export class SceneMotionController {
       this.#pendingEntrances.delete(change.id);
       this.#instrumentation.motionRemovalInvalidations += 1;
     }
-    if (this.motionDisabled(suppressBatch)) return;
+    if (this.motionDisabled(suppressBatch)) {
+      return;
+    }
     if (before === null && after !== null && after !== undefined) {
       this.#pendingEntrances.add(after.id);
       return;
@@ -466,7 +436,9 @@ export class SceneMotionController {
       this.startExit([before]);
       return;
     }
-    if (before == null || after == null) return;
+    if (before == null || after == null) {
+      return;
+    }
     if (interpolation.hasGeometryMotion(change)) {
       this.startGeometry([rendered ?? before], [after]);
     } else if (interpolation.hasPaintMotion(change)) {
@@ -481,9 +453,13 @@ export class SceneMotionController {
     changes: SceneStoreDelta["affected"],
   ): PendingSuppression | undefined {
     const pending = this.#pendingSuppression;
-    if (pending === undefined) return undefined;
+    if (pending === undefined) {
+      return undefined;
+    }
     for (const change of changes) {
-      if (!pending.ids.has(change.id)) continue;
+      if (!pending.ids.has(change.id)) {
+        continue;
+      }
       this.#pendingSuppression = undefined;
       return pending;
     }

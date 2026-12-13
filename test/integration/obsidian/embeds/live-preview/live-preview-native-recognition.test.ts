@@ -1,17 +1,20 @@
 // @vitest-environment happy-dom
 
+import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { EditorState, StateField } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
-import { editorInfoField, editorLivePreviewField, TFile, type Vault } from "obsidian";
+import { editorInfoField, editorLivePreviewField } from "obsidian";
 import { expect, it, vi } from "vitest";
 
-import { createLivePreviewExtension } from "../../../../../src/obsidian/embeds/live-preview/live-preview";
+import { ColorSchemeBroadcaster } from "../../../../../src/obsidian/theme/color-scheme";
 import type { EmbedIntegrationPorts } from "../../../../../src/obsidian/embeds/presentation/presentation-port";
 import { ObsidianInkbookDocumentRecognition } from "../../../../../src/obsidian/embeds/preview/document-recognition";
-import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
+import { PresentationLifecycleRegistry } from "../../../../../src/obsidian/embeds/presentation/presentation-lifecycle-registry";
+import { TestTFile } from "../../../../fixtures/obsidian/owned-file";
 import { configureTestEditorState } from "../../../../adapters/obsidian/plugin";
-import { immediateWorkScheduler } from "../../../../fixtures/obsidian/immediate-work-scheduler";
+import { createLivePreviewExtension } from "../../../../../src/obsidian/embeds/live-preview/live-preview";
 import { createWorkerSnapshot } from "../../../../fixtures/persistence/worker-snapshot";
+import { immediateWorkScheduler } from "../../../../fixtures/obsidian/immediate-work-scheduler";
+import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
 
 const syntax = vi.hoisted(() => ({ iterate: () => undefined }));
 vi.mock("@codemirror/language", async (importOriginal) => ({
@@ -26,14 +29,22 @@ class NativeImage extends WidgetType {
   }
 }
 
+function previewPorts(documents: EmbedIntegrationPorts["documents"]): EmbedIntegrationPorts {
+  return {
+    documents,
+    lifecycle: new PresentationLifecycleRegistry(),
+    resolveDocument: (documentId) => ({ documentId, resourceUrl: `app://${documentId}` }),
+    scheme: new ColorSchemeBroadcaster({ getColorScheme: () => "light" }),
+    sessions: { activate: vi.fn(), detach: vi.fn(), mount: vi.fn() },
+    workScheduler: () => immediateWorkScheduler(),
+  };
+}
+
 function fixture(source: string, range: { readonly from: number; readonly to: number }) {
   configureTestEditorState({ file: { path: "note.md" }, livePreview: true });
   const recognize = vi.fn(async () => false as const);
   const cached = vi.fn(() => undefined);
-  const ports = {
-    documents: { cached, recognize, subscribe: () => () => undefined },
-    resolveDocument: (documentId: string) => ({ documentId, resourceUrl: `app://${documentId}` }),
-  } as unknown as EmbedIntegrationPorts;
+  const ports = previewPorts({ cached, recognize, subscribe: () => () => undefined });
   const hostReplacement = StateField.define({
     create: () =>
       Decoration.set([
@@ -87,38 +98,46 @@ it("does not decorate cached native previews inside a fence with a tab-indented 
   configureTestEditorState({ file: { path: "note.md" }, livePreview: true });
   const visible = "![[visible.svg]]";
   const source = `\`\`\`md\n\t\`\`\`\n![[hidden.svg]]\n\`\`\`\n${visible}`;
-  const ports = {
-    documents: {
-      cached: () => ({ safeSvg: "<svg/>", contentIdentity: { revision: 1, outputHash: "a" } }),
-    },
-    resolveDocument: (documentId: string) => ({ documentId, resourceUrl: `app://${documentId}` }),
-  } as unknown as EmbedIntegrationPorts;
+  const ports = previewPorts({
+    cached: () => ({
+      aspectRatio: 1,
+      safeSvg: "<svg/>",
+      contentIdentity: { revision: 1, outputHash: "a" },
+    }),
+    recognize: async () => false,
+    subscribe: () => () => undefined,
+  });
   const state = EditorState.create({
     doc: source,
     extensions: [editorInfoField, editorLivePreviewField, createLivePreviewExtension(ports)],
   });
   const replacements: Array<{ readonly from: number; readonly to: number }> = [];
-  (state.facet(EditorView.decorations)[0] as DecorationSet).between(
-    0,
-    state.doc.length,
-    (from, to) => {
-      replacements.push({ from, to });
-    },
-  );
+  const [decorations] = state.facet(EditorView.decorations);
+  if (decorations === undefined || typeof decorations === "function") {
+    throw new Error("Expected static live-preview decorations.");
+  }
+  decorations.between(0, state.doc.length, (from, to) => {
+    replacements.push({ from, to });
+  });
   expect(replacements).toEqual([{ from: source.indexOf(visible), to: source.length }]);
 });
 
 it("rejects a superseded preview read without disturbing the current validated revision", async () => {
   const first = serializeInkbookDocument(createWorkerSnapshot([], 1));
   const next = serializeInkbookDocument(createWorkerSnapshot([], 2));
-  if (!first.ok || !next.ok) throw new Error("The preview fixtures could not be serialized.");
-  const TestFile = TFile as unknown as new (path: string, size: number) => TFile;
-  const file = new TestFile("drawing.svg", next.value.totalBytes);
+  if (!first.ok || !next.ok) {
+    throw new Error("The preview fixtures could not be serialized.");
+  }
+  const file = new TestTFile("drawing.svg", next.value.totalBytes);
   const cachedRead = vi
     .fn()
     .mockResolvedValueOnce(first.value.svg)
     .mockResolvedValue(next.value.svg);
-  const vault = { getFileByPath: () => file, cachedRead } as unknown as Vault;
+  const vault = {
+    getFileByPath: () => file,
+    cachedRead,
+    getResourcePath: () => "app://drawing.svg",
+  };
   const documents = new ObsidianInkbookDocumentRecognition(vault, {
     workScheduler: () => immediateWorkScheduler(),
   });

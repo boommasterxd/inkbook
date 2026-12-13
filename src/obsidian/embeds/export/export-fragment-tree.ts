@@ -1,5 +1,5 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { StaticExportFragment } from "../../../persistence/export/static-export-fragments";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { consumeSerializationSteps } from "../../../persistence/serialization/output/serialization-model-preparation";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -34,8 +34,9 @@ export async function retainExportFragments(
   options: { readonly scheduler: WorkScheduler; readonly signal: AbortSignal },
 ): Promise<readonly ExportFragmentTree[] | undefined> {
   const bands = Array.from(drawing.children);
-  if (bands.reduce((count, band) => count + band.children.length, 0) !== fragments.length)
+  if (bands.reduce((count, band) => count + band.children.length, 0) !== fragments.length) {
     return undefined;
+  }
   return consumeSerializationSteps(buildFragmentTrees(drawing, bands, fragments), {
     signal: options.signal,
     checkpoint: () => options.scheduler.checkpoint(options.signal, "background"),
@@ -90,8 +91,9 @@ function* combineNodes(
     for (let index = 0; index < nodes.length; index += 2) {
       const left = nodes[index]!;
       const right = nodes[index + 1];
-      if (right === undefined) parents.push(left);
-      else {
+      if (right === undefined) {
+        parents.push(left);
+      } else {
         const element = left.element.ownerDocument.createElementNS(SVG_NAMESPACE, "g");
         element.append(left.element, right.element);
         parents.push(buildNode(element, [], [left.tree, right.tree], groupId()));
@@ -143,7 +145,9 @@ export function exportFragmentReferences(
   const references: string[] = [];
   const admission = { remaining: MAXIMUM_PAGE_RANGE_READS };
   for (const id of visitFragmentReferences(trees, start, end, admission)) {
-    if (references.length === MAXIMUM_PAGE_REFERENCES) return [fallbackId];
+    if (references.length === MAXIMUM_PAGE_REFERENCES) {
+      return [fallbackId];
+    }
     references.push(id);
   }
   return admission.remaining < 0 ? [fallbackId] : references;
@@ -156,17 +160,39 @@ function* visitFragmentReferences(
   admission: { remaining: number },
 ): Generator<string> {
   for (const tree of trees) {
-    if (--admission.remaining < 0) return;
-    if (tree.minY > end || tree.maxY < start) continue;
-    if (tree.latestStart <= end && tree.earliestEnd >= start) yield tree.id;
-    else if (tree.children.length > 0) {
+    if (--admission.remaining < 0) {
+      return;
+    }
+    if (tree.minY > end || tree.maxY < start) {
+      continue;
+    }
+    if (tree.latestStart <= end && tree.earliestEnd >= start) {
+      yield tree.id;
+      continue;
+    }
+    if (tree.children.length > 0) {
       yield* visitFragmentReferences(tree.children, start, end, admission);
-      if (admission.remaining < 0) return;
     } else {
-      for (const entry of tree.entries) {
-        if (--admission.remaining < 0) return;
-        if (entry.minY <= end && entry.maxY >= start) yield entry.id;
-      }
+      yield* visitFragmentEntries(tree.entries, start, end, admission);
+    }
+    if (admission.remaining < 0) {
+      return;
+    }
+  }
+}
+
+function* visitFragmentEntries(
+  entries: readonly FragmentRange[],
+  start: number,
+  end: number,
+  admission: { remaining: number },
+): Generator<string> {
+  for (const entry of entries) {
+    if (--admission.remaining < 0) {
+      return;
+    }
+    if (entry.minY <= end && entry.maxY >= start) {
+      yield entry.id;
     }
   }
 }

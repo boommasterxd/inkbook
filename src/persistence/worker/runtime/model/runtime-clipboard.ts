@@ -1,5 +1,5 @@
-import type { DocumentModelRuntime } from "./document-model";
 import type { DocumentRuntimeRequest, DocumentRuntimeResult, RuntimeSliceContext } from "../types";
+import type { DocumentModelRuntime } from "./document-model";
 
 export type ClipboardRuntimeRequest = Extract<
   DocumentRuntimeRequest,

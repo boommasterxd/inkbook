@@ -1,7 +1,9 @@
+import { Visitor, parseSync } from "oxc-parser";
 import { createRequire, isBuiltin } from "node:module";
-import path from "node:path";
-
+import { ResolverFactory } from "oxc-resolver";
 import { codeFile } from "./ci-selection-git.mjs";
+
+import path from "node:path";
 
 const embeddedEntries = new Map([
   ["src/persistence/worker/runtime/worker-source.ts", "./document-worker-entry"],
@@ -21,148 +23,145 @@ const dynamicEntries = new Map([
 ]);
 const wasmModule = "brotli-dec-wasm/web/bg.wasm";
 
-function isNamedIdentifier(ts, node, name) {
-  return node && ts.isIdentifier(node) && node.text === name;
+function named(node, name) {
+  return node?.type === "Identifier" && node.name === name;
 }
 
-function moduleLiteral(ts, node) {
-  if (node && ts.isStringLiteralLike(node)) return node.text;
+function moduleLiteral(node) {
+  if (node?.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
+  if (node?.type === "TemplateLiteral" && !node.expressions.length) {
+    return node.quasis[0].value.cooked;
+  }
   throw new Error("Nonliteral module dependency");
 }
 
-function mockDependency(ts, method, argument) {
+function callDependency({ callee, arguments: args }) {
+  const [argument] = args;
+  if (named(callee, "require")) {
+    return moduleLiteral(argument);
+  }
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    !["vi", "vitest"].some((name) => named(callee.object, name))
+  ) {
+    return null;
+  }
+  const method = callee.property.name;
+  if (!["mock", "doMock", "importActual", "importMock"].includes(method)) {
+    return null;
+  }
   if (
     ["mock", "doMock"].includes(method) &&
-    argument &&
-    ts.isCallExpression(argument) &&
-    argument.expression.kind === ts.SyntaxKind.ImportKeyword &&
-    argument.arguments.length === 1
-  )
-    return moduleLiteral(ts, argument.arguments[0]);
-  return moduleLiteral(ts, argument);
+    argument?.type === "ImportExpression" &&
+    !argument.options
+  ) {
+    return moduleLiteral(argument.source);
+  }
+  return moduleLiteral(argument);
 }
 
-function callDependency(ts, node, filename) {
-  const expression = node.expression;
-  const argument = node.arguments[0];
-  const dynamicImport = expression.kind === ts.SyntaxKind.ImportKeyword;
-  const mockCall =
-    ts.isPropertyAccessExpression(expression) &&
-    ["mock", "doMock", "importActual", "importMock"].includes(expression.name.text) &&
-    ts.isIdentifier(expression.expression) &&
-    ["vi", "vitest"].includes(expression.expression.text);
-  if (dynamicImport && dynamicEntries.has(filename) && isOwnedModuleImport(ts, argument)) {
+function dynamicDependency(filename, argument) {
+  if (
+    dynamicEntries.has(filename) &&
+    argument.type === "CallExpression" &&
+    named(argument.callee, "sanitizeOwnedModuleUrl") &&
+    argument.arguments.length === 1 &&
+    named(argument.arguments[0], "url")
+  ) {
     return dynamicEntries.get(filename);
   }
-  if (dynamicImport) return moduleLiteral(ts, argument);
-  if (isNamedIdentifier(ts, expression, "require")) {
-    return moduleLiteral(ts, argument);
+  return moduleLiteral(argument);
+}
+
+function isImportMetaUrl(node) {
+  return (
+    node?.type === "MemberExpression" &&
+    !node.computed &&
+    named(node.property, "url") &&
+    node.object.type === "MetaProperty" &&
+    named(node.object.meta, "import") &&
+    named(node.object.property, "meta")
+  );
+}
+
+function mappedFilesystemUrl(filename, node) {
+  if (node?.type !== "TemplateLiteral") {
+    return false;
   }
-  if (mockCall) return mockDependency(ts, expression.name.text, argument);
-  return null;
-}
-
-function isOwnedModuleImport(ts, argument) {
-  return (
-    argument &&
-    ts.isCallExpression(argument) &&
-    ts.isIdentifier(argument.expression) &&
-    argument.expression.text === "sanitizeOwnedModuleUrl" &&
-    argument.arguments.length === 1 &&
-    ts.isIdentifier(argument.arguments[0]) &&
-    argument.arguments[0].text === "url"
-  );
-}
-
-function isImportMetaUrl(ts, node) {
-  return (
-    node &&
-    ts.isPropertyAccessExpression(node) &&
-    node.name.text === "url" &&
-    ts.isMetaProperty(node.expression) &&
-    node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
-  );
-}
-
-function mappedFilesystemUrl(ts, filename, node) {
-  if (!node || !ts.isTemplateExpression(node)) return false;
+  const parts = node.quasis.map((part) => part.value.cooked);
   if (filename === "test/unit/persistence/serialization/text-roundtrip.test.ts") {
-    // Font asset changes already select every test through the non-code source rule.
-    const parts = [
-      ["family", "-"],
-      ["weight", "-"],
-      ["style", ".woff2"],
-    ];
     return (
-      node.head.text === "../../../../src/persistence/fonts/assets/" &&
-      node.templateSpans.length === parts.length &&
-      node.templateSpans.every(({ expression, literal }, index) => {
-        const [name, suffix] = parts[index];
-        return isNamedIdentifier(ts, expression, name) && literal.text === suffix;
-      })
+      parts.length === 4 &&
+      parts[0] === "../../../../src/persistence/fonts/assets/" &&
+      parts[1] === "-" &&
+      parts[2] === "-" &&
+      parts[3] === ".woff2" &&
+      ["family", "weight", "style"].every((name, index) => named(node.expressions[index], name))
     );
   }
   return (
     filename === "test/unit/scripts/ci-plan-cli.test.mjs" &&
-    node.head.text === "../../../" &&
-    node.templateSpans.length === 1 &&
-    ts.isIdentifier(node.templateSpans[0].expression) &&
-    node.templateSpans[0].expression.text === "file" &&
-    node.templateSpans[0].literal.text === ""
+    parts.length === 2 &&
+    parts[0] === "../../../" &&
+    parts[1] === "" &&
+    named(node.expressions[0], "file")
   );
 }
 
-function urlDependency(ts, filename, node) {
-  if (
-    !ts.isIdentifier(node.expression) ||
-    node.expression.text !== "URL" ||
-    !isImportMetaUrl(ts, node.arguments?.[1])
-  )
+function urlDependency(filename, node) {
+  if (!named(node.callee, "URL") || !isImportMetaUrl(node.arguments[1])) {
     return null;
-  const argument = node.arguments[0];
-  if (mappedFilesystemUrl(ts, filename, argument)) return null;
-  const specifier = moduleLiteral(ts, argument);
-  if (!codeFile.test(specifier)) return null;
+  }
+  const [argument] = node.arguments;
+  if (mappedFilesystemUrl(filename, argument)) {
+    return null;
+  }
+  const specifier = moduleLiteral(argument);
+  if (!codeFile.test(specifier)) {
+    return null;
+  }
   const target = path.posix.normalize(path.posix.join(path.posix.dirname(filename), specifier));
-  if (target.startsWith("node_modules/")) return null;
-  return specifier;
+  return target.startsWith("node_modules/") ? null : specifier;
 }
 
-function dependencies(ts, filename, content) {
-  const source = ts.createSourceFile(filename, content, ts.ScriptTarget.Latest, true);
-  if (source.parseDiagnostics.length) throw new Error(`Cannot parse ${filename}`);
+function dependencies(filename, content) {
+  const source = parseSync(filename, content);
+  if (source.errors.length) {
+    throw new Error(`Cannot parse ${filename}`);
+  }
   const specifiers = new Set();
-  const errors = [];
-  function visit(node) {
-    try {
-      collect(node);
-    } catch (error) {
-      errors.push(error.message);
+  const add = (specifier) => {
+    if (specifier !== null) {
+      specifiers.add(specifier);
     }
-    ts.forEachChild(node, visit);
-  }
-  function collect(node) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
-      specifiers.add(moduleLiteral(ts, node.moduleSpecifier));
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference)
-    ) {
-      specifiers.add(moduleLiteral(ts, node.moduleReference.expression));
-    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-      specifiers.add(moduleLiteral(ts, node.argument.literal));
-    } else if (ts.isCallExpression(node)) {
-      const specifier = callDependency(ts, node, filename);
-      if (specifier) specifiers.add(specifier);
-    } else if (ts.isNewExpression(node)) {
-      const specifier = urlDependency(ts, filename, node);
-      if (specifier) specifiers.add(specifier);
+  };
+  const addSource = (node) => {
+    if (node.source) {
+      add(moduleLiteral(node.source));
     }
+  };
+  try {
+    new Visitor({
+      ImportDeclaration: addSource,
+      ExportNamedDeclaration: addSource,
+      ExportAllDeclaration: addSource,
+      TSExternalModuleReference: (node) => add(moduleLiteral(node.expression)),
+      TSImportType: addSource,
+      ImportExpression: (node) => add(dynamicDependency(filename, node.source)),
+      CallExpression: (node) => add(callDependency(node)),
+      NewExpression: (node) => add(urlDependency(filename, node)),
+    }).visit(source.program);
+  } catch (error) {
+    throw new Error(`${error.message} (${filename})`, { cause: error });
   }
-  visit(source);
   const entry = embeddedEntries.get(filename);
-  if (entry) specifiers.add(entry);
-  return { specifiers, errors };
+  if (entry) {
+    specifiers.add(entry);
+  }
+  return specifiers;
 }
 
 function localDependency(files, filename, specifier) {
@@ -174,25 +173,32 @@ function localDependency(files, filename, specifier) {
     ...["ts", "tsx", "mjs", "js"].map((extension) => `${target}/index.${extension}`),
   ];
   const resolved = candidates.find((candidate) => files.has(candidate));
-  if (!resolved) throw new Error(`Unresolved dependency ${specifier} in ${filename}`);
+  if (!resolved) {
+    throw new Error(`Unresolved dependency ${specifier} in ${filename}`);
+  }
   return resolved;
 }
 
 function bundledFontAsset(filename, specifier) {
-  if (filename !== "src/persistence/fonts/builtin-fonts.ts") return null;
+  if (filename !== "src/persistence/fonts/builtin-fonts.ts") {
+    return null;
+  }
   if (
     !/^\.\/assets\/(?:[a-zA-Z0-9-]+\.(?:woff2|ttf)\?inline|[a-zA-Z0-9-]+-OFL\.txt\?raw)$/.test(
       specifier,
     )
-  )
+  ) {
     return null;
+  }
   return path.posix.join(path.posix.dirname(filename), specifier.split("?")[0]);
 }
 
-function resolveDependency(ts, root, files, filename, specifier) {
+function resolveDependency(resolver, root, files, filename, specifier) {
   const asset = bundledFontAsset(filename, specifier);
   if (asset) {
-    if (files.has(asset)) return asset;
+    if (files.has(asset)) {
+      return asset;
+    }
     throw new Error(`Unresolved dependency ${specifier} in ${filename}`);
   }
   if (specifier === `${wasmModule}?url&inline`) {
@@ -203,36 +209,42 @@ function resolveDependency(ts, root, files, filename, specifier) {
     }
     return null;
   }
-  if (specifier.startsWith(".")) return localDependency(files, filename, specifier);
-  if (isBuiltin(specifier)) return null;
+  if (specifier.startsWith(".")) {
+    return localDependency(files, filename, specifier);
+  }
+  if (isBuiltin(specifier)) {
+    return null;
+  }
   if (specifier === "obsidian" && files.has("test/adapters/obsidian/plugin.ts")) {
     return "test/adapters/obsidian/plugin.ts";
   }
-  const resolved = ts.resolveModuleName(
-    specifier,
-    path.join(root, filename),
-    {
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      module: ts.ModuleKind.ESNext,
-      allowJs: true,
-    },
-    ts.sys,
-  ).resolvedModule;
-  if (!resolved?.isExternalLibraryImport)
+  const file = path.join(root, filename);
+  const external =
+    resolver.resolveFileSync(file, specifier).path ?? resolver.resolveDtsSync(file, specifier).path;
+  if (!external?.split(path.sep).includes("node_modules")) {
     throw new Error(`Unresolved dependency ${specifier} in ${filename}`);
+  }
   return null;
 }
 
-export function createGraph(ts, root, files) {
+export function createGraph(root, files, checkImport) {
+  const resolver = new ResolverFactory({
+    conditionNames: ["types", "import", "default"],
+    mainFields: ["types", "module", "main"],
+    extensions: [".ts", ".tsx", ".d.ts", ".js", ".mjs", ".cjs"],
+  });
   const edges = new Map();
   for (const [filename, content] of files) {
-    if (content === null) continue;
+    if (content === null) {
+      continue;
+    }
     const targets = new Set();
-    const parsed = dependencies(ts, filename, content);
-    if (parsed.errors.length) throw new Error(`${parsed.errors.join("; ")} (${filename})`);
-    for (const specifier of parsed.specifiers) {
-      const target = resolveDependency(ts, root, files, filename, specifier);
-      if (target) targets.add(target);
+    for (const specifier of dependencies(filename, content)) {
+      checkImport?.(filename, specifier);
+      const target = resolveDependency(resolver, root, files, filename, specifier);
+      if (target) {
+        targets.add(target);
+      }
     }
     edges.set(filename, targets);
   }
@@ -242,7 +254,9 @@ export function createGraph(ts, root, files) {
 export function reachable(edges, seeds) {
   const seen = new Set(seeds);
   for (const filename of seen) {
-    for (const target of edges.get(filename) ?? []) seen.add(target);
+    for (const target of edges.get(filename) ?? []) {
+      seen.add(target);
+    }
   }
   return seen;
 }
@@ -252,7 +266,9 @@ export function affectedFiles(graphs, changes) {
   for (const { edges } of graphs) {
     for (const [filename, targets] of edges) {
       for (const target of targets) {
-        if (!reverse.has(target)) reverse.set(target, new Set());
+        if (!reverse.has(target)) {
+          reverse.set(target, new Set());
+        }
         reverse.get(target).add(filename);
       }
     }

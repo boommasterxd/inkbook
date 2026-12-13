@@ -1,16 +1,16 @@
-import type { DocumentWorkerBootstrap } from "./document-worker-entry";
 import {
+  type EmbeddedSourceWindow,
   decodeEmbeddedSource,
   isEmbeddedSourceWindow,
-  type EmbeddedSourceWindow,
 } from "./embedded-source";
 import {
-  WorkerDocumentRuntimePort,
   type WorkerBridgeEndpoint,
+  WorkerDocumentRuntimePort,
   type WorkerDocumentRuntimePortOptions,
 } from "./bridge/worker-bridge";
 import { DOCUMENT_WORKER_GZIP } from "./worker-source";
 import type { DocumentRuntimePort } from "./types";
+import type { DocumentWorkerBootstrap } from "./document-worker-entry";
 
 export interface WorkerWindow extends EmbeddedSourceWindow {
   readonly URL: {
@@ -30,35 +30,34 @@ class OwnedWorkerEndpoint implements WorkerBridgeEndpoint {
     this.#releaseUrl = releaseUrl;
   }
 
-  public addEventListener(type: "error", listener: () => void): void;
-  public addEventListener(type: "message", listener: (event: MessageEvent<unknown>) => void): void;
   public addEventListener(
-    type: "error" | "message",
-    listener: (() => void) | ((event: MessageEvent<unknown>) => void),
+    ...[type, listener]: ["error", () => void] | ["message", (event: MessageEvent<unknown>) => void]
   ): void {
-    if (type === "error") this.#endpoint.addEventListener(type, listener as () => void);
-    else this.#endpoint.addEventListener(type, listener);
+    if (type === "error") {
+      this.#endpoint.addEventListener(type, listener);
+    } else {
+      this.#endpoint.addEventListener(type, listener);
+    }
   }
 
   public postMessage(message: unknown, transfer?: Transferable[]): void {
     this.#endpoint.postMessage(message, transfer);
   }
 
-  public removeEventListener(type: "error", listener: () => void): void;
   public removeEventListener(
-    type: "message",
-    listener: (event: MessageEvent<unknown>) => void,
-  ): void;
-  public removeEventListener(
-    type: "error" | "message",
-    listener: (() => void) | ((event: MessageEvent<unknown>) => void),
+    ...[type, listener]: ["error", () => void] | ["message", (event: MessageEvent<unknown>) => void]
   ): void {
-    if (type === "error") this.#endpoint.removeEventListener(type, listener as () => void);
-    else this.#endpoint.removeEventListener(type, listener);
+    if (type === "error") {
+      this.#endpoint.removeEventListener(type, listener);
+    } else {
+      this.#endpoint.removeEventListener(type, listener);
+    }
   }
 
   public terminate(): void {
-    if (this.#terminated) return;
+    if (this.#terminated) {
+      return;
+    }
     this.#terminated = true;
     this.#endpoint.terminate();
     this.#releaseUrl();
@@ -90,18 +89,22 @@ export async function createDocumentRuntime(
     if (!Number.isFinite(frameIntervalMilliseconds) || frameIntervalMilliseconds <= 0) {
       throw new RangeError("frameIntervalMilliseconds must be positive and finite.");
     }
-    endpoint.postMessage({
+    const bootstrap: DocumentWorkerBootstrap = {
       frameIntervalMilliseconds,
       sessionId,
       sliceMilliseconds,
       type: "inkbook-worker-bootstrap",
       workerEpoch,
-    } satisfies DocumentWorkerBootstrap);
+    };
+    endpoint.postMessage(bootstrap, []);
     const ownedEndpoint = endpoint;
     return new WorkerDocumentRuntimePort(() => ownedEndpoint, options);
   } catch (error) {
-    if (endpoint !== undefined) endpoint.terminate();
-    else if (objectUrl !== undefined) workerWindow.URL.revokeObjectURL(objectUrl);
+    if (endpoint !== undefined) {
+      endpoint.terminate();
+    } else if (objectUrl !== undefined) {
+      workerWindow.URL.revokeObjectURL(objectUrl);
+    }
     throw error;
   }
 }

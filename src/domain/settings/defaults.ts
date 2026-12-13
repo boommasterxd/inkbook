@@ -1,18 +1,16 @@
 import {
-  CLOSED_SHAPE_TOOLS,
   DEFAULT_SCROLL_PRELOAD_MARGIN_PX,
-  LINE_SPACINGS,
-  OUTLINE_WIDTHS,
-  OUTLINE_ONLY_TOOLS,
-  PEN_WIDTHS,
   type InkbookDeviceSettingsV2,
   type InkbookSettingsV4,
+  LINE_SPACINGS,
+  OUTLINE_WIDTHS,
   type OutlineDefaultsV1,
+  PEN_WIDTHS,
   type ShapeDefaultsV1,
   type ToolDefaultsV1,
 } from "./types";
-import { createBuiltInKeyboardShortcuts } from "./keyboard-shortcuts";
 import { DEFAULT_INK_COLOR } from "./color-palette";
+import { createBuiltInKeyboardShortcuts } from "./keyboard-shortcuts";
 
 export { BUILT_IN_COLORS } from "./color-palette";
 
@@ -30,11 +28,6 @@ function shapeDefaults(): ShapeDefaultsV1 {
 }
 
 function toolDefaults(): ToolDefaultsV1 {
-  const shapes = Object.fromEntries([
-    ...CLOSED_SHAPE_TOOLS.map((tool) => [tool, shapeDefaults()]),
-    ...OUTLINE_ONLY_TOOLS.map((tool) => [tool, outlineDefaults()]),
-  ]) as ToolDefaultsV1["shapes"];
-
   return {
     text: {
       fontFamily: "inter",
@@ -68,7 +61,19 @@ function toolDefaults(): ToolDefaultsV1 {
       opacity: 0.4,
     },
     eraser: { radius: 20 },
-    shapes,
+    shapes: {
+      rectangle: shapeDefaults(),
+      ellipse: shapeDefaults(),
+      triangle: shapeDefaults(),
+      star: shapeDefaults(),
+      octagon: shapeDefaults(),
+      parallelogram: shapeDefaults(),
+      diamond: shapeDefaults(),
+      line: outlineDefaults(),
+      arrow: outlineDefaults(),
+      "coordinate-system": outlineDefaults(),
+      table: outlineDefaults(),
+    },
     line: { snappingEnabled: true },
     arrow: { startNode: "none", endNode: "arrow", snappingEnabled: true },
     coordinateSystem: { dimension: "2d" },

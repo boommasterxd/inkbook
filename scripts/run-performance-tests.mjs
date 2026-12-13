@@ -10,4 +10,6 @@ assertFullPerformanceEnvironment();
 const runs = selectPerformanceRuns(await collectPerformanceTestPlan(), "all");
 const violations = await runPerformanceRuns(runs);
 reportPerformanceViolations(violations);
-if (violations.length > 0) process.exitCode = 1;
+if (violations.length > 0) {
+  process.exitCode = 1;
+}

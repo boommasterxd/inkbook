@@ -1,6 +1,6 @@
-import type { SvgPathPart } from "../svg-path-part";
-import type { PointV1 } from "../../schema/types";
 import type { PressureBoundaryArc, PressureBoundaryLine, PressureCenter } from "./pressure-joins";
+import type { PointV1 } from "../../schema/types";
+import type { SvgPathPart } from "../svg-path-part";
 
 export interface PressureWindow {
   readonly kind: "window";

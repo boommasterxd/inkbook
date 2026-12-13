@@ -1,7 +1,7 @@
-import type { ElementStore } from "../../../domain/store/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { CLIPBOARD_LIMITS } from "../../../persistence/clipboard/constants";
 import type { ClipboardWritePort } from "../../../persistence/clipboard/public";
+import type { ElementStore } from "../../../domain/store/public";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export interface TextCopyOptions<Item> {
   readonly isCurrent: () => boolean;
@@ -26,8 +26,14 @@ export type TextCopyResult =
     };
 
 export function isTextOnlySelection(store: ElementStore, selection: ReadonlySet<string>): boolean {
-  if (selection.size === 0) return false;
-  for (const id of selection) if (store.get(id)?.element.kind !== "text") return false;
+  if (selection.size === 0) {
+    return false;
+  }
+  for (const id of selection) {
+    if (store.get(id)?.element.kind !== "text") {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -38,7 +44,9 @@ export async function copyTextSelection<Item>(
   const preparation = new AbortController();
   const abortPreparation = () => preparation.abort();
   options.signal.addEventListener("abort", abortPreparation, { once: true });
-  if (options.signal.aborted) abortPreparation();
+  if (options.signal.aborted) {
+    abortPreparation();
+  }
   const sourceReady = selectedSource({
     ...options,
     isCurrent: () => !preparation.signal.aborted && options.isCurrent(),
@@ -47,18 +55,17 @@ export async function copyTextSelection<Item>(
   const systemWrite = boundedWrite(beginPlainTextWrite(options.port, sourceReady), options);
   try {
     const [source] = await Promise.all([sourceReady, systemWrite.promise]);
-    if (!options.isCurrent() || !options.isSelectionCurrent())
+    if (!options.isCurrent() || !options.isSelectionCurrent()) {
       return { kind: "unavailable", reason: "stale-operation" };
+    }
     return { kind: "copied", source };
   } catch (error) {
+    if (!options.isCurrent() || !options.isSelectionCurrent()) {
+      return { kind: "unavailable", reason: "stale-operation" };
+    }
     return {
       kind: "unavailable",
-      reason:
-        !options.isCurrent() || !options.isSelectionCurrent()
-          ? "stale-operation"
-          : error instanceof PlainTextWriteError
-            ? "plain-system-write-failed"
-            : "encode-failed",
+      reason: error instanceof PlainTextWriteError ? "plain-system-write-failed" : "encode-failed",
     };
   } finally {
     preparation.abort();
@@ -70,29 +77,35 @@ export async function copyTextSelection<Item>(
 /** I/O timeout and disposal bound a host write that may never settle. */
 function boundedWrite<Item>(write: Promise<boolean>, options: TextCopyOptions<Item>) {
   const { signal, timers } = options;
-  const completion: { finish?: (succeeded: boolean) => void } = {};
-  let cancel: () => void = () => undefined;
+  const completion: { finish?: (succeeded: boolean) => void; timeout?: number } = {};
   const promise = new Promise<void>((resolve, reject) => {
     let settled = false;
-    let timeout: number | undefined;
     const finish = (succeeded: boolean) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       delete completion.finish;
-      if (timeout !== undefined) timers.clearTimeout(timeout);
+      if (completion.timeout !== undefined) {
+        timers.clearTimeout(completion.timeout);
+      }
       signal.removeEventListener("abort", onAbort);
-      if (succeeded) resolve();
-      else reject(new PlainTextWriteError("System clipboard write failed."));
+      if (succeeded) {
+        resolve();
+      } else {
+        reject(new PlainTextWriteError("System clipboard write failed."));
+      }
     };
     const onAbort = () => finish(false);
     completion.finish = finish;
-    cancel = onAbort;
     signal.addEventListener("abort", onAbort, { once: true });
-    timeout = timers.setTimeout(onAbort, TEXT_COPY_WRITE_TIMEOUT_MS);
-    if (signal.aborted) onAbort();
+    completion.timeout = timers.setTimeout(onAbort, TEXT_COPY_WRITE_TIMEOUT_MS);
+    if (signal.aborted) {
+      onAbort();
+    }
     void write.then((succeeded) => completion.finish?.(succeeded));
   });
-  return { cancel: () => cancel(), promise };
+  return { cancel: () => completion.finish?.(false), promise };
 }
 
 function beginPlainTextWrite<Item>(
@@ -116,13 +129,19 @@ async function selectedSource<Item>(options: TextCopyOptions<Item>): Promise<str
   const preparation = orderedSource(options.store, options.selection);
   let step = preparation.next();
   while (!step.done) {
-    if (!options.isCurrent()) throw new Error("Text selection changed.");
+    if (!options.isCurrent()) {
+      throw new Error("Text selection changed.");
+    }
     const wait = options.scheduler.checkpoint(options.signal, "frame");
-    if (wait !== undefined) await wait;
+    if (wait !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await wait;
+    }
     step = preparation.next();
   }
-  if (!options.isCurrent() || !options.isSelectionCurrent())
+  if (!options.isCurrent() || !options.isSelectionCurrent()) {
     throw new Error("Text selection changed.");
+  }
   return step.value;
 }
 
@@ -135,19 +154,22 @@ function* orderedSource(
   store: ElementStore,
   selection: ReadonlySet<string>,
 ): Generator<void, string> {
-  if (selection.size === 0 || selection.size > CLIPBOARD_LIMITS.elements)
+  if (selection.size === 0 || selection.size > CLIPBOARD_LIMITS.elements) {
     throw new RangeError("Text selection exceeds its element limit.");
+  }
   const sources: RankedSource[] = [];
   let bytes = Math.max(0, selection.size - 1) * 2;
   const encoder = new TextEncoder();
   for (const id of selection) {
     const element = store.get(id)?.element;
     const rank = store.getRank(id);
-    if (element?.kind !== "text" || rank === undefined)
+    if (element?.kind !== "text" || rank === undefined) {
       throw new Error("Text selection is unavailable.");
+    }
     bytes += encoder.encode(element.source).byteLength;
-    if (bytes > CLIPBOARD_LIMITS.totalInputBytes)
+    if (bytes > CLIPBOARD_LIMITS.totalInputBytes) {
       throw new RangeError("Text selection exceeds its byte limit.");
+    }
     sources.push({ rank: rank.rank, source: element.source });
     yield;
   }
@@ -165,9 +187,11 @@ function* sortSources(sources: RankedSource[]): Generator<void, RankedSource[]> 
       let left = offset;
       let right = middle;
       while (left < middle || right < end) {
-        if (right === end || (left < middle && input[left]!.rank <= input[right]!.rank))
+        if (right === end || (left < middle && input[left]!.rank <= input[right]!.rank)) {
           output.push(input[left++]!);
-        else output.push(input[right++]!);
+        } else {
+          output.push(input[right++]!);
+        }
         yield;
       }
     }

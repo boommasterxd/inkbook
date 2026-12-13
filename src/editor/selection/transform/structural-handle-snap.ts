@@ -1,9 +1,9 @@
-import { defaultTableHeaderHeight, rotatePointClockwise } from "../../../domain/geometry/public";
 import type {
   CoordinateSystemElementV1,
   PointV1,
   TableElementV1,
 } from "../../../domain/schema/public";
+import { defaultTableHeaderHeight, rotatePointClockwise } from "../../../domain/geometry/public";
 
 import { resolvePointAngleSnap } from "./angular-snap";
 
@@ -58,9 +58,13 @@ export function resolveCoordinateOriginSnap(
       stepDegrees: 45,
       zoom,
     });
-    if (!result.snapped) return;
+    if (!result.snapped) {
+      return;
+    }
     const distance = Math.hypot(result.point.x - pointer.x, result.point.y - pointer.y);
-    if (distance >= bestDistance) return;
+    if (distance >= bestDistance) {
+      return;
+    }
     bestDistance = distance;
     best = {
       additionalReferences: [],
@@ -70,9 +74,13 @@ export function resolveCoordinateOriginSnap(
       snapped: true,
     };
   });
-  if (!best.snapped) return best;
+  if (!best.snapped) {
+    return best;
+  }
   const additionalReferences = element.axes.flatMap((axis, axisIndex) => {
-    if (axisIndex === best.axisIndex) return [];
+    if (axisIndex === best.axisIndex) {
+      return [];
+    }
     const reference = rotatePointClockwise(axis, element.pivot, element.rotation);
     const result = resolvePointAngleSnap({
       origin: reference,

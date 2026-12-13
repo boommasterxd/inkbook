@@ -1,27 +1,27 @@
-import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
-import type { Localization } from "../../../domain/localization";
 import type {
-  InkbookDeviceSettingsV2,
   HoldToShapeSettingsV1,
+  InkbookDeviceSettingsV2,
   SnappingSettingsV1,
   StartupToolV1,
   ToolDefaultsV1,
 } from "../../../domain/settings/types";
-import type { SvgSceneRenderer } from "../../../rendering/scene/index";
-import type { MenuFactoryPort } from "../../menus/index";
-import type { BrowserScrollElement } from "../../scrolling/index";
-import type { InkbookFeedbackCode } from "../../feedback";
-import type { EditableDocumentModel } from "../document-session/vault-document-session";
-import type { PageV1 } from "../../../domain/schema/public";
-import type { ElementSceneStore } from "./scene-store";
+import type { ActiveEditorHistory } from "./history";
 import type { ActiveEditorZoomLayoutUpdate } from "./navigation/navigation";
 import type { BackgroundSpacingDefaults } from "./controller-helpers";
-import type { ActiveEditorHistory } from "./history";
-import type { Keymap } from "obsidian";
+import type { BrowserScrollElement } from "../../scrolling/index";
+import type { EditableDocumentModel } from "../document-session/vault-document-session";
 import type { EditorChromeOpenings } from "../active-scene/editor-chrome-openings";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { ElementSceneStore } from "./scene-store";
+import type { InkbookFeedbackCode } from "../../feedback";
+import type { Keymap } from "obsidian";
+import type { Localization } from "../../../domain/localization";
+import type { MenuFactoryPort } from "../../menus/index";
 import type { NavigationCursorLayout } from "./navigation/navigation-layout";
+import type { PageV1 } from "../../../domain/schema/public";
+import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
+import type { SvgSceneRenderer } from "../../../rendering/scene/index";
 import type { TextFontLibraryPort } from "./text-preparation";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export interface ActiveEditorControllerOptions extends EditorChromeOpenings {
   readonly copyTextFieldsAsText?: boolean;

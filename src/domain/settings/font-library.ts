@@ -29,7 +29,9 @@ export function loadFontLibrary(
 }
 
 function validFontEntry(input: unknown): input is FontLibraryEntryV2 {
-  if (!isRecord(input)) return false;
+  if (!isRecord(input)) {
+    return false;
+  }
   const keys = [
     "id",
     "path",
@@ -44,9 +46,10 @@ function validFontEntry(input: unknown): input is FontLibraryEntryV2 {
     !hasExactKeys(input, keys) ||
     typeof input.id !== "string" ||
     !/^[a-f0-9]{64}$/u.test(input.id)
-  )
+  ) {
     return false;
-  const id = input.id;
+  }
+  const { id } = input;
   if (
     typeof input.family !== "string" ||
     !/^custom-[a-f0-9]{64}$/.test(input.family) ||
@@ -54,13 +57,18 @@ function validFontEntry(input: unknown): input is FontLibraryEntryV2 {
     !["ttf", "otf", "woff", "woff2"].some(
       (extension) => input.path === `Inkbook Fonts/${id}.${extension}`,
     )
-  )
+  ) {
     return false;
-  if (!validDisplayName(input.displayName) || !isIntegerInRange(input.weight, 1, 1000))
+  }
+  if (!validDisplayName(input.displayName) || !isIntegerInRange(input.weight, 1, 1000)) {
     return false;
-  if (input.style !== "normal" && input.style !== "italic") return false;
-  if ("license" in input && (typeof input.license !== "string" || input.license.length > 16_384))
+  }
+  if (input.style !== "normal" && input.style !== "italic") {
     return false;
+  }
+  if ("license" in input && (typeof input.license !== "string" || input.license.length > 16_384)) {
+    return false;
+  }
   return !("weightRange" in input) || validWeightRange(input.weightRange, input.weight);
 }
 

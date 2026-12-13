@@ -1,4 +1,4 @@
-import { createEnglishLocalization, type Localization } from "../../../domain/localization";
+import { type Localization, createEnglishLocalization } from "../../../domain/localization";
 /** Semantic back control shared by nested adaptive panel pages. */
 export function createAdaptivePanelHeader(
   scroll: HTMLElement,
@@ -16,7 +16,7 @@ export function createAdaptivePanelHeader(
   renderIcon(icon, "arrow-left");
   const label = back.createSpan();
   const update = () => {
-    const t = (localization ?? createEnglishLocalization()).t;
+    const { t } = localization ?? createEnglishLocalization();
     label.textContent = t("editor.ui.back");
     back.setAttribute("aria-label", t("editor.ui.back-options"));
   };
@@ -24,7 +24,9 @@ export function createAdaptivePanelHeader(
   registerLocaleUpdate?.(update);
   back.addEventListener("click", onBack);
   back.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
     event.preventDefault();
     onBack();
   });

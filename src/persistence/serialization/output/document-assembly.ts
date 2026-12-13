@@ -1,20 +1,20 @@
 import type { InkElementV1, InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
-import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import { canonicalFontResource, fontStylesheetMarkupFragments } from "./text-fonts";
 import {
   elementMinimumSnapshotVersion,
   elementSnapshotVersion,
 } from "../../../domain/schema/snapshot-version";
-import { serializeSvgNumber } from "../../documents/svg-number";
 import { CANONICAL_THEME_STYLESHEET } from "../../documents/svg-theme";
-import { escapeXmlText } from "../../documents/xml-text";
+import { COMPACT_METADATA_ENCODING } from "../metadata/stroke-sample-codec";
+import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import { canonicalImageResource } from "../../images/image-resources";
 import { metadataPrefix as canonicalMetadataPrefix } from "../metadata/canonical-metadata";
 import { encodedByteLength } from "./encoded-byte-budget";
-import { COMPACT_METADATA_ENCODING } from "../metadata/stroke-sample-codec";
+import { escapeXmlText } from "../../documents/xml-text";
 import { imageDefinitionsFragments } from "./image-markup";
-import { canonicalFontResource, fontStylesheetMarkupFragments } from "./text-fonts";
-import { canonicalImageResource } from "../../images/image-resources";
-import { usedImageResourcesSteps } from "../../images/used-image-resources";
+import { serializeSvgNumber } from "../../documents/svg-number";
 import { usedFontResourcesSteps } from "../../fonts/used-font-resources";
+import { usedImageResourcesSteps } from "../../images/used-image-resources";
 
 interface FragmentAssembly<T> {
   readonly snapshot?: InkSnapshotV1;
@@ -58,7 +58,7 @@ export function documentUtf8Fragments(
 }
 
 function* assembleDocumentFragments<T>(
-  envelope: Readonly<{
+  parts: Readonly<{
     background: string;
     lockedHeight: number;
     metadataHash: string;
@@ -69,22 +69,25 @@ function* assembleDocumentFragments<T>(
   encode: (text: string) => T,
 ): Iterable<T> {
   for (const fragment of rootFragments(
-    envelope.revision,
-    envelope.lockedHeight,
-    envelope.metadataHash,
+    parts.revision,
+    parts.lockedHeight,
+    parts.metadataHash,
     assembly.snapshot,
-  ))
+  )) {
     yield encode(fragment);
-  yield encode(envelope.metadataPrefix);
+  }
+  yield encode(parts.metadataPrefix);
   const separator = encode(",");
   let firstMetadata = true;
   for (const metadata of assembly.metadata) {
-    if (!firstMetadata) yield separator;
+    if (!firstMetadata) {
+      yield separator;
+    }
     yield metadata;
     firstMetadata = false;
   }
   yield encode(`]}</metadata><g id="inkbook-background">`);
-  yield encode(envelope.background);
+  yield encode(parts.background);
   if ((assembly.snapshot?.version ?? 1) >= 3) {
     yield encode(`</g><g id="inkbook-images-band">`);
     yield* assembly.image ?? [];
@@ -169,13 +172,21 @@ export function* orderedSnapshotValueSteps(
     for (const id of source.orders[band]) {
       const element = source.elements.get(id)!;
       elements.push(element);
-      if (element.kind === "text") text.push(element);
-      if (element.kind === "image") images.push(element);
+      if (element.kind === "text") {
+        text.push(element);
+      }
+      if (element.kind === "image") {
+        images.push(element);
+      }
       if (version < 5) {
         const required = elementMinimumSnapshotVersion(element);
-        if (required > version) version = required;
+        if (required > version) {
+          version = required;
+        }
       }
-      if (elements.length % 256 === 0) yield;
+      if (elements.length % 256 === 0) {
+        yield;
+      }
     }
   }
   const fonts = yield* usedFontResourcesSteps(text, source.fontResources);

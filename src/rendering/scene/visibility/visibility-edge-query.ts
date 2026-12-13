@@ -1,4 +1,4 @@
-import { unionBounds, type Bounds } from "../../../domain/geometry/primitives";
+import { type Bounds, unionBounds } from "../../../domain/geometry/primitives";
 import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
 import {
   ProjectedViewportBounds,
@@ -76,13 +76,17 @@ export class VisibilityEdgeQuery {
     this.retarget(previous, current);
     const sink = {
       add: (id: string): void => {
-        if (this.#seen.has(id)) return;
+        if (this.#seen.has(id)) {
+          return;
+        }
         this.#seen.add(id);
         this.#ids.push(id);
       },
     };
     while (this.#queryCursor < this.#fringes.length) {
-      if (now() >= deadline) return "pending";
+      if (now() >= deadline) {
+        return "pending";
+      }
       if (this.store.beginQuery === undefined) {
         this.store.query(this.#fringes[this.#queryCursor++]!, sink);
         this.instrumentation.spatialQueries += 1;
@@ -101,14 +105,18 @@ export class VisibilityEdgeQuery {
         this.release();
         return "pending";
       }
-      for (const id of step.ids) sink.add(id);
+      for (const id of step.ids) {
+        sink.add(id);
+      }
       if (step.done) {
         this.#spatialCursor = undefined;
         this.#queryCursor += 1;
       }
     }
     while (this.#cursor < this.#ids.length) {
-      if (now() >= deadline) return "pending";
+      if (now() >= deadline) {
+        return "pending";
+      }
       const id = this.#ids[this.#cursor++]!;
       this.instrumentation.visibilityCandidateVisits += 1;
       this.#sources.push(
@@ -117,7 +125,9 @@ export class VisibilityEdgeQuery {
       this.#unstableStart = this.#sources.length;
     }
     while (this.#classified < this.#ids.length) {
-      if (now() >= deadline) return "pending";
+      if (now() >= deadline) {
+        return "pending";
+      }
       this.classifyCurrent(current, wasVisible);
     }
     return { entered: this.#entered, exited: this.#exited };
@@ -136,10 +146,14 @@ export class VisibilityEdgeQuery {
           this.#sources[index] = record;
           this.#entered.push(record);
         }
-      } else this.#exited.push(id);
+      } else {
+        this.#exited.push(id);
+      }
     }
     // Exact fringes cannot survive a change of extent or a non-indexed retarget.
-    if (!this.#reusableCells) return;
+    if (!this.#reusableCells) {
+      return;
+    }
     this.#proofs.push(
       classificationProof(
         this.#proofs[index - 1] ?? EMPTY_PROOF,
@@ -152,7 +166,9 @@ export class VisibilityEdgeQuery {
   }
 
   private retarget(previous: Bounds, current: Bounds): void {
-    if (sameTarget(this.#current, current) && sameTarget(this.#previous, previous)) return;
+    if (sameTarget(this.#current, current) && sameTarget(this.#previous, previous)) {
+      return;
+    }
     const reusableCells =
       this.store.beginQuery !== undefined && ProjectedViewportBounds.sameExtent(previous, current);
     const compatible =
@@ -161,8 +177,11 @@ export class VisibilityEdgeQuery {
       this.#current !== undefined &&
       ProjectedViewportBounds.sameExtent(this.#current, current) &&
       envelopesOverlap(previous, current);
-    if (!compatible) this.release();
-    else this.retainClassification(current);
+    if (!compatible) {
+      this.release();
+    } else {
+      this.retainClassification(current);
+    }
     this.#reusableCells = reusableCells;
     this.#previous = previous;
     this.#current = current;
@@ -181,17 +200,24 @@ export class VisibilityEdgeQuery {
     let upper = this.#proofs.length;
     while (valid < upper) {
       const middle = Math.ceil((valid + upper) / 2);
-      if (proofAccepts(this.#proofs[middle - 1]!, current)) valid = middle;
-      else upper = middle - 1;
+      if (proofAccepts(this.#proofs[middle - 1]!, current)) {
+        valid = middle;
+      } else {
+        upper = middle - 1;
+      }
     }
-    if (valid === this.#proofs.length) return;
+    if (valid === this.#proofs.length) {
+      return;
+    }
     const proof = this.#proofs[valid - 1] ?? EMPTY_PROOF;
     this.#entered.length = proof.entered;
     this.#exited.length = proof.exited;
     this.#proofs.length = valid;
     this.#classified = valid;
     // Each newly unstable candidate joins the tail; known unstable candidates stay there.
-    if (valid >= this.#unstableStart) return;
+    if (valid >= this.#unstableStart) {
+      return;
+    }
     const tail = --this.#unstableStart;
     [this.#sources[valid], this.#sources[tail]] = [this.#sources[tail], this.#sources[valid]];
     [this.#ids[valid], this.#ids[tail]] = [this.#ids[tail]!, this.#ids[valid]!];
@@ -205,16 +231,22 @@ export class VisibilityEdgeQuery {
           intersects(region, covered) ? envelopeFringes(region, covered) : [region],
         )
         .filter((region) => region.minX < region.maxX && region.minY < region.maxY);
-      if (uncovered.length === 0) return;
+      if (uncovered.length === 0) {
+        return;
+      }
     }
-    for (const region of uncovered) this.addRegion(region);
+    for (const region of uncovered) {
+      this.addRegion(region);
+    }
   }
 
   private addRegion(bounds: Bounds): void {
     const firstPending = this.#queryCursor + (this.#spatialCursor === undefined ? 0 : 1);
     for (let index = firstPending; index < this.#fringes.length; index += 1) {
       const pending = this.#fringes[index]!;
-      if (this.store.beginQuery === undefined || !canMergeRegions(pending, bounds)) continue;
+      if (this.store.beginQuery === undefined || !canMergeRegions(pending, bounds)) {
+        continue;
+      }
       bounds = unionBounds(pending, bounds);
       this.#fringes.splice(index, 1);
       index = firstPending - 1;
@@ -302,12 +334,18 @@ function classificationProof(
   exited: number,
 ): ClassificationProof {
   const next = { ...previous, entered, exited };
-  if (bounds === undefined) return next;
-  if (current.maxX < bounds.minX) next.maxXUpper = Math.min(next.maxXUpper, bounds.minX);
-  else if (current.minX > bounds.maxX) next.minXLower = Math.max(next.minXLower, bounds.maxX);
-  else if (current.maxY < bounds.minY) next.maxYUpper = Math.min(next.maxYUpper, bounds.minY);
-  else if (current.minY > bounds.maxY) next.minYLower = Math.max(next.minYLower, bounds.maxY);
-  else {
+  if (bounds === undefined) {
+    return next;
+  }
+  if (current.maxX < bounds.minX) {
+    next.maxXUpper = Math.min(next.maxXUpper, bounds.minX);
+  } else if (current.minX > bounds.maxX) {
+    next.minXLower = Math.max(next.minXLower, bounds.maxX);
+  } else if (current.maxY < bounds.minY) {
+    next.maxYUpper = Math.min(next.maxYUpper, bounds.minY);
+  } else if (current.minY > bounds.maxY) {
+    next.minYLower = Math.max(next.minYLower, bounds.maxY);
+  } else {
     next.minXUpper = Math.min(next.minXUpper, bounds.maxX);
     next.minYUpper = Math.min(next.minYUpper, bounds.maxY);
     next.maxXLower = Math.max(next.maxXLower, bounds.minX);

@@ -1,17 +1,17 @@
-import {
-  MAX_PREPARED_SCENE_PATH_IDS,
-  type ScenePathPreparationObserver,
-  type ScenePathPreparation,
-} from "../../../domain/geometry/prepared-scene-paths";
-import type { PurposeOperationIdentity } from "../../../persistence/worker/protocol";
 import type {
   DocumentRuntimePort,
   DocumentRuntimeResult,
 } from "../../../persistence/worker/runtime/public";
 import {
-  assertScenePathVisibleCount,
+  MAX_PREPARED_SCENE_PATH_IDS,
+  type ScenePathPreparation,
+  type ScenePathPreparationObserver,
+} from "../../../domain/geometry/prepared-scene-paths";
+import {
   assertScenePathMaxBytes,
+  assertScenePathVisibleCount,
 } from "../../../persistence/worker/runtime/model/scene-path-limits";
+import type { PurposeOperationIdentity } from "../../../persistence/worker/protocol";
 
 interface SessionScenePathOptions {
   readonly canSynchronize?: () => boolean;
@@ -35,8 +35,9 @@ export class SessionScenePaths {
       this.options.disposed() ||
       this.options.executor() === undefined ||
       this.options.canSynchronize?.() === false
-    )
+    ) {
       return undefined;
+    }
     return this.prepareAdmitted(ids, signal, observer);
   };
 
@@ -52,7 +53,9 @@ export class SessionScenePaths {
     const cancel = (): void => executor?.cancelScenePreparation?.(identity);
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      if (!Array.isArray(ids) || ids.length > MAX_PREPARED_SCENE_PATH_IDS) return undefined;
+      if (!Array.isArray(ids) || ids.length > MAX_PREPARED_SCENE_PATH_IDS) {
+        return undefined;
+      }
       let visibleCount = observer?.visibleCount;
       const maxBytes = observer?.maxBytes;
       assertScenePathVisibleCount(visibleCount, ids.length);
@@ -61,19 +64,25 @@ export class SessionScenePaths {
       if (
         !(await this.options.synchronize(identity)) ||
         !this.isCurrent(identity, revision, signal)
-      )
+      ) {
         return undefined;
+      }
       executor = this.options.executor();
-      if (executor === undefined) return undefined;
+      if (executor === undefined) {
+        return undefined;
+      }
       let started = false;
       observer?.setRetarget((retained) => {
         const retainedSet = new Set(retained);
-        if (!started && visibleCount !== undefined)
+        if (!started && visibleCount !== undefined) {
           visibleCount = retainedIds
             .slice(0, visibleCount)
             .filter((id) => retainedSet.has(id)).length;
+        }
         retainedIds = retainedIds.filter((id) => retainedSet.has(id));
-        if (started) executor?.retargetScenePreparation?.(identity, retained);
+        if (started) {
+          executor?.retargetScenePreparation?.(identity, retained);
+        }
       });
       const requestIds = retainedIds;
       const pending = executor.execute(
@@ -90,15 +99,20 @@ export class SessionScenePaths {
         {
           unlockBatch: () => undefined,
           scenePaths: (batch) => {
-            if (this.isCurrent(identity, revision, signal) && batch.basisRevision === revision)
+            if (this.isCurrent(identity, revision, signal) && batch.basisRevision === revision) {
               observer?.onProgress(batch.paths);
+            }
           },
         },
       );
       started = true;
-      if (retainedIds !== requestIds) executor.retargetScenePreparation?.(identity, retainedIds);
+      if (retainedIds !== requestIds) {
+        executor.retargetScenePreparation?.(identity, retainedIds);
+      }
       const result = await pending;
-      if (!this.isCurrentResult(result, identity, revision, signal)) return undefined;
+      if (!this.isCurrentResult(result, identity, revision, signal)) {
+        return undefined;
+      }
       return result.paths;
     } catch {
       await this.recoverFailure(executor, () => this.isCurrent(identity, revision, signal));
@@ -113,7 +127,9 @@ export class SessionScenePaths {
     executor: DocumentRuntimePort | undefined,
     current: () => boolean,
   ): Promise<void> {
-    if (executor !== undefined && current()) await this.options.recoverExecutorFailure?.();
+    if (executor !== undefined && current()) {
+      await this.options.recoverExecutorFailure?.();
+    }
   }
 
   private requestPriority(observer: ScenePathPreparationObserver | undefined) {

@@ -1,11 +1,11 @@
-import { ChunkedInkbookInputParser } from "../../../serialization/input/chunked-input-codec";
-import type { ValidatedSnapshotConsumer } from "../../../serialization/metadata/validated-snapshot-adoption";
-import type { RuntimeSliceContext } from "../types";
-import type { ChunkedInkbookInputOptions } from "../../../serialization/input/chunked-input-types";
-import { SafeStaticProof } from "../../../serialization/input/safe-static-proof";
-import { hashConfirmedRuntimeInput } from "./runtime-input-hash";
 import { isNativeArrayBuffer, isNativeUint8Array } from "../../../serialization/transfer-array";
+import type { ChunkedInkbookInputOptions } from "../../../serialization/input/chunked-input-types";
+import { ChunkedInkbookInputParser } from "../../../serialization/input/chunked-input-codec";
 import { MAX_NATIVE_HASH_BYTES } from "../../../serialization/output/chunked-output-assembler";
+import type { RuntimeSliceContext } from "../types";
+import { SafeStaticProof } from "../../../serialization/input/safe-static-proof";
+import type { ValidatedSnapshotConsumer } from "../../../serialization/metadata/validated-snapshot-adoption";
+import { hashConfirmedRuntimeInput } from "./runtime-input-hash";
 import { writeRuntimeInput } from "./runtime-input-writing";
 
 export async function parseRuntimeInput(
@@ -36,7 +36,9 @@ export async function parseRuntimeInput(
       { ...options, safeStaticProof },
       inputWriteChunk,
     );
-    if (parsed !== undefined) return parsed;
+    if (parsed !== undefined) {
+      return parsed;
+    }
     matchingProof = undefined;
   } else if (validation !== "canonical") {
     matchingProof = await matchRuntimePreviewProof(input, safeStaticProof, context);
@@ -72,11 +74,15 @@ async function matchRuntimePreviewProof(
   proof: SafeStaticProof | undefined,
   context?: RuntimeSliceContext,
 ): Promise<SafeStaticProof | undefined> {
-  if (proof === undefined) return undefined;
+  if (proof === undefined) {
+    return undefined;
+  }
   if (!SafeStaticProof.isAuthentic(proof)) {
     throw new TypeError("Safe SVG proof must come from an owned validation producer.");
   }
-  if (isNativeUint8Array(input) && input.byteLength !== proof.totalBytes) return undefined;
+  if (isNativeUint8Array(input) && input.byteLength !== proof.totalBytes) {
+    return undefined;
+  }
   const hash = await hashConfirmedRuntimeInput(input, context, proof.totalBytes);
   context?.signal.throwIfAborted();
   return hash === proof.outputHash ? proof : undefined;

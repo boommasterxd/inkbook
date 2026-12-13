@@ -1,15 +1,12 @@
 import {
-  applyColorScheme,
   type ColorSchemeBroadcaster,
   type InkbookColorScheme,
+  applyColorScheme,
 } from "../../theme/color-scheme";
-import { registerFocusNavigation } from "../../runtime/focus-navigation";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import {
-  PresentationScrollLifecycle,
-  resolveScrollOwner,
-  ScrollbarLeaseRegistry,
-} from "../../scrolling";
+  LAYOUT_TRANSITION_CLASS,
+  PresentationScrollRangeReserve,
+} from "./transition-scroll-stability";
 import type {
   PresentationAttachment,
   PresentationAttachmentInput,
@@ -17,15 +14,21 @@ import type {
   PresentationRemovalSpacing,
   PresentationSessionPort,
 } from "./presentation-port";
-import type { InkbookLockedPreviewDescriptor } from "../preview/locked-preview";
-import type { PreviewContentIdentity } from "../preview/safe-preview-svg";
-import { PresentationExit } from "./presentation-exit";
-import { updateLockedEmbedShellRadius } from "./locked-embed-shell";
 import { PresentationEntrance, type PresentationEntranceState } from "./presentation-entrance";
 import {
-  LAYOUT_TRANSITION_CLASS,
-  PresentationScrollRangeReserve,
-} from "./transition-scroll-stability";
+  PresentationScrollLifecycle,
+  ScrollbarLeaseRegistry,
+  browserScrollMetrics,
+  createBrowserScrollDocumentPort,
+  resolveScrollOwner,
+} from "../../scrolling";
+import type { InkbookLockedPreviewDescriptor } from "../preview/locked-preview";
+import { PresentationExit } from "./presentation-exit";
+import type { PreviewContentIdentity } from "../preview/safe-preview-svg";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { isHtmlElement } from "../embed-dom";
+import { registerFocusNavigation } from "../../runtime/focus-navigation";
+import { updateLockedEmbedShellRadius } from "./locked-embed-shell";
 
 const LEASES_BY_DOCUMENT = new WeakMap<Document, ScrollbarLeaseRegistry<HTMLElement>>();
 
@@ -66,13 +69,24 @@ type MutablePresentationAttachment = Omit<PresentationAttachment, "embedReferenc
 
 function leasesFor(document: Document): ScrollbarLeaseRegistry<HTMLElement> {
   const current = LEASES_BY_DOCUMENT.get(document);
-  if (current !== undefined) return current;
+  if (current !== undefined) {
+    return current;
+  }
   const leases = new ScrollbarLeaseRegistry<HTMLElement>({
     add: (element, className) => element.classList.add(className),
     remove: (element, className) => element.classList.remove(className),
   });
   LEASES_BY_DOCUMENT.set(document, leases);
   return leases;
+}
+
+function resolvePresentationScrollOwner(root: HTMLElement): HTMLElement | null {
+  const owner = resolveScrollOwner(
+    root,
+    createBrowserScrollDocumentPort(root.ownerDocument),
+    browserScrollMetrics,
+  );
+  return isHtmlElement(owner) ? owner : null;
 }
 
 export class PresentationController {
@@ -106,9 +120,11 @@ export class PresentationController {
     workScheduler: WorkScheduler,
   ) {
     this.#sessions = sessions;
-    const ownerDocument = attachment.root.ownerDocument;
+    const { ownerDocument } = attachment.root;
     const owningWindow = ownerDocument.defaultView;
-    if (owningWindow === null) throw new Error("The Inkbook presentation has no owning window.");
+    if (owningWindow === null) {
+      throw new Error("The Inkbook presentation has no owning window.");
+    }
     this.#owningWindow = owningWindow;
     this.#workScheduler = workScheduler;
     this.#previewLifecycle = previewLifecycle;
@@ -162,23 +178,7 @@ export class PresentationController {
         apply: (measurement) => this.#applyMeasurement(measurement),
         read: (owner) => readPresentationMeasurement(attachment.root, owner, owningWindow),
       },
-      resolveOwner: () =>
-        resolveScrollOwner(
-          attachment.root,
-          {
-            getOverflowY: (element) => owningWindow.getComputedStyle(element).overflowY,
-            getParent: (element) => element.parentElement,
-            scrollingElement: ownerDocument.scrollingElement as HTMLElement | null,
-          },
-          {
-            getClientHeight: (element) => element.clientHeight,
-            getScrollHeight: (element) => element.scrollHeight,
-            getScrollTop: (element) => element.scrollTop,
-            setScrollTop: (element, scrollTop) => {
-              element.scrollTop = scrollTop;
-            },
-          },
-        ),
+      resolveOwner: () => resolvePresentationScrollOwner(attachment.root),
       scheduler: {
         cancel: (handle) => this.#workScheduler.cancelFrame(handle),
         request: (callback) => this.#workScheduler.requestFrame(callback),
@@ -186,11 +186,15 @@ export class PresentationController {
     });
     this.#disposeScheme = scheme.subscribe((nextScheme) => {
       const previousScheme = this.#appliedScheme;
-      if (previousScheme === nextScheme) return;
+      if (previousScheme === nextScheme) {
+        return;
+      }
       this.#appliedScheme = nextScheme;
       applyColorScheme(attachment.root, nextScheme);
       this.#previewLifecycle?.setColorScheme?.(nextScheme);
-      if (previousScheme !== undefined) this.#previewLifecycle?.refresh?.();
+      if (previousScheme !== undefined) {
+        this.#previewLifecycle?.refresh?.();
+      }
     });
     this.#transitionObserver = this.#createTransitionObserver(attachment.root, owningWindow);
   }
@@ -200,7 +204,9 @@ export class PresentationController {
     owningWindow: Window & { readonly MutationObserver?: typeof MutationObserver },
   ): MutationObserver | undefined {
     const constructor = owningWindow.MutationObserver;
-    if (constructor === undefined) return undefined;
+    if (constructor === undefined) {
+      return undefined;
+    }
     const observer = new constructor(() => this.#flushDeferredHostMeasure());
     observer.observe(root, {
       attributeFilter: ["class"],
@@ -227,7 +233,9 @@ export class PresentationController {
 
   #createEntrance(root: HTMLElement, preview: PresentationPreviewLifecycle | undefined) {
     root.dataset.inkbookMotion = this.#sessions.getMotionPreference?.() ?? "system";
-    if (preview === undefined) return undefined;
+    if (preview === undefined) {
+      return undefined;
+    }
     return new PresentationEntrance({
       workScheduler: this.#workScheduler,
       root,
@@ -252,11 +260,15 @@ export class PresentationController {
     this.#sessions.mount(this.#attachment);
     this.#lockedMenu = this.#sessions.mountLockedMenu?.(this.#attachment, () => this.activate());
     const owningWindow = this.#attachment.root.ownerDocument.defaultView;
-    if (owningWindow === null) return;
+    if (owningWindow === null) {
+      return;
+    }
     this.#frame = this.#workScheduler.requestFrame(() => {
       this.#frame = undefined;
       this.#previewLifecycle?.refresh?.();
-      if (!this.#mounted || !this.#scroll.mount()) return;
+      if (!this.#mounted || !this.#scroll.mount()) {
+        return;
+      }
       this.#observer = new owningWindow.ResizeObserver(() => {
         this.#requestHostMeasure();
         this.#scroll.transferAfterLayoutChange();
@@ -267,7 +279,9 @@ export class PresentationController {
   }
 
   activate(): void {
-    if (!this.#mounted) return;
+    if (!this.#mounted) {
+      return;
+    }
     this.#lockedMenu?.close();
     if (!this.#measured || this.#entrance?.pending === true) {
       this.#activationPending = true;
@@ -282,7 +296,9 @@ export class PresentationController {
 
   updateLivePreviewRange(from: number, to: number): boolean {
     const reference = this.#attachment.embedReference;
-    if (reference.kind !== "live-preview") return false;
+    if (reference.kind !== "live-preview") {
+      return false;
+    }
     this.#attachment.embedReference = { ...reference, from, to };
     return true;
   }
@@ -313,7 +329,9 @@ export class PresentationController {
       this.#scheduleSettledMeasurement();
       return;
     }
-    if (measurement.contentWidth <= 0) return;
+    if (measurement.contentWidth <= 0) {
+      return;
+    }
     this.#measured = true;
     this.#entrance?.measure();
     this.#activateWhenReady();
@@ -327,11 +345,15 @@ export class PresentationController {
   }
 
   #scheduleSettledMeasurement(): void {
-    if (!this.#mounted || this.#measurementFrame !== undefined) return;
+    if (!this.#mounted || this.#measurementFrame !== undefined) {
+      return;
+    }
     this.#measurementFrame = this.#workScheduler.requestFrame(() => {
       this.#measurementFrame = undefined;
-      const owner = this.#scroll.owner;
-      if (owner === null || !this.#mounted) return;
+      const { owner } = this.#scroll;
+      if (owner === null || !this.#mounted) {
+        return;
+      }
       this.#applyMeasurement(
         readPresentationMeasurement(this.#attachment.root, owner, this.#owningWindow),
       );
@@ -339,7 +361,9 @@ export class PresentationController {
   }
 
   readonly #handleOwningWindowResize = (): void => {
-    if (!this.#mounted) return;
+    if (!this.#mounted) {
+      return;
+    }
     this.#requestHostMeasure();
     this.#scroll.transferAfterLayoutChange();
     this.#scheduleSettledMeasurement();
@@ -408,7 +432,9 @@ function readPresentationMeasurement(
   owningWindow: Window,
 ): PresentationMeasurement {
   const ownerWidth = owner.clientWidth;
-  if (ownerWidth === 0) return undefined;
+  if (ownerWidth === 0) {
+    return undefined;
+  }
   const rootRect = root.getBoundingClientRect();
   const ownerRect = owner.getBoundingClientRect();
   const rootLeft = finiteLayoutValue(rootRect.left);

@@ -30,13 +30,19 @@ export class EraserStrokeIndexCache {
 
   public acquire(element: StrokeElementV1): EraserStrokeIndex | null {
     const existing = this.#entries.get(element);
-    if (existing === undefined) return null;
+    if (existing === undefined) {
+      return null;
+    }
     this.#entries.delete(element);
     this.#entries.set(element, existing);
-    if (existing !== null) return existing;
+    if (existing !== null) {
+      return existing;
+    }
     const nodes = Math.ceil((element.points.length / 3 - 1) / SEGMENTS_PER_SECTION) * 2 - 1;
     const bytes = (nodes * 4 + ((nodes + 1) / 2) * 6) * Float64Array.BYTES_PER_ELEMENT;
-    if (nodes > MAX_ERASER_INDEX_NODES || bytes > MAX_ERASER_INDEX_BYTES) return null;
+    if (nodes > MAX_ERASER_INDEX_NODES || bytes > MAX_ERASER_INDEX_BYTES) {
+      return null;
+    }
     while (
       this.#nodeCount + nodes > MAX_ERASER_INDEX_NODES ||
       this.#bytes + bytes > MAX_ERASER_INDEX_BYTES
@@ -52,9 +58,15 @@ export class EraserStrokeIndexCache {
 
   /** A first complete miss admits only its proven immutable identity, without buffers. */
   public rememberMiss(element: StrokeElementV1): void {
-    if (element.points.length / 3 < MIN_INDEXED_POINTS || !isStoredStroke(element)) return;
-    if (this.#entries.has(element)) return;
-    if (this.#entries.size >= MAX_ERASER_INDEX_ENTRIES) this.evictOldest();
+    if (element.points.length / 3 < MIN_INDEXED_POINTS || !isStoredStroke(element)) {
+      return;
+    }
+    if (this.#entries.has(element)) {
+      return;
+    }
+    if (this.#entries.size >= MAX_ERASER_INDEX_ENTRIES) {
+      this.evictOldest();
+    }
     this.#entries.set(element, null);
   }
 
@@ -145,7 +157,9 @@ export class EraserStrokeIndex {
 
   /** A false result means one parent was prepared, without reading stroke samples. */
   public prepareOne(): boolean {
-    if (this.#parent < 0) return true;
+    if (this.#parent < 0) {
+      return true;
+    }
     const offset = this.#parent * 4;
     const left = (this.#parent * 2 + 1) * 4;
     const right = left + 4;
@@ -158,8 +172,12 @@ export class EraserStrokeIndex {
   }
 
   public overlaps(node: number, sweep: Segment, radius: number): boolean {
-    if (!overlapsBounds(this.#bounds, node * 4, sweep, radius)) return false;
-    if (node < this.#leafStart) return true;
+    if (!overlapsBounds(this.#bounds, node * 4, sweep, radius)) {
+      return false;
+    }
+    if (node < this.#leafStart) {
+      return true;
+    }
     const offset = (node - this.#leafStart) * 6;
     const x = this.#oriented[offset + 4]!;
     const y = this.#oriented[offset + 5]!;
@@ -172,7 +190,9 @@ export class EraserStrokeIndex {
   }
 
   public leafRange(node: number): number | null {
-    if (node < this.#leafStart) return null;
+    if (node < this.#leafStart) {
+      return null;
+    }
     return (node - this.#leafStart) * SEGMENTS_PER_SECTION;
   }
 }
@@ -207,13 +227,17 @@ function overlapsBounds(
     const min = bounds[offset + axis]! - radius - guard;
     const max = bounds[offset + axis + 2]! + radius + guard;
     if (delta === 0) {
-      if (start < min || start > max) return false;
+      if (start < min || start > max) {
+        return false;
+      }
     } else {
       const first = (min - start) / delta;
       const second = (max - start) / delta;
       from = Math.max(from, Math.min(first, second));
       to = Math.min(to, Math.max(first, second));
-      if (from > to) return false;
+      if (from > to) {
+        return false;
+      }
     }
   }
   return true;
@@ -237,15 +261,22 @@ export class EraserStrokeIndexCursor {
 
   public advance(sweep: Segment, radius: number): number | null {
     if (!this.#prepared) {
-      if (!this.#index.prepareOne()) return null;
+      if (!this.#index.prepareOne()) {
+        return null;
+      }
       this.#prepared = true;
     }
-    if (this.#segment < this.#end) return this.#segment++;
+    if (this.#segment < this.#end) {
+      return this.#segment++;
+    }
     const node = this.#pending.pop();
-    if (node === undefined || !this.#index.overlaps(node, sweep, radius)) return null;
+    if (node === undefined || !this.#index.overlaps(node, sweep, radius)) {
+      return null;
+    }
     const range = this.#index.leafRange(node);
-    if (range === null) this.#pending.push(node * 2 + 2, node * 2 + 1);
-    else {
+    if (range === null) {
+      this.#pending.push(node * 2 + 2, node * 2 + 1);
+    } else {
       this.#segment = range;
       this.#end = Math.min(range + SEGMENTS_PER_SECTION, this.#index.segmentCount);
     }

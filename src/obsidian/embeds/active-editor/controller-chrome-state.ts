@@ -1,8 +1,8 @@
 import type {
   ShapeId,
+  ToolId,
   ToolbarLayoutStage,
   ToolbarState,
-  ToolId,
 } from "../../../rendering/ui/index";
 import type { EditorTool } from "../../../editor/input/index";
 
@@ -33,26 +33,34 @@ export class ActiveEditorChromeState {
   }
 
   public closeFlyout(): boolean {
-    if (this.#openFlyout === null) return false;
+    if (this.#openFlyout === null) {
+      return false;
+    }
     this.setFlyout(null);
     return true;
   }
 
   public selectShape(shape: ShapeId): ShapeId {
-    if (this.#selectedShape === shape) return shape;
+    if (this.#selectedShape === shape) {
+      return shape;
+    }
     this.#selectedShape = shape;
     this.#onStateChanged();
     return shape;
   }
 
   public setFlyout(flyout: ToolbarState["openFlyout"]): void {
-    if (this.#openFlyout === flyout) return;
+    if (this.#openFlyout === flyout) {
+      return;
+    }
     this.#openFlyout = flyout;
     this.#onStateChanged();
   }
 
   public setLayout(layout: ToolbarLayoutStage): void {
-    if (layout === this.#layout) return;
+    if (layout === this.#layout) {
+      return;
+    }
     this.#layout = layout;
     this.#onStateChanged();
   }

@@ -61,7 +61,9 @@ export class ScenePreviewCommitController {
 
   public release(): void {
     const suppression = this.#active?.motionSuppressionToken;
-    if (suppression !== undefined) this.#motion.cancelSuppression(suppression);
+    if (suppression !== undefined) {
+      this.#motion.cancelSuppression(suppression);
+    }
     this.#active = undefined;
     this.#committed = false;
   }
@@ -74,15 +76,21 @@ export class ScenePreviewCommitController {
 
   private arm(token: number, ids: readonly string[]): boolean {
     const active = this.#active;
-    if (active?.token !== token) return false;
+    if (active?.token !== token) {
+      return false;
+    }
     active.motionSuppressionToken = this.#motion.suppress(ids);
     return true;
   }
 
   private cancel(token: number): void {
-    if (this.#active?.token !== token) return;
-    const clearRequested = this.#active.clearRequested;
+    if (this.#active?.token !== token) {
+      return;
+    }
+    const { clearRequested } = this.#active;
     this.release();
-    if (clearRequested) this.#onCancelledClear();
+    if (clearRequested) {
+      this.#onCancelledClear();
+    }
   }
 }

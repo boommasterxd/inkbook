@@ -3,7 +3,9 @@ export class PendingSelection {
   #controller = new AbortController();
 
   public get signal(): AbortSignal {
-    if (this.#controller.signal.aborted) this.#controller = new AbortController();
+    if (this.#controller.signal.aborted) {
+      this.#controller = new AbortController();
+    }
     return this.#controller.signal;
   }
 

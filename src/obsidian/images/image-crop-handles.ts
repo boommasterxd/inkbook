@@ -1,6 +1,6 @@
+import { ImageCropDraft, type ImageCropEdge } from "./image-crop-draft";
 import type { ImageCropV3 } from "../../domain/schema/public";
 import type { Translator } from "../../domain/localization";
-import { ImageCropDraft, type ImageCropEdge } from "./image-crop-draft";
 
 type CropHandle = "move" | readonly ImageCropEdge[];
 
@@ -42,18 +42,25 @@ export class ImageCropHandles {
       ["right", "top"],
       ["right", "bottom"],
       ["left", "bottom"],
-    ] as const)
+    ] as const) {
       this.#handle(edges);
+    }
   }
 
   #bindTouchBoundary(): void {
     const { outline } = this.options;
     const owner = outline.ownerDocument.defaultView;
-    if (owner === null) return;
+    if (owner === null) {
+      return;
+    }
     const block = (event: TouchEvent): void => {
-      const target = event.target;
-      if (target === null || !("nodeType" in target) || !outline.contains(target as Node)) return;
-      if (event.cancelable) event.preventDefault();
+      const { target } = event;
+      if (!(target instanceof owner.Node) || !outline.contains(target)) {
+        return;
+      }
+      if (event.cancelable) {
+        event.preventDefault();
+      }
       event.stopImmediatePropagation();
     };
     // Crop drags are pointer-owned. Keep the host's swipe recognizers out of the same gesture.
@@ -105,7 +112,9 @@ export class ImageCropHandles {
     handle: CropHandle,
     event: PointerEvent,
   ): void {
-    if (event.button !== 0 || this.#drag !== undefined) return;
+    if (event.button !== 0 || this.#drag !== undefined) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     button.focus({ preventScroll: true });
@@ -121,18 +130,22 @@ export class ImageCropHandles {
 
   #apply(handle: CropHandle, dx: number, dy: number): void {
     const { draft } = this.options;
-    if (handle === "move") draft.move(dx, dy);
-    else
+    if (handle === "move") {
+      draft.move(dx, dy);
+    } else {
       for (const edge of handle) {
         const horizontal = edge === "left" || edge === "right";
         draft.set(edge, draft.edge(edge) + (horizontal ? dx : dy));
       }
+    }
     this.options.update();
   }
 
   #move(event: PointerEvent): void {
     const drag = this.#drag;
-    if (drag === undefined || drag.pointer !== event.pointerId) return;
+    if (drag === undefined || drag.pointer !== event.pointerId) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const point = this.options.sourcePoint(event);
@@ -152,7 +165,9 @@ export class ImageCropHandles {
       ArrowDown: [0, 1],
     };
     const delta = movement[event.key];
-    if (delta === undefined) return;
+    if (delta === undefined) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const step = event.shiftKey ? 10 : 1;
@@ -160,29 +175,40 @@ export class ImageCropHandles {
   }
 
   #terminal(event: PointerEvent, cancelled: boolean): void {
-    if (this.#drag?.pointer !== event.pointerId) return;
+    if (this.#drag?.pointer !== event.pointerId) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    if (!cancelled) this.#move(event);
+    if (!cancelled) {
+      this.#move(event);
+    }
     this.#end(cancelled);
   }
 
   #end(cancelled: boolean): void {
     const drag = this.#drag;
-    if (drag === undefined) return;
+    if (drag === undefined) {
+      return;
+    }
     this.#drag = undefined;
     if (cancelled) {
       this.options.draft.replace(drag.crop);
       this.options.update();
     }
-    if (drag.target.hasPointerCapture(drag.pointer))
+    if (drag.target.hasPointerCapture(drag.pointer)) {
       drag.target.releasePointerCapture(drag.pointer);
+    }
   }
 
   public dispose(): void {
     this.#end(true);
-    for (const release of this.#release) release();
-    for (const button of this.#buttons) button.remove();
+    for (const release of this.#release) {
+      release();
+    }
+    for (const button of this.#buttons) {
+      button.remove();
+    }
     this.#release.length = 0;
     this.#buttons.length = 0;
   }

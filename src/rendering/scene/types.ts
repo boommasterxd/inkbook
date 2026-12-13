@@ -1,11 +1,11 @@
-import type { PreparedPressureGeometryPort } from "../../domain/geometry/pressure/prepared-pressure-geometry";
-import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
-import type { RenderBand } from "../../domain/commands/render-bands";
-import type { Bounds } from "../../domain/geometry/primitives";
-import type { StrokePathGeometry } from "../../domain/geometry/stroke-path";
 import type { ImageResourceV3, InkElementV1, PageV1 } from "../../domain/schema/public";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import type { Bounds } from "../../domain/geometry/primitives";
 import type { PathPresentation } from "./content/element-presentation";
+import type { PreparedPressureGeometryPort } from "../../domain/geometry/pressure/prepared-pressure-geometry";
+import type { RenderBand } from "../../domain/commands/render-bands";
+import type { StrokePathGeometry } from "../../domain/geometry/stroke-path";
+import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 type SceneDirtyDomain =
   "connection" | "geometry" | "interaction" | "order" | "paint" | "visibility";

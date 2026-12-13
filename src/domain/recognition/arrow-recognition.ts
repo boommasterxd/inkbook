@@ -1,12 +1,12 @@
+import { type ArrowHeadFit, type ArrowHeadPreparation, fitArrowHeadSteps } from "./arrow-head-fit";
 import type { ArrowNodeV1, PointV1 } from "../schema/types";
-import type { RecognizedLinear } from "./recognition-types";
 import {
   canonicalPoint,
   includeBoundsPoint,
   linearPivot,
   pointDistance,
 } from "../geometry/primitives";
-import { fitArrowHeadSteps, type ArrowHeadFit, type ArrowHeadPreparation } from "./arrow-head-fit";
+import type { RecognizedLinear } from "./recognition-types";
 
 const TANGENT_RANGES = [10, 25, 50, 100] as const;
 
@@ -28,29 +28,40 @@ export function* recognizeArrowSteps(
   fitLinear: (points: readonly PointV1[]) => RecognizedLinear | null,
   zoom = 1,
 ): Generator<void, RecognizedLinear | null> {
-  if (points.length < 5) return null;
+  if (points.length < 5) {
+    return null;
+  }
   const starts = yield* heads([...points].reverse(), zoom);
   const ends = yield* heads(points, zoom);
   const absent: Head = { cut: points.length - 1, node: "none", error: 0 };
   let best: { result: RecognizedLinear; error: number; heads: number; sides: number } | null = null;
   for (const start of [absent, ...starts]) {
     for (const end of [absent, ...ends]) {
-      if (start.node === "none" && end.node === "none") continue;
+      if (start.node === "none" && end.node === "none") {
+        continue;
+      }
       const headCount = Number(start.node !== "none") + Number(end.node !== "none");
-      if (best !== null && headCount < best.heads) continue;
+      if (best !== null && headCount < best.heads) {
+        continue;
+      }
       const shaft = shaftPoints(points, start, end);
-      if (shaft === null) continue;
+      if (shaft === null) {
+        continue;
+      }
       yield;
       const result = fitLinear(shaft);
-      if (result === null) continue;
+      if (result === null) {
+        continue;
+      }
       const error = start.error + end.error;
       const sides = Number(Boolean(start.sideAttachment)) + Number(Boolean(end.sideAttachment));
       if (
         best !== null &&
         headCount === best.heads &&
         (sides > best.sides || (sides === best.sides && error >= best.error))
-      )
+      ) {
         continue;
+      }
       best = {
         error,
         heads: headCount,
@@ -64,10 +75,16 @@ export function* recognizeArrowSteps(
 
 function shaftPoints(points: readonly PointV1[], start: Head, end: Head): PointV1[] | null {
   const from = points.length - 1 - start.cut;
-  if (end.cut - from < 2) return null;
+  if (end.cut - from < 2) {
+    return null;
+  }
   const shaft = points.slice(from, end.cut + 1);
-  if (start.endpoint !== undefined && !start.fitOriginalShaft) shaft[0] = start.endpoint;
-  if (end.endpoint !== undefined && !end.fitOriginalShaft) shaft[shaft.length - 1] = end.endpoint;
+  if (start.endpoint !== undefined && !start.fitOriginalShaft) {
+    shaft[0] = start.endpoint;
+  }
+  if (end.endpoint !== undefined && !end.fitOriginalShaft) {
+    shaft[shaft.length - 1] = end.endpoint;
+  }
   return shaft;
 }
 
@@ -89,26 +106,40 @@ function* heads(points: readonly PointV1[], zoom: number): Generator<void, Head[
   const candidates: Head[] = [];
   for (let cut = 2; cut < points.length - 2; cut += 1) {
     const anchor = points[cut];
-    if (anchor === undefined) continue;
+    if (anchor === undefined) {
+      continue;
+    }
     let best: Head | null = null;
     for (const range of TANGENT_RANGES) {
       yield;
       const axis = shaftTangent(points, cut, zoom, range);
-      if (axis === null) continue;
+      if (axis === null) {
+        continue;
+      }
       const local = projectHeadContour(points, cut, axis);
       const head = yield* fitArrowHeadSteps(local.points, zoom, local);
-      if (head === null) continue;
-      if (best === null || compareHeads(head, best) < 0)
+      if (head === null) {
+        continue;
+      }
+      if (best === null || compareHeads(head, best) < 0) {
         best = preparedHead(cut, head, anchor, axis);
-      if (best.error < 0.05 && !best.sideAttachment) break;
+      }
+      if (best.error < 0.05 && !best.sideAttachment) {
+        break;
+      }
     }
-    if (best !== null) candidates.push(best);
+    if (best !== null) {
+      candidates.push(best);
+    }
   }
-  const earliest = candidates[0];
-  const ranked = candidates.sort(compareHeads).slice(0, 6);
+  const [earliest] = candidates;
+  candidates.sort(compareHeads);
+  const ranked = candidates.slice(0, 6);
   // A repeated contour can score better after the real shaft has already entered the head.
   // Reserve one slot for the earliest complete motif; the shaft fitter still validates it.
-  if (earliest !== undefined && !ranked.includes(earliest)) ranked[ranked.length - 1] = earliest;
+  if (earliest !== undefined && !ranked.includes(earliest)) {
+    ranked[ranked.length - 1] = earliest;
+  }
   return ranked;
 }
 
@@ -119,13 +150,18 @@ function compareHeads(a: HeadRank, b: HeadRank): number {
 
 function preparedHead(cut: number, fit: ArrowHeadFit, anchor: PointV1, axis: PointV1): Head {
   const head: Head = { cut, node: fit.node, error: fit.error };
-  if (fit.fitOriginalShaft) head.fitOriginalShaft = true;
-  if (fit.sideAttachment) head.sideAttachment = true;
-  if (fit.extension !== 0 || fit.lateral !== 0)
+  if (fit.fitOriginalShaft) {
+    head.fitOriginalShaft = true;
+  }
+  if (fit.sideAttachment) {
+    head.sideAttachment = true;
+  }
+  if (fit.extension !== 0 || fit.lateral !== 0) {
     head.endpoint = {
       x: anchor.x + axis.x * fit.extension - axis.y * fit.lateral,
       y: anchor.y + axis.y * fit.extension + axis.x * fit.lateral,
     };
+  }
   return head;
 }
 
@@ -141,8 +177,8 @@ function shaftTangent(
   let count = 1;
   let time = 0;
   let timeSquare = 0;
-  let x = anchor.x;
-  let y = anchor.y;
+  let { x } = anchor;
+  let { y } = anchor;
   let timeX = 0;
   let timeY = 0;
   for (let index = cut - 1; index >= 0 && length * zoom < range; index -= 1) {
@@ -157,7 +193,9 @@ function shaftTangent(
     timeY -= length * point.y;
   }
   const variance = timeSquare - time ** 2 / count;
-  if (variance < 1e-8) return null;
+  if (variance < 1e-8) {
+    return null;
+  }
   const dx = timeX - (time * x) / count;
   const dy = timeY - (time * y) / count;
   const magnitude = Math.hypot(dx, dy);

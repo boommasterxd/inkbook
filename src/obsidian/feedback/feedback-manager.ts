@@ -1,18 +1,18 @@
-import { Localization } from "../../domain/localization";
-import { mountFeedbackActionMotion } from "./feedback-action-motion";
-import { feedbackContent, type InkbookFeedbackCode } from "./feedback-catalog";
 import {
-  createFeedbackIconButton,
+  type InkbookFeedbackAction,
   bindFeedbackLocalization,
+  createFeedbackIconButton,
   createFeedbackSurface,
   setFeedbackPending,
-  type InkbookFeedbackAction,
 } from "./feedback-surface";
-import { mountWindowFeedback } from "./window-feedback-host";
-import { observeEffectiveMotion, type ObserveMotion } from "../runtime/effective-motion";
+import { type InkbookFeedbackCode, feedbackContent } from "./feedback-catalog";
+import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
+import { Localization } from "../../domain/localization";
 import type { MotionPreference } from "../../rendering/motion/transitions";
-import { effectiveTransitionDuration } from "../runtime/effective-motion";
 import { animateOwnedElement } from "../runtime/element-motion";
+import { effectiveTransitionDuration } from "../runtime/effective-motion";
+import { mountFeedbackActionMotion } from "./feedback-action-motion";
+import { mountWindowFeedback } from "./window-feedback-host";
 
 type FeedbackCloseMode = "animated" | "immediate";
 
@@ -60,9 +60,13 @@ export class InkbookFeedbackManager {
     const previous = this.#presentations.get(root);
     previous?.close("immediate");
     const active = this.#show(root, "presentation", request, () => {
-      if (this.#presentations.get(root) === active) this.#presentations.delete(root);
+      if (this.#presentations.get(root) === active) {
+        this.#presentations.delete(root);
+      }
     });
-    if (active !== undefined) this.#presentations.set(root, active);
+    if (active !== undefined) {
+      this.#presentations.set(root, active);
+    }
     return active?.handle ?? CLOSED_FEEDBACK;
   }
 
@@ -70,16 +74,24 @@ export class InkbookFeedbackManager {
     const ownerDocument = ownerWindow.document;
     this.#windows.get(ownerDocument)?.close("immediate");
     const active = this.#show(ownerDocument.body, "global", request, () => {
-      if (this.#windows.get(ownerDocument) === active) this.#windows.delete(ownerDocument);
+      if (this.#windows.get(ownerDocument) === active) {
+        this.#windows.delete(ownerDocument);
+      }
     });
-    if (active !== undefined) this.#windows.set(ownerDocument, active);
+    if (active !== undefined) {
+      this.#windows.set(ownerDocument, active);
+    }
     return active?.handle ?? CLOSED_FEEDBACK;
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
-    for (const feedback of [...this.#active]) feedback.close("immediate");
+    for (const feedback of this.#active) {
+      feedback.close("immediate");
+    }
   }
 
   #show(
@@ -88,9 +100,13 @@ export class InkbookFeedbackManager {
     request: InkbookFeedbackRequest,
     onClosed: () => void,
   ): ActiveFeedback | undefined {
-    if (this.#disposed) return undefined;
+    if (this.#disposed) {
+      return undefined;
+    }
     const ownerWindow = container.ownerDocument.defaultView;
-    if (ownerWindow === null) return undefined;
+    if (ownerWindow === null) {
+      return undefined;
+    }
     const surface = createFeedbackSurface(
       container,
       feedbackContent(request.code, this.localization.t),
@@ -98,22 +114,30 @@ export class InkbookFeedbackManager {
     surface.element.classList.add(`inkbook-feedback-${placement}`);
     let presence: "open" | "exiting" | "closed" = "open";
     let timeout: number | undefined;
-    let releasePreference: (() => void) | undefined;
-    let presenceMotion: ReturnType<typeof animateOwnedElement> | undefined;
+    const motion: {
+      presence: ReturnType<typeof animateOwnedElement> | undefined;
+      releasePreference: (() => void) | undefined;
+    } = { presence: undefined, releasePreference: undefined };
     const { handle, setClose } = createFeedbackHandle();
     const actionLifecycle = createActionLifecycle();
     const unmount = mountWindowFeedback(surface.element, container);
     const releaseLanguage = bindFeedbackLocalization(surface, this.localization, request.code);
     const finish = (): void => {
-      if (presence === "closed") return;
+      if (presence === "closed") {
+        return;
+      }
       presence = "closed";
       setClose(undefined);
-      if (timeout !== undefined) ownerWindow.clearTimeout(timeout);
-      presenceMotion?.cancel();
-      presenceMotion = undefined;
-      releasePreference?.();
+      if (timeout !== undefined) {
+        ownerWindow.clearTimeout(timeout);
+      }
+      motion.presence?.cancel();
+      motion.presence = undefined;
+      motion.releasePreference?.();
       releaseLanguage();
-      for (const remove of actionLifecycle.removeActions) remove();
+      for (const remove of actionLifecycle.removeActions) {
+        remove();
+      }
       actionLifecycle.removeActions.length = 0;
       unmount();
       surface.element.remove();
@@ -122,29 +146,35 @@ export class InkbookFeedbackManager {
       request.onClosed?.();
     };
     const close = (mode: FeedbackCloseMode = "animated"): void => {
-      if (presence === "closed" || (presence === "exiting" && mode !== "immediate")) return;
+      if (presence === "closed" || (presence === "exiting" && mode !== "immediate")) {
+        return;
+      }
       if (mode === "immediate") {
         finish();
         return;
       }
       presence = "exiting";
-      if (timeout !== undefined) ownerWindow.clearTimeout(timeout);
-      presenceMotion = startFeedbackExit(surface.element, ownerWindow, presenceMotion, finish);
+      if (timeout !== undefined) {
+        ownerWindow.clearTimeout(timeout);
+      }
+      motion.presence = startFeedbackExit(surface.element, ownerWindow, motion.presence, finish);
     };
     setClose(close);
-    if (placement === "global" && this.motionPreferences !== undefined)
+    if (placement === "global" && this.motionPreferences !== undefined) {
       surface.element.dataset.inkbookMotion = this.motionPreferences.readMotion();
+    }
     const active = createActiveFeedback(surface.element, handle, actionLifecycle.refreshActions);
     this.#active.add(active);
-    presenceMotion = startFeedbackEntrance(surface.element, ownerWindow);
-    releasePreference = observeFeedbackMotion(
+    motion.presence = startFeedbackEntrance(surface.element, ownerWindow);
+    motion.releasePreference = observeFeedbackMotion(
       surface.element,
       placement === "global" ? this.motionPreferences : undefined,
       () => {
-        if (presence === "exiting") finish();
-        else {
-          presenceMotion?.cancel();
-          presenceMotion = undefined;
+        if (presence === "exiting") {
+          finish();
+        } else {
+          motion.presence?.cancel();
+          motion.presence = undefined;
           surface.element.style.removeProperty("scale");
         }
       },
@@ -184,13 +214,16 @@ export class InkbookFeedbackManager {
   }
 
   async #runAction(feedback: ActiveFeedback, action: InkbookFeedbackAction): Promise<void> {
-    if (!feedback.element.isConnected) return;
+    if (!feedback.element.isConnected) {
+      return;
+    }
     setFeedbackPending(feedback.element, true);
     feedback.refreshActions();
     try {
       const result = await action.run();
-      if (result !== false) feedback.close();
-      else {
+      if (result !== false) {
+        feedback.close();
+      } else {
         setFeedbackPending(feedback.element, false);
         feedback.refreshActions();
       }
@@ -213,7 +246,9 @@ function startFeedbackEntrance(
   ownerWindow: Window,
 ): ReturnType<typeof animateOwnedElement> | undefined {
   const durationMs = effectiveTransitionDuration(element, ownerWindow, "conditionalToolbarControl");
-  if (durationMs === 0 || typeof element.animate !== "function") return undefined;
+  if (durationMs === 0 || typeof element.animate !== "function") {
+    return undefined;
+  }
   const motion = animateOwnedElement(
     element,
     { scale: [0, 1] },
@@ -227,7 +262,9 @@ function ignoreCanceledMotion(
   element: HTMLElement,
   motion: ReturnType<typeof animateOwnedElement>,
 ): void {
-  for (const native of element.getAnimations?.() ?? []) void native.finished.catch(() => undefined);
+  for (const native of element.getAnimations?.() ?? []) {
+    void native.finished.catch(() => undefined);
+  }
   void motion.finished?.catch(() => undefined);
 }
 
@@ -254,8 +291,12 @@ function observeFeedbackMotion(
     element,
     preferences?.readMotion,
     (reduced) => {
-      if (preferences !== undefined) element.dataset.inkbookMotion = preferences.readMotion();
-      if (reduced) onReduced();
+      if (preferences !== undefined) {
+        element.dataset.inkbookMotion = preferences.readMotion();
+      }
+      if (reduced) {
+        onReduced();
+      }
     },
     observeMotion,
   );

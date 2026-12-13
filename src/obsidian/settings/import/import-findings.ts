@@ -1,11 +1,11 @@
-import type { Localization } from "../../../domain/localization";
-import { setIcon } from "obsidian";
-import { isReducedMotion, type MotionPreference } from "../../../rendering/motion/transitions";
-import type { ObserveMotion } from "../../runtime/effective-motion";
-import { createSettingsDisclosure } from "../settings-disclosure";
-import { SettingsPanelMotion } from "../settings-panel-motion";
+import { type MotionPreference, isReducedMotion } from "../../../rendering/motion/transitions";
 import type { ImportExampleId } from "./import-example-images";
+import type { Localization } from "../../../domain/localization";
+import type { ObserveMotion } from "../../runtime/effective-motion";
+import { SettingsPanelMotion } from "../settings-panel-motion";
+import { createSettingsDisclosure } from "../settings-disclosure";
 import { renderPagedItems } from "./paged-findings";
+import { setIcon } from "obsidian";
 
 export interface ImportViewState {
   selection?: Set<string>;
@@ -77,7 +77,9 @@ export function renderImportFinding(
 ): HTMLElement {
   row.classList.add("inkbook-import-finding-row");
   row.dataset.tone = presentation.tone;
-  if (presentation.icon) renderImportIcon(row, presentation.icon, "inkbook-import-file-icon");
+  if (presentation.icon) {
+    renderImportIcon(row, presentation.icon, "inkbook-import-file-icon");
+  }
   const copy = row.createDiv({ cls: "inkbook-import-finding-copy" });
   const source = paths.find((path) => message.startsWith(`${path}: `));
   copy.createSpan({
@@ -103,7 +105,9 @@ export function renderImportFindings(
   context: ImportViewContext,
 ): void {
   const { label, count, icon, entry } = options;
-  if (count === 0) return;
+  if (count === 0) {
+    return;
+  }
   renderImportDisclosure(
     container,
     {
@@ -187,7 +191,9 @@ export function renderImportDisclosure(
     own: (dispose) => pageDisposers.push(dispose),
   };
   const releasePage = (): void => {
-    for (const dispose of pageDisposers.splice(0)) dispose();
+    for (const dispose of pageDisposers.splice(0)) {
+      dispose();
+    }
   };
   const toggle = (): void => {
     const expanded = disclosure.trigger.getAttribute("aria-expanded") !== "true";

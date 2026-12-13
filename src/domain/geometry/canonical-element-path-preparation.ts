@@ -1,31 +1,31 @@
-import { strokeLocalGeometry } from "./stroke-position";
-import { isStoredStroke } from "../elements/stroke-replacement-proof";
-import { strokeCenterWindow } from "./stroke-center-window";
+import type { InkElementV1, StrokeElementV1 } from "../schema/public";
+import {
+  PRESSURE_WINDOW_SCRATCH_BYTES,
+  preparePressureWindowSteps,
+} from "./pressure/pressure-window";
 import type {
   PreparedPressureGeometryPort,
   PreparedPressurePathCache,
-  PressureWindowMeasurement,
   PressurePathWindow,
   PressurePreparationMode,
+  PressureWindowMeasurement,
 } from "./pressure/prepared-pressure-geometry";
-import { buildElementPathParts, type SvgPathPart } from "./element-path";
-import { buildCenterline } from "./stroke-path";
-import { type simplifyStrokeCenters, STROKE_SIMPLIFICATION_WINDOW } from "./stroke-simplification";
 import {
-  visitPreparedPressureOutline,
   type PressureOutlinePiece,
+  visitPreparedPressureOutline,
 } from "./pressure/pressure-outline";
 import {
-  pressureWindowMemoryUsage,
-  pressureOutlinePieceMemoryUsage,
-  serializePressureWindows,
   type PressureWindow,
+  pressureOutlinePieceMemoryUsage,
+  pressureWindowMemoryUsage,
+  serializePressureWindows,
 } from "./pressure/pressure-path-serialization";
-import {
-  preparePressureWindowSteps,
-  PRESSURE_WINDOW_SCRATCH_BYTES,
-} from "./pressure/pressure-window";
-import type { InkElementV1, StrokeElementV1 } from "../schema/public";
+import { STROKE_SIMPLIFICATION_WINDOW, type simplifyStrokeCenters } from "./stroke-simplification";
+import { type SvgPathPart, buildElementPathParts } from "./element-path";
+import { buildCenterline } from "./stroke-path";
+import { isStoredStroke } from "../elements/stroke-replacement-proof";
+import { strokeCenterWindow } from "./stroke-center-window";
+import { strokeLocalGeometry } from "./stroke-position";
 
 /** Prepares canonical simplification and contour pieces in bounded windows. */
 export class CanonicalElementPathPreparation {
@@ -51,8 +51,9 @@ export class CanonicalElementPathPreparation {
     private readonly mode: PressurePreparationMode = "full",
     outputCache?: PreparedPressurePathCache,
   ) {
-    if (mode === "path-only" && pressureGeometry !== undefined)
+    if (mode === "path-only" && pressureGeometry !== undefined) {
       throw new TypeError("Path-only preparation cannot publish selection geometry.");
+    }
     this.#reuseCenters = element.kind === "stroke" && isStoredStroke(element);
     this.#cache = pressureGeometry ?? outputCache;
     element = element.kind === "stroke" ? strokeLocalGeometry(element) : element;
@@ -71,7 +72,9 @@ export class CanonicalElementPathPreparation {
     if (this.mode === "path-only") {
       for (; this.#measuredWindows < this.#windows.length; this.#measuredWindows += 1) {
         const window = this.#windows[this.#measuredWindows]!;
-        if (window.kind === "path-window") this.#windowBytes += pressureWindowMemoryUsage(window);
+        if (window.kind === "path-window") {
+          this.#windowBytes += pressureWindowMemoryUsage(window);
+        }
       }
     }
     const geometry =
@@ -99,8 +102,12 @@ export class CanonicalElementPathPreparation {
   }
 
   private prepare(deadline: number, now: () => number, singleOperation: boolean): boolean {
-    if (this.#cancelled) return false;
-    if (this.#parts !== undefined) return true;
+    if (this.#cancelled) {
+      return false;
+    }
+    if (this.#parts !== undefined) {
+      return true;
+    }
     const element = this.#element;
     if (element.kind !== "stroke") {
       this.#parts = buildElementPathParts(element);
@@ -128,11 +135,17 @@ export class CanonicalElementPathPreparation {
         });
       this.#selected.push(...(this.#selected.length === 0 ? selected : selected.slice(1)));
       this.#prepared = next;
-      if (next < pointCount - 1) return false;
+      if (next < pointCount - 1) {
+        return false;
+      }
     }
     if (this.hasPendingWindow()) {
-      if (!this.advancePressureWindow(deadline, now, singleOperation)) return false;
-      if (this.#geometryPrepared) return this.finishGeometry();
+      if (!this.advancePressureWindow(deadline, now, singleOperation)) {
+        return false;
+      }
+      if (this.#geometryPrepared) {
+        return this.finishGeometry();
+      }
     }
     const end = Math.min(this.#selected.length - 1, this.#boundary + 64);
     if (element.style.pressureEnabled) {
@@ -153,7 +166,9 @@ export class CanonicalElementPathPreparation {
       this.#chunks.push(this.#boundary === 0 ? d : d.slice(d.indexOf("L")));
     }
     this.#boundary = end;
-    if (end < this.#selected.length - 1) return false;
+    if (end < this.#selected.length - 1) {
+      return false;
+    }
     this.#geometryPrepared = true;
     return element.style.pressureEnabled ? false : this.finishGeometry();
   }
@@ -161,7 +176,6 @@ export class CanonicalElementPathPreparation {
   public cancel(): void {
     this.#cancelled = true;
     this.#parts = undefined;
-    this.#windowJob?.return(undefined as never);
     this.#windowJob = undefined;
     this.#selected.length = 0;
     this.#windows.length = 0;
@@ -179,7 +193,9 @@ export class CanonicalElementPathPreparation {
 
   private finishGeometry(): boolean {
     const element = this.#element;
-    if (element.kind !== "stroke") return false;
+    if (element.kind !== "stroke") {
+      return false;
+    }
     this.#parts = [
       {
         d: element.style.pressureEnabled
@@ -188,7 +204,9 @@ export class CanonicalElementPathPreparation {
         paint: element.style.pressureEnabled ? "fill" : "stroke",
       },
     ];
-    if (element.style.pressureEnabled) this.#cache?.publishPath?.(this.#parts);
+    if (element.style.pressureEnabled) {
+      this.#cache?.publishPath?.(this.#parts);
+    }
     this.#chunks.length = 0;
     this.#selected.length = 0;
     this.#windows.length = 0;
@@ -201,18 +219,24 @@ export class CanonicalElementPathPreparation {
     now: () => number,
     singleOperation: boolean,
   ): boolean {
-    if (this.#pendingPieces.length === 0) return true;
+    if (this.#pendingPieces.length === 0) {
+      return true;
+    }
     const count = Math.min(64, this.#pendingPieces.length);
     const measurement =
       this.#windowJob === undefined
         ? this.#cache?.readWindowMeasurement?.(this.#windows.length)
         : undefined;
-    const cached =
-      this.#windowJob === undefined
-        ? this.#cache?.readWindowMeasurement === undefined
-          ? this.#cache?.readWindow(this.#windows.length)
-          : measurement?.window
-        : undefined;
+    let cached;
+    if (this.#windowJob === undefined) {
+      if (this.#cache?.readWindowMeasurement === undefined) {
+        cached = this.#cache?.readWindow(this.#windows.length);
+      } else {
+        cached = measurement?.window;
+      }
+    } else {
+      cached = undefined;
+    }
     if (cached !== undefined) {
       this.acceptWindow(cached, count, measurement);
       return this.#pendingPieces.length === 0;
@@ -223,15 +247,19 @@ export class CanonicalElementPathPreparation {
         : preparePressureWindowSteps(this.#pendingPieces.slice(0, count));
     let started = false;
     for (;;) {
-      if (started && (singleOperation || now() >= deadline)) return false;
+      if (started && (singleOperation || now() >= deadline)) {
+        return false;
+      }
       started = true;
       const step = this.#windowJob.next();
-      if (!step.done) continue;
-      const measurement =
+      if (!step.done) {
+        continue;
+      }
+      const publishedMeasurement =
         step.value.kind === "window"
           ? this.pressureGeometry?.publishWindow(this.#windows.length, step.value)
           : undefined;
-      this.acceptWindow(step.value, count, measurement);
+      this.acceptWindow(step.value, count, publishedMeasurement);
       return this.#pendingPieces.length === 0;
     }
   }
@@ -242,14 +270,15 @@ export class CanonicalElementPathPreparation {
     measurement?: PressureWindowMeasurement | void,
   ): void {
     this.#windows.push(window);
-    this.#windowBytes +=
+    if (
       measurement?.window === window &&
       Number.isSafeInteger(measurement.numericBytes) &&
       measurement.numericBytes >= 0
-        ? measurement.numericBytes
-        : window.kind === "window"
-          ? pressureWindowMemoryUsage(window)
-          : 0;
+    ) {
+      this.#windowBytes += measurement.numericBytes;
+    } else if (window.kind === "window") {
+      this.#windowBytes += pressureWindowMemoryUsage(window);
+    }
     this.#pendingPieces.splice(0, count);
     this.#windowJob = undefined;
   }

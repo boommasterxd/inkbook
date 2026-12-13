@@ -1,18 +1,18 @@
 import { expect, it } from "vitest";
-import { validateInkSnapshotV1 } from "../../../../src/domain/schema/public";
-import { serializeInkbookDocument } from "../../../../src/persistence/serialization/document-codec";
-import { validateSafeSvg } from "../../../../src/persistence/documents/safe-svg-validator";
 import {
   packElements,
   unpackElementsSteps,
 } from "../../../../src/persistence/worker/runtime/wire/element-wire-codec";
 import { completeSerializationSteps } from "../../../../src/persistence/serialization/output/serialization-model-preparation";
-import { imageElement } from "../../../fixtures/domain/images";
-import { rasterResource } from "../../../fixtures/persistence/image-svg";
-import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
-import { textElement } from "../../domain/schema/fixtures";
 import { createAllElementSnapshot } from "./fixtures";
+import { imageElement } from "../../../fixtures/domain/images";
+import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
+import { rasterResource } from "../../../fixtures/persistence/image-svg";
+import { serializeInkbookDocument } from "../../../../src/persistence/serialization/document-codec";
+import { textElement } from "../../domain/schema/fixtures";
 import { validFontResource } from "../clipboard/fixtures";
+import { validateInkSnapshotV1 } from "../../../../src/domain/schema/public";
+import { validateSafeSvg } from "../../../../src/persistence/documents/safe-svg-validator";
 
 it("retains lock states for vector, text and image elements in compact saved documents and worker records", async () => {
   const resource = rasterResource();
@@ -27,21 +27,27 @@ it("retains lock states for vector, text and image elements in compact saved doc
   text.style.fontFamily = font.family;
   text.layout.lines[0]!.runs[0]!.inkBounds = { minX: 0, minY: -15, maxX: 40, maxY: 5 };
   const snapshot = createAllElementSnapshot();
-  snapshot.elements = [image, ...snapshot.elements, text].map((element, index) => ({
-    ...element,
-    ...(element.kind === "text" || index % 2 === 0 ? { locked: true } : {}),
-  }));
+  snapshot.elements = [image, ...snapshot.elements, text];
+  for (const [index, element] of snapshot.elements.entries()) {
+    if (element.kind === "text" || index % 2 === 0) {
+      element.locked = true;
+    }
+  }
   snapshot.version = 5;
   snapshot.imageResources = [resource];
   snapshot.fontResources = [font];
   const validation = validateInkSnapshotV1(snapshot);
   expect(validation.ok, JSON.stringify(validation)).toBe(true);
   const output = serializeInkbookDocument(snapshot);
-  if (!output.ok) throw new Error(JSON.stringify(output.error));
+  if (!output.ok) {
+    throw new Error(JSON.stringify(output.error));
+  }
   expect(output.value.snapshot.version).toBe(5);
   expect(validateSafeSvg(output.value.svg)).toMatchObject({ version: 5 });
   const loaded = await parseInkbookDocumentForTest(output.value.svg);
-  if (!loaded.ok) throw new Error(JSON.stringify(loaded.error));
+  if (!loaded.ok) {
+    throw new Error(JSON.stringify(loaded.error));
+  }
   expect(loaded.value.snapshot).toEqual(output.value.snapshot);
   const records = completeSerializationSteps(unpackElementsSteps(packElements(snapshot.elements)));
   expect(records.map(({ id, locked }) => ({ id, locked }))).toEqual(

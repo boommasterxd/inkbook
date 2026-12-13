@@ -1,20 +1,20 @@
-import { effectiveStrokeWidth } from "../../domain/geometry/bounds";
-import { shapeVertices, tableLineSegments } from "../../domain/geometry/creation";
-import { pointInPolygon, quadraticPoint } from "../../domain/geometry/public";
-import type { InkElementV1, PointV1 } from "../../domain/schema/public";
-import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
-import { TextEraserCheck } from "./text-eraser-check";
 import {
+  type EraserStrokeIndex,
+  type EraserStrokeIndexCache,
+  EraserStrokeIndexCursor,
+} from "./eraser-stroke-index";
+import type { InkElementV1, PointV1 } from "../../domain/schema/public";
+import {
+  type NumericSegment,
   pointSegmentDistanceSquared,
   segmentBoundsOverlap,
   segmentDistanceSquared,
-  type NumericSegment,
 } from "./eraser-segment";
-import {
-  EraserStrokeIndexCursor,
-  type EraserStrokeIndex,
-  type EraserStrokeIndexCache,
-} from "./eraser-stroke-index";
+import { pointInPolygon, quadraticPoint } from "../../domain/geometry/public";
+import { shapeVertices, tableLineSegments } from "../../domain/geometry/creation";
+import { TextEraserCheck } from "./text-eraser-check";
+import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
+import { effectiveStrokeWidth } from "../../domain/geometry/bounds";
 
 const CURVE_SEGMENTS = 24;
 
@@ -93,8 +93,9 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       if (this.#strokeIndexEntry?.scanned === true) {
         this.#strokeIndexCursor = new EraserStrokeIndexCursor(this.#strokeIndexEntry);
       }
-      if (element.points.length < 3) this.#finished = true;
-      else if (element.points.length > 3) {
+      if (element.points.length < 3) {
+        this.#finished = true;
+      } else if (element.points.length > 3) {
         this.#strokeLine = {
           endX: this.#strokeIndexCursor === null ? element.points[3]! : 0,
           endY: this.#strokeIndexCursor === null ? element.points[4]! : 0,
@@ -179,19 +180,20 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       this.#finished = result !== null;
       return;
     }
-    if (this.#mode === "stroke") return this.advanceStroke();
-    if (this.#mode === "linear") return this.advanceLinear();
-    if (this.#mode === "ellipse") {
-      this.#touches = ellipseTouches(
-        this.#localStart,
-        this.#localEnd,
-        this.#radius,
-        this.#element as Extract<InkElementV1, { kind: "ellipse" }>,
-      );
+    if (this.#mode === "stroke") {
+      return this.advanceStroke();
+    }
+    if (this.#mode === "linear") {
+      return this.advanceLinear();
+    }
+    if (this.#element.kind === "ellipse") {
+      this.#touches = ellipseTouches(this.#localStart, this.#localEnd, this.#radius, this.#element);
       this.#finished = true;
       return;
     }
-    if (this.#mode === "polygon") return this.advancePolygon();
+    if (this.#mode === "polygon") {
+      return this.advancePolygon();
+    }
     this.advanceSegments();
   }
 
@@ -202,7 +204,9 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       return;
     }
     const sweep = this.#sweep;
-    if (this.#strokeIndexCursor !== null) return this.advanceIndexedStroke();
+    if (this.#strokeIndexCursor !== null) {
+      return this.advanceIndexedStroke(element, this.#strokeIndexCursor);
+    }
     if (element.points.length === 3) {
       this.#touches =
         pointSegmentDistanceSquared(element.points[0]!, element.points[1]!, sweep) <=
@@ -218,7 +222,7 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
     if (this.#strokeRecordPending) {
       this.#strokeIndexEntry!.record(this.#strokeIndex / 3 - 1, line);
       this.#strokeRecordPending = false;
-      this.advanceStrokeLine(line);
+      this.advanceStrokeLine(line, element.points.length);
       return;
     }
     line.endX = element.points[this.#strokeIndex]!;
@@ -231,26 +235,27 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       this.#finished = true;
       return;
     }
-    if (this.#strokeIndexEntry !== null) this.#strokeRecordPending = true;
-    else this.advanceStrokeLine(line);
+    if (this.#strokeIndexEntry !== null) {
+      this.#strokeRecordPending = true;
+    } else {
+      this.advanceStrokeLine(line, element.points.length);
+    }
   }
 
-  private advanceStrokeLine(line: NumericSegment): void {
+  private advanceStrokeLine(line: NumericSegment, sampleCount: number): void {
     line.startX = line.endX;
     line.startY = line.endY;
     this.#strokeIndex += 3;
-    if (
-      this.#strokeIndex >=
-      (this.#element as Extract<InkElementV1, { kind: "stroke" }>).points.length
-    ) {
+    if (this.#strokeIndex >= sampleCount) {
       this.#finished = true;
     }
   }
 
-  private advanceIndexedStroke(): void {
-    const cursor = this.#strokeIndexCursor!;
+  private advanceIndexedStroke(
+    element: Extract<InkElementV1, { kind: "stroke" }>,
+    cursor: EraserStrokeIndexCursor,
+  ): void {
     const index = cursor.advance(this.#sweep, this.#radius);
-    const element = this.#element as Extract<InkElementV1, { kind: "stroke" }>;
     if (index !== null) {
       const line = this.#strokeLine!;
       line.startX =
@@ -264,7 +269,9 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
         segmentBoundsOverlap(this.#sweep, line, this.#radius) &&
         segmentDistanceSquared(this.#sweep, line) <= this.#radius * this.#radius;
     }
-    if (this.#touches || cursor.done) this.#finished = true;
+    if (this.#touches || cursor.done) {
+      this.#finished = true;
+    }
   }
 
   private advanceLinear(): void {
@@ -300,7 +307,9 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
     this.#touches = segmentsWithin(this.#localStart, this.#localEnd, previous, current, radius);
     this.#linearPrevious = current;
     this.#linearStep += 1;
-    if (this.#touches || this.#linearStep > CURVE_SEGMENTS) this.#finished = true;
+    if (this.#touches || this.#linearStep > CURVE_SEGMENTS) {
+      this.#finished = true;
+    }
   }
 
   private advanceSegments(): void {
@@ -317,7 +326,9 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       this.#radius,
     );
     this.#coordinateIndex += 1;
-    if (this.#touches || this.#coordinateIndex >= this.#segments.length) this.#finished = true;
+    if (this.#touches || this.#coordinateIndex >= this.#segments.length) {
+      this.#finished = true;
+    }
   }
 
   private advancePolygon(): void {
@@ -328,7 +339,9 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       this.#touches =
         next !== undefined &&
         segmentsWithin(this.#localStart, this.#localEnd, vertex, next, this.#radius);
-      if (this.#touches) this.#finished = true;
+      if (this.#touches) {
+        this.#finished = true;
+      }
       return;
     }
     if (!this.#polygonFillPending) {
@@ -373,8 +386,12 @@ function ellipseTouches(
     segmentIntersectsEllipse(start, end, center, rx, ry) ||
     pointInsideEllipse(start, center, rx, ry) ||
     pointInsideEllipse(end, center, rx, ry);
-  if (!touchesOuter) return false;
-  if (element.style.fillColor !== null && element.style.fillOpacity > 0) return true;
+  if (!touchesOuter) {
+    return false;
+  }
+  if (element.style.fillColor !== null && element.style.fillOpacity > 0) {
+    return true;
+  }
   return !(
     pointInsideEllipse(start, center, innerRx, innerRy) &&
     pointInsideEllipse(end, center, innerRx, innerRy)
@@ -414,7 +431,9 @@ function segmentsWithin(
 ): boolean {
   const sweep = numericSegment(sweepStart, sweepEnd);
   const line = numericSegment(lineStart, lineEnd);
-  if (!segmentBoundsOverlap(sweep, line, radius)) return false;
+  if (!segmentBoundsOverlap(sweep, line, radius)) {
+    return false;
+  }
   return segmentDistanceSquared(sweep, line) <= radius * radius;
 }
 

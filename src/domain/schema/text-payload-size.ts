@@ -30,40 +30,69 @@ export function retainValidatedTextLayoutBytes(layout: object, bytes: number): v
 }
 
 /** The immutable retained layout permits reuse across moves, paint and history records. */
-export function textElementPayloadBytes(
-  element: TextPayloadInput,
-  preparedLayoutBytes?: number,
+export function textElementPayloadBytes(element: TextPayloadInput): number {
+  return measuredTextPayloadBytes({
+    id: element.id,
+    source: element.source,
+    style: element.style,
+    rangeCount: element.ranges.length,
+    paragraphCount: element.paragraphs.length,
+    backgroundBytes: element.ranges.reduce(
+      (bytes, range) => bytes + textBackgroundPayloadBytes(range.style),
+      0,
+    ),
+    layoutBytes: textLayoutBytes(element.layout),
+  });
+}
+
+export function measuredTextPayloadBytes(
+  element: Pick<TextPayloadInput, "id" | "source" | "style"> & {
+    rangeCount: number;
+    paragraphCount: number;
+    backgroundBytes: number;
+    layoutBytes: number;
+  },
 ): number {
   return (
     256 +
     element.id.length * 2 +
     element.source.length * 2 +
     element.style.fontFamily.length * 2 +
-    element.ranges.length * 256 +
-    element.ranges.reduce((bytes, range) => bytes + textBackgroundPayloadBytes(range.style), 0) +
-    element.paragraphs.length * 48 +
-    (preparedLayoutBytes ?? textLayoutBytes(element.layout))
+    element.rangeCount * 256 +
+    element.backgroundBytes +
+    element.paragraphCount * 48 +
+    element.layoutBytes
   );
 }
 
 function textLayoutBytes(layout: TextPayloadInput["layout"]): number {
   const cached = Object.isFrozen(layout) ? layoutPayloadBytes.get(layout) : undefined;
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    return cached;
+  }
   let bytes = 0;
   for (const line of layout.lines) {
     bytes += 64;
-    for (const run of line.runs)
+    for (const run of line.runs) {
       bytes +=
         128 +
         (run.inkBounds === undefined ? 0 : 64) +
         run.text.length * 2 +
         (run.style?.fontFamily?.length ?? 0) * 2 +
         textBackgroundPayloadBytes(run.style);
+    }
   }
-  for (const math of layout.math ?? [])
-    for (const path of math.paths) bytes += 64 + path.d.length * 2;
-  for (const table of layout.tables ?? []) bytes += 128 + table.rowHeights.length * 8;
-  if (Object.isFrozen(layout)) layoutPayloadBytes.set(layout, bytes);
+  for (const math of layout.math ?? []) {
+    for (const path of math.paths) {
+      bytes += 64 + path.d.length * 2;
+    }
+  }
+  for (const table of layout.tables ?? []) {
+    bytes += 128 + table.rowHeights.length * 8;
+  }
+  if (Object.isFrozen(layout)) {
+    layoutPayloadBytes.set(layout, bytes);
+  }
   return bytes;
 }
 

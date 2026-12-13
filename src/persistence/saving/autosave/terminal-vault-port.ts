@@ -10,8 +10,8 @@ export function createTerminalVaultPort(
     assertLive(isDisposed);
     return value;
   };
-  const create = vault.create;
-  const createAndReadBack = vault.createAndReadBack;
+  const { create } = vault;
+  const { createAndReadBack } = vault;
   return {
     ...(vault.createAndReadBackForVerification === undefined
       ? {}
@@ -44,5 +44,7 @@ export function createTerminalVaultPort(
 }
 
 function assertLive(isDisposed: () => boolean): void {
-  if (isDisposed()) throw new Error("The autosave coordinator has been disposed.");
+  if (isDisposed()) {
+    throw new Error("The autosave coordinator has been disposed.");
+  }
 }

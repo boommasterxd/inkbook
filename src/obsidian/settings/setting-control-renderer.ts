@@ -8,9 +8,9 @@ import type {
   SettingTab,
 } from "obsidian";
 
-import type { NativeControlFeedbackOptions } from "../menus/feedback/native-control-feedback";
+import { SettingsWriteFeedback, createSettingsWriteError } from "./settings-write-feedback";
 import { nameSettingToggle, settingsGroupIdentity } from "./settings-row";
-import { createSettingsWriteError, SettingsWriteFeedback } from "./settings-write-feedback";
+import type { NativeControlFeedbackOptions } from "../menus/feedback/native-control-feedback";
 
 export interface SettingsControlHost extends Pick<
   SettingTab,
@@ -34,7 +34,9 @@ export function nativeSettingDefinitions<K extends string>(
         ),
       };
     }
-    if ("type" in definition && definition.type !== "page") return definition;
+    if ("type" in definition && definition.type !== "page") {
+      return definition;
+    }
     return nativeGroupItem(definition, host, lifetime, "root", index);
   });
 }
@@ -55,8 +57,10 @@ function nativeGroupItem<K extends string>(
     definition.control === undefined
       ? definition
       : nativeControlDefinition(definition, host, lifetime);
-  const render = rendered.render;
-  if (render === undefined) return rendered;
+  const { render } = rendered;
+  if (render === undefined) {
+    return rendered;
+  }
   return {
     ...rendered,
     render: (setting, group) => {
@@ -81,12 +85,14 @@ function nativeControlDefinition(
     aliases: [...(definition.aliases ?? []), ...optionLabels],
     render: (setting) => {
       const release = renderSettingControl(setting, definition, host, () => undefined);
-      const disabled = control.disabled;
+      const { disabled } = control;
       setting.setDisabled(typeof disabled === "function" ? disabled() : disabled === true);
       const ownerWindow = setting.settingEl.ownerDocument.defaultView;
       let disposed = false;
       const dispose = (): void => {
-        if (disposed) return;
+        if (disposed) {
+          return;
+        }
         disposed = true;
         ownerWindow?.removeEventListener("pagehide", dispose);
         lifetime?.removeEventListener("abort", dispose);
@@ -94,11 +100,15 @@ function nativeControlDefinition(
       };
       ownerWindow?.addEventListener("pagehide", dispose, { once: true });
       lifetime?.addEventListener("abort", dispose, { once: true });
-      if (lifetime?.aborted === true) dispose();
+      if (lifetime?.aborted === true) {
+        dispose();
+      }
       return dispose;
     },
   };
 }
+
+function noInputAction(): void {}
 
 export function renderSettingControl(
   setting: Setting,
@@ -106,12 +116,12 @@ export function renderSettingControl(
   host: SettingsControlHost,
   onChanged: (key: string) => void,
 ): () => void {
-  const control = definition.control;
+  const { control } = definition;
   const options = host.settingsFeedback ?? { readMotion: () => "system" as const };
   const writes = new SettingsWriteFeedback(options.t);
   const error = createSettingsWriteError(setting.settingEl, options);
-  let restore = (): void => undefined;
-  let releaseInput = (): void => undefined;
+  let restore = noInputAction;
+  let releaseInput = noInputAction;
   const commit = (value: unknown): void => {
     void writes.run(control.key, () => host.setControlValue(control.key, value), {
       error: error.set,
@@ -156,15 +166,21 @@ export function renderSettingControl(
         text.setValue(typeof value === "string" || typeof value === "number" ? String(value) : "");
       };
       restore();
-      if (control.placeholder !== undefined) text.setPlaceholder(control.placeholder);
-      if (control.type === "number") return;
+      if (control.placeholder !== undefined) {
+        text.setPlaceholder(control.placeholder);
+      }
+      if (control.type === "number") {
+        return;
+      }
       text.onChange((value) => {
         let committed = false;
         void writes.run(
           control.key,
           async (isCurrent): Promise<void> => {
             const message = await control.validate?.(value);
-            if (!isCurrent()) return;
+            if (!isCurrent()) {
+              return;
+            }
             if (message !== undefined && message !== "") {
               error.set(message);
               return;
@@ -176,7 +192,9 @@ export function renderSettingControl(
             error: error.set,
             restore: () => restore(),
             saved: () => {
-              if (committed) onChanged(control.key);
+              if (committed) {
+                onChanged(control.key);
+              }
             },
           },
         );
@@ -196,9 +214,15 @@ function bindNumberControl(
   commit: (value: unknown) => void,
 ): () => void {
   input.type = "number";
-  if (control.min !== undefined) input.min = String(control.min);
-  if (control.max !== undefined) input.max = String(control.max);
-  if (control.step !== undefined) input.step = String(control.step);
+  if (control.min !== undefined) {
+    input.min = String(control.min);
+  }
+  if (control.max !== undefined) {
+    input.max = String(control.max);
+  }
+  if (control.step !== undefined) {
+    input.step = String(control.step);
+  }
   const change = (): void => commit(input.value.trim() === "" ? Number.NaN : Number(input.value));
   input.addEventListener("change", change);
   return () => input.removeEventListener("change", change);

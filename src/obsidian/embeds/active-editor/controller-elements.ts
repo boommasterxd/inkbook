@@ -1,15 +1,15 @@
-import type { ArrangeAction } from "../../../domain/commands/arrange";
-import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
-import type { TextPaintGeometry } from "../../../domain/geometry/text-paint-geometry";
 import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
 import type { InputPoint, PointerSample } from "../../../editor/input/index";
 import {
+  type SelectedElementGeometry,
+  type SelectionFrameSession,
   elementContainsPoint,
   selectionOverlayContainsPoint,
-  type SelectionFrameSession,
-  type SelectedElementGeometry,
 } from "../../../editor/selection/public";
+import type { ArrangeAction } from "../../../domain/commands/arrange";
 import type { ElementSceneStore } from "./scene-store";
+import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
+import type { TextPaintGeometry } from "../../../domain/geometry/text-paint-geometry";
 
 export function selectedElements(
   store: ElementSceneStore,
@@ -18,7 +18,9 @@ export function selectedElements(
   const elements: InkElementV1[] = [];
   for (const id of selection) {
     const element = store.get(id)?.element;
-    if (element !== undefined) elements.push(element);
+    if (element !== undefined) {
+      elements.push(element);
+    }
   }
   return elements;
 }
@@ -32,7 +34,9 @@ export function editableSelection(
   let editable: Set<string> | undefined;
   for (const id of selection) {
     const element = store.get(id)?.element;
-    if (element !== undefined && element.locked !== true) continue;
+    if (element !== undefined && element.locked !== true) {
+      continue;
+    }
     editable ??= new Set(selection);
     editable.delete(id);
   }
@@ -56,7 +60,9 @@ export function visibleSelectionCenter(
   let maxY = Number.NEGATIVE_INFINITY;
   for (const id of selection) {
     const bounds = store.get(id)?.bounds;
-    if (bounds === undefined) continue;
+    if (bounds === undefined) {
+      continue;
+    }
     minX = Math.min(minX, bounds.minX);
     minY = Math.min(minY, bounds.minY);
     maxX = Math.max(maxX, bounds.maxX);
@@ -86,7 +92,9 @@ export function arrangeSelectionAvailability(
   };
   for (const id of selection) {
     const record = store.get(id);
-    if (record === undefined || record.element.locked === true) continue;
+    if (record === undefined || record.element.locked === true) {
+      continue;
+    }
     const selected = selectedBands[record.band];
     selected.count += 1;
     selected.minRank = Math.min(selected.minRank, record.rank);
@@ -94,9 +102,15 @@ export function arrangeSelectionAvailability(
   }
   for (const band of ["image", "highlight", "content"] as const) {
     const selected = selectedBands[band];
-    if (selected.count === 0) continue;
-    if (selected.minRank + selected.count < store.bandSize(band)) canMoveForward = true;
-    if (selected.maxRank + 1 > selected.count) canMoveBackward = true;
+    if (selected.count === 0) {
+      continue;
+    }
+    if (selected.minRank + selected.count < store.bandSize(band)) {
+      canMoveForward = true;
+    }
+    if (selected.maxRank + 1 > selected.count) {
+      canMoveBackward = true;
+    }
   }
   return {
     "bring-forward": canMoveForward,
@@ -127,12 +141,17 @@ export function selectionTargetAt(
   const includeLocked =
     selectionContext !== undefined &&
     "includeLocked" in selectionContext &&
-    selectionContext.includeLocked === true;
-  const selected = includeLocked
-    ? selectedGeometry(store, selection, true)
-    : selectionContext !== undefined && "geometry" in selectionContext
-      ? selectionContext.geometry()
-      : selectedGeometry(store, selection);
+    selectionContext.includeLocked;
+  let selected;
+  if (includeLocked) {
+    selected = selectedGeometry(store, selection, true);
+  } else {
+    if (selectionContext !== undefined && "geometry" in selectionContext) {
+      selected = selectionContext.geometry();
+    } else {
+      selected = selectedGeometry(store, selection);
+    }
+  }
   if (
     selectionOverlayContainsPoint(
       selected,
@@ -143,8 +162,9 @@ export function selectionTargetAt(
     return { elementId: selected[0]!.element.id, isSelected: true };
   }
   const elementId = store.hit(point, pointerType, zoom);
-  if (elementId !== null && !includeLocked && store.get(elementId)?.element.locked === true)
+  if (elementId !== null && !includeLocked && store.get(elementId)?.element.locked === true) {
     return undefined;
+  }
   return elementId === null ? undefined : { elementId, isSelected: selection.has(elementId) };
 }
 
@@ -156,8 +176,9 @@ function selectedGeometry(
   const selected: SelectedElementGeometry[] = [];
   for (const id of selection) {
     const record = store.get(id);
-    if (record !== undefined && (includeLocked || record.element.locked !== true))
+    if (record !== undefined && (includeLocked || record.element.locked !== true)) {
       selected.push({ bounds: record.bounds, element: record.element });
+    }
   }
   return selected;
 }
@@ -173,12 +194,14 @@ export function selectedTargetAt(
     readonly prepareTextGeometry?: (id: string) => TextPaintGeometry | undefined;
   },
 ): { readonly elementId: string; readonly isSelected: true } | undefined {
-  const first = selected[0];
-  if (first === undefined || first.element.locked === true) return undefined;
+  const [first] = selected;
+  if (first === undefined || first.element.locked === true) {
+    return undefined;
+  }
   if (selectionOverlayContainsPoint(selected, point, frame)) {
     return { elementId: first.element.id, isSelected: true };
   }
-  const bounds = first.bounds;
+  const { bounds } = first;
   const { tolerance } = context;
   if (
     selected.length === 1 &&

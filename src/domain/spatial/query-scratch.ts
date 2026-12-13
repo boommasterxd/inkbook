@@ -33,7 +33,8 @@ export class SpatialQueryScratch<Id> {
       throw new RangeError("Spatial query result index is out of range.");
     }
 
-    return this.resultSlots[index] as Id;
+    // Every index below count was written by visit().
+    return this.resultSlots[index]!;
   }
 
   public begin(slotCapacity: number): void {
@@ -53,7 +54,9 @@ export class SpatialQueryScratch<Id> {
     }
 
     this.markers[slot] = this.epoch;
-    if (!intersects) return;
+    if (!intersects) {
+      return;
+    }
 
     this.ensureResultCapacity(this.count + 1);
     this.resultSlots[this.count] = id;
@@ -86,7 +89,9 @@ export class SpatialQueryScratch<Id> {
   }
 
   private ensureMarkerCapacity(required: number): void {
-    if (required <= this.markers.length) return;
+    if (required <= this.markers.length) {
+      return;
+    }
 
     const capacity = Math.max(required, this.markers.length === 0 ? 16 : this.markers.length * 2);
     // begin() advances the epoch before growth, so previous query marks are obsolete.
@@ -95,14 +100,19 @@ export class SpatialQueryScratch<Id> {
   }
 
   private ensureResultCapacity(required: number): void {
-    if (required <= this.resultSlots.length) return;
+    if (required <= this.resultSlots.length) {
+      return;
+    }
 
     const capacity = Math.max(
       required,
       this.resultSlots.length === 0 ? 16 : this.resultSlots.length * 2,
     );
-    const slots: (Id | undefined)[] = new Array<Id | undefined>(capacity);
-    for (let index = 0; index < this.count; index += 1) slots[index] = this.resultSlots[index];
+    const slots: (Id | undefined)[] = [];
+    slots.length = capacity;
+    for (let index = 0; index < this.count; index += 1) {
+      slots[index] = this.resultSlots[index];
+    }
     this.resultSlots = slots;
     this.allocationTotal += 1;
   }

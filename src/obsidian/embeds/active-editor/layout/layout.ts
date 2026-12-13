@@ -1,32 +1,29 @@
 import {
-  alignPageHeightToWritingLine,
-  derivePageExtent,
-  PAGE_WIDTH,
-} from "../../../../domain/geometry/public";
-import type { PageV1 } from "../../../../domain/schema/public";
+  ActiveEditorMotion,
+  type ActiveEditorMotionPreference,
+  motionPreference,
+} from "./layout-motion";
+import { ActiveEditorPageHeight, type HeightFrameRead } from "./layout-page-height";
+import { type ActiveEditorResizeAnchor, calculateActiveEditorResize } from "./layout-resize";
+import { ActivePageLayout, type PageHeightUpdate, maximumHeight } from "./page-layout";
+import { type ElementBoxMeasurement, measureElementBox } from "./element-content-box";
+import { PAGE_WIDTH, derivePageExtent } from "../../../../domain/geometry/public";
 import {
   calculateZoomLimits,
   createStableWidthState,
   observeStableWidth,
 } from "../../../../editor/zoom/index";
-import type { StableWidthState } from "../../../../editor/zoom/resize";
 import type { ActiveEditorLayoutOptions } from "./layout-contracts";
 import type { ActiveEditorZoomLayoutUpdate } from "../navigation/navigation";
-import { calculateActiveEditorResize, type ActiveEditorResizeAnchor } from "./layout-resize";
-import { ActivePageLayout, maximumHeight, type PageHeightUpdate } from "./page-layout";
-import { ToolbarResizeObservation } from "./toolbar-resize-observation";
-import { ToolbarLayoutMeasurement } from "./toolbar-measurement";
-import {
-  ActiveEditorMotion,
-  motionPreference,
-  type ActiveEditorMotionPreference,
-} from "./layout-motion";
-import { measureElementBox, type ElementBoxMeasurement } from "./element-content-box";
 import { ActiveHeightTransition } from "./height-transition";
-import { OwnZoomResize } from "./own-zoom-resize";
-import type { NavigationCursorLayout } from "../navigation/navigation-layout";
-import { OwnZoomScrollProof } from "./own-zoom-scroll";
 import type { BrowserScrollElement } from "../../../scrolling/index";
+import type { NavigationCursorLayout } from "../navigation/navigation-layout";
+import { OwnZoomResize } from "./own-zoom-resize";
+import { OwnZoomScrollProof } from "./own-zoom-scroll";
+import type { PageV1 } from "../../../../domain/schema/public";
+import type { StableWidthState } from "../../../../editor/zoom/resize";
+import { ToolbarLayoutMeasurement } from "./toolbar-measurement";
+import { ToolbarResizeObservation } from "./toolbar-resize-observation";
 
 export type { ActiveEditorResizeAnchor, ActiveEditorResizeUpdate } from "./layout-resize";
 export type { ActiveEditorLayoutOptions } from "./layout-contracts";
@@ -41,6 +38,7 @@ export class ActiveEditorLayout {
   readonly #pageLayout = new ActivePageLayout();
   readonly #heightTransition: ActiveHeightTransition;
   #blockInsets = 0;
+  readonly #height: ActiveEditorPageHeight;
   #chromeMounted = false;
   #disposed = false;
   #fitZoom: number | undefined;
@@ -64,13 +62,26 @@ export class ActiveEditorLayout {
     this.#ownZoomScroll = new OwnZoomScrollProof(options);
     this.#container = options.container;
     const ownerWindow = options.root.ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The active editor requires an owning window.");
+    if (ownerWindow === null) {
+      throw new Error("The active editor requires an owning window.");
+    }
     this.#workScheduler = options.workScheduler;
     this.#heightTransition = new ActiveHeightTransition(
       this.#container,
       this.#workScheduler,
       options.beginScrollStability,
     );
+    this.#height = new ActiveEditorPageHeight({
+      container: this.#container,
+      renderer: options.renderer,
+      transition: this.#heightTransition,
+      pageLayout: this.#pageLayout,
+      insets: () => this.#blockInsets,
+      page: () => this.#renderPage(),
+      committedHeight: () => this.#requiredContentHeight(options.page()),
+      contentHeight: (page) => this.#requiredContentHeight(page),
+      onComplete: () => this.#completeHeightTransition(),
+    });
     this.#motion = new ActiveEditorMotion(
       ownerWindow,
       motionPreference(options.root.dataset?.inkbookMotion),
@@ -81,9 +92,12 @@ export class ActiveEditorLayout {
       observerConstructor === undefined
         ? undefined
         : new observerConstructor((entries) => {
-            if (!this.#ownZoomResize.consume(entries, options.root, options.readNavigationLayout))
+            if (!this.#ownZoomResize.consume(entries, options.root, options.readNavigationLayout)) {
               this.#options.renderer.invalidateLayout();
-            if (!this.#resizeObservation.affectsToolbar(entries, options.root)) return;
+            }
+            if (!this.#resizeObservation.affectsToolbar(entries, options.root)) {
+              return;
+            }
             this.#toolbarMeasurement.invalidate();
             this.scheduleMeasurement();
           });
@@ -115,7 +129,9 @@ export class ActiveEditorLayout {
     this.#options.renderer.setZoomBlockSize(blockSize + this.#blockInsets);
     this.#options.renderer.invalidateLayout();
     this.#ownZoomScroll.record(update.layout, blockSize);
-    if (retainedPageHeight !== undefined) this.scheduleMeasurement();
+    if (retainedPageHeight !== undefined) {
+      this.scheduleMeasurement();
+    }
     return blockSize;
   }
   public adoptNavigationLayout(layout: NavigationCursorLayout): void {
@@ -128,7 +144,9 @@ export class ActiveEditorLayout {
   }
 
   public chromeChanged(layoutKey?: string): void {
-    if (layoutKey !== undefined && layoutKey === this.#chromeLayoutKey) return;
+    if (layoutKey !== undefined && layoutKey === this.#chromeLayoutKey) {
+      return;
+    }
     this.#chromeLayoutKey = layoutKey;
     this.#toolbarMeasurement.invalidate();
     this.scheduleMeasurement();
@@ -143,7 +161,9 @@ export class ActiveEditorLayout {
   }
 
   public chromeMounted(): void {
-    if (this.#chromeMounted) return;
+    if (this.#chromeMounted) {
+      return;
+    }
     this.#chromeMounted = true;
     this.#observeToolbar();
     this.scheduleMeasurement();
@@ -160,17 +180,25 @@ export class ActiveEditorLayout {
     this.#chromeObserver?.disconnect();
     this.#observer?.disconnect();
     this.#motion.dispose();
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
-    if (this.#readyFrame !== undefined) this.#workScheduler.cancelFrame(this.#readyFrame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
+    if (this.#readyFrame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#readyFrame);
+    }
     this.#heightTransition.cancel();
     this.#frame = undefined;
     this.#readyFrame = undefined;
   }
 
   public finishPagePreview(committed: boolean): void {
-    if (this.#previewPage === undefined) return;
+    if (this.#previewPage === undefined) {
+      return;
+    }
     this.#previewPage = undefined;
-    if (committed) return;
+    if (committed) {
+      return;
+    }
     this.#cancelHeightTransitionAtBoundary(false);
     this.#applyPreviewHeight(this.#options.page());
   }
@@ -181,12 +209,16 @@ export class ActiveEditorLayout {
       ? maximumHeight(storeMaximumBottom, previewBottom)
       : storeMaximumBottom;
     const update = this.#pageLayout.finishSelectionMove(committed, this.#options.page(), bottom);
-    if (immediate && update) this.#pageLayout.cancelTransitions(update.height);
+    if (immediate && update) {
+      this.#pageLayout.cancelTransitions(update.height);
+    }
     this.#applyHeightUpdate(immediate && update ? { ...update, animate: false } : update);
   }
 
   public interruptForInput(): void {
-    if (this.#cancelHeightTransitionAtBoundary(true) !== undefined) this.scheduleMeasurement();
+    if (this.#cancelHeightTransitionAtBoundary(true) !== undefined) {
+      this.scheduleMeasurement();
+    }
   }
 
   public pageChanged(): void {
@@ -208,26 +240,37 @@ export class ActiveEditorLayout {
     const update = this.#pageLayout.committed(page, this.#options.storeMaximumBottom(), true);
     if (update === undefined) {
       const height = this.#scenePreparationHeight();
-      if (height === undefined) this.#options.renderer.setPage(page);
-      else this.#options.renderer.setPage(page, height);
+      if (height === undefined) {
+        this.#options.renderer.setPage(page);
+      } else {
+        this.#options.renderer.setPage(page, height);
+      }
       return;
     }
     this.#applyHeightUpdate(update, page);
   }
 
   public resume(): void {
-    if (!this.#suspended) return;
+    if (!this.#suspended) {
+      return;
+    }
     this.#suspended = false;
     this.scheduleMeasurement();
   }
 
   public suspend(): void {
-    if (this.#suspended) return;
+    if (this.#suspended) {
+      return;
+    }
     this.#ownZoomScroll.clear();
     this.#cancelHeightTransitionAtBoundary(true);
     this.#suspended = true;
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
-    if (this.#readyFrame !== undefined) this.#workScheduler.cancelFrame(this.#readyFrame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
+    if (this.#readyFrame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#readyFrame);
+    }
     this.#frame = undefined;
     this.#readyFrame = undefined;
   }
@@ -248,10 +291,14 @@ export class ActiveEditorLayout {
   }
 
   private scheduleMeasurement(): void {
-    if (this.#suspended || !this.#chromeMounted || this.#frame !== undefined) return;
+    if (this.#suspended || !this.#chromeMounted || this.#frame !== undefined) {
+      return;
+    }
     this.#frame = this.#workScheduler.requestFrame(() => {
       this.#frame = undefined;
-      if (!this.#suspended) this.measure();
+      if (!this.#suspended) {
+        this.measure();
+      }
     });
   }
 
@@ -263,8 +310,12 @@ export class ActiveEditorLayout {
 
   #observeToolbar(): void {
     const toolbar = this.#options.chromeHost.querySelector<HTMLElement>(".inkbook-toolbar");
-    if (toolbar === null || toolbar === this.#toolbar) return;
-    if (this.#toolbar !== undefined) this.#observer?.unobserve(this.#toolbar);
+    if (toolbar === null || toolbar === this.#toolbar) {
+      return;
+    }
+    if (this.#toolbar !== undefined) {
+      this.#observer?.unobserve(this.#toolbar);
+    }
     this.#toolbar = toolbar;
     this.#toolbarMeasurement.invalidate();
     this.#observer?.observe(toolbar);
@@ -276,18 +327,22 @@ export class ActiveEditorLayout {
     const measuredWidth = measurement.contentBox.width;
     const reduction = observeStableWidth(this.#stableWidth, measuredWidth);
     this.#stableWidth = reduction.state;
-    const acceptedWidth = this.#stableWidth.acceptedWidth;
+    const { acceptedWidth } = this.#stableWidth;
     if (acceptedWidth === undefined || acceptedWidth !== measuredWidth) {
-      if (Number.isFinite(measuredWidth) && measuredWidth > 0) this.scheduleMeasurement();
+      if (Number.isFinite(measuredWidth) && measuredWidth > 0) {
+        this.scheduleMeasurement();
+      }
       return;
     }
     this.#measureStableLayout(measurement, reduction.observation !== undefined);
   }
 
   #measureStableLayout(measurement: ElementBoxMeasurement, widthChanged: boolean): void {
-    const width = measurement.contentBox.width;
+    const { width } = measurement.contentBox;
     const toolbar = this.#toolbarMeasurement.measure(this.#options.chromeHost, width, widthChanged);
-    if (toolbar.changed) this.scheduleMeasurement();
+    if (toolbar.changed) {
+      this.scheduleMeasurement();
+    }
     const anchor =
       widthChanged && this.#fitZoom !== undefined
         ? this.#options.readResizeAnchor?.(measurement)
@@ -299,10 +354,12 @@ export class ActiveEditorLayout {
       this.#forcePageHeight,
     );
     this.#forcePageHeight = false;
-    const frameRead = this.#readHeightFrame(measurement.borderBox.height);
+    const frameRead = this.#height.readFrame(measurement.borderBox.height);
     this.#applyHeightUpdate(heightUpdate, undefined, frameRead);
     const fitZoom = width / PAGE_WIDTH;
-    if (widthChanged || this.#fitZoom === undefined) this.#applyWidth(width, fitZoom, anchor);
+    if (widthChanged || this.#fitZoom === undefined) {
+      this.#applyWidth(width, fitZoom, anchor);
+    }
     this.#options.onLayout(toolbar.stage);
     this.#markReady();
   }
@@ -363,57 +420,22 @@ export class ActiveEditorLayout {
   #applyHeightUpdate(
     update: PageHeightUpdate | undefined,
     page = this.#renderPage(),
-    frameRead?: { readonly renderedHeight: number },
+    frameRead?: HeightFrameRead,
   ): void {
-    if (this.#disposed || update === undefined) return;
-    const minimumHeight = this.#requiredContentHeight(page);
-    this.#pageLayout.retainMinimumHeight(minimumHeight);
-    const targetHeight = Math.max(update.height, minimumHeight);
-    const zoom = this.#zoom;
-    if (zoom === undefined) {
-      this.#options.renderer.setPage(page, targetHeight);
-      return;
+    if (!this.#disposed && update !== undefined) {
+      this.#height.apply(update, page, frameRead, this.#zoom, this.#motion.reduced);
     }
-    if (!update.animate) {
-      this.#heightTransition.cancel();
-      this.#options.renderer.setPage(page, targetHeight);
-      this.#writeHeightFrame(targetHeight, zoom);
-      this.#completeHeightTransition();
-      return;
-    }
-    const currentRenderedHeight =
-      frameRead?.renderedHeight ??
-      this.#readHeightFrame()?.renderedHeight ??
-      targetHeight * zoom + this.#blockInsets;
-    const targetRenderedHeight = targetHeight * zoom + this.#blockInsets;
-    const currentPageHeight = (currentRenderedHeight - this.#blockInsets) / zoom;
-    const preparationHeight = alignPageHeightToWritingLine(
-      page,
-      Math.max(targetHeight, currentPageHeight),
-    );
-    this.#options.renderer.setPage(page, preparationHeight);
-    this.#heightTransition.begin({
-      applyFrame: (renderedHeight) =>
-        this.#writeHeightFrame((renderedHeight - this.#blockInsets) / zoom, zoom),
-      applySurfaceTarget: () =>
-        this.#options.renderer.setPage(
-          this.#renderPage(),
-          Math.max(targetHeight, this.#requiredContentHeight()),
-        ),
-      currentRenderedHeight,
-      onComplete: () => this.#completeHeightTransition(),
-      sceneCommitPending: () => this.#options.renderer.hasPendingSceneCommit,
-      stabilizeScroll: !this.#pageLayout.selectionMoveActive,
-      targetRenderedHeight,
-    });
-    if (this.#motion.reduced) this.#heightTransition.finishImmediately();
   }
 
   #scenePreparationHeight(): number | undefined {
-    const height = this.#pageLayout.height;
-    const settledHeight = this.#pageLayout.settledHeight;
-    if (height === undefined) return settledHeight;
-    if (settledHeight === undefined) return height;
+    const { height } = this.#pageLayout;
+    const { settledHeight } = this.#pageLayout;
+    if (height === undefined) {
+      return settledHeight;
+    }
+    if (settledHeight === undefined) {
+      return height;
+    }
     return Math.max(height, settledHeight);
   }
 
@@ -427,24 +449,7 @@ export class ActiveEditorLayout {
   }
 
   #cancelHeightTransitionAtBoundary(applyFrame: boolean): number | undefined {
-    const cancelled = this.#heightTransition.cancelAtCurrent();
-    const zoom = this.#zoom;
-    if (cancelled === undefined || zoom === undefined || zoom <= 0) return undefined;
-    const currentPageHeight = (cancelled.renderedHeight - this.#blockInsets) / zoom;
-    const completed = cancelled.settleToTarget ? this.#pageLayout.completeTransitions() : undefined;
-    const committedHeight = this.#requiredContentHeight(this.#options.page());
-    const safeHeight = Math.max(
-      completed?.height ?? currentPageHeight,
-      this.#pageLayout.height ?? 0,
-      committedHeight,
-    );
-    const retainedHeight = completed?.height ?? currentPageHeight;
-    if (completed === undefined) this.#pageLayout.cancelTransitions(retainedHeight);
-    this.#options.renderer.setPage(this.#renderPage(), safeHeight);
-    if (applyFrame && completed !== undefined) {
-      this.#writeHeightFrame(safeHeight, zoom);
-    }
-    return safeHeight;
+    return this.#height.cancelAtBoundary(applyFrame, this.#zoom);
   }
 
   #renderPage(): PageV1 {
@@ -459,28 +464,17 @@ export class ActiveEditorLayout {
     this.#options.renderer.invalidateLayout();
   }
 
-  #readHeightFrame(measuredHeight?: number): { readonly renderedHeight: number } | undefined {
-    const renderedHeight = Math.max(
-      0,
-      measuredHeight ?? this.#container.getBoundingClientRect().height,
-    );
-    if (!Number.isFinite(renderedHeight)) return undefined;
-    return { renderedHeight };
-  }
-
-  #writeHeightFrame(pageHeight: number, zoom: number): void {
-    const renderedHeight = pageHeight * zoom + this.#blockInsets;
-    this.#container.style.blockSize = `${String(renderedHeight)}px`;
-    this.#options.renderer.invalidateLayout();
-  }
-
   #requiredContentHeight(page = this.#renderPage()): number {
     return derivePageExtent(page, this.#options.storeMaximumBottom() ?? null).activeHeight;
   }
 
   #resolvedZoom(fitZoom: number): number {
-    if (this.#zoom === undefined || this.#fitZoom === undefined) return fitZoom;
-    if (this.#fitZoom === fitZoom) return this.#zoom;
+    if (this.#zoom === undefined || this.#fitZoom === undefined) {
+      return fitZoom;
+    }
+    if (this.#fitZoom === fitZoom) {
+      return this.#zoom;
+    }
     const limits = calculateZoomLimits(fitZoom);
     return Math.max(
       limits.minZoom,
@@ -489,7 +483,9 @@ export class ActiveEditorLayout {
   }
 
   #markReady(): void {
-    if (this.#ready) return;
+    if (this.#ready) {
+      return;
+    }
     this.#ready = true;
     this.#readyFrame = this.#workScheduler.requestFrame(() => {
       this.#readyFrame = undefined;

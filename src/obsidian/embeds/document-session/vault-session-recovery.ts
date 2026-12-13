@@ -1,12 +1,12 @@
-import type { InkSnapshotV1 } from "../../../domain/schema/public";
-import type { SessionIdentity } from "../../../editor/session/session-port";
-import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
-import type { LoadedVaultDocument } from "./vault-document-loader";
-import { reloadExternalDocument, restoreWorkerBaseline } from "./vault-document-recovery";
 import {
-  runVaultRecoveryOperation,
   type VaultRecoveryExecutorAccess,
+  runVaultRecoveryOperation,
 } from "./vault-recovery-executor";
+import { reloadExternalDocument, restoreWorkerBaseline } from "./vault-document-recovery";
+import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
+import type { InkSnapshotV1 } from "../../../domain/schema/public";
+import type { LoadedVaultDocument } from "./vault-document-loader";
+import type { SessionIdentity } from "../../../editor/session/session-port";
 
 /** A read-only reload may replace its executor while the old model remains authoritative. */
 export function reloadVaultSessionDocument(options: {
@@ -34,7 +34,9 @@ export function reloadVaultSessionDocument(options: {
     restore: async () => {
       const snapshot = options.snapshot();
       const current = options.access.current();
-      if (snapshot === undefined || current === undefined || options.restoreStopped()) return;
+      if (snapshot === undefined || current === undefined || options.restoreStopped()) {
+        return;
+      }
       await restoreWorkerBaseline({
         ...current,
         identity: options.identity,

@@ -1,8 +1,8 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type {
   PreparedStyleReplacement,
   StyleReplacementRequest,
 } from "./prepared-style-replacement";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 interface StylePreviewRequest extends StyleReplacementRequest {
   readonly mutationVersion: number;
@@ -41,7 +41,9 @@ export class StylePreviewCoordinator {
   ) {}
 
   public preview(controlId: string, value: boolean | number | string): void {
-    if (this.#disposed || this.#committing) return;
+    if (this.#disposed || this.#committing) {
+      return;
+    }
     const selection = this.options.selection();
     this.#request = {
       controlId,
@@ -55,28 +57,41 @@ export class StylePreviewCoordinator {
   }
 
   public commit(controlId: string, value: boolean | number | string): boolean {
-    if (!this.#request || this.#request.controlId !== controlId || this.#disposed) return false;
-    if (this.#committing) return true;
-    if (this.#request.value !== value) this.preview(controlId, value);
+    if (!this.#request || this.#request.controlId !== controlId || this.#disposed) {
+      return false;
+    }
+    if (this.#committing) {
+      return true;
+    }
+    if (this.#request.value !== value) {
+      this.preview(controlId, value);
+    }
     this.#commitRequested = true;
-    if (this.#frame !== undefined) this.options.scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.options.scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.start();
     return true;
   }
 
   public cancel(): void {
-    if (!this.#commitRequested) this.reset();
+    if (!this.#commitRequested) {
+      this.reset();
+    }
   }
 
   public invalidate(): void {
     const request = this.#request;
-    if (!request) return;
+    if (!request) {
+      return;
+    }
     if (
       !request.isCurrent() ||
       (!this.#committing && request.mutationVersion !== this.options.mutationVersion())
-    )
+    ) {
       this.reset();
+    }
   }
 
   public dispose(): void {
@@ -85,7 +100,9 @@ export class StylePreviewCoordinator {
   }
 
   private schedule(): void {
-    if (this.#running || this.#frame !== undefined || this.#disposed) return;
+    if (this.#running || this.#frame !== undefined || this.#disposed) {
+      return;
+    }
     this.#frame = this.options.scheduler.requestFrame(() => {
       this.#frame = undefined;
       this.start();
@@ -93,15 +110,18 @@ export class StylePreviewCoordinator {
   }
 
   private start(): void {
-    if (this.#running || this.#committing || this.#disposed) return;
+    if (this.#running || this.#committing || this.#disposed) {
+      return;
+    }
     this.#running = this.drain().finally(() => {
       this.#running = undefined;
       if (
         this.#request &&
         !this.#committing &&
         (this.#ready?.request !== this.#request || this.#commitRequested)
-      )
+      ) {
         this.schedule();
+      }
     });
   }
 
@@ -115,34 +135,48 @@ export class StylePreviewCoordinator {
       const abort = new AbortController();
       this.#abort = abort;
       try {
+        // oxlint-disable-next-line no-await-in-loop -- Settle the current preview before taking a newer request.
         const prepared = await this.prepare(request, abort.signal);
-        if (!prepared) continue;
+        if (!prepared) {
+          continue;
+        }
         if (this.#commitRequested) {
           this.#committing = true;
-          if (!prepared.changed || !this.options.commit(request, prepared, () => this.reset()))
+          if (!prepared.changed || !this.options.commit(request, prepared, () => this.reset())) {
             this.reset();
+          }
         }
         return;
       } catch {
-        if (abort.signal.aborted || request !== this.#request) continue;
+        if (abort.signal.aborted || request !== this.#request) {
+          continue;
+        }
         this.reset();
         return;
       } finally {
-        if (this.#abort === abort) this.#abort = undefined;
+        if (this.#abort === abort) {
+          this.#abort = undefined;
+        }
       }
     }
   }
 
   private async prepare(request: StylePreviewRequest, signal: AbortSignal) {
-    if (this.#ready?.request === request) return this.#ready.prepared;
+    if (this.#ready?.request === request) {
+      return this.#ready.prepared;
+    }
     const prepared = await this.options.prepare(request, signal);
-    if (signal.aborted || request !== this.#request) return undefined;
+    if (signal.aborted || request !== this.#request) {
+      return undefined;
+    }
     if (!prepared) {
       this.reset();
       return undefined;
     }
     await this.options.present(prepared, signal);
-    if (signal.aborted || request !== this.#request) return undefined;
+    if (signal.aborted || request !== this.#request) {
+      return undefined;
+    }
     this.#ready = { request, prepared };
     return prepared;
   }
@@ -152,12 +186,16 @@ export class StylePreviewCoordinator {
     const committed =
       this.#committing && this.#request?.mutationVersion !== this.options.mutationVersion();
     this.#abort?.abort();
-    if (this.#frame !== undefined) this.options.scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.options.scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#request = undefined;
     this.#ready = undefined;
     this.#commitRequested = false;
     this.#committing = false;
-    if (visible) this.options.clear(committed);
+    if (visible) {
+      this.options.clear(committed);
+    }
   }
 }

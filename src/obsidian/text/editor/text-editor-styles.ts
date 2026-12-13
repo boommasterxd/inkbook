@@ -6,7 +6,9 @@ export function mountTextControlStyles(
   coordinates?: { readonly drawingDocument: Document },
 ): () => void {
   const drawingDocument = coordinates?.drawingDocument ?? view.dom.ownerDocument;
-  if (drawingDocument === view.dom.ownerDocument) return () => undefined;
+  if (drawingDocument === view.dom.ownerDocument) {
+    return () => undefined;
+  }
   const style = drawingDocument.createElement("style");
   style.setAttribute("data-inkbook-text-control-styles", "");
   style.textContent = view.state

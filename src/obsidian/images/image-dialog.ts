@@ -1,12 +1,12 @@
 import type { App } from "obsidian";
-import type { Localization } from "../../domain/localization";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { MotionPreference } from "../../rendering/motion/transitions";
-import { InkbookModal } from "../dialogs/inkbook-modal";
-import type { ObserveMotion } from "../runtime/effective-motion";
-import { registerNativeControlFeedback } from "../menus/feedback/native-control-feedback";
-import { bindElementLanguage } from "../../rendering/localization/element-language";
 import type { ImageImportRequest } from "../embeds/active-scene/editor-chrome-openings";
+import { InkbookModal } from "../dialogs/inkbook-modal";
+import type { Localization } from "../../domain/localization";
+import type { MotionPreference } from "../../rendering/motion/transitions";
+import type { ObserveMotion } from "../runtime/effective-motion";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { bindElementLanguage } from "../../rendering/localization/element-language";
+import { registerNativeControlFeedback } from "../menus/feedback/native-control-feedback";
 
 export interface ImageDialogOptions {
   readonly app: App;
@@ -52,7 +52,9 @@ export abstract class ImageDialog<
     this.options.signal?.addEventListener("abort", this.#ownerAbort, { once: true });
     this.build();
     this.#releaseFeedback = registerNativeControlFeedback(this.contentEl, this.options);
-    if (this.options.signal?.aborted === true) this.closeImmediately();
+    if (this.options.signal?.aborted === true) {
+      this.closeImmediately();
+    }
   }
 
   protected abstract build(): void;
@@ -66,7 +68,9 @@ export abstract class ImageDialog<
   }
 
   public override onClose(): void {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
     this.abort.abort();
     this.options.signal?.removeEventListener("abort", this.#ownerAbort);
     this.#releaseFeedback?.();

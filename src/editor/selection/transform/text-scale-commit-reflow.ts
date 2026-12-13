@@ -1,9 +1,9 @@
 import type { InkElementV1, PointV1, TextElementV2 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { type ScaleFactors, type TransformSliceScheduler, scaleElement } from "./transforms";
 import type { SelectionHandlePreview, SelectionHandleSessionOptions } from "../handle-types";
-import { alignReflowedText, type TextReflow } from "./text-reflow-session";
+import { type TextReflow, alignReflowedText } from "./text-reflow-session";
 import type { SelectionScaleGesture } from "./selection-scale";
-import { scaleElement, type ScaleFactors, type TransformSliceScheduler } from "./transforms";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 interface LiveTextScale {
   readonly source: TextElementV2;
@@ -46,7 +46,7 @@ export class TextScaleCommitReflow {
       this.#reflow !== undefined &&
       scale !== undefined &&
       scheduler !== undefined
-    )
+    ) {
       this.#live = {
         source,
         scale,
@@ -55,6 +55,7 @@ export class TextScaleCommitReflow {
         anchor: options.action.anchor,
         rotation: options.action.rotation,
       };
+    }
   }
 
   public get live(): boolean {
@@ -62,7 +63,9 @@ export class TextScaleCommitReflow {
   }
 
   public cancelCommit(): void {
-    if (this.#live === undefined) this.#abort?.abort();
+    if (this.#live === undefined) {
+      this.#abort?.abort();
+    }
   }
 
   public restore(): void {
@@ -78,7 +81,9 @@ export class TextScaleCommitReflow {
 
   public preview(pointer: PointV1, uniform: boolean): SelectionHandlePreview | null {
     const live = this.#live;
-    if (live === undefined) return null;
+    if (live === undefined) {
+      return null;
+    }
     const factors = live.scale.factorsAt(pointer, uniform);
     if (!sameFactors(this.#requested?.factors, factors)) {
       const request = { pointer, uniform, factors };
@@ -107,8 +112,13 @@ export class TextScaleCommitReflow {
   }
 
   public async settle(): Promise<TextElementV2 | null> {
-    while (this.#operation !== undefined) await this.#operation;
-    if (this.#failure !== undefined) throw this.#failure;
+    while (this.#operation !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Drain the active operation before checking the next edit.
+      await this.#operation;
+    }
+    if (this.#failure !== undefined) {
+      throw this.#failure;
+    }
     return this.#requested !== undefined && this.#prepared?.request === this.#requested
       ? this.#prepared.element
       : null;
@@ -117,7 +127,9 @@ export class TextScaleCommitReflow {
   public materializer(): ((element: InkElementV1) => InkElementV1) | undefined {
     const live = this.#live,
       request = this.#requested;
-    if (live === undefined || request === undefined) return undefined;
+    if (live === undefined || request === undefined) {
+      return undefined;
+    }
     const basis = this.#prepared?.element ?? live.source;
     const ratio = request.factors.x / (this.#prepared?.request.factors.x ?? 1);
     const frame = scaleElement(
@@ -132,8 +144,12 @@ export class TextScaleCommitReflow {
     element: TextElementV2,
     scheduler: TransformSliceScheduler,
   ): Promise<TextElementV2 | null> {
-    if (scheduler.isCancelled?.()) return null;
-    if (this.#reflow === undefined) return element;
+    if (scheduler.isCancelled?.()) {
+      return null;
+    }
+    if (this.#reflow === undefined) {
+      return element;
+    }
     this.cancel();
     const abort = new AbortController();
     this.#abort = abort;
@@ -143,10 +159,14 @@ export class TextScaleCommitReflow {
         ? null
         : alignReflowedText(element, prepared);
     } catch (error) {
-      if (abort.signal.aborted || scheduler.isCancelled?.()) return null;
+      if (abort.signal.aborted || scheduler.isCancelled?.()) {
+        return null;
+      }
       throw error;
     } finally {
-      if (this.#abort === abort) this.#abort = undefined;
+      if (this.#abort === abort) {
+        this.#abort = undefined;
+      }
     }
   }
 
@@ -159,8 +179,9 @@ export class TextScaleCommitReflow {
           this.#requested !== undefined &&
           this.#prepared?.request !== this.#requested &&
           this.#failure === undefined
-        )
+        ) {
           this.#schedule(live);
+        }
       });
   }
 
@@ -176,6 +197,7 @@ export class TextScaleCommitReflow {
         yieldControl: () => live.scheduler.checkpoint(abort.signal, "frame") ?? Promise.resolve(),
       };
       try {
+        // oxlint-disable-next-line no-await-in-loop -- Only one generation owns the abort controller and may publish the prepared layout.
         const scaled = await live.scale.materializeOneTimeSliced(
           live.source,
           request.pointer,
@@ -184,20 +206,33 @@ export class TextScaleCommitReflow {
           scheduler,
           "reflow",
         );
-        if (scaled === null || isCancelled()) continue;
-        if (scaled.kind !== "text") throw new Error("Text scaling must preserve the field kind.");
+        if (scaled === null || isCancelled()) {
+          continue;
+        }
+        if (scaled.kind !== "text") {
+          throw new Error("Text scaling must preserve the field kind.");
+        }
+        // oxlint-disable-next-line no-await-in-loop -- Prepare the layout for this generation before checking whether a new request superseded it.
         const prepared = await this.#reflow!(scaled, abort.signal, { preservePadding: true });
-        if (isCancelled()) continue;
+        if (isCancelled()) {
+          continue;
+        }
         const element = live.scale.stabilizeAnchor([alignReflowedText(scaled, prepared)])[0]!;
-        if (element.kind !== "text") throw new Error("Text scaling must preserve the field kind.");
+        if (element.kind !== "text") {
+          throw new Error("Text scaling must preserve the field kind.");
+        }
         this.#prepared = { request, element };
         live.onReady();
       } catch (error) {
-        if (isCancelled()) continue;
+        if (isCancelled()) {
+          continue;
+        }
         this.#failure = error instanceof Error ? error : new Error("Text reflow failed.");
         return;
       } finally {
-        if (this.#abort === abort) this.#abort = undefined;
+        if (this.#abort === abort) {
+          this.#abort = undefined;
+        }
       }
     }
   }

@@ -5,7 +5,7 @@ export type SampleBuffer = number[] | Float64Array;
 
 export const DEFAULT_SAMPLE_COPY_STEP = 256;
 const MAX_SAMPLE_VALUES = MAX_STROKE_POINTS * 3;
-const immutableSampleSources = new WeakSet<object>();
+const immutableSampleSources = new WeakSet();
 
 export interface SampleCopyProof {
   readonly source: SampleSource;
@@ -33,14 +33,16 @@ export function createSampleCopyProof(source: SampleSource): SampleCopyProof {
 }
 
 export function finishSampleCopyProof(proof: SampleCopyProof): void {
-  if (proof.eligible) immutableSampleSources.add(proof.source);
+  if (proof.eligible) {
+    immutableSampleSources.add(proof.source);
+  }
 }
 
 export function assertSampleCopyInput(points: SampleSource, samplesPerStep: number): number {
   if (!Array.isArray(points) && !(points instanceof Float64Array)) {
     throw new TypeError("Stroke samples must be an array or Float64Array.");
   }
-  const length = points.length;
+  const { length } = points;
   if (!Number.isInteger(length) || length < 3 || length % 3 !== 0 || length > MAX_SAMPLE_VALUES) {
     throw new RangeError("Stroke sample count exceeds the supported triple buffer range.");
   }
@@ -58,7 +60,12 @@ export function allocateSampleCopy(length: number, typed: boolean): SampleBuffer
   if (!Number.isInteger(length) || length < 3 || length > MAX_SAMPLE_VALUES) {
     throw new RangeError("Sample copy allocation exceeds the supported buffer range.");
   }
-  return typed ? new Float64Array(length) : new Array<number>(length);
+  if (typed) {
+    return new Float64Array(length);
+  }
+  const values: number[] = [];
+  values.length = length;
+  return values;
 }
 
 /** Each external value is read once, without numeric conversion or canonicalization. */
@@ -72,10 +79,16 @@ export function copySampleRange(
   for (let index = start; index < end; index += 1) {
     const descriptor = assertSampleDescriptor(source, index);
     const value = source[index];
-    if (typeof value !== "number") throw new TypeError("Stroke samples must contain numbers.");
+    if (typeof value !== "number") {
+      throw new TypeError("Stroke samples must contain numbers.");
+    }
     target[index] = value;
-    if (proof !== undefined && !Number.isFinite(value)) proof.finite = false;
-    if (proof?.eligible && !immutableDataDescriptor(descriptor, value)) proof.eligible = false;
+    if (proof !== undefined && !Number.isFinite(value)) {
+      proof.finite = false;
+    }
+    if (proof?.eligible && !immutableDataDescriptor(descriptor, value)) {
+      proof.eligible = false;
+    }
   }
 }
 
@@ -89,8 +102,12 @@ export function compareSampleRange(
   for (let index = start; index < end; index += 1) {
     assertSampleDescriptor(source, index);
     const value = source[index];
-    if (typeof value !== "number") throw new TypeError("Stroke samples must contain numbers.");
-    if (!Object.is(value, expected[index])) return { index, value };
+    if (typeof value !== "number") {
+      throw new TypeError("Stroke samples must contain numbers.");
+    }
+    if (!Object.is(value, expected[index])) {
+      return { index, value };
+    }
   }
   return undefined;
 }
@@ -99,7 +116,9 @@ function assertSampleDescriptor(
   source: SampleSource,
   index: number,
 ): PropertyDescriptor | undefined {
-  if (!Array.isArray(source)) return undefined;
+  if (!Array.isArray(source)) {
+    return undefined;
+  }
   const descriptor = Object.getOwnPropertyDescriptor(source, String(index));
   if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) {
     throw new TypeError("Stroke sample arrays must contain dense enumerable data values.");
@@ -124,17 +143,24 @@ export function* assertSampleArrayKeysSteps(
   source: SampleSource,
   valuesPerStep: number,
 ): Generator<void, void> {
-  if (!Array.isArray(source)) return;
-  if (Object.getOwnPropertySymbols(source).length > 0)
+  if (!Array.isArray(source)) {
+    return;
+  }
+  if (Object.getOwnPropertySymbols(source).length > 0) {
     throw new TypeError("Stroke sample arrays must not contain symbols.");
+  }
   let entries = 0;
-  // eslint-disable-next-line @typescript-eslint/no-for-in-array -- Inspect hostile extra keys without an unbounded allocated key list.
+  // oxlint-disable-next-line typescript/no-for-in-array -- Inspect hostile extra keys without an unbounded allocated key list.
   for (const key in source) {
-    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
-    if (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= source.length) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) {
+      continue;
+    }
+    if (!/^(?:0|[1-9][0-9]*)$/.test(key) || Number(key) >= source.length) {
       throw new TypeError("Stroke sample arrays must contain indexed values only.");
     }
     entries += 1;
-    if (entries % valuesPerStep === 0) yield;
+    if (entries % valuesPerStep === 0) {
+      yield;
+    }
   }
 }

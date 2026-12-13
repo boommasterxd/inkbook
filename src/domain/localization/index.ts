@@ -1,4 +1,4 @@
-import { english, german, type MessageKey } from "./catalogs";
+import { type MessageKey, english, german } from "./catalogs";
 
 export type { MessageKey } from "./catalogs";
 export type Language = "en" | "de";
@@ -7,7 +7,9 @@ export type TranslationParameters = Readonly<Record<string, string | number>>;
 export type Translator = (key: MessageKey, parameters?: TranslationParameters) => string;
 
 export function resolveLanguage(preference: LanguagePreference, hostLanguage: string): Language {
-  if (preference !== "auto") return preference;
+  if (preference !== "auto") {
+    return preference;
+  }
   return hostLanguage.toLowerCase().split(/[-_]/u)[0] === "de" ? "de" : "en";
 }
 
@@ -28,22 +30,32 @@ export class Localization {
 
   public readonly t: Translator = (key, parameters = {}) => {
     const template = (this.language === "de" ? german[key] : undefined) ?? english[key];
-    return template.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/gu, (placeholder, name: string) => {
+    return template.replace(/\{(?<key>[A-Za-z][A-Za-z0-9]*)\}/gu, (placeholder, name: string) => {
       const value = parameters[name];
-      return value === undefined
-        ? placeholder
-        : typeof value === "number"
-          ? this.number(value)
-          : value;
+      if (value === undefined) {
+        return placeholder;
+      } else {
+        if (typeof value === "number") {
+          return this.number(value);
+        } else {
+          return value;
+        }
+      }
     });
   };
 
   public setLanguage(preference: LanguagePreference, hostLanguage = this.hostLanguage): void {
     this.hostLanguage = hostLanguage;
     const language = resolveLanguage(preference, hostLanguage);
-    if (language === this.currentLanguage) return;
+    if (language === this.currentLanguage) {
+      return;
+    }
     this.currentLanguage = language;
-    for (const listener of [...this.listeners]) listener();
+    // A listener can subscribe or unsubscribe during notification.
+    const listeners = [...this.listeners];
+    for (const listener of listeners) {
+      listener();
+    }
   }
 
   public subscribe(listener: () => void): () => void {

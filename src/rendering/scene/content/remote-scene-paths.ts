@@ -1,12 +1,12 @@
 import {
-  MAX_PREPARED_SCENE_PATH_IDS,
   MAX_PREPARED_SCENE_PATH_BYTES,
-  preparedScenePathBytes,
+  MAX_PREPARED_SCENE_PATH_IDS,
   type PreparedScenePathEntry,
+  preparedScenePathBytes,
 } from "../../../domain/geometry/prepared-scene-paths";
+import type { SceneElementRecord, SceneStorePort } from "../types";
 import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { SceneElementRecord, SceneStorePort } from "../types";
 
 interface Batch {
   retarget: ((ids: readonly string[]) => void) | undefined;
@@ -58,7 +58,9 @@ export class RemoteScenePaths {
     record: SceneElementRecord,
     upcoming: () => Iterable<string>,
   ): readonly SvgPathPart[] | "pending" | undefined {
-    if (this.store.prepareScenePaths === undefined) return undefined;
+    if (this.store.prepareScenePaths === undefined) {
+      return undefined;
+    }
     this.#upcoming = upcoming;
     let batch = this.#batches.find((candidate) => candidate.versions.has(record.id));
     if (batch !== undefined && batch.versions.get(record.id) !== record.geometryVersion) {
@@ -74,11 +76,17 @@ export class RemoteScenePaths {
       batch = undefined;
     }
     if (batch === undefined) {
-      if (this.waiting) return "pending";
+      if (this.waiting) {
+        return "pending";
+      }
       batch = this.start(record);
-      if (batch === undefined) return undefined;
+      if (batch === undefined) {
+        return undefined;
+      }
     }
-    if (batch.pending && !batch.paths.has(record.id)) return "pending";
+    if (batch.pending && !batch.paths.has(record.id)) {
+      return "pending";
+    }
     const parts =
       batch.versions.get(record.id) === record.geometryVersion
         ? batch.paths.get(record.id)
@@ -94,12 +102,18 @@ export class RemoteScenePaths {
         (batch) =>
           batch.versions.has(id) && (version === undefined || batch.versions.get(id) === version),
       )
-    )
+    ) {
       return;
+    }
     this.#lastReleased = id;
-    if (upcoming !== undefined) this.#upcoming = upcoming;
-    for (const batch of this.#batches)
-      if (version === undefined || batch.versions.get(id) === version) this.releaseEntry(batch, id);
+    if (upcoming !== undefined) {
+      this.#upcoming = upcoming;
+    }
+    for (const batch of this.#batches) {
+      if (version === undefined || batch.versions.get(id) === version) {
+        this.releaseEntry(batch, id);
+      }
+    }
     this.prune();
     this.refill();
   }
@@ -115,18 +129,23 @@ export class RemoteScenePaths {
       }
       let shrunk = false;
       for (const [id, version] of batch.versions) {
-        if (retainVisible?.(id) === true && this.store.get(id)?.geometryVersion === version)
+        if (retainVisible?.(id) === true && this.store.get(id)?.geometryVersion === version) {
           continue;
+        }
         this.releaseEntry(batch, id);
         shrunk = true;
       }
       changed ||= shrunk;
-      if (batch.versions.size === 0) this.abort(batch);
-      else if (shrunk || batch.retargetDirty) this.retarget(batch);
+      if (batch.versions.size === 0) {
+        this.abort(batch);
+      } else if (shrunk || batch.retargetDirty) {
+        this.retarget(batch);
+      }
     }
     this.prune();
-    if (changed || this.#batches.length === 0)
+    if (changed || this.#batches.length === 0) {
       this.#hasPublished = this.#batches.some((batch) => batch.paths.size > 0);
+    }
     if (retainVisible === undefined) {
       this.#lastReleased = undefined;
     }
@@ -134,12 +153,17 @@ export class RemoteScenePaths {
 
   public invalidate(id: string, deferRetarget = false): void {
     for (const batch of this.#batches) {
-      if (!batch.versions.has(id)) continue;
+      if (!batch.versions.has(id)) {
+        continue;
+      }
       this.releaseEntry(batch, id);
-      if (batch.versions.size === 0) this.abort(batch);
-      else {
+      if (batch.versions.size === 0) {
+        this.abort(batch);
+      } else {
         batch.retargetDirty = true;
-        if (!deferRetarget) this.retarget(batch);
+        if (!deferRetarget) {
+          this.retarget(batch);
+        }
       }
     }
     this.prune();
@@ -148,10 +172,14 @@ export class RemoteScenePaths {
   /** Exit membership changes immediately; one existing slice sends its final set. */
   public flushRetargets(): void {
     for (const batch of this.#batches) {
-      if (!batch.retargetDirty) continue;
-      if (batch.pending && !batch.terminal && !batch.controller.signal.aborted)
+      if (!batch.retargetDirty) {
+        continue;
+      }
+      if (batch.pending && !batch.terminal && !batch.controller.signal.aborted) {
         this.retarget(batch);
-      else batch.retargetDirty = false;
+      } else {
+        batch.retargetDirty = false;
+      }
     }
   }
 
@@ -205,10 +233,14 @@ export class RemoteScenePaths {
   }
 
   private refill(): void {
-    if (!this.#hasPublished || this.waiting || this.#batches.length >= 2) return;
+    if (!this.#hasPublished || this.waiting || this.#batches.length >= 2) {
+      return;
+    }
     // Half-pool occupancy overlaps preparation with the retained publication tail.
     // This coalesces protocol requests without limiting admitted CPU work.
-    if (this.capacity() >= MAX_PREPARED_SCENE_PATH_IDS / 2) this.start();
+    if (this.capacity() >= MAX_PREPARED_SCENE_PATH_IDS / 2) {
+      this.start();
+    }
   }
 
   private capacity(): number {
@@ -222,7 +254,9 @@ export class RemoteScenePaths {
     const maxBytes =
       MAX_PREPARED_SCENE_PATH_BYTES -
       this.#batches.reduce((bytes, batch) => bytes + batch.bytes, 0);
-    if (this.#batches.length >= 2 || this.capacity() === 0 || maxBytes <= 0) return undefined;
+    if (this.#batches.length >= 2 || this.capacity() === 0 || maxBytes <= 0) {
+      return undefined;
+    }
     const batch: Batch = {
       retarget: undefined,
       retargetDirty: false,
@@ -239,17 +273,24 @@ export class RemoteScenePaths {
       terminal: false,
       pending: true,
     };
-    if (required !== undefined) this.add(batch, required);
+    if (required !== undefined) {
+      this.add(batch, required);
+    }
     this.#batches.push(batch);
     // The first contour remains independent of bulk lookahead.
-    if (!this.#hasPublished && required !== undefined) this.dispatch(batch);
-    else void this.collect(batch).catch(() => this.fail(batch));
+    if (!this.#hasPublished && required !== undefined) {
+      this.dispatch(batch);
+    } else {
+      void this.collect(batch).catch(() => this.fail(batch));
+    }
     return batch;
   }
 
   private add(batch: Batch, record: SceneElementRecord): void {
     batch.versions.set(record.id, record.geometryVersion);
-    if (this.options.isViewport?.(record) !== false) batch.viewportIds.add(record.id);
+    if (this.options.isViewport?.(record) !== false) {
+      batch.viewportIds.add(record.id);
+    }
   }
 
   private async collect(batch: Batch): Promise<void> {
@@ -259,25 +300,41 @@ export class RemoteScenePaths {
       const wait = this.checkpoint(batch);
       if (wait !== undefined) {
         deferred = true;
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
         await wait;
       }
-      if (batch.controller.signal.aborted) return;
+      if (batch.controller.signal.aborted) {
+        return;
+      }
       const next = iterator.next();
-      if (next.done === true) break;
-      if (next.value === this.#lastReleased) continue;
-      if (this.#batches.some((candidate) => candidate.versions.has(next.value))) continue;
-      const candidate = this.store.get(next.value);
-      if (candidate?.element.kind !== "stroke" || this.options.isCached?.(candidate) === true)
+      if (next.done === true) {
+        break;
+      }
+      if (next.value === this.#lastReleased) {
         continue;
+      }
+      if (this.#batches.some((candidate) => candidate.versions.has(next.value))) {
+        continue;
+      }
+      const candidate = this.store.get(next.value);
+      if (candidate?.element.kind !== "stroke" || this.options.isCached?.(candidate) === true) {
+        continue;
+      }
       this.add(batch, candidate);
     }
-    if (batch.controller.signal.aborted) return;
+    if (batch.controller.signal.aborted) {
+      return;
+    }
     if (batch.versions.size === 0) {
       batch.pending = false;
       this.prune();
       // Collection may have parked required mounting at a shared checkpoint.
-      if (deferred) this.options.onReady?.();
-    } else if (!this.dispatch(batch) && deferred) this.options.onReady?.();
+      if (deferred) {
+        this.options.onReady?.();
+      }
+    } else if (!this.dispatch(batch) && deferred) {
+      this.options.onReady?.();
+    }
   }
 
   private dispatch(batch: Batch): boolean {
@@ -287,14 +344,18 @@ export class RemoteScenePaths {
     const ids = [...visible, ...overscan];
     const versions = new Map(batch.versions);
     batch.versions.clear();
-    for (const id of ids) batch.versions.set(id, versions.get(id)!);
+    for (const id of ids) {
+      batch.versions.set(id, versions.get(id)!);
+    }
     const pending = this.store.prepareScenePaths!(ids, batch.controller.signal, {
       visibleCount: visible.length,
       maxBytes: batch.maxBytes,
       onProgress: (paths) => this.enqueue(batch, paths),
       setRetarget: (handler) => {
         batch.retarget = handler;
-        if (handler !== undefined) this.retarget(batch);
+        if (handler !== undefined) {
+          this.retarget(batch);
+        }
       },
     });
     if (pending === undefined) {
@@ -310,10 +371,16 @@ export class RemoteScenePaths {
   }
 
   private enqueue(batch: Batch, paths: readonly PreparedScenePathEntry[], terminal = false): void {
-    if (batch.controller.signal.aborted || !this.#batches.includes(batch)) return;
-    if (paths.length > 0) batch.deliveries.push(paths);
+    if (batch.controller.signal.aborted || !this.#batches.includes(batch)) {
+      return;
+    }
+    if (paths.length > 0) {
+      batch.deliveries.push(paths);
+    }
     batch.terminal ||= terminal;
-    if (!batch.processing) void this.adopt(batch).catch(() => this.fail(batch));
+    if (!batch.processing) {
+      void this.adopt(batch).catch(() => this.fail(batch));
+    }
   }
 
   private async adopt(batch: Batch): Promise<void> {
@@ -324,25 +391,36 @@ export class RemoteScenePaths {
       for (const path of delivery) {
         const wait = this.checkpoint(batch);
         if (wait !== undefined) {
-          if (ready) this.options.onReady?.();
+          if (ready) {
+            this.options.onReady?.();
+          }
           ready = false;
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
           await wait;
         }
-        if (batch.controller.signal.aborted) return;
+        if (batch.controller.signal.aborted) {
+          return;
+        }
         ready = this.adoptPath(batch, path) || ready;
       }
       batch.deliveries.shift();
     }
     if (batch.terminal) {
       const handoff = this.handoffPrepared(batch);
-      if (handoff !== undefined) await handoff;
-      if (batch.controller.signal.aborted) return;
+      if (handoff !== undefined) {
+        await handoff;
+      }
+      if (batch.controller.signal.aborted) {
+        return;
+      }
       batch.pending = false;
       this.prune();
       this.refill();
     }
     batch.processing = false;
-    if (ready || batch.terminal) this.options.onReady?.();
+    if (ready || batch.terminal) {
+      this.options.onReady?.();
+    }
   }
 
   /** Protocol membership stays intact until all deliveries have passed adoption. */
@@ -351,7 +429,9 @@ export class RemoteScenePaths {
     entries = batch.paths.entries(),
     next = entries.next(),
   ): Promise<void> | undefined {
-    if (this.options.ownsPrepared === undefined) return undefined;
+    if (this.options.ownsPrepared === undefined) {
+      return undefined;
+    }
     while (!next.done && !batch.controller.signal.aborted) {
       const wait = this.checkpoint(batch);
       if (wait !== undefined) {
@@ -364,8 +444,9 @@ export class RemoteScenePaths {
         record !== undefined &&
         record.geometryVersion === batch.versions.get(id) &&
         this.options.ownsPrepared(record, parts)
-      )
+      ) {
         this.releaseEntry(batch, id);
+      }
       next = entries.next();
     }
     return undefined;
@@ -384,10 +465,13 @@ export class RemoteScenePaths {
       this.fail(batch);
       return false;
     }
-    if (!batch.versions.has(path.id) || batch.paths.has(path.id)) return false;
-    const record = this.store.get(path.id);
-    if (record === undefined || batch.versions.get(path.id) !== record.geometryVersion)
+    if (!batch.versions.has(path.id) || batch.paths.has(path.id)) {
       return false;
+    }
+    const record = this.store.get(path.id);
+    if (record === undefined || batch.versions.get(path.id) !== record.geometryVersion) {
+      return false;
+    }
     batch.paths.set(path.id, path.parts);
     this.#readyCount++;
     batch.bytes += bytes;
@@ -397,7 +481,9 @@ export class RemoteScenePaths {
   }
 
   private fail(batch: Batch): void {
-    if (batch.controller.signal.aborted || !this.#batches.includes(batch)) return;
+    if (batch.controller.signal.aborted || !this.#batches.includes(batch)) {
+      return;
+    }
     batch.controller.abort();
     batch.retargetDirty = false;
     this.discardReadyPaths(batch);

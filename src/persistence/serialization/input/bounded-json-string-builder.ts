@@ -21,7 +21,9 @@ export class BoundedJsonStringBuilder {
   public appendCodeUnit(codeUnit: number): void {
     this.#scratch[this.#length] = codeUnit;
     this.#length += 1;
-    if (this.#length === this.#scratch.length) this.#flush();
+    if (this.#length === this.#scratch.length) {
+      this.#flush();
+    }
   }
 
   public appendInput(input: string, start: number, end: number): void {
@@ -36,14 +38,10 @@ export class BoundedJsonStringBuilder {
   }
 
   #flush(): void {
-    if (this.#length === 0) return;
-    this.#fragments.push(
-      Reflect.apply(
-        String.fromCharCode,
-        undefined,
-        this.#scratch.subarray(0, this.#length),
-      ) as string,
-    );
+    if (this.#length === 0) {
+      return;
+    }
+    this.#fragments.push(String.fromCharCode(...this.#scratch.subarray(0, this.#length)));
     this.#length = 0;
   }
 }

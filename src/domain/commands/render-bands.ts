@@ -17,8 +17,10 @@ export function isHighlightElement(element: RenderBandElement): boolean {
 }
 
 export function renderBandOf(element: RenderBandElement): RenderBand {
-  const kind = element.kind;
-  if (kind === "image") return "image";
+  const { kind } = element;
+  if (kind === "image") {
+    return "image";
+  }
   return kind === "straight-highlighter" || (kind === "stroke" && element.tool === "highlighter")
     ? "highlight"
     : "content";

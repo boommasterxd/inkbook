@@ -12,11 +12,21 @@ const OUTLINE = {
 const UNFILLED = { ...OUTLINE, fillColor: null, fillOpacity: 0 };
 
 function pointCount(index) {
-  if (index === 0) return 1;
-  if (index === 1) return 500;
-  if (index < 10) return 4;
-  if (index === 10) return 17;
-  if (index === 11) return 50;
+  if (index === 0) {
+    return 1;
+  }
+  if (index === 1) {
+    return 500;
+  }
+  if (index < 10) {
+    return 4;
+  }
+  if (index === 10) {
+    return 17;
+  }
+  if (index === 11) {
+    return 50;
+  }
   // Successive short and long strokes balance in pairs of 100 points.
   const variation = (Math.floor((index - 12) / 2) * 17) % 48;
   return index % 2 === 0 ? 2 + variation : 98 - variation;
@@ -26,7 +36,7 @@ function standardStroke(index, id, color) {
   const x = 30 + (index % 50) * 39;
   const y = 30 + Math.floor(index / 50) * 1006;
   const count = pointCount(index);
-  const points = new Array(count * 3);
+  const points = [];
   for (let point = 0; point < count; point += 1) {
     points[point * 3] = x + (point % 32) * 0.25;
     points[point * 3 + 1] = y + (index === 1 ? point * 150 : Math.floor(point / 32) * 0.25);
@@ -48,7 +58,7 @@ function standardShape(index, id) {
   const x = 100 + (index % 10) * 170;
   const y = 500 + Math.floor(index / 10) * 2500;
   const base = { id, createdAt: 20_000, rotation: 0 };
-  if (index === 100)
+  if (index === 100) {
     return {
       ...base,
       kind: "coordinate-system",
@@ -61,7 +71,8 @@ function standardShape(index, id) {
       pivot: { x, y },
       style: OUTLINE,
     };
-  if (index === 200)
+  }
+  if (index === 200) {
     return {
       ...base,
       kind: "table",
@@ -74,6 +85,7 @@ function standardShape(index, id) {
       x,
       y,
     };
+  }
   const height = index === 1 ? 70_000 : 100;
   return {
     ...base,
@@ -129,8 +141,9 @@ export function createStandardFixture(id, colors) {
       index < 256 ? shapes[0] : shapes[2 + (index % (SHAPES - 2))],
     ),
   );
-  if (strokes.reduce((sum, { points }) => sum + points.length / 3, 0) !== STROKE_POINTS)
+  if (strokes.reduce((sum, { points }) => sum + points.length / 3, 0) !== STROKE_POINTS) {
     throw new Error("The standard fixture has the wrong stroke point count.");
+  }
   return {
     elements: [...strokes, ...shapes, ...linears],
     expected: {
@@ -145,7 +158,7 @@ export function createStandardFixture(id, colors) {
 
 function stressStroke(index, id, color, count) {
   const highlighter = index < 7_500;
-  const points = new Array(count * 3);
+  const points = [];
   for (let point = 0; point < count; point += 1) {
     const coordinate = 30 + (point % 2);
     points[point * 3] = coordinate;
@@ -181,14 +194,15 @@ export function createStressFixture(id, color, limits) {
 }
 
 export function verifyStressLimits(snapshot, validate, id) {
-  const last = snapshot.elements.at(-1);
+  const lastIndex = snapshot.elements.length - 1;
+  const last = snapshot.elements[lastIndex];
   const extraPoint = [30, 30, 0.5];
-  const tooManyPoints = snapshot.elements.with(-1, {
+  const tooManyPoints = snapshot.elements.with(lastIndex, {
     ...last,
     points: [...last.points, ...extraPoint],
   });
   const tooManyStrokes = [
-    ...snapshot.elements.with(-1, { ...last, points: last.points.slice(0, -3) }),
+    ...snapshot.elements.with(lastIndex, { ...last, points: last.points.slice(0, -3) }),
     { ...last, id: id(300_000), points: extraPoint },
   ];
   const cases = [
@@ -197,8 +211,9 @@ export function verifyStressLimits(snapshot, validate, id) {
   ];
   return cases.map(({ increase, code, elements }) => {
     const result = validate({ ...snapshot, elements });
-    if (result.ok || result.error.code !== code)
+    if (result.ok || result.error.code !== code) {
       throw new Error(`The stress validation did not reject one extra ${increase} with ${code}.`);
+    }
     return { increase, by: 1, code };
   });
 }

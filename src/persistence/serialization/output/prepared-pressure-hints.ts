@@ -1,8 +1,8 @@
-import type { SvgPathPart } from "../../../domain/geometry/element-path";
-import type { ElementRecord } from "../../../domain/store/types";
 import type { InkElementV1, StrokeElementV1 } from "../../../domain/schema/public";
-import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
+import type { ElementRecord } from "../../../domain/store/types";
+import type { SvgPathPart } from "../../../domain/geometry/element-path";
 import { isStoredStroke } from "../../../domain/elements/stroke-replacement-proof";
+import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
 
 export const MAX_PREPARED_PRESSURE_HINT_BYTES = 4 * 1024 * 1024;
 export const MAX_PREPARED_PRESSURE_HINTS = 1024;
@@ -28,14 +28,15 @@ export function preparedPressurePathHint(
     !source.style.pressureEnabled ||
     parts.length !== 1 ||
     parts[0]?.paint !== "fill"
-  )
+  ) {
     return undefined;
+  }
   return {
     d: parts[0].d,
     geometryVersion: record.geometryVersion,
     id: source.id,
     modelRevision,
-    shapeKey: pressureShapeKey(strokeLocalGeometry(source as StrokeElementV1)),
+    shapeKey: pressureShapeKey(strokeLocalGeometry(source)),
   };
 }
 

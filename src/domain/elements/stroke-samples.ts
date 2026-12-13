@@ -1,14 +1,14 @@
 import {
-  isCanonicalGeometryNumber,
-  isCanonicalUnitIntervalNumber,
   MAX_ABSOLUTE_COORDINATE,
   MAX_STROKE_POINTS,
+  isCanonicalGeometryNumber,
+  isCanonicalUnitIntervalNumber,
 } from "../schema/public";
 const VALUES_PER_SAMPLE = 3;
 
 export type RuntimeStrokeSamples = Readonly<Float64Array>;
 
-export function copyStrokeSamplesToRuntime(samples: readonly number[]): RuntimeStrokeSamples {
+export function copyStrokeSamplesToRuntime(samples: ArrayLike<number>): RuntimeStrokeSamples {
   assertStrokeSamplesV1(samples);
   return new Float64Array(samples);
 }
@@ -24,11 +24,13 @@ export function assertStrokeSamplesV1(samples: ArrayLike<number>): void {
     );
   }
   for (let index = 0; index < samples.length; index += VALUES_PER_SAMPLE) {
+    const x = samples[index],
+      y = samples[index + 1];
     if (
-      !isCanonicalGeometryNumber(samples[index]) ||
-      !isCanonicalGeometryNumber(samples[index + 1]) ||
-      Math.abs(samples[index] as number) > MAX_ABSOLUTE_COORDINATE ||
-      Math.abs(samples[index + 1] as number) > MAX_ABSOLUTE_COORDINATE
+      !isCanonicalGeometryNumber(x) ||
+      !isCanonicalGeometryNumber(y) ||
+      Math.abs(x) > MAX_ABSOLUTE_COORDINATE ||
+      Math.abs(y) > MAX_ABSOLUTE_COORDINATE
     ) {
       throw new RangeError("Stroke coordinates must be finite canonical geometry.");
     }

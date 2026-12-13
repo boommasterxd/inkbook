@@ -11,7 +11,9 @@ abstract class Base64ChunkWriter {
   public append(value: number): void {
     this.#word = this.#word * 256 + value;
     this.#bytes += 1;
-    if (this.#bytes !== 3) return;
+    if (this.#bytes !== 3) {
+      return;
+    }
     this.#encodeWord(this.#word);
     this.#word = 0;
     this.#bytes = 0;
@@ -33,11 +35,15 @@ abstract class Base64ChunkWriter {
     this.#chunk[this.#length++] = ALPHABET.charCodeAt((word >>> 12) & 63);
     this.#chunk[this.#length++] = padding === 2 ? 61 : ALPHABET.charCodeAt((word >>> 6) & 63);
     this.#chunk[this.#length++] = padding > 0 ? 61 : ALPHABET.charCodeAt(word & 63);
-    if (this.#length === this.#chunk.length) this.#flush();
+    if (this.#length === this.#chunk.length) {
+      this.#flush();
+    }
   }
 
   #flush(): void {
-    if (this.#length === 0) return;
+    if (this.#length === 0) {
+      return;
+    }
     const bytes =
       this.#length === this.#chunk.length ? this.#chunk : this.#chunk.subarray(0, this.#length);
     this.retainChunk(bytes);
@@ -73,7 +79,9 @@ export class SampleBase64ByteWriter extends Base64ChunkWriter {
   public finish(): Uint8Array<ArrayBuffer> {
     const steps = this.finishSteps();
     let step = steps.next();
-    while (!step.done) step = steps.next();
+    while (!step.done) {
+      step = steps.next();
+    }
     return step.value;
   }
 
@@ -81,7 +89,9 @@ export class SampleBase64ByteWriter extends Base64ChunkWriter {
   public *finishSteps(signal?: AbortSignal): Generator<void, Uint8Array<ArrayBuffer>> {
     signal?.throwIfAborted();
     this.finishChunks();
-    if (this.#parts.length === 1) return this.#parts[0]!;
+    if (this.#parts.length === 1) {
+      return this.#parts[0]!;
+    }
     const bytes = new Uint8Array(this.#length);
     let offset = 0;
     let copied = 0;
@@ -109,8 +119,19 @@ export class SampleBase64Reader {
   readonly #padding: number;
 
   public constructor(readonly input: string) {
-    if (input.length === 0 || input.length % 4 !== 0) this.#invalid();
-    const padding = input.endsWith("==") ? 2 : input.endsWith("=") ? 1 : 0;
+    if (input.length === 0 || input.length % 4 !== 0) {
+      this.#invalid();
+    }
+    let padding;
+    if (input.endsWith("==")) {
+      padding = 2;
+    } else {
+      if (input.endsWith("=")) {
+        padding = 1;
+      } else {
+        padding = 0;
+      }
+    }
     this.#padding = padding;
     const finalValue = this.#digit(input.length - padding - 1);
     if ((padding === 2 && (finalValue & 15) !== 0) || (padding === 1 && (finalValue & 3) !== 0)) {
@@ -120,8 +141,12 @@ export class SampleBase64Reader {
   }
 
   public read(): number {
-    if (this.#readBytes >= this.byteLength) this.#invalid();
-    if (this.#bytes === 0) this.#readWord();
+    if (this.#readBytes >= this.byteLength) {
+      this.#invalid();
+    }
+    if (this.#bytes === 0) {
+      this.#readWord();
+    }
     this.#bytes -= 1;
     this.#readBytes += 1;
     return (this.#word >>> (this.#bytes * 8)) & 255;
@@ -145,11 +170,21 @@ export class SampleBase64Reader {
   #digit(position: number): number {
     const character = this.input[position];
     const code = character?.charCodeAt(0) ?? -1;
-    if (code >= 65 && code <= 90) return code - 65;
-    if (code >= 97 && code <= 122) return code - 71;
-    if (code >= 48 && code <= 57) return code + 4;
-    if (character === "+") return 62;
-    if (character === "/") return 63;
+    if (code >= 65 && code <= 90) {
+      return code - 65;
+    }
+    if (code >= 97 && code <= 122) {
+      return code - 71;
+    }
+    if (code >= 48 && code <= 57) {
+      return code + 4;
+    }
+    if (character === "+") {
+      return 62;
+    }
+    if (character === "/") {
+      return 63;
+    }
     return this.#invalid();
   }
 

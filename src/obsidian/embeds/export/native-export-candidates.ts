@@ -1,8 +1,9 @@
-import type { MarkdownInkbookEmbed } from "../markdown-embed";
 import type {
   EmbedIntegrationPorts,
   ResolvedInkbookDocument,
 } from "../presentation/presentation-port";
+import type { MarkdownInkbookEmbed } from "../markdown-embed";
+import { isHtmlImage } from "../embed-dom";
 
 export interface StaticExportCandidate {
   readonly host: HTMLElement;
@@ -12,18 +13,25 @@ export interface StaticExportCandidate {
 }
 
 /** Accept only a complete semantic image block, without depending on host CSS classes. */
-export function nativeExportImage(host: HTMLElement): HTMLImageElement | undefined {
-  if (host.localName !== "p" || host.closest("code, pre") !== null) return;
+export function nativeExportImage(host: HTMLElement): Element | undefined {
+  if (host.localName !== "p" || host.closest("code, pre") !== null) {
+    return undefined;
+  }
   let current: Element = host;
   while (current.localName === "p" || current.localName === "span") {
-    if (current.children.length !== 1) return;
-    if ([...current.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim()))
-      return;
+    if (current.children.length !== 1) {
+      return undefined;
+    }
+    if ([...current.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim())) {
+      return undefined;
+    }
     const child = current.firstElementChild;
-    if (child === null) return;
+    if (child === null) {
+      return undefined;
+    }
     current = child;
   }
-  return current.localName === "img" ? (current as HTMLImageElement) : undefined;
+  return isHtmlImage(current) ? current : undefined;
 }
 
 interface NativeExportCorrelation {
@@ -37,23 +45,33 @@ function imageSignature(documentId: string, label: string, width?: number): stri
   return JSON.stringify([documentId, label, width ?? null]);
 }
 
-function imageWidth(image: HTMLImageElement): number | undefined | false {
-  if (image.hasAttribute("height")) return false;
+function imageWidth(image: Element): number | undefined | false {
+  if (image.hasAttribute("height")) {
+    return false;
+  }
   const value = image.getAttribute("width");
-  if (value === null) return undefined;
+  if (value === null) {
+    return undefined;
+  }
   const width = Number(value);
   return /^\d+$/u.test(value) && Number.isSafeInteger(width) && width > 0 ? width : false;
 }
 
 function sourceImageText(embed: MarkdownInkbookEmbed): string {
-  if (embed.description !== undefined) return embed.description;
+  if (embed.description !== undefined) {
+    return embed.description;
+  }
   return embed.markdown.startsWith("![[") || embed.width !== undefined ? embed.linkpath : "";
 }
 
 function sourceImageLabel(label: string, wiki: boolean): string {
-  if (wiki) return label;
-  const escaped = label.replace(/\\([!-/:-@[-`{-~])/gu, "$1");
-  if (!escaped.includes("&")) return escaped;
+  if (wiki) {
+    return label;
+  }
+  const escaped = label.replace(/\\(?<punctuation>[!-/:-@[-`{-~])/gu, "$1");
+  if (!escaped.includes("&")) {
+    return escaped;
+  }
   // Native image alt text decodes HTML references after Markdown punctuation,
   // without interpreting author markup or loading resources.
   return (
@@ -68,7 +86,9 @@ function nativeSourceReferences(options: NativeExportCorrelation) {
   const labels = new Map<string, string>();
   for (const embed of options.references) {
     const resolved = options.resolve(embed.linkpath, options.sourcePath);
-    if (resolved === undefined) continue;
+    if (resolved === undefined) {
+      continue;
+    }
     const url = resolved.resourceUrl;
     const existing = resources.get(url);
     resources.set(
@@ -105,11 +125,17 @@ export function correlateNativeExportCandidates(
   const rendered = new Map<string, HTMLElement[]>();
   for (const host of options.blocks) {
     const image = nativeExportImage(host);
-    if (image === undefined) continue;
+    if (image === undefined) {
+      continue;
+    }
     const resolved = resources.get(image.getAttribute("src") ?? "");
-    if (resolved === undefined || resolved === false) continue;
+    if (resolved === undefined || resolved === false) {
+      continue;
+    }
     const width = imageWidth(image);
-    if (width === false) continue;
+    if (width === false) {
+      continue;
+    }
     const label = image.getAttribute("alt")?.trim() ?? "";
     const key = imageSignature(resolved.documentId, label, width);
     const entries = rendered.get(key) ?? [];
@@ -119,10 +145,14 @@ export function correlateNativeExportCandidates(
   const candidates = new Map<HTMLElement, StaticExportCandidate>();
   for (const [key, hosts] of rendered) {
     const references = expected.get(key);
-    if (references === undefined || references.length !== hosts.length) continue;
+    if (references === undefined || references.length !== hosts.length) {
+      continue;
+    }
     hosts.forEach((host, index) => {
       const reference = references[index];
-      if (reference !== undefined) candidates.set(host, { host, ...reference });
+      if (reference !== undefined) {
+        candidates.set(host, { host, ...reference });
+      }
     });
   }
   return candidates;

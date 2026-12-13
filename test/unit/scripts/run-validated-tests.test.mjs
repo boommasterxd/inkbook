@@ -1,10 +1,10 @@
-import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+
+import { tmpdir } from "node:os";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const execution = new URL("../../../scripts/check-execution.mjs", import.meta.url).href;
@@ -13,8 +13,11 @@ let directory;
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "inkbook-validated-tests-"));
-  for (const path of ["test/unit", "test/integration"])
-    await mkdir(join(directory, path), { recursive: true });
+  await Promise.all(
+    ["test/unit", "test/integration"].map((path) =>
+      mkdir(join(directory, path), { recursive: true }),
+    ),
+  );
   await symlink(join(root, "node_modules"), join(directory, "node_modules"), "dir");
   await writeFile(
     join(directory, "vitest.config.mjs"),
@@ -62,11 +65,13 @@ it.each([
     );
     const result = runQualityTestStep();
     expect(result.status, result.output).toBe(status);
-    if (status === 0) expect(await readFile(join(directory, "successor"), "utf8")).toBe("ran");
-    else
+    if (status === 0) {
+      expect(await readFile(join(directory, "successor"), "utf8")).toBe("ran");
+    } else {
       await expect(readFile(join(directory, "successor"))).rejects.toMatchObject({
         code: "ENOENT",
       });
+    }
     if (source.includes("it.skip")) {
       expect(result.output).toContain("Test status: skipped");
       expect(result.output).toContain("Test status: todo");

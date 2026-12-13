@@ -33,9 +33,13 @@ export function parseSafeSvgRoot(
   tag: RootTag,
   versionPolicy: SafeSvgVersionPolicy,
 ): SafeSvgRoot | null {
-  if (!hasRootIdentity(tag)) return null;
+  if (!hasRootIdentity(tag)) {
+    return null;
+  }
   const viewBox = tag.attributes.get("viewBox")?.split(" ");
-  if (!hasCanonicalViewBox(viewBox)) return null;
+  if (!hasCanonicalViewBox(viewBox)) {
+    return null;
+  }
   const height = parseCanonicalSvgDecimal(viewBox[3], 1_000_000);
   const revision = parseCanonicalSvgDecimal(
     tag.attributes.get("data-inkbook-revision"),
@@ -58,7 +62,9 @@ export function parseSafeSvgRoot(
 }
 
 function hashMatchesVersion(value: string | undefined, version: number | null): boolean {
-  if (version === 0) return value === undefined;
+  if (version === 0) {
+    return value === undefined;
+  }
   return version !== null && version >= 1 && value !== undefined && SHA256.test(value);
 }
 
@@ -79,8 +85,12 @@ function hasCanonicalViewBox(viewBox: string[] | undefined): viewBox is string[]
 }
 
 function versionMatches(version: number | null, policy: SafeSvgVersionPolicy): version is number {
-  if (version === null || !Number.isSafeInteger(version)) return false;
-  if (policy === "current") return version >= 1 && version <= CURRENT_DOCUMENT_VERSION;
+  if (version === null || !Number.isSafeInteger(version)) {
+    return false;
+  }
+  if (policy === "current") {
+    return version >= 1 && version <= CURRENT_DOCUMENT_VERSION;
+  }
   if (policy === "editable") {
     return version >= OLDEST_EDITABLE_DOCUMENT_VERSION && version <= CURRENT_DOCUMENT_VERSION;
   }

@@ -1,20 +1,15 @@
+import type { FontResourceV2, InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
 import {
   captureRuntimeElementHeader,
+  captureRuntimeHeaderSteps,
   copyStrokeSamplesToRuntimeSteps,
-  captureRuntimeTextElementSteps,
 } from "../../../domain/elements/runtime-element-copy";
-import type {
-  FontResourceV2,
-  InkElementV1,
-  InkSnapshotV1,
-  PageV1,
-} from "../../../domain/schema/public";
-import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/constants";
-import { fail } from "../../../domain/schema/validation-internals";
 import type { DocumentSerializationDelta } from "./incremental-document-serializer-types";
+import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/constants";
 import { canonicalElementWithFontResourcesSteps } from "../metadata/canonical-snapshot";
+import { fail } from "../../../domain/schema/validation-internals";
 
-const SNAPSHOT_BODY_KEYS = new Set(["elements", "fontResources", "imageResources"]);
+const SNAPSHOT_BODY_KEYS = new Set(["elements", "fontResources", "imageResources"] as const);
 
 export function* canonicalizeSerializationElementsSteps(
   source: Iterable<InkElementV1>,
@@ -34,7 +29,9 @@ export function* canonicalizeSerializationElementsSteps(
         copyRuntimeStrokeBuffers,
       ),
     );
-    if (elements.size % nodesPerStep === 0) yield;
+    if (elements.size % nodesPerStep === 0) {
+      yield;
+    }
   }
   return elements;
 }
@@ -48,27 +45,28 @@ export function* captureSnapshotInputSteps(
   const fontResources =
     snapshot.fontResources === undefined
       ? undefined
-      : yield* captureListSteps(snapshot.fontResources, captureRuntimeElementHeader);
+      : yield* captureListSteps(snapshot.fontResources, (resource) =>
+          captureRuntimeElementHeader(resource),
+        );
   const imageResources =
     snapshot.imageResources === undefined
       ? undefined
-      : yield* captureListSteps(snapshot.imageResources, captureRuntimeElementHeader);
+      : yield* captureListSteps(snapshot.imageResources, (resource) =>
+          captureRuntimeElementHeader(resource),
+        );
   return {
     ...header,
     ...(imageResources === undefined ? {} : { imageResources }),
     elements,
     ...(fontResources === undefined ? {} : { fontResources }),
-  } as unknown as InkSnapshotV1;
+  };
 }
 
 export function* captureDeltaInputSteps<T extends DocumentSerializationDelta>(
   source: T,
 ): Generator<void, T> {
   const delta = { ...source };
-  const page =
-    delta.page === undefined
-      ? undefined
-      : (captureRuntimeElementHeader(delta.page) as unknown as PageV1);
+  const page = delta.page === undefined ? undefined : captureRuntimeElementHeader(delta.page);
   const removed = delta.removedIds;
   const orderChanges = yield* captureOrdersSteps(delta.orderChanges);
   const derivations = delta.changedElementDerivations;
@@ -76,16 +74,22 @@ export function* captureDeltaInputSteps<T extends DocumentSerializationDelta>(
   const fontResources =
     delta.fontResources === undefined
       ? undefined
-      : yield* captureListSteps(delta.fontResources, captureRuntimeElementHeader);
+      : yield* captureListSteps(delta.fontResources, (resource) =>
+          captureRuntimeElementHeader(resource),
+        );
   const removedIds = removed === undefined ? undefined : yield* captureListSteps(removed);
   const imageResources =
     delta.imageResources === undefined
       ? undefined
-      : yield* captureListSteps(delta.imageResources, captureRuntimeElementHeader);
+      : yield* captureListSteps(delta.imageResources, (resource) =>
+          captureRuntimeElementHeader(resource),
+        );
   const changedElementDerivations =
     derivations === undefined
       ? undefined
-      : yield* captureListSteps(derivations, captureRuntimeElementHeader);
+      : yield* captureListSteps(derivations, (derivation) =>
+          captureRuntimeElementHeader(derivation),
+        );
   const changedElements = changed === undefined ? undefined : yield* captureListSteps(changed);
   return {
     ...delta,
@@ -94,13 +98,7 @@ export function* captureDeltaInputSteps<T extends DocumentSerializationDelta>(
     ...(page === undefined ? {} : { page }),
     ...(removedIds === undefined ? {} : { removedIds }),
     ...(orderChanges === undefined ? {} : { orderChanges }),
-    ...(changedElementDerivations === undefined
-      ? {}
-      : {
-          changedElementDerivations: changedElementDerivations as unknown as NonNullable<
-            DocumentSerializationDelta["changedElementDerivations"]
-          >,
-        }),
+    ...(changedElementDerivations === undefined ? {} : { changedElementDerivations }),
     ...(changedElements === undefined ? {} : { changedElements }),
   };
 }
@@ -112,17 +110,20 @@ export function* copySerializationElementsSteps(
   const candidate: InkElementV1[] = [];
   const samples = { strokes: 0, strokePoints: 0 };
   for (const element of elements) {
-    const header =
-      Object.getOwnPropertyDescriptor(element, "kind")?.value === "text"
-        ? yield* captureRuntimeTextElementSteps(element)
-        : captureRuntimeElementHeader(element);
+    const header = yield* captureRuntimeHeaderSteps(element);
     if (header.kind === "stroke") {
-      if (element.kind !== "stroke") throw new TypeError("Stroke kind changed during capture.");
+      if (element.kind !== "stroke") {
+        throw new TypeError("Stroke kind changed during capture.");
+      }
       assertStagedSampleCapacity(samples, element.points.length, `$.elements[${candidate.length}]`);
       const points = yield* copyStrokeSamplesToRuntimeSteps(element.points);
-      candidate.push({ ...header, points } as unknown as InkElementV1);
-    } else candidate.push(header as unknown as InkElementV1);
-    if (candidate.length % 256 === 0) yield;
+      candidate.push({ ...header, points });
+    } else {
+      candidate.push(header);
+    }
+    if (candidate.length % 256 === 0) {
+      yield;
+    }
   }
   return candidate;
 }
@@ -135,34 +136,49 @@ export function assertStagedSampleCapacity(
 ): void {
   counts.strokes += 1;
   counts.strokePoints += length / 3;
-  if (counts.strokes > FILE_SCHEMA_LIMITS.strokes)
+  if (counts.strokes > FILE_SCHEMA_LIMITS.strokes) {
     fail("stroke-limit-exceeded", path, "Stroke count exceeds the configured limit.");
-  if (counts.strokePoints > FILE_SCHEMA_LIMITS.strokePoints)
+  }
+  if (counts.strokePoints > FILE_SCHEMA_LIMITS.strokePoints) {
     fail("stroke-point-limit-exceeded", path, "Stroke point count exceeds the configured limit.");
+  }
 }
 
-function* captureListSteps<T, U = T>(
+function captureListSteps<T>(source: readonly T[]): Generator<void, T[]>;
+function captureListSteps<T, U>(
+  source: readonly T[],
+  capture: (value: T) => U,
+): Generator<void, U[]>;
+function* captureListSteps<T, U>(
   source: readonly T[],
   capture?: (value: T) => U,
-): Generator<void, U[]> {
+): Generator<void, (T | U)[]> {
   assertSerializationList(source);
-  const length = source.length;
-  const candidate: U[] = [];
+  const { length } = source;
+  const candidate: (T | U)[] = [];
   for (let index = 0; index < length; index++) {
-    const descriptor = Object.getOwnPropertyDescriptor(source, String(index));
-    if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable)
+    const descriptor = Reflect.getOwnPropertyDescriptor(source, index);
+    if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) {
       throw new TypeError("Serialization lists must contain dense enumerable data values.");
-    const value = source[index]!;
-    candidate.push(capture === undefined ? (value as unknown as U) : capture(value));
-    if ((index + 1) % 256 === 0) yield;
+    }
+    const { value } = descriptor;
+    candidate.push(capture === undefined ? value : capture(value));
+    if ((index + 1) % 256 === 0) {
+      yield;
+    }
   }
   let keys = 0;
-  // eslint-disable-next-line @typescript-eslint/no-for-in-array -- Bound hostile collection-key validation without allocating a complete key list.
+  // oxlint-disable-next-line typescript/no-for-in-array -- Bound hostile collection-key validation without allocating a complete key list.
   for (const key in source) {
-    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
-    if (!/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= length)
+    if (!Object.prototype.hasOwnProperty.call(source, key)) {
+      continue;
+    }
+    if (!/^(?:0|[1-9][0-9]*)$/.test(key) || Number(key) >= length) {
       throw new TypeError("Serialization lists must contain indexed values only.");
-    if (++keys % 256 === 0) yield;
+    }
+    if (++keys % 256 === 0) {
+      yield;
+    }
   }
   return candidate;
 }
@@ -172,20 +188,26 @@ function assertSerializationList(source: unknown): void {
     !Array.isArray(source) ||
     Object.getPrototypeOf(source) !== Array.prototype ||
     Object.getOwnPropertySymbols(source).length > 0
-  )
+  ) {
     throw new TypeError("Serialization lists must use plain arrays without symbols.");
-  if (source.length > FILE_SCHEMA_LIMITS.elements)
+  }
+  if (source.length > FILE_SCHEMA_LIMITS.elements) {
     fail("element-limit-exceeded", "$.elements", "Element count exceeds the configured limit.");
+  }
 }
 
 function* captureOrdersSteps(
   orders: DocumentSerializationDelta["orderChanges"],
 ): Generator<void, DocumentSerializationDelta["orderChanges"]> {
-  if (orders === undefined) return undefined;
+  if (orders === undefined) {
+    return undefined;
+  }
   const captured: Partial<Record<"image" | "highlight" | "content", readonly string[]>> = {};
   for (const band of ["image", "highlight", "content"] as const) {
     const source = orders[band];
-    if (source !== undefined) captured[band] = yield* captureListSteps(source);
+    if (source !== undefined) {
+      captured[band] = yield* captureListSteps(source);
+    }
   }
   return captured;
 }

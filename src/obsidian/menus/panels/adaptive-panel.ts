@@ -1,60 +1,26 @@
-import { bindPanelLocale } from "./panel-localization";
-import type { Localization } from "../../../domain/localization";
-import { Component, Platform, type Keymap } from "obsidian";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { installMenuEscapeScope } from "../menu-escape-scope";
-
-import { effectiveTransitionDuration } from "../../runtime/effective-motion";
-import { revealPhoneSheetFocus } from "./phone-sheet-editable";
-import { configureMenuTooltips, menuDomWindow, setMenuSurfaceLabel } from "../menu-dom";
-import type { FocusTargetPort } from "../menu-ports";
-import type { PhoneSheetHostPort } from "./phone-sheet-host";
-import { PhoneSheetSwipeController } from "./phone-sheet-swipe";
+import * as PanelInteraction from "./adaptive-panel-interaction";
+import type { AdaptivePanelCloseMode, AdaptivePanelOptions } from "./adaptive-panel-options";
+import { Component, Platform } from "obsidian";
+import { animatePhoneSheetEntry, animatePhoneSheetExit } from "./phone-sheet-motion";
 import { animateWideMenuEntry, animateWideMenuExit } from "../feedback/wide-menu-motion";
-import { observeMenuMotionPreference } from "../feedback/menu-motion";
-import { registerMenuFeedback } from "../feedback/menu-feedback";
+import { configureMenuTooltips, menuDomWindow, setMenuSurfaceLabel } from "../menu-dom";
 
 import { AdaptivePanelLayout } from "./adaptive-panel-layout";
-import { createAdaptivePanelHeader } from "./adaptive-panel-header";
-import * as PanelInteraction from "./adaptive-panel-interaction";
-import { refreshPanelFocusBoundary, type ExternalPanelFocusTarget } from "./phone-sheet-focus";
 import { AdaptivePanelPlacement } from "./adaptive-panel-placement";
+import type { PhoneSheetHostPort } from "./phone-sheet-host";
+import type { PhoneSheetNavigation } from "./panel-page";
 import { PhoneSheetPages } from "./phone-sheet-pages";
-import type { AdaptivePanelContentLifecycle, PhoneSheetNavigation } from "./panel-page";
-import { animatePhoneSheetEntry, animatePhoneSheetExit } from "./phone-sheet-motion";
+import { PhoneSheetSwipeController } from "./phone-sheet-swipe";
+import { bindPanelLocale } from "./panel-localization";
+import { createAdaptivePanelHeader } from "./adaptive-panel-header";
+import { effectiveTransitionDuration } from "../../runtime/effective-motion";
+import { installMenuEscapeScope } from "../menu-escape-scope";
+import { observeMenuMotionPreference } from "../feedback/menu-motion";
+import { refreshPanelFocusBoundary } from "./phone-sheet-focus";
+import { registerMenuFeedback } from "../feedback/menu-feedback";
+import { revealPhoneSheetFocus } from "./phone-sheet-editable";
 export type { AdaptivePanelContentLifecycle } from "./panel-page";
-
-export type AdaptivePanelCloseMode = "animated" | "handoff" | "immediate";
-type AdaptivePanelKind = "background" | "style" | "dialog" | "menu";
-
-export interface AdaptivePanelOptions {
-  readonly localization?: Localization | undefined;
-  readonly workScheduler: WorkScheduler;
-  readonly anchor: HTMLElement;
-  readonly motionAnchor?: HTMLElement;
-  readonly dismissOnAnchorPointer?: boolean;
-  readonly phoneHost?: PhoneSheetHostPort;
-  readonly createPhoneSheetHost?: () => PhoneSheetHostPort;
-  readonly canvasInputSurface: FocusTargetPort;
-  readonly createContent: (lifecycle: AdaptivePanelContentLifecycle) => DocumentFragment;
-  readonly contentScroll?: HTMLElement;
-  readonly keymap?: Pick<Keymap, "popScope" | "pushScope">;
-  readonly durationMs?: number;
-  readonly entryDurationMs?: number;
-  readonly initialFocus?: HTMLElement;
-  readonly externalFocusTarget?: ExternalPanelFocusTarget;
-  readonly onOcclusionChanged?: (top: number | undefined) => void;
-  readonly restoreFocus?: boolean;
-  readonly onClosing?: () => void;
-  readonly kind: AdaptivePanelKind;
-  readonly label: string;
-  readonly readLabel?: () => string;
-  readonly onBack?: () => void;
-  readonly onClosed: () => void;
-  readonly ownerDocument: Document;
-  readonly ownerWindow: Window;
-  readonly renderIcon: (element: HTMLElement, icon: string) => void;
-}
+export type { AdaptivePanelCloseMode, AdaptivePanelOptions } from "./adaptive-panel-options";
 
 export class AdaptivePanelSession extends Component {
   readonly #backdrop: HTMLElement;
@@ -120,7 +86,7 @@ export class AdaptivePanelSession extends Component {
       cls: "inkbook-adaptive-panel-scroll",
     });
     this.#layout = new AdaptivePanelLayout(this.#surface, grabber, this.#scroll);
-    if (options.onBack !== undefined)
+    if (options.onBack !== undefined) {
       createAdaptivePanelHeader(
         this.#scroll,
         options.onBack,
@@ -128,6 +94,7 @@ export class AdaptivePanelSession extends Component {
         options.localization,
         (update) => this.#localeUpdates.push(update),
       );
+    }
     this.#content = this.#scroll.createDiv({ cls: "inkbook-adaptive-panel-content" });
     this.#content.append(
       options.createContent({
@@ -157,8 +124,11 @@ export class AdaptivePanelSession extends Component {
           surface: this.#surface,
         })
       : undefined;
-    if (this.#phoneHost !== undefined) this.#phoneHost.open(() => this.#backOrClose());
-    else options.ownerDocument.body.append(this.#layer);
+    if (this.#phoneHost !== undefined) {
+      this.#phoneHost.open(() => this.#backOrClose());
+    } else {
+      options.ownerDocument.body.append(this.#layer);
+    }
     this.refreshFocusBoundary();
     this.load();
   }
@@ -183,7 +153,9 @@ export class AdaptivePanelSession extends Component {
   }
 
   #createPages(options: AdaptivePanelOptions): PhoneSheetPages | undefined {
-    if (!Platform.isPhone) return undefined;
+    if (!Platform.isPhone) {
+      return undefined;
+    }
     return new PhoneSheetPages({
       localization: options.localization,
       scroll: this.#scroll,
@@ -229,13 +201,17 @@ export class AdaptivePanelSession extends Component {
   }
 
   #backOrClose(): void {
-    if (!this.#pages?.back()) this.close();
+    if (!this.#pages?.back()) {
+      this.close();
+    }
   }
 
   public close(mode: AdaptivePanelCloseMode = "animated"): void {
     this.#placement.clearOcclusion();
     if (this.#closed) {
-      if (mode !== "animated" && this.#exitStop !== undefined) this.#finishClose();
+      if (mode !== "animated" && this.#exitStop !== undefined) {
+        this.#finishClose();
+      }
       return;
     }
     this.#closed = true;
@@ -245,18 +221,16 @@ export class AdaptivePanelSession extends Component {
     const closeDuration = Platform.isPhone ? this.#panelDuration() : this.#entryDuration();
     const stopEntry = this.#entryStop;
     this.#entryStop = undefined;
-    if (Platform.isPhone || mode !== "animated" || closeDuration === 0) stopEntry?.();
+    if (Platform.isPhone || mode !== "animated" || closeDuration === 0) {
+      stopEntry?.();
+    }
     delete this.#surface.dataset.presence;
     this.#restoreFocus = mode !== "handoff";
     if (mode !== "animated" || closeDuration === 0) {
       this.#finishClose();
       return;
     }
-    this.#surface.inert = true;
-    this.#surface.setAttribute("aria-hidden", "true");
-    const activeElement = this.#options.ownerDocument.activeElement;
-    if (activeElement !== null && "blur" in activeElement) (activeElement as HTMLElement).blur();
-    if (this.#restoreFocus && this.#options.restoreFocus !== false) this.#returnFocus();
+    this.#deactivateSurface();
     this.#surface.dataset.state = "closing";
     this.#backdrop.dataset.state = "closing";
     this.#exitStop = Platform.isPhone
@@ -274,6 +248,21 @@ export class AdaptivePanelSession extends Component {
           () => this.#finishClose(),
           stopEntry,
         );
+  }
+
+  #deactivateSurface(): void {
+    this.#surface.inert = true;
+    this.#surface.setAttribute("aria-hidden", "true");
+    const { activeElement, defaultView } = this.#options.ownerDocument;
+    if (
+      activeElement instanceof (defaultView?.HTMLElement ?? HTMLElement) ||
+      activeElement instanceof (defaultView?.SVGElement ?? SVGElement)
+    ) {
+      activeElement.blur();
+    }
+    if (this.#restoreFocus && this.#options.restoreFocus !== false) {
+      this.#returnFocus();
+    }
   }
 
   public override onload(): void {
@@ -318,7 +307,9 @@ export class AdaptivePanelSession extends Component {
         this.#phoneSwipe?.finishMotion();
         this.#pages?.finishMotion();
         if (this.#closed) {
-          if (this.#exitStop !== undefined) this.#finishClose();
+          if (this.#exitStop !== undefined) {
+            this.#finishClose();
+          }
           return;
         }
         if (this.#surface.dataset.presence === "entering") {
@@ -342,7 +333,9 @@ export class AdaptivePanelSession extends Component {
       : animateWideMenuEntry(this.#surface, this.#entryDuration(), () => this.#finishEntry());
     this.#openFrame = this.#options.workScheduler.requestFrame(() => {
       this.#openFrame = undefined;
-      if (this.#closed) return;
+      if (this.#closed) {
+        return;
+      }
       this.#surface.dataset.state = "open";
       (
         this.#options.initialFocus ??
@@ -355,7 +348,9 @@ export class AdaptivePanelSession extends Component {
   }
 
   #finishEntry(): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     delete this.#surface.dataset.presence;
     this.#pages?.finishEntry();
   }
@@ -377,7 +372,9 @@ export class AdaptivePanelSession extends Component {
     this.#layout.mutate(
       () => {
         update();
-        if (!Platform.isPhone) this.#position();
+        if (!Platform.isPhone) {
+          this.#position();
+        }
       },
       this.#surface.dataset.presence === "entering" ? 0 : this.#panelDuration(),
     );
@@ -394,12 +391,19 @@ export class AdaptivePanelSession extends Component {
   }
 
   #scheduleLayout(): void {
-    if (this.#closed || this.#layoutFrame !== undefined) return;
+    if (this.#closed || this.#layoutFrame !== undefined) {
+      return;
+    }
     this.#layoutFrame = this.#options.workScheduler.requestFrame(() => {
       this.#layoutFrame = undefined;
-      if (this.#closed) return;
-      if (!Platform.isPhone || this.#positionRequested) this.#position();
-      else this.#placement.refreshOcclusion();
+      if (this.#closed) {
+        return;
+      }
+      if (!Platform.isPhone || this.#positionRequested) {
+        this.#position();
+      } else {
+        this.#placement.refreshOcclusion();
+      }
       this.#positionRequested = false;
       if (this.#revealEditable && Platform.isPhone && this.#isTopmostLayer()) {
         revealPhoneSheetFocus(
@@ -435,12 +439,16 @@ export class AdaptivePanelSession extends Component {
   }
 
   #finishClose(): void {
-    if (!this.#layer.isConnected) return;
+    if (!this.#layer.isConnected) {
+      return;
+    }
     this.#cancelScheduledWork();
     this.unload();
     this.#phoneHost?.close();
     this.#layer.remove();
-    if (this.#restoreFocus && this.#options.restoreFocus !== false) this.#returnFocus();
+    if (this.#restoreFocus && this.#options.restoreFocus !== false) {
+      this.#returnFocus();
+    }
     this.#options.onClosed();
   }
 
@@ -451,17 +459,20 @@ export class AdaptivePanelSession extends Component {
 
   #position(): void {
     const height = this.#placement.position();
-    if (height !== undefined)
+    if (height !== undefined) {
       this.#layout.setViewportHeight(
         this.#layer,
         height,
         this.#panelDuration(),
         this.#viewportSettled,
       );
+    }
   }
 
   readonly #viewportSettled = (): void => {
-    if (!this.#isTopmostLayer()) return;
+    if (!this.#isTopmostLayer()) {
+      return;
+    }
     this.#revealEditable = true;
     this.#scheduleLayout();
   };
@@ -469,7 +480,9 @@ export class AdaptivePanelSession extends Component {
   #returnFocus(): void {
     const { anchor, canvasInputSurface, ownerDocument } = this.#options;
     // Native teardown may blur the early return target; preserve any deliberate new focus.
-    if (this.#returnedFocus && ownerDocument.activeElement !== ownerDocument.body) return;
+    if (this.#returnedFocus && ownerDocument.activeElement !== ownerDocument.body) {
+      return;
+    }
     this.#returnedFocus = true;
     const target =
       anchor.isConnected && anchor.ownerDocument === ownerDocument ? anchor : canvasInputSurface;

@@ -1,10 +1,3 @@
-import {
-  createClosedShapeGeometry,
-  createCoordinateSystemGeometry,
-  createLinearGeometry,
-  createTableGeometry,
-  canonicalPoint,
-} from "../../domain/geometry/public";
 import type {
   BoxShapeElementV1,
   EndpointConnectionV1,
@@ -13,12 +6,19 @@ import type {
   StrokeElementV1,
 } from "../../domain/schema/public";
 import {
-  canonicalizeGeometryNumber,
-  canonicalizeUnitIntervalNumber,
   MAX_ABSOLUTE_COORDINATE,
   MAX_STROKE_POINTS,
+  canonicalizeGeometryNumber,
+  canonicalizeUnitIntervalNumber,
   validateInkElementV1,
 } from "../../domain/schema/public";
+import {
+  canonicalPoint,
+  createClosedShapeGeometry,
+  createCoordinateSystemGeometry,
+  createLinearGeometry,
+  createTableGeometry,
+} from "../../domain/geometry/public";
 import type { ToolDefaultsV1 } from "../../domain/settings/types";
 import { prepareStrokeInsertion } from "../../domain/store/mutations/prepared-insertion-element";
 
@@ -58,9 +58,15 @@ export function createFreehandElement(
   ownership: "mutable" | "store" = "mutable",
 ): StrokeElementV1 {
   const element = freehandDraft(creation);
-  if (ownership === "store") return prepareStrokeInsertion(element);
+  if (ownership === "store") {
+    return prepareStrokeInsertion(element);
+  }
   element.style.color = structuredClone(element.style.color);
-  return validatedElement(element) as StrokeElementV1;
+  const validated = validatedElement(element);
+  if (validated.kind !== "stroke") {
+    throw new Error("Freehand validation must preserve the element kind.");
+  }
+  return validated;
 }
 
 function freehandDraft(creation: FreehandCreation): StrokeElementV1 {
@@ -99,7 +105,7 @@ export function createDragElement(creation: DragCreation): InkElementV1 {
       rotation: 0,
       ...geometry,
       style: structuredClone(defaults.shapes[tool]),
-    } as InkElementV1);
+    });
   }
   if (tool === "table") {
     return validatedElement({
@@ -177,9 +183,9 @@ function canonicalizeStrokeAndFindPivot(samples: number[]): PointV1 {
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (let index = 0; index < samples.length; index += 3) {
-    const x = canonicalizeGeometryNumber(samples[index] as number);
-    const y = canonicalizeGeometryNumber(samples[index + 1] as number);
-    const pressure = canonicalizeUnitIntervalNumber(samples[index + 2] as number);
+    const x = canonicalizeGeometryNumber(samples[index]!);
+    const y = canonicalizeGeometryNumber(samples[index + 1]!);
+    const pressure = canonicalizeUnitIntervalNumber(samples[index + 2]!);
     if (Math.abs(x) > MAX_ABSOLUTE_COORDINATE || Math.abs(y) > MAX_ABSOLUTE_COORDINATE) {
       throw new RangeError("Stroke coordinates exceed the numeric limit.");
     }
@@ -223,6 +229,8 @@ function isClosedShape(tool: DragCreationTool): tool is BoxShapeElementV1["kind"
 
 function validatedElement(element: InkElementV1): InkElementV1 {
   const result = validateInkElementV1(element);
-  if (!result.ok) throw new RangeError(`${result.error.path}: ${result.error.message}`);
+  if (!result.ok) {
+    throw new RangeError(`${result.error.path}: ${result.error.message}`);
+  }
   return result.value;
 }

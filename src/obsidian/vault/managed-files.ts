@@ -1,8 +1,8 @@
-import type { FileManager } from "obsidian";
-
-import type { PathNormalizer } from "./boundary";
 import type { CreatedVaultFile, ObsidianVaultFileAdapter } from "./file-adapter";
+
+import type { FileManager } from "obsidian";
 import { ObsidianVaultPathBoundary } from "./vault-path-boundary";
+import type { PathNormalizer } from "./boundary";
 
 export class ObsidianManagedFileAdapter {
   readonly #fileManager: FileManager;
@@ -29,7 +29,9 @@ export class ObsidianManagedFileAdapter {
   }
 
   async trashCreated(created: CreatedVaultFile): Promise<void> {
-    if (!created.isCurrent()) throw new Error("The created file is no longer unchanged.");
+    if (!created.isCurrent()) {
+      throw new Error("The created file is no longer unchanged.");
+    }
     await this.#fileManager.trashFile(created.file);
   }
 }

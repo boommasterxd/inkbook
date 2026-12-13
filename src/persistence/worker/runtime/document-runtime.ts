@@ -1,35 +1,32 @@
-import { WorkerJobQueue } from "../job-queue";
-import { exportIdentityKey, type ExecutorIdentity, type ExportIdentity } from "../protocol";
 import { DocumentModelRuntime, RuntimeModelError } from "./model/document-model";
-import { runtimeFailure } from "./model/runtime-model-error";
-import { DocumentPrewarm } from "./model/document-prewarm";
-import { InputActivityGate } from "./input-activity-gate";
-import { runClipboardRequest } from "./model/runtime-clipboard";
-import {
-  cancelsSpeculativeSceneRequest,
-  blocksSpeculativeWork,
-  isNavigationSceneRequest,
-  isDocumentPrewarmRequest,
-  matchesExecutorIdentity,
-  matchesRequestExecutor,
-  requestJobKind,
-  supersedesSpeculativeSceneRequest,
-} from "./request-admission";
-import { runUnlockRequest, runVerifyOutputRequest } from "./model/runtime-document-operations";
-import { ScenePathOperation } from "./model/scene-path-operation";
-import { runtimeSliceContext } from "./slice-scheduler";
-import { NavigationJobSuspension } from "./navigation-job-suspension";
-import { runImportInkRequest } from "./model/runtime-ink-import";
-import { runPrepareExportGeometry } from "./model/runtime-export-geometry";
 import type {
-  DocumentRuntimePort,
   DocumentRuntimeObserver,
+  DocumentRuntimePort,
   DocumentRuntimeRequest,
   DocumentRuntimeResult,
   DocumentRuntimeServices,
   InputAwareSliceScheduler,
   RuntimeSliceContext,
 } from "./types";
+import { type ExecutorIdentity, type ExportIdentity, exportIdentityKey } from "../protocol";
+import {
+  blocksSpeculativeWork,
+  cancelsSpeculativeSceneRequest,
+  isDocumentPrewarmRequest,
+  isNavigationSceneRequest,
+  matchesExecutorIdentity,
+  matchesRequestExecutor,
+  requestJobKind,
+  supersedesSpeculativeSceneRequest,
+} from "./request-admission";
+import { runDocumentOperation, runtimeExportResult } from "./model/runtime-document-operations";
+import { DocumentPrewarm } from "./model/document-prewarm";
+import { InputActivityGate } from "./input-activity-gate";
+import { NavigationJobSuspension } from "./navigation-job-suspension";
+import { ScenePathOperation } from "./model/scene-path-operation";
+import { WorkerJobQueue } from "../job-queue";
+import { runtimeFailure } from "./model/runtime-model-error";
+import { runtimeSliceContext } from "./slice-scheduler";
 
 interface PendingJob {
   readonly sceneOperation?: ScenePathOperation;
@@ -97,19 +94,25 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
     observer?: DocumentRuntimeObserver,
     prepare?: (context: RuntimeSliceContext) => Promise<DocumentRuntimeRequest>,
   ): Promise<DocumentRuntimeResult> {
-    if (this.#terminated)
+    if (this.#terminated) {
       return Promise.reject(new Error("Document worker runtime is terminated."));
-    if (!matchesRequestExecutor(request, this.#executor))
+    }
+    if (!matchesRequestExecutor(request, this.#executor)) {
       return Promise.resolve(
         runtimeFailure(request, new RuntimeModelError("stale-executor", false)),
       );
+    }
     if (this.#unlockPending) {
       return Promise.resolve(runtimeFailure(request, new RuntimeModelError("queue-busy", true)));
     }
-    if (supersedesSpeculativeSceneRequest(request)) this.#cancelSpeculativeScenePreparation();
+    if (supersedesSpeculativeSceneRequest(request)) {
+      this.#cancelSpeculativeScenePreparation();
+    }
     let sceneOperation: ScenePathOperation | undefined;
     try {
-      if (request.type === "prepare-scene-paths") sceneOperation = new ScenePathOperation(request);
+      if (request.type === "prepare-scene-paths") {
+        sceneOperation = new ScenePathOperation(request);
+      }
     } catch (error) {
       return Promise.resolve(runtimeFailure(request, error));
     }
@@ -120,7 +123,9 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
         resolve(runtimeFailure(request, new RuntimeModelError(`queue-${admission}`, true)));
         return;
       }
-      if (request.type === "unlock") this.#unlockPending = true;
+      if (request.type === "unlock") {
+        this.#unlockPending = true;
+      }
       this.#jobs.set(id, {
         ...(sceneOperation === undefined ? {} : { sceneOperation }),
         abortController: new AbortController(),
@@ -132,38 +137,44 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
       });
       this.#navigationSuspension.notify();
       this.#prewarm.interrupt();
-      const active = this.#queue.active;
+      const { active } = this.#queue;
       if (
         blocksSpeculativeWork(request) &&
         active !== null &&
         isDocumentPrewarmRequest(active.payload)
       ) {
         const activeSignal = this.#jobs.get(active.id)?.abortController.signal;
-        if (activeSignal !== undefined && !activeSignal.aborted)
+        if (activeSignal !== undefined && !activeSignal.aborted) {
           void this.#yieldSpeculative(
             AbortSignal.any([activeSignal, this.#abortController.signal]),
           )?.catch(() => undefined);
+        }
       }
       void this.#drain();
     });
   }
   public acknowledgeExport(identity: ExportIdentity, _accepted: boolean): void {
-    if (!matchesExecutorIdentity(identity, this.#executor)) return;
+    if (!matchesExecutorIdentity(identity, this.#executor)) {
+      return;
+    }
     this.#unacknowledgedExports.delete(exportIdentityKey(identity));
     void this.#drain();
     this.#prewarm.schedule();
   }
   public cancelScenePreparation(identity: import("../protocol").PurposeOperationIdentity): void {
     for (const [id, job] of this.#jobs) {
-      if (job.request.type !== "prepare-scene-paths") continue;
+      if (job.request.type !== "prepare-scene-paths") {
+        continue;
+      }
       const candidate = job.request.identity;
       if (
         candidate.sessionId === identity.sessionId &&
         candidate.workerEpoch === identity.workerEpoch &&
         candidate.operationId === identity.operationId &&
         candidate.purpose === identity.purpose
-      )
+      ) {
         this.#abortScenePreparation(id, job);
+      }
     }
   }
 
@@ -171,11 +182,16 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
     identity: import("../protocol").PurposeOperationIdentity,
     ids: readonly string[],
   ): void {
-    for (const job of this.#jobs.values())
-      if (job.sceneOperation?.matches(identity)) job.sceneOperation.retarget(ids);
+    for (const job of this.#jobs.values()) {
+      if (job.sceneOperation?.matches(identity)) {
+        job.sceneOperation.retarget(ids);
+      }
+    }
   }
   public requestPrewarm(): void {
-    if (this.#terminated) return;
+    if (this.#terminated) {
+      return;
+    }
     this.#prewarm.request();
   }
   public checkpoint(signal: AbortSignal): Promise<void> | undefined {
@@ -185,7 +201,9 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
         ? signal
         : AbortSignal.any([signal, this.#abortController.signal]),
     );
-    if (pending !== undefined) return pending.then(() => signal.throwIfAborted());
+    if (pending !== undefined) {
+      return pending.then(() => signal.throwIfAborted());
+    }
     signal.throwIfAborted();
     return undefined;
   }
@@ -194,14 +212,20 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
   }
   public setLiveInputActive(active: boolean): void {
     this.#liveInputActive = active;
-    if (active) this.#cancelSpeculativeScenePreparation();
+    if (active) {
+      this.#cancelSpeculativeScenePreparation();
+    }
     this.#scheduler?.setLiveInputActive?.(active);
-    if (!active) this.#prewarm.schedule();
+    if (!active) {
+      this.#prewarm.schedule();
+    }
   }
   public setNavigationActive(active: boolean): void {
     this.#navigationActive = active;
     this.#navigationSuspension.notify();
-    if (active) this.#cancelSpeculativeScenePreparation(true);
+    if (active) {
+      this.#cancelSpeculativeScenePreparation(true);
+    }
     if (!active) {
       this.#navigationGate.notifyInactive();
       void this.#drain();
@@ -210,25 +234,32 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
   }
 
   #cancelSpeculativeScenePreparation(keepNavigationReserve = false): void {
-    for (const [id, job] of this.#jobs)
-      if (cancelsSpeculativeSceneRequest(job.request, keepNavigationReserve))
+    for (const [id, job] of this.#jobs) {
+      if (cancelsSpeculativeSceneRequest(job.request, keepNavigationReserve)) {
         this.#abortScenePreparation(id, job);
+      }
+    }
   }
 
   #abortScenePreparation(id: string, job: PendingJob): void {
     job.abortController.abort();
-    if (!this.#queue.cancelPendingRequired(id)) return;
+    if (!this.#queue.cancelPendingRequired(id)) {
+      return;
+    }
     this.#jobs.delete(id);
     job.resolve(runtimeFailure(job.request, new Error("Scene preparation was cancelled.")));
   }
 
   public terminate(): void {
-    if (this.#terminated) return;
+    if (this.#terminated) {
+      return;
+    }
     this.#terminated = true;
     this.#abortController.abort();
     this.#queue.clearPending();
-    for (const job of this.#jobs.values())
+    for (const job of this.#jobs.values()) {
       job.reject(new Error("Document worker runtime terminated."));
+    }
     this.#jobs.clear();
     this.#model.clear();
     this.#unacknowledgedExports.clear();
@@ -243,11 +274,15 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
     (!isDocumentPrewarmRequest(job.payload) || !this.#hasProtectedJobs());
 
   async #drain(): Promise<void> {
-    if (this.#running) return;
+    if (this.#running) {
+      return;
+    }
     this.#running = true;
     await this.#drainJobs(this.#eligibleJob);
     this.#running = false;
-    if (!this.#terminated && this.#queue.startNext(this.#eligibleJob) !== null) void this.#drain();
+    if (!this.#terminated && this.#queue.startNext(this.#eligibleJob) !== null) {
+      void this.#drain();
+    }
     this.#prewarm.schedule();
   }
 
@@ -256,9 +291,13 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
   ): Promise<void> {
     while (!this.#terminated) {
       const active = this.#queue.startNext(eligible);
-      if (active === null) break;
+      if (active === null) {
+        break;
+      }
       const pending = this.#jobs.get(active.id);
-      if (pending === undefined) break;
+      if (pending === undefined) {
+        break;
+      }
       const signal = AbortSignal.any([
         this.#abortController.signal,
         pending.abortController.signal,
@@ -266,24 +305,34 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
       let result: DocumentRuntimeResult;
       try {
         signal.throwIfAborted();
-        result =
+        const execution =
           this.#scheduler === null
-            ? await this.#run(pending, signal)
-            : await this.#scheduler.run(
-                (signal) => this.#run(pending, signal),
+            ? this.#run(pending, signal)
+            : this.#scheduler.run(
+                (jobSignal) => this.#run(pending, jobSignal),
                 signal,
                 isNavigationSceneRequest(pending.request) ? "frame" : undefined,
               );
+        // oxlint-disable-next-line no-await-in-loop -- The active queue slot owns the model until execution completes.
+        result = await execution;
       } catch (error) {
         result = runtimeFailure(pending.request, error);
       }
-      while (isDocumentPrewarmRequest(pending.request) && this.#foreground !== undefined)
+      while (isDocumentPrewarmRequest(pending.request) && this.#foreground !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- The queue slot must stay suspended until foreground work settles.
         await this.#foreground.catch(() => undefined);
-      if (signal.aborted) result = runtimeFailure(pending.request, signal.reason);
-      if (!this.#terminated) pending.resolve(result);
+      }
+      if (signal.aborted) {
+        result = runtimeFailure(pending.request, signal.reason);
+      }
+      if (!this.#terminated) {
+        pending.resolve(result);
+      }
       this.#jobs.delete(active.id);
       this.#queue.complete(active.id, eligible);
-      if (pending.request.type === "unlock") this.#unlockPending = false;
+      if (pending.request.type === "unlock") {
+        this.#unlockPending = false;
+      }
     }
   }
 
@@ -292,8 +341,12 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
   }
 
   #yieldSpeculative(signal: AbortSignal): Promise<void> | undefined {
-    if (this.#foreground !== undefined) return this.#foreground;
-    if (!this.#hasProtectedJobs()) return undefined;
+    if (this.#foreground !== undefined) {
+      return this.#foreground;
+    }
+    if (!this.#hasProtectedJobs()) {
+      return undefined;
+    }
     signal.throwIfAborted();
     this.#queue.suspendActive();
     this.#foreground = this.#settleForeground(signal);
@@ -304,23 +357,31 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
     try {
       do {
         const navigation = this.#navigationGate.waitUntilInactive(signal);
-        if (navigation !== undefined) await navigation;
+        if (navigation !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Foreground jobs wait while navigation owns the slot.
+          await navigation;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- Finish draining admitted jobs before checking for newly protected work.
         await this.#drainJobs(
           (job) => !isDocumentPrewarmRequest(job.payload) && this.#eligibleJob(job),
         );
       } while (!this.#terminated && this.#hasProtectedJobs());
     } finally {
       this.#foreground = undefined;
-      if (!this.#terminated) this.#queue.resumeActive();
+      if (!this.#terminated) {
+        this.#queue.resumeActive();
+      }
     }
     signal.throwIfAborted();
   }
 
   async #run(job: PendingJob, signal: AbortSignal): Promise<DocumentRuntimeResult> {
-    let request = job.request;
-    const observer = job.observer;
-    while (isDocumentPrewarmRequest(request) && this.#foreground !== undefined)
+    let { request } = job;
+    const { observer } = job;
+    while (isDocumentPrewarmRequest(request) && this.#foreground !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Prewarming must wait for each foreground owner before accessing the model.
       await this.#foreground.catch(() => undefined);
+    }
     signal.throwIfAborted();
     const sliceContext = runtimeSliceContext(
       this.#scheduler,
@@ -335,60 +396,25 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
     if (job.prepare !== undefined) {
       request = await job.prepare(sliceContext!);
       signal.throwIfAborted();
-      if (!matchesRequestExecutor(request, this.#executor))
+      if (!matchesRequestExecutor(request, this.#executor)) {
         throw new RuntimeModelError("stale-executor", false);
+      }
     }
-    if (request.type === "prepare-scene-paths")
+    if (request.type === "prepare-scene-paths") {
       return this.#prepareScenePaths(request, sliceContext, signal, observer);
-    if (request.type === "unlock")
-      return runUnlockRequest(this.#model, request, sliceContext, observer);
-    if (request.type === "import-ink")
-      return runImportInkRequest(this.#model, request, sliceContext!, signal);
-    if (request.type === "prepare-export-geometry")
-      return runPrepareExportGeometry(request, sliceContext);
-    if (
-      request.type === "clipboard-encode" ||
-      request.type === "clipboard-decode" ||
-      request.type === "clipboard-plan-paste"
-    )
-      return runClipboardRequest(this.#model, request, sliceContext, () =>
+    }
+    if (request.type !== "export-full" && request.type !== "export-incremental") {
+      return runDocumentOperation(this.#model, request, sliceContext, observer, signal, () =>
         this.#services.createId(),
       );
-    if (request.type === "model-sync-full" || request.type === "model-sync-incremental") {
-      await this.#model.synchronize(request, sliceContext);
-      return {
-        identity: request.identity,
-        modelRevision: request.modelRevision,
-        type: "model-sync-success",
-      };
     }
-    if (request.type === "verify-output")
-      return runVerifyOutputRequest(this.#model, request, sliceContext);
     const scheduler = this.#scheduler;
     const result = await this.#model.export(request, scheduler === null ? undefined : sliceContext);
     if (result.ok) {
       this.#unacknowledgedExports.clear();
       this.#unacknowledgedExports.set(exportIdentityKey(request), request);
-      return {
-        exportGeneration: request.exportGeneration,
-        integrityManifest: result.integrityManifest,
-        modelRevision: request.modelRevision,
-        output: result.output,
-        outputHash: result.hash,
-        totalBytes: result.totalBytes,
-        sessionId: request.sessionId,
-        type: "export-success",
-        workerEpoch: request.workerEpoch,
-      };
     }
-    return {
-      error: { code: result.code, retryable: result.retryable },
-      exportGeneration: request.exportGeneration,
-      modelRevision: request.modelRevision,
-      sessionId: request.sessionId,
-      type: "export-failure",
-      workerEpoch: request.workerEpoch,
-    };
+    return runtimeExportResult(request, result);
   }
 
   async #prepareScenePaths(
@@ -400,8 +426,9 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
     const operation = [...this.#jobs.values()].find(
       (job) => job.request === request,
     )?.sceneOperation;
-    if (request.streamProgress === true && observer?.scenePaths === undefined)
+    if (request.streamProgress === true && observer?.scenePaths === undefined) {
       throw new TypeError("Scene progress requires an observer.");
+    }
     return {
       basisRevision: request.basisRevision,
       identity: request.identity,
@@ -418,10 +445,12 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
               ...(request.streamProgress !== true || observer?.scenePaths === undefined
                 ? {}
                 : {
-                    publish: async (paths, signal) => {
-                      while (isDocumentPrewarmRequest(request) && this.#foreground !== undefined)
+                    publish: async (paths, publicationSignal) => {
+                      while (isDocumentPrewarmRequest(request) && this.#foreground !== undefined) {
+                        // oxlint-disable-next-line no-await-in-loop -- Speculative batches publish only after foreground owners settle.
                         await this.#foreground.catch(() => undefined);
-                      signal.throwIfAborted();
+                      }
+                      publicationSignal.throwIfAborted();
                       return observer.scenePaths!(
                         {
                           basisRevision: request.basisRevision,
@@ -429,7 +458,7 @@ export class DocumentWorkerRuntime implements DocumentRuntimePort {
                           paths,
                           type: "prepare-scene-paths-success",
                         },
-                        signal,
+                        publicationSignal,
                       );
                     },
                   }),

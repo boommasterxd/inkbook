@@ -1,13 +1,13 @@
-import type { EditorView } from "@codemirror/view";
-import { isRgbaColor, type ColorV1 } from "../../../domain/schema/public";
-import type { TextBackgroundRectangle } from "../../../domain/geometry/text-backgrounds";
-import type { TextEditingMatrix } from "../../../rendering/scene/text-editing-geometry";
+import { type ColorV1, isRgbaColor } from "../../../domain/schema/public";
 import {
   inlineTextHeight,
   inlineTextRectangle,
   localEditorMatrix,
 } from "./text-background-coordinates";
+import type { EditorView } from "@codemirror/view";
 import type { PaintRectangle } from "../../../domain/geometry/rectangle-cutouts";
+import type { TextBackgroundRectangle } from "../../../domain/geometry/text-backgrounds";
+import type { TextEditingMatrix } from "../../../rendering/scene/text-editing-geometry";
 import { textBackgroundRadius } from "../../../domain/geometry/rounded-background-path";
 
 export interface TextEditorBackgroundBase {
@@ -35,9 +35,13 @@ export function measureTextBackground(
   base: TextEditorBackgroundBase,
   measuredStyle?: CSSStyleDeclaration,
 ) {
-  if (base.ready === false) return undefined;
+  if (base.ready === false) {
+    return undefined;
+  }
   const window = view.dom.ownerDocument.defaultView;
-  if (!window) return undefined;
+  if (!window) {
+    return undefined;
+  }
   const style = measuredStyle ?? window.getComputedStyle(view.dom);
   const width = Number.parseFloat(style.width) || base.width;
   const height = Number.parseFloat(style.height) || base.height;
@@ -87,24 +91,32 @@ export function measureTextBackground(
 }
 
 function targetPaint(target: HTMLElement, base: TextEditorBackgroundBase) {
-  const color = target.getAttribute("data-inkbook-bg-color");
+  const color = decodeTargetColor(target.getAttribute("data-inkbook-bg-color"), base.color);
   const opacity = target.getAttribute("data-inkbook-bg-opacity");
-  if (color !== null && color !== "none" && color !== "theme-text" && !isRgbaColor(color))
-    throw new TypeError("Invalid runtime text background color.");
   const value = opacity === null ? base.opacity : Number(opacity);
-  if (!Number.isFinite(value) || value < 0 || value > 1)
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
     throw new TypeError("Invalid runtime text background opacity.");
+  }
   return {
-    color:
-      color === null
-        ? base.color
-        : color === "none"
-          ? null
-          : color === "theme-text"
-            ? { type: "theme-text" as const }
-            : { type: "rgba" as const, value: color },
+    color,
     opacity: value,
   };
+}
+
+function decodeTargetColor(color: string | null, base: ColorV1 | null): ColorV1 | null {
+  switch (color) {
+    case null:
+      return base;
+    case "none":
+      return null;
+    case "theme-text":
+      return { type: "theme-text" };
+    default:
+      if (!isRgbaColor(color)) {
+        throw new TypeError("Invalid runtime text background color.");
+      }
+      return { type: "rgba", value: color };
+  }
 }
 
 function styleOf(element: Element, context: MeasurementContext): CSSStyleDeclaration {
@@ -125,34 +137,51 @@ function measureTarget(target: HTMLElement, context: MeasurementContext): PaintR
     range.setStart(first, 0);
     range.collapse(true);
     height = inlineTextHeight(range.getBoundingClientRect(), context.matrix);
-  } else height = Number.parseFloat(styleOf(target, context).height);
-  if (height === undefined) return [];
+  } else {
+    height = Number.parseFloat(styleOf(target, context).height);
+  }
+  if (height === undefined) {
+    return [];
+  }
   return Array.from(target.getClientRects(), (rect) =>
     inlineTextRectangle(rect, context.matrix, height),
   ).filter((rect): rect is PaintRectangle => rect !== undefined && rect.width > 0);
 }
 
 function measureText(node: Text, from: number, to: number, context: MeasurementContext) {
-  if (from >= to) return [];
+  if (from >= to) {
+    return [];
+  }
   const range = node.ownerDocument.createRange();
   range.setStart(node, from);
   range.collapse(true);
   const height = inlineTextHeight(range.getBoundingClientRect(), context.matrix);
-  if (height === undefined) return [];
+  if (height === undefined) {
+    return [];
+  }
   range.setEnd(node, to);
   const result: PaintRectangle[] = [];
   for (const rect of range.getClientRects()) {
     const local = inlineTextRectangle(rect, context.matrix, height);
-    if (local && local.width > 0) result.push(local);
+    if (local && local.width > 0) {
+      result.push(local);
+    }
   }
   return result;
 }
 
 function measureLineBands(line: Element, context: MeasurementContext): readonly LineBand[] {
   const bands: LineBand[] = [];
-  const walker = line.ownerDocument.createTreeWalker(line, 4);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node as Text;
+  const { ownerDocument } = line;
+  const ownerWindow = ownerDocument.defaultView;
+  if (!ownerWindow) {
+    return bands;
+  }
+  const walker = ownerDocument.createTreeWalker(line, ownerWindow.NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (!(text instanceof ownerWindow.Text)) {
+      continue;
+    }
     let position: number;
     try {
       position = context.view.posAtDOM(text, 0);
@@ -172,16 +201,20 @@ function measureLineBands(line: Element, context: MeasurementContext): readonly 
       }
     }
   }
-  for (const widget of line.querySelectorAll<HTMLElement>(".inkbook-text-math-content"))
-    for (const rect of measureTarget(widget, context))
+  for (const widget of line.querySelectorAll<HTMLElement>(".inkbook-text-math-content")) {
+    for (const rect of measureTarget(widget, context)) {
       bands.push({ top: rect.y, bottom: rect.y + rect.height });
+    }
+  }
   bands.sort((left, right) => left.top - right.top);
   const merged: LineBand[] = [];
   for (const band of bands) {
     const previous = merged[merged.length - 1];
-    if (previous && sameVisualLine(previous, band))
+    if (previous && sameVisualLine(previous, band)) {
       previous.bottom = Math.max(previous.bottom, band.bottom);
-    else merged.push({ ...band });
+    } else {
+      merged.push({ ...band });
+    }
   }
   return merged;
 }

@@ -1,0 +1,127 @@
+{
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react", "react-perf", "jsx-a11y"],
+  "jsPlugins": ["oxlint-plugin-complexity"],
+  "categories": {
+    "correctness": "error",
+    "perf": "error",
+    "suspicious": "warn"
+  },
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "rules": {
+    "complexity": ["error", 20],
+    "complexity/complexity": [
+      "error",
+      {
+        "cyclomatic": 20,
+        "cognitive": 25,
+        "minLines": 0
+      }
+    ],
+    "max-lines-per-function": [
+      "error",
+      {
+        "max": 100,
+        "skipBlankLines": false,
+        "skipComments": false
+      }
+    ],
+    "max-lines": [
+      "error",
+      {
+        "max": 500,
+        "skipBlankLines": false,
+        "skipComments": false
+      }
+    ],
+    "max-params": ["error", 6],
+    "max-depth": ["error", 4],
+    "curly": "error",
+    "prefer-const": "error",
+    "prefer-destructuring": "error",
+    "no-shadow": "error",
+    "no-nested-ternary": "error",
+    "prefer-named-capture-group": "error",
+    "unicorn/no-array-sort": "error",
+    "sort-imports": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/no-unnecessary-type-conversion": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-deprecated": "error",
+    "react/react-in-jsx-scope": "off",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "no-undef": "error",
+    "no-implied-eval": "error",
+    "no-new-func": "error",
+    "no-script-url": "error",
+    "no-alert": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.{ts,tsx,mts,cts}"],
+      "rules": {
+        "typescript/no-empty-object-type": "error",
+        "typescript/no-explicit-any": "error",
+        "typescript/no-require-imports": "error",
+        "typescript/no-non-null-asserted-nullish-coalescing": "error",
+        "typescript/no-unnecessary-type-assertion": "error",
+        "typescript/no-unsafe-enum-comparison": "error",
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-function-type": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error",
+        "typescript/only-throw-error": "error",
+        "typescript/prefer-promise-reject-errors": "error",
+        "typescript/restrict-plus-operands": "error"
+      }
+    },
+    {
+      "files": [
+        "scripts/**/*.{mjs,cjs}",
+        "test/unit/scripts/**/*.mjs",
+        "vitest.config.ts",
+        "stylelint.config.mjs"
+      ],
+      "env": {
+        "node": true
+      }
+    },
+    {
+      "files": ["src/**/*.{ts,tsx}"],
+      "rules": {
+        "react/no-danger": "error",
+        "no-restricted-properties": [
+          "error",
+          { "property": "innerHTML" },
+          { "property": "outerHTML" },
+          { "property": "insertAdjacentHTML" },
+          { "object": "document", "property": "write" },
+          { "object": "document", "property": "writeln" }
+        ],
+        "no-restricted-exports": [
+          "error",
+          {
+            "restrictedNamedExports": ["default"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/main.ts", "src/obsidian/plugin-loader.ts"],
+      "rules": {
+        "no-restricted-exports": "off"
+      }
+    }
+  ],
+  "env": {
+    "browser": true
+  }
+}

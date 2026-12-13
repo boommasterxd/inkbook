@@ -15,60 +15,72 @@ export function sameChromeColors(
   previous: ChromeColors | undefined,
   next: ChromeColors | undefined,
 ): boolean {
-  if (previous === undefined || next === undefined) return previous === next;
-  return (Object.keys(previous) as Array<keyof ChromeColors>).every(
-    (name) => previous[name] === next[name],
+  if (previous === undefined || next === undefined) {
+    return previous === next;
+  }
+  return (
+    previous.accent === next.accent &&
+    previous.danger === next.danger &&
+    previous.faint === next.faint &&
+    previous.muted === next.muted &&
+    previous.activeBackground === next.activeBackground &&
+    previous.activeBorder === next.activeBorder &&
+    previous.dangerHover === next.dangerHover &&
+    previous.hover === next.hover
   );
+}
+
+function mapChromeColors<Value>(read: (name: keyof ChromeColors) => Value): {
+  readonly [Name in keyof ChromeColors]: Value;
+} {
+  return {
+    accent: read("accent"),
+    danger: read("danger"),
+    faint: read("faint"),
+    muted: read("muted"),
+    activeBackground: read("activeBackground"),
+    activeBorder: read("activeBorder"),
+    dangerHover: read("dangerHover"),
+    hover: read("hover"),
+  };
 }
 
 /** Resolve nested host tokens to concrete paint values in the owning document. */
 export function createChromePalette(element: HTMLElement) {
-  const probes = [
-    "accent",
-    "danger",
-    "faint",
-    "muted",
-    "activeBackground",
-    "activeBorder",
-    "dangerHover",
-    "hover",
-  ] as const;
-  const container = element.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "span");
+  const { ownerDocument } = element;
+  const container = ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "span");
   container.hidden = true;
   container.setAttribute("aria-hidden", "true");
-  const samples = probes.map((name) => {
-    const sample = element.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "span");
+  const samples = mapChromeColors((name) => {
+    const sample = ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "span");
     sample.classList.add("inkbook-chrome-color-probe");
     sample.dataset.inkbookChromeColor = name;
     container.append(sample);
-    return [name, sample] as const;
+    return sample;
   });
   element.append(container);
-  const canvas = element.ownerDocument.createElementNS(
-    "http://www.w3.org/1999/xhtml",
-    "canvas",
-  ) as HTMLCanvasElement;
+  const canvas = ownerDocument.createElement("canvas");
   canvas.width = canvas.height = 1;
   let context: CanvasRenderingContext2D | null = null;
-  let previous: ReadonlyArray<readonly [string, string]> = [];
+  let previous: ChromeColors | undefined;
   let colors: ChromeColors | undefined;
   return {
     read: (): ChromeColors | undefined => {
-      const resolved = samples.map(
-        ([name, sample]) =>
-          [name, sample.ownerDocument.defaultView!.getComputedStyle(sample).color] as const,
+      const resolved = mapChromeColors(
+        (name) => ownerDocument.defaultView!.getComputedStyle(samples[name]).color,
       );
-      if (resolved.some(([, color]) => color === "")) return undefined;
-      if (
-        colors !== undefined &&
-        resolved.every(([, color], index) => previous[index]?.[1] === color)
-      )
+      if (Object.values(resolved).includes("")) {
+        return undefined;
+      }
+      if (sameChromeColors(previous, resolved)) {
         return colors;
+      }
       context ??= canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
-      if (context === null) throw new Error("Inkbook chrome requires a 2D color context.");
-      colors = Object.fromEntries(
-        resolved.map(([name, color]) => [name, resolveChromeColor(context!, color)]),
-      ) as unknown as ChromeColors;
+      if (context === null) {
+        throw new Error("Inkbook chrome requires a 2D color context.");
+      }
+      const paintContext = context;
+      colors = mapChromeColors((name) => resolveChromeColor(paintContext, resolved[name]));
       previous = resolved;
       return colors;
     },
@@ -77,7 +89,7 @@ export function createChromePalette(element: HTMLElement) {
       canvas.width = canvas.height = 0;
       context = null;
       colors = undefined;
-      previous = [];
+      previous = undefined;
     },
   };
 }

@@ -1,7 +1,7 @@
+import { type RefreshRateProfileStatus, WindowRefreshRateProfiles } from "../../performance";
 import type { RefreshRatePreferenceV2 } from "../../../domain/settings";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { createWindowWorkScheduler } from "../../performance/window-work-scheduler";
-import { type RefreshRateProfileStatus, WindowRefreshRateProfiles } from "../../performance";
 
 export class WorkspaceRefreshProfiles {
   #defaultRelease: (() => void) | undefined;
@@ -22,7 +22,9 @@ export class WorkspaceRefreshProfiles {
   }
 
   public observeDefault(ownerWindow: Window | undefined): void {
-    if (this.#defaultWindow === ownerWindow) return;
+    if (this.#defaultWindow === ownerWindow) {
+      return;
+    }
     this.#defaultWindow = ownerWindow;
     this.#defaultRelease?.();
     this.#defaultRelease =
@@ -33,7 +35,9 @@ export class WorkspaceRefreshProfiles {
   }
 
   public acquire(key: string, ownerWindow: Window | null, ownerDocument: Document): void {
-    if (this.#releases.get(key)?.ownerWindow === ownerWindow) return;
+    if (this.#releases.get(key)?.ownerWindow === ownerWindow) {
+      return;
+    }
     this.release(key);
     if (ownerWindow !== null) {
       this.#releases.set(key, {
@@ -50,12 +54,20 @@ export class WorkspaceRefreshProfiles {
   }
 
   public workScheduler(ownerWindow: Window | null): WorkScheduler {
-    if (this.#disposed) throw new Error("Workspace scheduling is disposed.");
+    if (this.#disposed) {
+      throw new Error("Workspace scheduling is disposed.");
+    }
     const target = ownerWindow ?? this.#defaultWindow;
-    if (target === undefined) throw new Error("Frame work requires an owning window.");
-    if (!this.isWindowAvailable(target)) throw new Error("Frame owner window unloaded.");
+    if (target === undefined) {
+      throw new Error("Frame work requires an owning window.");
+    }
+    if (!this.isWindowAvailable(target)) {
+      throw new Error("Frame owner window unloaded.");
+    }
     const existing = this.#schedulers.get(target);
-    if (existing !== undefined) return existing.scheduler;
+    if (existing !== undefined) {
+      return existing.scheduler;
+    }
     let profile = this.#profiles.profile(target);
     const scheduler = createWindowWorkScheduler(target, () => profile);
     const onUnload = () => {
@@ -105,21 +117,31 @@ export class WorkspaceRefreshProfiles {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
-    for (const entry of this.#schedulers.values()) entry.release();
+    for (const entry of this.#schedulers.values()) {
+      entry.release();
+    }
     this.#schedulers.clear();
     this.#defaultWindow = undefined;
     this.#defaultRelease?.();
     this.#defaultRelease = undefined;
-    for (const entry of this.#releases.values()) entry.release();
+    for (const entry of this.#releases.values()) {
+      entry.release();
+    }
     this.#releases.clear();
     this.#profiles.dispose();
     this.#listeners.clear();
   }
 
   #notify(): void {
-    for (const entry of this.#schedulers.values()) entry.refreshProfile();
-    for (const listener of this.#listeners) listener();
+    for (const entry of this.#schedulers.values()) {
+      entry.refreshProfile();
+    }
+    for (const listener of this.#listeners) {
+      listener();
+    }
   }
 }

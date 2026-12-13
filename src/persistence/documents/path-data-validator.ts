@@ -26,6 +26,10 @@ const COMMAND_ARITY = {
 
 export type PathCommand = keyof typeof COMMAND_ARITY;
 
+function isPathCommand(command: string | undefined): command is PathCommand {
+  return command !== undefined && Object.prototype.hasOwnProperty.call(COMMAND_ARITY, command);
+}
+
 export interface PathValidationResult {
   readonly commands: number;
   readonly numericTokens: number;
@@ -55,17 +59,23 @@ function readNumber(
   allowCompactFraction: boolean,
 ): { readonly next: number; readonly value: number } | null {
   let cursor = offset;
-  if (path[cursor] === "-") cursor += 1;
+  if (path[cursor] === "-") {
+    cursor += 1;
+  }
   const integerStart = cursor;
   const first = path[cursor];
   if (first === "0") {
     cursor += 1;
-    if (isDigit(path[cursor])) return null;
+    if (isDigit(path[cursor])) {
+      return null;
+    }
   } else if (first !== undefined && first >= "1" && first <= "9") {
     cursor += 1;
     while (isDigit(path[cursor])) {
       cursor += 1;
-      if (cursor - integerStart > 7) return null;
+      if (cursor - integerStart > 7) {
+        return null;
+      }
     }
   } else if (first !== "." || !allowCompactFraction) {
     return null;
@@ -73,9 +83,15 @@ function readNumber(
   if (path[cursor] === ".") {
     cursor += 1;
     const fractionStart = cursor;
-    while (isDigit(path[cursor]) && cursor - fractionStart < 3) cursor += 1;
-    if (cursor === fractionStart || isDigit(path[cursor])) return null;
-    if (path[cursor - 1] === "0") return null;
+    while (isDigit(path[cursor]) && cursor - fractionStart < 3) {
+      cursor += 1;
+    }
+    if (cursor === fractionStart || isDigit(path[cursor])) {
+      return null;
+    }
+    if (path[cursor - 1] === "0") {
+      return null;
+    }
   }
   const token = path.slice(offset, cursor);
   const value = Number(token);
@@ -90,7 +106,9 @@ function isDigit(character: string | undefined): boolean {
 }
 
 function validateCommandValues(command: PathCommand, values: readonly number[]): boolean {
-  if (command !== "A" && command !== "a") return true;
+  if (command !== "A" && command !== "a") {
+    return true;
+  }
   const [radiusX, radiusY, rotation, largeArc, sweep] = values;
   return (
     radiusX !== undefined &&
@@ -169,8 +187,12 @@ class PathValidationMachine {
     this.#resetBudget();
     while (true) {
       const result = this.#advance();
-      if (result === "yield") return undefined;
-      if (result === "invalid") return null;
+      if (result === "yield") {
+        return undefined;
+      }
+      if (result === "invalid") {
+        return null;
+      }
       if (this.#phase === "command-separators" && this.#cursor === this.#path.length) {
         return this.#complete();
       }
@@ -188,6 +210,8 @@ class PathValidationMachine {
         return this.#advanceValue();
       case "finish-command":
         return this.#finishCommand();
+      default:
+        return "invalid";
     }
   }
 
@@ -196,12 +220,16 @@ class PathValidationMachine {
     if (character === undefined) {
       return this.#phase === "command-separators" ? "continue" : "invalid";
     }
-    if (isSeparator(character)) return this.#advanceWhitespace();
+    if (isSeparator(character)) {
+      return this.#advanceWhitespace();
+    }
     if (character !== ",") {
       this.#phase = this.#phase === "command-separators" ? "command" : "value";
       return "continue";
     }
-    if (this.#commaSeen) return "invalid";
+    if (this.#commaSeen) {
+      return "invalid";
+    }
     this.#commaSeen = true;
     this.#cursor += 1;
     return this.#consume(1) ? "yield" : "continue";
@@ -224,13 +252,15 @@ class PathValidationMachine {
     // The writer omits repeated relative-line commands only before a negative x.
     // Count every pair as a command, including those without a command byte.
     const implicit = this.#previousCommand === "l" && this.#path[this.#cursor] === "-";
-    const command = implicit ? "l" : (this.#path[this.#cursor] as PathCommand);
-    if (!(command in COMMAND_ARITY) || (this.#commands === 0 && command !== "M")) {
+    const command = implicit ? "l" : this.#path[this.#cursor];
+    if (!isPathCommand(command) || (this.#commands === 0 && command !== "M")) {
       return "invalid";
     }
     this.#activeCommand = command;
     this.#commands += 1;
-    if (this.#commands > MAXIMUM_PATH_COMMANDS) return "invalid";
+    if (this.#commands > MAXIMUM_PATH_COMMANDS) {
+      return "invalid";
+    }
     this.#commandsInStep += 1;
     this.#commaSeen = false;
     const commandBytes = implicit ? 0 : 1;
@@ -245,7 +275,9 @@ class PathValidationMachine {
       this.#cursor,
       ["q", "a", "l", "h", "v"].includes(this.#activeCommand!),
     );
-    if (token === null) return "invalid";
+    if (token === null) {
+      return "invalid";
+    }
     this.#values.push(token.value);
     this.#numericTokens += 1;
     const bytes = token.next - this.#cursor;
@@ -259,13 +291,22 @@ class PathValidationMachine {
 
   #finishCommand(): AdvanceResult {
     const command = this.#activeCommand!;
-    if (!validateCommandValues(command, this.#values)) return "invalid";
-    if (command === "M") this.#subpathOpen = true;
-    else if (!this.#subpathOpen) return "invalid";
-    if (command === "Z") this.#subpathOpen = false;
+    if (!validateCommandValues(command, this.#values)) {
+      return "invalid";
+    }
+    if (command === "M") {
+      this.#subpathOpen = true;
+    } else if (!this.#subpathOpen) {
+      return "invalid";
+    }
+    if (command === "Z") {
+      this.#subpathOpen = false;
+    }
     const startY = this.#currentY;
     const startX = this.#currentX;
-    if (!this.#updatePosition(command)) return "invalid";
+    if (!this.#updatePosition(command)) {
+      return "invalid";
+    }
     this.#observeCommand?.(
       command,
       this.#values,
@@ -287,7 +328,9 @@ class PathValidationMachine {
       this.#currentY = this.#subpathY;
       return true;
     }
-    if (["H", "h", "V", "v"].includes(command)) return this.#updateAxis(command);
+    if (["H", "h", "V", "v"].includes(command)) {
+      return this.#updateAxis(command);
+    }
     const values = this.#values;
     const relative = command === "q" || command === "a" || command === "l";
     const firstCoordinate = command === "a" ? 5 : 0;
@@ -296,8 +339,9 @@ class PathValidationMachine {
         if (
           Math.abs(this.#currentX + coordinateUnits(values[index]!)) > MAXIMUM_COORDINATE * 1000 ||
           Math.abs(this.#currentY + coordinateUnits(values[index + 1]!)) > MAXIMUM_COORDINATE * 1000
-        )
+        ) {
           return false;
+        }
       }
     }
     this.#currentX = (relative ? this.#currentX : 0) + coordinateUnits(values[values.length - 2]!);
@@ -314,9 +358,14 @@ class PathValidationMachine {
     const relative = command === "h" || command === "v";
     const origin = horizontal ? this.#currentX : this.#currentY;
     const coordinate = coordinateUnits(this.#values[0]!) + (relative ? origin : 0);
-    if (Math.abs(coordinate) > MAXIMUM_COORDINATE * 1000) return false;
-    if (horizontal) this.#currentX = coordinate;
-    else this.#currentY = coordinate;
+    if (Math.abs(coordinate) > MAXIMUM_COORDINATE * 1000) {
+      return false;
+    }
+    if (horizontal) {
+      this.#currentX = coordinate;
+    } else {
+      this.#currentY = coordinate;
+    }
     return true;
   }
 

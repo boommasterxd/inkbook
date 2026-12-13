@@ -1,11 +1,11 @@
-import { isStoredStroke } from "../../../../domain/elements/stroke-replacement-proof";
+import type { DocumentRuntimeRequest, DocumentRuntimeResult, UnlockRuntimeBatch } from "../types";
+import type { InkElementV1, StrokeSamplesV1 } from "../../../../domain/schema/public";
 import {
   createSampleCopyProof,
   isImmutableStrokeSampleSource,
 } from "../../../../domain/elements/runtime-sample-copy";
-import type { InkElementV1, StrokeSamplesV1 } from "../../../../domain/schema/public";
 import type { ExecutorIdentity } from "../../protocol";
-import type { DocumentRuntimeRequest, DocumentRuntimeResult, UnlockRuntimeBatch } from "../types";
+import { isStoredStroke } from "../../../../domain/elements/stroke-replacement-proof";
 
 interface EncodedPointChanges {
   readonly points: Map<string, StrokeSamplesV1 | null>;
@@ -65,7 +65,9 @@ export class ModelPointReferences {
     };
     this.#encodedOwnership.set(request, encoded);
     return (element) => {
-      if (element.kind === "stroke") encoded.lengths.set(element.id, element.points.length);
+      if (element.kind === "stroke") {
+        encoded.lengths.set(element.id, element.points.length);
+      }
       if (
         element.kind !== "stroke" ||
         (!isStoredStroke(element) && !createSampleCopyProof(element.points).eligible)
@@ -74,9 +76,15 @@ export class ModelPointReferences {
         return false;
       }
       encoded.points.set(element.id, element.points);
-      if (isStoredStroke(element)) encoded.ownedPoints.add(element.points);
-      if (!valid || !ownsImmutableSamples(element)) return false;
-      if (this.#points.get(element.id) === element.points) return true;
+      if (isStoredStroke(element)) {
+        encoded.ownedPoints.add(element.points);
+      }
+      if (!valid || !ownsImmutableSamples(element)) {
+        return false;
+      }
+      if (this.#points.get(element.id) === element.points) {
+        return true;
+      }
       return this.#retired.get(element.id)?.points === element.points ? "retired" : false;
     };
   }
@@ -97,7 +105,9 @@ export class ModelPointReferences {
       this.#identity = batch.identity;
       this.#unlockOperation = batch.identity.operationId;
     }
-    if (this.#unlockOperation !== batch.identity.operationId) return;
+    if (this.#unlockOperation !== batch.identity.operationId) {
+      return;
+    }
     this.#adopt(batch.elements);
   }
 
@@ -113,10 +123,15 @@ export class ModelPointReferences {
       }
       return;
     }
-    if (result.type !== "export-success" && result.type !== "model-sync-success") return;
-    if (!("baseModelRevision" in request)) return;
-    if (request.baseModelRevision === null) this.clear();
-    else if (
+    if (result.type !== "export-success" && result.type !== "model-sync-success") {
+      return;
+    }
+    if (!("baseModelRevision" in request)) {
+      return;
+    }
+    if (request.baseModelRevision === null) {
+      this.clear();
+    } else if (
       !this.#matches(request.baseModelRevision, "identity" in request ? request.identity : request)
     ) {
       this.clear();
@@ -124,12 +139,17 @@ export class ModelPointReferences {
     this.#identity = "identity" in request ? request.identity : request;
     this.#revision = request.modelRevision;
     if (this.#receiver) {
-      if ("snapshot" in request) this.#adopt(request.snapshot.elements);
-      else {
-        for (const id of request.removedIds ?? []) this.#retire(id);
+      if ("snapshot" in request) {
+        this.#adopt(request.snapshot.elements);
+      } else {
+        for (const id of request.removedIds ?? []) {
+          this.#retire(id);
+        }
         this.#adopt(request.changedElements ?? []);
       }
-    } else this.#adoptEncoded(request);
+    } else {
+      this.#adoptEncoded(request);
+    }
   }
 
   #adoptEncoded(request: DocumentRuntimeRequest): void {
@@ -142,18 +162,25 @@ export class ModelPointReferences {
       this.#retiredBytes = 0;
       return;
     }
-    for (const id of encoded.removedIds) this.#retire(id);
+    for (const id of encoded.removedIds) {
+      this.#retire(id);
+    }
     for (const [id, points] of encoded.points) {
       this.#removeRetired(id);
       const length = encoded.lengths.get(id);
-      if (length === undefined) this.#lengths.delete(id);
-      else this.#lengths.set(id, length);
+      if (length === undefined) {
+        this.#lengths.delete(id);
+      } else {
+        this.#lengths.set(id, length);
+      }
       if (
         points === null ||
         (!encoded.ownedPoints.has(points) && !isImmutableStrokeSampleSource(points))
-      )
+      ) {
         this.#points.delete(id);
-      else this.#points.set(id, points);
+      } else {
+        this.#points.set(id, points);
+      }
     }
   }
 
@@ -168,11 +195,16 @@ export class ModelPointReferences {
   #adopt(elements: readonly InkElementV1[]): void {
     for (const element of elements) {
       this.#removeRetired(element.id);
-      if (element.kind === "stroke") this.#lengths.set(element.id, element.points.length);
-      else this.#lengths.delete(element.id);
+      if (element.kind === "stroke") {
+        this.#lengths.set(element.id, element.points.length);
+      } else {
+        this.#lengths.delete(element.id);
+      }
       if (element.kind === "stroke" && (this.#receiver || ownsImmutableSamples(element))) {
         this.#points.set(element.id, element.points);
-      } else this.#points.delete(element.id);
+      } else {
+        this.#points.delete(element.id);
+      }
     }
   }
 
@@ -181,10 +213,14 @@ export class ModelPointReferences {
     const points = this.#points.get(id);
     this.#points.delete(id);
     this.#lengths.delete(id);
-    if (length === undefined) return;
+    if (length === undefined) {
+      return;
+    }
     this.#removeRetired(id);
     const bytes = 128 + id.length * 2 + length * Float64Array.BYTES_PER_ELEMENT;
-    if (bytes > MAX_RETIRED_BYTES) return;
+    if (bytes > MAX_RETIRED_BYTES) {
+      return;
+    }
     while (
       this.#retiredBytes + bytes > MAX_RETIRED_BYTES ||
       this.#retired.size >= MAX_RETIRED_ELEMENTS
@@ -198,7 +234,9 @@ export class ModelPointReferences {
 
   #removeRetired(id: string): void {
     const entry = this.#retired.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     this.#retired.delete(id);
     this.#retiredBytes -= entry.bytes;
   }

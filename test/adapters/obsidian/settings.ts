@@ -18,10 +18,16 @@ export class Modal {
   readonly modalEl: HTMLElement;
   readonly #escape = (event: KeyboardEvent): void => {
     const stack = nativeModalStack(this.modalEl.ownerDocument);
-    if (event.defaultPrevented || stack[stack.length - 1] !== this) return;
+    if (event.defaultPrevented || stack[stack.length - 1] !== this) {
+      return;
+    }
     for (const handler of this.scope.handlers) {
-      if (handler.key !== null && handler.key !== event.key) continue;
-      if (handler.callback(event) !== false) continue;
+      if (handler.key !== null && handler.key !== event.key) {
+        continue;
+      }
+      if (handler.callback(event) !== false) {
+        continue;
+      }
       event.preventDefault();
       return;
     }
@@ -32,7 +38,7 @@ export class Modal {
   };
 
   public constructor(readonly app: TestApp) {
-    const ownerDocument = app.workspace.containerEl.ownerDocument;
+    const { ownerDocument } = app.workspace.containerEl;
     this.containerEl = createOwnedElement(ownerDocument, "div");
     this.modalEl = this.containerEl.appendChild(createOwnedElement(ownerDocument, "div"));
     this.titleEl = this.modalEl.appendChild(createOwnedElement(ownerDocument, "div"));
@@ -41,14 +47,18 @@ export class Modal {
     close.setAttribute("aria-label", "Close");
     close.addEventListener("click", () => this.close());
     this.modalEl.addEventListener("click", (event) => {
-      if (event.target === this.modalEl) this.close();
+      if (event.target === this.modalEl) {
+        this.close();
+      }
     });
     this.contentEl = this.modalEl.appendChild(createOwnedElement(ownerDocument, "div"));
   }
 
   public open(): void {
     const stack = [...nativeModalStack(this.modalEl.ownerDocument)];
-    if (!stack.includes(this)) stack.push(this);
+    if (!stack.includes(this)) {
+      stack.push(this);
+    }
     modalStacks.set(this.modalEl.ownerDocument, stack);
     this.modalEl.ownerDocument.body.append(this.containerEl);
     this.modalEl.ownerDocument.addEventListener("keydown", this.#escape);
@@ -210,8 +220,10 @@ export class Setting {
   }
 
   public setDisabled(disabled: boolean): this {
-    for (const control of this.settingEl.querySelectorAll<HTMLElement>("button, input, select")) {
-      if ("disabled" in control) (control as HTMLButtonElement).disabled = disabled;
+    for (const control of this.settingEl.querySelectorAll<
+      HTMLInputElement | HTMLSelectElement | HTMLButtonElement
+    >("button, input, select")) {
+      control.disabled = disabled;
     }
     return this;
   }
@@ -273,6 +285,8 @@ function createOwnedElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
 ): HTMLElementTagNameMap[K] {
   const ownerWindow = ownerDocument.defaultView;
-  if (ownerWindow === null) throw new Error("Settings controls require an owning window.");
+  if (ownerWindow === null) {
+    throw new Error("Settings controls require an owning window.");
+  }
   return ownerWindow.createEl(tag);
 }

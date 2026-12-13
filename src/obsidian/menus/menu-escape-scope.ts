@@ -1,4 +1,4 @@
-import { Scope, type Keymap } from "obsidian";
+import { type Keymap, Scope } from "obsidian";
 
 /** Owns the Escape scope only when a native phone host does not provide one. */
 export function installMenuEscapeScope(

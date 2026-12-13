@@ -1,16 +1,16 @@
-import { MAX_TEXT_SOURCE_LENGTH } from "../schema/public";
-import { textBlockSourcesSteps, type TextBlockSource } from "./markdown-blocks";
-import { parseTextInlineSteps } from "./markdown-inline";
-import { emptyCaretMarkSpansSteps } from "./markdown-caret-formatting";
-import { assertTextSourceRange, rebaseTextPosition } from "./text-source-edits";
+import { type TextBlockSource, textBlockSourcesSteps } from "./markdown-blocks";
 import type {
   TextInlineToken,
-  TextMarkdownMark,
   TextMarkSpan,
   TextMarkdownBlock,
+  TextMarkdownMark,
   TextSourceChange,
   TextSourceRange,
 } from "./text-types";
+import { assertTextSourceRange, rebaseTextPosition } from "./text-source-edits";
+import { MAX_TEXT_SOURCE_LENGTH } from "../schema/public";
+import { emptyCaretMarkSpansSteps } from "./markdown-caret-formatting";
+import { parseTextInlineSteps } from "./markdown-inline";
 
 export interface TextMarkdownFormatResult {
   readonly source: string;
@@ -71,14 +71,19 @@ function* formatTextMarkdownMarkSteps(
     desired,
     marker,
   });
-  if (caret) return caret;
+  if (caret) {
+    return caret;
+  }
   const { action, active, markActive } = formattingAction(tokens, spans, selection, {
     mark,
     desired,
   });
-  if (action === "none") return { source, selection, changes: [], markActive };
-  if (action === "caret")
+  if (action === "none") {
+    return { source, selection, changes: [], markActive };
+  }
+  if (action === "caret") {
     return { ...(yield* toggleCaretMark(source, selection, active)), markActive };
+  }
   const remove = action === "remove";
   const changes: TextSourceChange[] = [];
   const retained: TextSourceRange[] = [];
@@ -88,8 +93,9 @@ function* formatTextMarkdownMarkSteps(
       span.mark !== mark ||
       span.contentEnd <= selection.start ||
       span.contentStart >= selection.end
-    )
+    ) {
       continue;
+    }
     changes.push(
       { start: span.start, end: span.contentStart, insert: "" },
       { start: span.contentEnd, end: span.end, insert: "" },
@@ -97,19 +103,22 @@ function* formatTextMarkdownMarkSteps(
     if (
       span.contentStart < selection.start &&
       hasVisibleContent(tokens, span.contentStart, selection.start)
-    )
+    ) {
       retained.push({ start: span.contentStart, end: selection.start });
+    }
     if (
       span.contentEnd > selection.end &&
       hasVisibleContent(tokens, selection.end, span.contentEnd)
-    )
+    ) {
       retained.push({ start: selection.end, end: span.contentEnd });
-  }
-  if (!remove)
-    for (const addition of additions) {
-      const range = desired === undefined ? addition : trimFormattingRange(source, addition);
-      if (range.start < range.end || selection.start === selection.end) retained.push(range);
     }
+  }
+  for (const addition of remove ? [] : additions) {
+    const range = desired === undefined ? addition : trimFormattingRange(source, addition);
+    if (range.start < range.end || selection.start === selection.end) {
+      retained.push(range);
+    }
+  }
   for (const range of retained) {
     changes.push(
       { start: range.start, end: range.start, insert: marker },
@@ -137,14 +146,18 @@ function* formatCaretMarkSteps(
     marker: string;
   },
 ): Generator<void, TextMarkdownFormatResult | undefined> {
-  if (selection.start !== selection.end) return undefined;
+  if (selection.start !== selection.end) {
+    return undefined;
+  }
   const spans = yield* emptyCaretMarkSpansSteps(source, selection, request.caretBlock);
   const context = {
     ...request,
     hasContent: request.tokens.some((token) => /[^*_~]/u.test(token.text)),
   };
   const empty = yield* formatEmptyCaretMarkSteps(source, selection, spans, context);
-  if (empty || spans.length) return empty;
+  if (empty || spans.length) {
+    return empty;
+  }
   return yield* toggleAdjacentCaretMarksSteps(source, selection, request.spans, request);
 }
 
@@ -159,27 +172,30 @@ function* formatEmptyCaretMarkSteps(
     hasContent: boolean;
   },
 ): Generator<void, TextMarkdownFormatResult | undefined> {
-  if (!spans.length) return undefined;
+  if (!spans.length) {
+    return undefined;
+  }
   const active = spans.filter((span) => span.mark === request.mark);
-  if (!active.length)
+  if (!active.length) {
     return request.desired === false
       ? { source, selection, changes: [], markActive: false }
       : undefined;
+  }
   const changes = active.flatMap((span) => [
     { start: span.start, end: span.contentStart, insert: "" },
     { start: span.contentEnd, end: span.end, insert: "" },
   ]);
   const result = yield* applyFormatChanges(source, selection, changes, 0);
-  const rejoins =
+  const markActive =
     request.hasContent &&
     request.caretBlock !== undefined &&
     (yield* caretSourceMarkActiveSteps(result, request.mark, {
       start: request.caretBlock.start,
       end: request.caretBlock.end + result.source.length - source.length,
     }));
-  const markActive = Boolean(rejoins);
-  if (request.desired !== undefined && request.desired !== markActive)
+  if (request.desired !== undefined && request.desired !== markActive) {
     return { source, selection, changes: [], markActive: request.desired };
+  }
   return { ...result, markActive };
 }
 
@@ -211,13 +227,18 @@ function* toggleAdjacentCaretMarksSteps(
     selection.start !== selection.end ||
     source.slice(selection.start - marker.length, selection.start) !== marker ||
     source.slice(selection.start, selection.start + marker.length) !== marker
-  )
+  ) {
     return undefined;
+  }
   const markActive =
     spans.some((span) => span.mark === mark && span.end === selection.start) &&
     spans.some((span) => span.mark === mark && span.start === selection.start);
-  if (desired !== undefined && !markActive) return undefined;
-  if (desired === false) return { source, selection, changes: [], markActive: false };
+  if (desired !== undefined && !markActive) {
+    return undefined;
+  }
+  if (desired === false) {
+    return { source, selection, changes: [], markActive: false };
+  }
   const changes = [
     { start: selection.start - marker.length, end: selection.start + marker.length, insert: "" },
   ];
@@ -235,8 +256,9 @@ function formattingAction(
   markActive: boolean;
 } {
   const { mark, desired } = request;
-  if (desired !== undefined && !tokens.length && selection.start !== selection.end)
+  if (desired !== undefined && !tokens.length && selection.start !== selection.end) {
     return { action: "none", active: [], markActive: false };
+  }
   if (selection.start === selection.end) {
     const active = spans.filter(
       (span) =>
@@ -244,8 +266,9 @@ function formattingAction(
         span.contentStart <= selection.start &&
         span.contentEnd >= selection.start,
     );
-    if (desired !== undefined && Boolean(active.length) === desired)
+    if (desired !== undefined && Boolean(active.length) === desired) {
       return { action: "none", active, markActive: desired };
+    }
     return { action: active.length ? "caret" : "add", active, markActive: active.length === 0 };
   }
   const selected = tokens.filter(
@@ -258,8 +281,9 @@ function formattingAction(
   if (
     desired !== undefined &&
     (desired ? allMarked : !selected.some((token) => token.marks.includes(mark)))
-  )
+  ) {
     return { action: "none", active: [], markActive: desired };
+  }
   const remove = desired === undefined ? allMarked : !desired;
   return { action: remove ? "remove" : "add", active: [], markActive: !remove };
 }
@@ -286,7 +310,8 @@ function* toggleCaretMark(
     const position = boundary.contentStart === selection.start ? boundary.start : boundary.end;
     return { source, selection: { start: position, end: position }, changes: [] };
   }
-  const nested = [...active].sort((a, b) => b.start - a.start);
+  const nested = [...active];
+  nested.sort((a, b) => b.start - a.start);
   const closing = nested.map((span) => source.slice(span.contentEnd, span.end)).join("");
   const opening = nested
     .reverse()
@@ -312,19 +337,26 @@ function* formattingSourceSteps(
   let index = firstSelectedBlock(blocks, selection.start);
   for (; index < blocks.length && blocks[index]!.start <= selection.end; index += 1) {
     const block = blocks[index]!;
-    if (block.kind === "math") continue;
+    if (block.kind === "math") {
+      continue;
+    }
     if (
       selection.start === selection.end &&
       selection.start >= block.contentStart &&
       selection.start <= block.contentEnd
-    )
+    ) {
       caretBlock = { start: block.contentStart, end: block.contentEnd };
+    }
     const parsed =
       "runs" in block
         ? yield* cachedInlineSteps(block)
         : yield* parseTextInlineSteps(source, block.contentStart, block.contentEnd);
-    for (const token of parsed.tokens) tokens.push(token);
-    for (const span of parsed.spans) spans.push(span);
+    for (const token of parsed.tokens) {
+      tokens.push(token);
+    }
+    for (const span of parsed.spans) {
+      spans.push(span);
+    }
     const start = Math.max(selection.start, block.contentStart);
     const end = Math.min(selection.end, block.contentEnd);
     if (
@@ -332,8 +364,9 @@ function* formattingSourceSteps(
       (selection.start === selection.end &&
         selection.start >= block.start &&
         selection.start <= block.end)
-    )
+    ) {
       additions.push({ start, end: Math.max(start, end) });
+    }
     yield;
   }
   return { tokens, spans, additions, caretBlock };
@@ -344,19 +377,21 @@ export function firstSelectedBlock(blocks: readonly TextSourceRange[], start: nu
   let upper = blocks.length;
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
-    if (blocks[middle]!.end < start) lower = middle + 1;
-    else upper = middle;
+    if (blocks[middle]!.end < start) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
   }
   return lower;
 }
 
 function* cachedInlineSteps(block: TextMarkdownBlock) {
-  const events = block.spans
-    .flatMap((span) => [
-      { position: span.contentStart, mark: span.mark, delta: 1 },
-      { position: span.contentEnd, mark: span.mark, delta: -1 },
-    ])
-    .sort((a, b) => a.position - b.position);
+  const events = block.spans.flatMap((span) => [
+    { position: span.contentStart, mark: span.mark, delta: 1 },
+    { position: span.contentEnd, mark: span.mark, delta: -1 },
+  ]);
+  events.sort((a, b) => a.position - b.position);
   const active = new Map<TextMarkdownMark, number>();
   let eventIndex = 0;
   const tokens: TextInlineToken[] = [];
@@ -364,8 +399,11 @@ function* cachedInlineSteps(block: TextMarkdownBlock) {
     while (eventIndex < events.length && events[eventIndex]!.position <= run.contentStart) {
       const event = events[eventIndex++]!;
       const count = (active.get(event.mark) ?? 0) + event.delta;
-      if (count > 0) active.set(event.mark, count);
-      else active.delete(event.mark);
+      if (count > 0) {
+        active.set(event.mark, count);
+      } else {
+        active.delete(event.mark);
+      }
       yield;
     }
     tokens.push({ ...run, marks: [...active.keys()] });
@@ -383,16 +421,25 @@ function hasVisibleContent(
   let upper = tokens.length;
   while (lower < upper) {
     const middle = Math.floor((lower + upper) / 2);
-    if (tokens[middle]!.end <= start) lower = middle + 1;
-    else upper = middle;
+    if (tokens[middle]!.end <= start) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
   }
   return lower < tokens.length && tokens[lower]!.start < end;
 }
 
 function markDelimiter(mark: TextMarkdownMark, selected: string): string {
-  if (mark === "bold") return "**";
-  if (mark === "italic") return "*";
-  if (mark === "strikethrough") return "~~";
+  if (mark === "bold") {
+    return "**";
+  }
+  if (mark === "italic") {
+    return "*";
+  }
+  if (mark === "strikethrough") {
+    return "~~";
+  }
   let longest = 0;
   let current = 0;
   for (const character of selected) {
@@ -418,11 +465,12 @@ function* applyFormatChanges(
     });
     yield;
   }
-  const ordered = [...atPosition.values()].sort((a, b) => b.start - a.start);
+  const ordered = [...atPosition.values()];
+  ordered.sort((a, b) => b.start - a.start);
   const pieces: string[] = [];
   let right = source.length;
-  let start = selection.start;
-  let end = selection.end;
+  let { start } = selection;
+  let { end } = selection;
   for (const change of ordered) {
     pieces.push(source.slice(change.end, right), change.insert);
     right = change.start;
@@ -432,9 +480,12 @@ function* applyFormatChanges(
   }
   pieces.push(source.slice(0, right));
   const formatted = pieces.reverse().join("");
-  if (formatted.length > MAX_TEXT_SOURCE_LENGTH)
+  if (formatted.length > MAX_TEXT_SOURCE_LENGTH) {
     throw new RangeError("Text source capacity exceeded.");
-  if (caretOffset) start = end = start - caretOffset;
+  }
+  if (caretOffset) {
+    start = end = start - caretOffset;
+  }
   return {
     source: formatted,
     selection: { start, end: Math.max(start, end) },

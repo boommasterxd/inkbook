@@ -17,7 +17,9 @@ export class OnboardingPreference implements OnboardingPreferencePort {
   ) {}
 
   public claimInvitation(): boolean {
-    if (this.#offered || this.settings.getDeviceSettings().onboardingDismissed) return false;
+    if (this.#offered || this.settings.getDeviceSettings().onboardingDismissed) {
+      return false;
+    }
     this.#offered = true;
     return true;
   }

@@ -1,3 +1,11 @@
+import {
+  type CurrentSession,
+  canResolveRecovery,
+  cancelRecoveryOperation,
+  notifyAttachedRecovery,
+  notifyHeadlessRecovery,
+  projectRecoveryResolution,
+} from "./workspace-editor-coordinator-model";
 import type {
   ExternalChangeOutcome,
   ExternalChangeResult,
@@ -8,14 +16,6 @@ import type {
   WorkspaceSessionNotifications,
 } from "./session-port";
 import { isAttachedSession, transitionSession } from "./session-state";
-import {
-  canResolveRecovery,
-  cancelRecoveryOperation,
-  notifyAttachedRecovery,
-  notifyHeadlessRecovery,
-  projectRecoveryResolution,
-  type CurrentSession,
-} from "./workspace-editor-coordinator-model";
 
 interface ExternalChangeRequest {
   readonly current: CurrentSession;
@@ -29,8 +29,10 @@ interface ExternalChangeRequest {
 export async function requestExternalChange(
   request: ExternalChangeRequest,
 ): Promise<ExternalChangeOutcome | "ignored"> {
-  if (request.current.port.notifyExternalChange === undefined) return "ignored";
-  const state = request.current.state;
+  if (request.current.port.notifyExternalChange === undefined) {
+    return "ignored";
+  }
+  const { state } = request.current;
   cancelRecoveryOperation(request.current);
   const operation: RecoveryOperationIdentity = {
     ...request.operation,
@@ -43,11 +45,14 @@ export async function requestExternalChange(
     let completed: SessionOperationIdentity = operation;
     try {
       const result = await request.current.port.notifyExternalChange(operation);
-      if (typeof result === "string") outcome = result;
-      else {
-        if (!matchesExternalReplacement(operation, result)) return "ignored";
+      if (typeof result === "string") {
+        outcome = result;
+      } else {
+        if (!matchesExternalReplacement(operation, result)) {
+          return "ignored";
+        }
         completed = result;
-        outcome = result.outcome;
+        ({ outcome } = result);
       }
     } catch {
       outcome = "reload-failed";
@@ -56,17 +61,21 @@ export async function requestExternalChange(
       request.current.recoveryOperation !== operation ||
       request.current.state !== state ||
       !request.isCurrent(completed)
-    )
+    ) {
       return "ignored";
+    }
     if (outcome === "reloaded") {
-      if (isAttachedSession(request.current.state)) request.releasePresentation();
+      if (isAttachedSession(request.current.state)) {
+        request.releasePresentation();
+      }
     } else if (outcome === "conflict" || outcome === "reload-failed") {
       enterExternalChangeRecovery(request);
     }
     return outcome;
   } finally {
-    if (request.current.recoveryOperation === operation)
+    if (request.current.recoveryOperation === operation) {
       request.current.recoveryOperation = undefined;
+    }
   }
 }
 
@@ -108,14 +117,18 @@ export function releasePresentation(
   presentations: PresentationLifecyclePort,
   current: CurrentSession,
 ): void {
-  if (isAttachedSession(current.state)) presentations.release(current.state.attachment);
+  if (isAttachedSession(current.state)) {
+    presentations.release(current.state.attachment);
+  }
 }
 
 export function stopPresentation(
   presentations: PresentationLifecyclePort,
   current: CurrentSession,
 ): void {
-  if (!isAttachedSession(current.state)) return;
+  if (!isAttachedSession(current.state)) {
+    return;
+  }
   presentations.cancelGesture(current.state.attachment);
   presentations.disableInput(current.state.attachment);
 }
@@ -148,13 +161,17 @@ export function adoptRecoveryResult(request: RecoveryAdoption) {
 }
 
 function enterExternalChangeRecovery(request: ExternalChangeRequest): void {
-  const phase = request.current.state.phase;
-  if (phase !== "active" && phase !== "detached-saving" && phase !== "locking") return;
+  const { phase } = request.current.state;
+  if (phase !== "active" && phase !== "detached-saving" && phase !== "locking") {
+    return;
+  }
   if (request.current.saveOperation !== undefined) {
     request.current.port.cancelOperation(request.current.saveOperation);
     request.current.saveOperation = undefined;
   }
-  if (isAttachedSession(request.current.state)) request.stopPresentation();
+  if (isAttachedSession(request.current.state)) {
+    request.stopPresentation();
+  }
   request.current.state = transitionSession(request.current.state, "save-failed");
   notifyAttachedRecovery(request.current, request.notifications);
   notifyHeadlessRecovery(request.current, request.notifications);

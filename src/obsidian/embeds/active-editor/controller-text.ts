@@ -1,14 +1,16 @@
-import type { PointV1 } from "../../../domain/schema/public";
-import type { TextDefaultsV2 } from "../../../domain/settings/types";
-import type { PasteInvocation } from "../../../persistence/clipboard/public";
-import { serializeFontStylesheet } from "../../../persistence/serialization/output/text-fonts";
+import { ActiveTextSession, type ActiveTextSessionOptions } from "./text-session";
 import type { ActiveEditorControllerOptions } from "./controller-types";
 import type { ActiveEditorNavigation } from "./navigation/navigation";
-import { ActiveTextSession, type ActiveTextSessionOptions } from "./text-session";
+import type { PasteInvocation } from "../../../persistence/clipboard/public";
+import type { PointV1 } from "../../../domain/schema/public";
+import type { TextDefaultsV2 } from "../../../domain/settings/types";
 import { createTextTableUi } from "./text-table-menu";
+import { serializeFontStylesheet } from "../../../persistence/serialization/output/text-fonts";
 
 export function textPastePoint(invocation: PasteInvocation): PointV1 {
-  if (invocation.kind === "context-menu") return invocation.invocationPoint;
+  if (invocation.kind === "context-menu") {
+    return invocation.invocationPoint;
+  }
   return invocation.kind === "shortcut"
     ? (invocation.lastSessionPointer ?? invocation.visibleCanvasCenter)
     : invocation.visibleCanvasCenter;
@@ -32,7 +34,11 @@ export function createControllerTextSession(
   },
 ): { readonly session: ActiveTextSession; readonly releaseInput: () => void } {
   const ownerWindow = options.container.ownerDocument.defaultView;
-  if (ownerWindow === null) throw new Error("Text input requires an owning window.");
+  if (ownerWindow === null) {
+    throw new Error("Text input requires an owning window.");
+  }
+  const sourceKeyDown = (event: KeyboardEvent) =>
+    handleSourceKeyDown(event, session, bindings.onEscape);
   const session = new ActiveTextSession({
     model: options.model,
     history: options.history,
@@ -68,20 +74,22 @@ export function createControllerTextSession(
   if (options.model.fontResources?.length) {
     options.renderer.setTextFonts(serializeFontStylesheet(options.model.fontResources));
   }
+  return { session, releaseInput: listenForTextKeys(options, bindings, session, sourceKeyDown) };
+}
+
+function listenForTextKeys(
+  options: Pick<ActiveEditorControllerOptions, "renderer" | "model">,
+  {
+    isEnabled,
+    selection: selectionIds,
+  }: {
+    readonly isEnabled: () => boolean;
+    readonly selection: () => ReadonlySet<string>;
+  },
+  session: ActiveTextSession,
+  sourceKeyDown: (event: KeyboardEvent) => void,
+): () => void {
   const surface = options.renderer.inputSurface;
-  const sourceKeyDown = (event: KeyboardEvent) => {
-    if (
-      event.key !== "Escape" ||
-      event.defaultPrevented ||
-      event.isComposing ||
-      !session.inputElement?.contains(event.target as Node | null) ||
-      !bindings.onEscape?.()
-    )
-      return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    session.focusInput();
-  };
   const keyDown = (event: KeyboardEvent) => {
     if (
       event.key !== "Enter" ||
@@ -91,24 +99,50 @@ export function createControllerTextSession(
       event.altKey ||
       event.isComposing ||
       event.repeat ||
-      !bindings.isEnabled()
-    )
+      !isEnabled()
+    ) {
       return;
-    const selection = bindings.selection();
-    if (selection.size !== 1) return;
+    }
+    const selection = selectionIds();
+    if (selection.size !== 1) {
+      return;
+    }
     const id = selection.values().next().value;
-    if (id === undefined || options.model.store.get(id)?.element.kind !== "text") return;
+    if (id === undefined || options.model.store.get(id)?.element.kind !== "text") {
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     void session.edit(id);
   };
   surface.addEventListener("keydown", keyDown, true);
   options.renderer.textDocument.addEventListener("keydown", sourceKeyDown, true);
-  return {
-    session,
-    releaseInput: () => {
-      surface.removeEventListener("keydown", keyDown, true);
-      options.renderer.textDocument.removeEventListener("keydown", sourceKeyDown, true);
-    },
+  return () => {
+    surface.removeEventListener("keydown", keyDown, true);
+    options.renderer.textDocument.removeEventListener("keydown", sourceKeyDown, true);
   };
+}
+
+function handleSourceKeyDown(
+  event: KeyboardEvent,
+  session: ActiveTextSession,
+  onEscape: (() => boolean) | undefined,
+): void {
+  if (
+    event.key !== "Escape" ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    !sourceContains(session.inputElement, event.target) ||
+    !onEscape?.()
+  ) {
+    return;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  session.focusInput();
+}
+
+function sourceContains(input: HTMLElement | undefined, target: EventTarget | null): boolean {
+  const view = input?.ownerDocument.defaultView;
+  return view != null && target instanceof view.Node && input?.contains(target) === true;
 }

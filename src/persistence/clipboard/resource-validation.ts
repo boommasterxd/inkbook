@@ -1,17 +1,29 @@
-import type { InkElementV1, InkClipboardV1 } from "../../domain/schema/public";
-import type { ClipboardResult } from "./types";
+import type {
+  FontResourceV2,
+  ImageResourceV3,
+  InkClipboardV1,
+  InkElementV1,
+} from "../../domain/schema/public";
 import {
-  assertImageResourcesSteps,
   assertImageBindingsSteps,
+  assertImageResourcesSteps,
 } from "../../domain/schema/image-validation";
-import { validateImageResourceSteps } from "../images/image-resources";
+import type { ClipboardResult } from "./types";
 import { assertFontResourcesSteps } from "../../domain/schema/font-resource-validation";
 import { usedFontResourcesSteps } from "../fonts/used-font-resources";
 import { validateFontResourceSteps } from "../fonts/font-resources";
+import { validateImageResourceSteps } from "../images/image-resources";
 
 export interface ClipboardResourceSelection {
   readonly selectedFonts?: InkClipboardV1["fontResources"];
   readonly selectedImages?: InkClipboardV1["imageResources"];
+}
+
+type ClipboardResources = Pick<InkClipboardV1, "imageResources" | "fontResources">;
+interface ClipboardResourceInput {
+  readonly version: InkClipboardV1["version"];
+  readonly imageResources: unknown;
+  readonly fontResources: unknown;
 }
 
 const invalidResources = (message: string): ClipboardResult<never> => ({
@@ -20,69 +32,86 @@ const invalidResources = (message: string): ClipboardResult<never> => ({
 });
 
 export function* validateClipboardResourcesSteps(
-  value: Record<string, unknown>,
+  value: ClipboardResourceInput,
   elements: readonly InkElementV1[],
   runtime: ClipboardResourceSelection,
-): Generator<boolean | void, ClipboardResult<void>> {
+): Generator<boolean | void, ClipboardResult<ClipboardResources>> {
   try {
     const hasImages = elements.some((element) => element.kind === "image");
-    if ((value.version as number) < 3 && (hasImages || value.imageResources !== undefined))
+    if (value.version < 3 && (hasImages || value.imageResources !== undefined)) {
       return invalidResources("Images and image resources require clipboard version 3.");
+    }
+    let images = runtime.selectedImages;
     if (
       (hasImages || value.imageResources !== undefined) &&
       (value.imageResources === undefined || value.imageResources !== runtime.selectedImages)
-    )
-      yield* validateClipboardImagesSteps(value, elements);
+    ) {
+      images = yield* validateClipboardImagesSteps(value.imageResources, elements);
+    }
     const hasText = elements.some((element) => element.kind === "text");
     if (value.version === 1 && (hasText || value.fontResources !== undefined)) {
       return invalidResources("Text and font resources require clipboard version 2.");
     }
+    let fonts = runtime.selectedFonts;
     if (
       (hasText || value.fontResources !== undefined) &&
       (value.fontResources === undefined || value.fontResources !== runtime.selectedFonts)
-    )
-      yield* validateClipboardFontsSteps(value, elements);
+    ) {
+      fonts = yield* validateClipboardFontsSteps(value.fontResources, elements);
+    }
+    return {
+      ok: true,
+      value: {
+        ...(value.imageResources === undefined || images === undefined
+          ? {}
+          : { imageResources: images }),
+        ...(value.fontResources === undefined || fonts === undefined
+          ? {}
+          : { fontResources: fonts }),
+      },
+    };
   } catch {
     return invalidResources(
       "Clipboard resources are invalid or a required resource is unavailable.",
     );
   }
-  return { ok: true, value: undefined };
 }
 
 function* validateClipboardImagesSteps(
-  value: Record<string, unknown>,
+  input: unknown,
   elements: readonly InkElementV1[],
-) {
-  if (value.imageResources !== undefined) {
-    yield* assertImageResourcesSteps(value.imageResources, "$.imageResources");
-    for (const resource of value.imageResources as NonNullable<InkClipboardV1["imageResources"]>) {
-      for (const _step of validateImageResourceSteps(resource)) {
-        void _step;
+): Generator<boolean | void, ImageResourceV3[]> {
+  const resources =
+    input === undefined ? [] : yield* assertImageResourcesSteps(input, "$.imageResources");
+  for (const resource of resources) {
+    const verified = validateImageResourceSteps(resource);
+    for (let step = verified.next(); !step.done; step = verified.next()) {
+      yield true;
+    }
+  }
+  yield* assertImageBindingsSteps(elements, resources);
+  return resources;
+}
+
+function* validateClipboardFontsSteps(
+  input: unknown,
+  elements: readonly InkElementV1[],
+): Generator<boolean | void, FontResourceV2[]> {
+  let resources: FontResourceV2[] = [];
+  if (input !== undefined) {
+    const fonts = assertFontResourcesSteps(input, "$.fontResources");
+    let step = fonts.next();
+    for (; !step.done; step = fonts.next()) {
+      yield true;
+    }
+    resources = step.value;
+    for (const resource of resources) {
+      const verified = validateFontResourceSteps(resource);
+      for (let chunk = verified.next(); !chunk.done; chunk = verified.next()) {
         yield true;
       }
     }
   }
-  yield* assertImageBindingsSteps(
-    elements,
-    (value.imageResources ?? []) as NonNullable<InkClipboardV1["imageResources"]>,
-  );
-}
-
-function* validateClipboardFontsSteps(
-  value: Record<string, unknown>,
-  elements: readonly InkElementV1[],
-) {
-  if (value.fontResources !== undefined) {
-    const fonts = assertFontResourcesSteps(value.fontResources, "$.fontResources");
-    for (let step = fonts.next(); !step.done; step = fonts.next()) yield true;
-    for (const resource of value.fontResources as NonNullable<InkClipboardV1["fontResources"]>) {
-      const verified = validateFontResourceSteps(resource);
-      for (let step = verified.next(); !step.done; step = verified.next()) yield true;
-    }
-  }
-  yield* usedFontResourcesSteps(
-    elements,
-    (value.fontResources ?? []) as NonNullable<InkClipboardV1["fontResources"]>,
-  );
+  yield* usedFontResourcesSteps(elements, resources);
+  return resources;
 }

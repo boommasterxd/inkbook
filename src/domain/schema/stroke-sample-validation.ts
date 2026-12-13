@@ -1,8 +1,8 @@
+import { type StrokeSampleExtrema, retainValidatedSampleExtrema } from "./stroke-sample-extrema";
+import { type ValidationContext, fail } from "./validation-internals";
 import type { PointV1 } from "./types";
-import { unionBounds } from "../geometry/primitives";
-import { retainValidatedSampleExtrema, type StrokeSampleExtrema } from "./stroke-sample-extrema";
 import { assertStrokeSampleRange } from "./stroke-sample-range-validation";
-import { fail, type ValidationContext } from "./validation-internals";
+import { unionBounds } from "../geometry/primitives";
 
 export function* assertStrokeSamplesSteps(
   value: unknown,
@@ -36,7 +36,9 @@ export function* assertStrokeSamplesSteps(
     const end = Math.min(start + sampleInterval * 3, value.length);
     const bounds = assertStrokeSampleRange(value, path, context, offset, { start, end });
     extrema = unionBounds(extrema, bounds);
-    if ((end / 3) % sampleInterval === 0) yield true;
+    if ((end / 3) % sampleInterval === 0) {
+      yield true;
+    }
   }
   retainValidatedSampleExtrema(value, extrema);
 }

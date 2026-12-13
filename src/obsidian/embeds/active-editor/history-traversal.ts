@@ -28,14 +28,18 @@ export class ActiveEditorHistoryTraversal {
   }
 
   #run(operation: () => Promise<boolean>): void {
-    if (this.#pending || this.#disposed) return;
+    if (this.#pending || this.#disposed) {
+      return;
+    }
     this.#pending = true;
     this.#options.onPendingChanged(true);
     void operation().then(this.#finish, this.#finish);
   }
 
   readonly #finish = (): void => {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#pending = false;
     this.#options.onPendingChanged(false);
     this.#options.onStateChanged();

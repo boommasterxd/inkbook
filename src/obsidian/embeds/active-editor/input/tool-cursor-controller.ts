@@ -1,16 +1,16 @@
-import type { NavigationCursorLayout } from "../navigation/navigation-layout";
-import { createToolCursorIcon } from "../../../icons/tool-cursor-icon";
-import type { ToolDefaultsV1 } from "../../../../domain/settings/types";
+import { type ElementContentBox, measureElementBox } from "../layout/element-content-box";
 import {
-  isValidPointerSample,
   type InputState,
   type PointerSample,
+  isValidPointerSample,
 } from "../../../../editor/input/index";
-import { resolveToolCursor, type ToolSystemCursor } from "../../../../editor/input/tool-cursor";
+import { type ToolSystemCursor, resolveToolCursor } from "../../../../editor/input/tool-cursor";
+import type { NavigationCursorLayout } from "../navigation/navigation-layout";
 import { PenButtonSession } from "../../../../editor/input/pen-button-session";
-import type { SvgSceneRenderer } from "../../../../rendering/scene/index";
 import type { SceneToolCursorFrame } from "../../../../rendering/scene/tool-cursor";
-import { measureElementBox, type ElementContentBox } from "../layout/element-content-box";
+import type { SvgSceneRenderer } from "../../../../rendering/scene/index";
+import type { ToolDefaultsV1 } from "../../../../domain/settings/types";
+import { createToolCursorIcon } from "../../../icons/tool-cursor-icon";
 import { normalizePointerType } from "../controller-helpers";
 
 interface CursorPointer {
@@ -44,7 +44,7 @@ const EMPTY_FRAME: SceneToolCursorFrame = { cursor: null, system: "default" };
 /** Owns only the latest device sample; geometry reads happen in the scene read phase. */
 export class ActiveToolCursorController {
   readonly #options: ActiveToolCursorOptions;
-  readonly #ownerWindow: Window;
+  readonly #ownerWindow: Window & typeof globalThis;
   #pointer: CursorPointer | undefined;
   #bounds: ElementContentBox | undefined;
   #navigationLayout: NavigationCursorLayout | undefined;
@@ -74,9 +74,13 @@ export class ActiveToolCursorController {
   }
 
   public record(event: PointerEvent, phase: "down" | "move" | "up"): void {
-    if (this.#disposed || !this.#options.enabled()) return;
+    if (this.#disposed || !this.#options.enabled()) {
+      return;
+    }
     const input = this.#options.input();
-    if (!this.#ownsPointer(event.pointerId, input)) return;
+    if (!this.#ownsPointer(event.pointerId, input)) {
+      return;
+    }
     const pointerType = normalizePointerType(event.pointerType);
     if (
       !isValidPointerSample({
@@ -96,7 +100,9 @@ export class ActiveToolCursorController {
       previous?.pointerId === event.pointerId &&
       previous.pointerType === pointerType &&
       event.timeStamp < this.#positionTime;
-    if (!newerRaw) this.#positionTime = event.timeStamp;
+    if (!newerRaw) {
+      this.#positionTime = event.timeStamp;
+    }
     this.#pointer = {
       clientX: newerRaw ? previous.clientX : event.clientX,
       clientY: newerRaw ? previous.clientY : event.clientY,
@@ -105,8 +111,12 @@ export class ActiveToolCursorController {
       penRole: this.#penButtons.update(event, phase),
       controlOrMeta: event.ctrlKey || event.metaKey,
     };
-    if (phase === "move") this.#moveDecoration(previous, this.#pointer);
-    if (phase === "up" && pointerType === "touch") this.#pointer = undefined;
+    if (phase === "move") {
+      this.#moveDecoration(previous, this.#pointer);
+    }
+    if (phase === "up" && pointerType === "touch") {
+      this.#pointer = undefined;
+    }
     this.#schedulePenRelease(event.timeStamp);
     this.refresh();
   }
@@ -121,7 +131,9 @@ export class ActiveToolCursorController {
       this.#cancelPenRelease();
       return;
     }
-    if (this.#penReleaseTimer?.deadline === deadline) return;
+    if (this.#penReleaseTimer?.deadline === deadline) {
+      return;
+    }
     this.#cancelPenRelease();
     const handle = this.#ownerWindow.setTimeout(
       () => {
@@ -138,7 +150,9 @@ export class ActiveToolCursorController {
   }
 
   #cancelPenRelease(): void {
-    if (this.#penReleaseTimer === undefined) return;
+    if (this.#penReleaseTimer === undefined) {
+      return;
+    }
     this.#ownerWindow.clearTimeout(this.#penReleaseTimer.handle);
     this.#penReleaseTimer = undefined;
   }
@@ -152,18 +166,23 @@ export class ActiveToolCursorController {
       previous.penRole !== pointer.penRole ||
       previous.controlOrMeta !== pointer.controlOrMeta ||
       this.#options.menuOpen()
-    )
+    ) {
       return;
+    }
     const x = pointer.clientX - bounds.left;
     const y = pointer.clientY - bounds.top;
-    if (x < 0 || y < 0 || x > bounds.width || y > bounds.height) return;
+    if (x < 0 || y < 0 || x > bounds.width || y > bounds.height) {
+      return;
+    }
     this.#options.renderer.moveToolCursor(pointer.clientX, pointer.clientY);
   }
 
   #ownsPointer(pointerId: number, input: InputState): boolean {
     const owner = this.#options.activeHandlePointer?.();
-    if (owner !== undefined && owner !== pointerId) return false;
-    const interaction = input.interaction;
+    if (owner !== undefined && owner !== pointerId) {
+      return false;
+    }
+    const { interaction } = input;
     return (
       interaction === undefined ||
       interaction.phase === "pinch" ||
@@ -177,16 +196,22 @@ export class ActiveToolCursorController {
   }
 
   public adoptSceneLayout(layout: NavigationCursorLayout): void {
-    if (this.#pointer === undefined) return;
+    if (this.#pointer === undefined) {
+      return;
+    }
     this.#navigationLayout = layout;
   }
 
   public refresh(): void {
-    if (!this.#disposed) this.#options.renderer.requestToolCursorFrame(this.#read);
+    if (!this.#disposed) {
+      this.#options.renderer.requestToolCursorFrame(this.#read);
+    }
   }
 
   public clear(pointerId?: number): void {
-    if (pointerId !== undefined && this.#pointer?.pointerId !== pointerId) return;
+    if (pointerId !== undefined && this.#pointer?.pointerId !== pointerId) {
+      return;
+    }
     this.#pointer = undefined;
     this.#cancelPenRelease();
     this.#penButtons.reset();
@@ -198,7 +223,9 @@ export class ActiveToolCursorController {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.clear();
     this.#disposed = true;
     const surface = this.#options.renderer.inputSurface;
@@ -211,8 +238,10 @@ export class ActiveToolCursorController {
     this.#ownerWindow.document.removeEventListener("keyup", this.#modifier, true);
   }
 
-  readonly #rawMove = (raw: Event): void => {
-    const event = raw as PointerEvent;
+  readonly #rawMove = (event: Event): void => {
+    if (!(event instanceof this.#ownerWindow.PointerEvent)) {
+      return;
+    }
     const previous = this.#pointer;
     if (
       this.#disposed ||
@@ -226,8 +255,9 @@ export class ActiveToolCursorController {
       !Number.isFinite(event.clientY) ||
       !Number.isFinite(event.timeStamp) ||
       event.timeStamp < this.#positionTime
-    )
+    ) {
       return;
+    }
     this.#positionTime = event.timeStamp;
     this.#pointer = { ...previous, clientX: event.clientX, clientY: event.clientY };
     this.#moveDecoration(previous, this.#pointer);
@@ -247,11 +277,15 @@ export class ActiveToolCursorController {
   };
   readonly #blur = (): void => this.clear();
   readonly #visibility = (): void => {
-    if (this.#ownerWindow.document.hidden) this.clear();
+    if (this.#ownerWindow.document.hidden) {
+      this.clear();
+    }
   };
   readonly #modifier = (event: KeyboardEvent): void => {
     const pointer = this.#pointer;
-    if (pointer === undefined || pointer.controlOrMeta === (event.ctrlKey || event.metaKey)) return;
+    if (pointer === undefined || pointer.controlOrMeta === (event.ctrlKey || event.metaKey)) {
+      return;
+    }
     this.#pointer = { ...pointer, controlOrMeta: event.ctrlKey || event.metaKey };
     this.refresh();
   };
@@ -272,8 +306,9 @@ export class ActiveToolCursorController {
       pointer === undefined ||
       !this.#options.enabled() ||
       this.#options.menuOpen()
-    )
+    ) {
       return EMPTY_FRAME;
+    }
     const state = this.#options.input();
     const bounds = (this.#bounds ??= measureElementBox(this.#options.container).contentBox);
     const screen: PointerSample = {
@@ -282,14 +317,17 @@ export class ActiveToolCursorController {
       x: pointer.clientX - bounds.left,
       y: pointer.clientY - bounds.top,
     };
-    if (screen.x < 0 || screen.y < 0 || screen.x > bounds.width || screen.y > bounds.height)
+    if (screen.x < 0 || screen.y < 0 || screen.x > bounds.width || screen.y > bounds.height) {
       return EMPTY_FRAME;
+    }
     const page = {
       ...screen,
       x: screen.x / state.zoom - this.#options.cameraX(),
       y: screen.y / state.zoom,
     };
-    if (state.interaction === undefined) this.recordSessionPointer(page, screen);
+    if (state.interaction === undefined) {
+      this.recordSessionPointer(page, screen);
+    }
     const hint = this.#options.handleCursor(page);
     const defaults = this.#options.defaults();
     const resolved = resolveToolCursor({
@@ -298,8 +336,10 @@ export class ActiveToolCursorController {
       pointer,
       ...(hint === undefined ? {} : { systemHint: hint }),
     });
-    const overlay = resolved.overlay;
-    if (overlay === undefined) return { system: resolved.system, cursor: null };
+    const { overlay } = resolved;
+    if (overlay === undefined) {
+      return { system: resolved.system, cursor: null };
+    }
     const position = {
       x: pointer.clientX,
       y: pointer.clientY,
@@ -315,7 +355,9 @@ export class ActiveToolCursorController {
     bounds: ElementContentBox,
     viewport: NavigationCursorLayout["ownerViewport"] | undefined = this.#options.scrollBounds?.(),
   ): ElementContentBox {
-    if (viewport === undefined) return bounds;
+    if (viewport === undefined) {
+      return bounds;
+    }
     const left = Math.max(bounds.left, viewport.left);
     const top = Math.max(bounds.top, viewport.top);
     const right = Math.max(left, Math.min(bounds.right, viewport.right));

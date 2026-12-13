@@ -1,21 +1,21 @@
-import type { RenderBand } from "../../../domain/commands/render-bands";
+import type { MountSlice, MountYieldReason, ScenePublicationBudget } from "./mount-slice";
 import {
+  type MountedSceneElement,
   appendElementToFragment,
   createFragment,
   firstPath,
   removeMountedElementNode,
-  type MountedSceneElement,
 } from "../content/mounted-element";
-import type { SceneDom } from "../scene-dom";
 import type { MutableSceneInstrumentation, SceneStorePort } from "../types";
-import type { MountSlice, MountYieldReason, ScenePublicationBudget } from "./mount-slice";
-import type { DetachedSceneElementCache } from "../content/detached-element-cache";
-import type { VisibilityExitReadiness } from "./visibility-exit-readiness";
 import {
+  type SceneRootPlacement,
   resolveSceneRootParent,
   resolveSceneRootTarget,
-  type SceneRootPlacement,
 } from "./root-placement";
+import type { DetachedSceneElementCache } from "../content/detached-element-cache";
+import type { RenderBand } from "../../../domain/commands/render-bands";
+import type { SceneDom } from "../scene-dom";
+import type { VisibilityExitReadiness } from "./visibility-exit-readiness";
 
 export interface PendingMutationRun {
   band: RenderBand;
@@ -49,7 +49,9 @@ class PendingPublicationNode {
 
   public append(entry: MountedSceneElement): void {
     const parent = resolveSceneRootParent(entry, this.options);
-    if (this.#parent !== undefined && this.#parent !== parent) this.flush(entry);
+    if (this.#parent !== undefined && this.#parent !== parent) {
+      this.flush(entry);
+    }
     this.#parent = parent;
     this.#last = entry;
     if (this.#node === undefined && mountedRootCount(entry) === 1) {
@@ -58,17 +60,21 @@ class PendingPublicationNode {
       return;
     }
     this.#fragment ??= createFragment(this.options.dom.ownerDocument);
-    if (this.#node !== undefined && this.#node !== this.#fragment)
+    if (this.#node !== undefined && this.#node !== this.#fragment) {
       this.#fragment.append(this.#node);
+    }
     appendElementToFragment(entry, this.#fragment);
     this.#node = this.#fragment;
   }
 
   public flush(successor: MountedSceneElement | undefined): void {
-    if (this.#node === undefined || this.#last === undefined) return;
+    if (this.#node === undefined || this.#last === undefined) {
+      return;
+    }
     const target = resolveSceneRootTarget(this.#last, successor, this.options);
-    if (target.parent !== this.#parent)
+    if (target.parent !== this.#parent) {
       throw new Error("Scene root placement changed during an atomic publication.");
+    }
     target.parent.insertBefore(this.#node, target.before);
     this.#node = undefined;
     this.#last = undefined;
@@ -101,7 +107,9 @@ function commitPublishedEntry(
   const connected = roots === 0;
   options.mounted.set(entry.id, entry);
   options.onMount?.(entry);
-  if (!connected) options.instrumentation.domEntrants += 1;
+  if (!connected) {
+    options.instrumentation.domEntrants += 1;
+  }
   options.instrumentation.domRootsPublished += roots;
   return connected;
 }
@@ -116,10 +124,14 @@ export function publishStableEntrantRun(
   const publication = new PendingPublicationNode(options);
   for (let index = run.count - 1; index >= 0; index -= 1) {
     const entry = run.entries[index];
-    if (entry === undefined) continue;
+    if (entry === undefined) {
+      continue;
+    }
     const connected = commitPublishedEntry(entry, run, options, epoch);
     ids.push(entry.id);
-    if (connected) continue;
+    if (connected) {
+      continue;
+    }
     publication.append(entry);
   }
   publication.flush(run.successor);
@@ -143,9 +155,13 @@ export function scanVisibilityExits(
 ): MountYieldReason | undefined {
   while (true) {
     const reason = slice.blockingReason();
-    if (reason !== undefined) return reason;
+    if (reason !== undefined) {
+      return reason;
+    }
     const next = exits.next();
-    if (next.done) return undefined;
+    if (next.done) {
+      return undefined;
+    }
     instrumentation.visibilityReconcileVisits += 1;
     add(next.value[0]);
     slice.record();
@@ -164,17 +180,26 @@ export class RetainedDomOrder {
   public observe(entry: MountedSceneElement, band: RenderBand): boolean {
     const previous = this.#previous[band];
     this.#previous[band] = entry;
-    if (entry.band !== band || entry.detachedPathCount > 0) return false;
+    if (entry.band !== band || entry.detachedPathCount > 0) {
+      return false;
+    }
     if (
       entry.committedOrderEpoch === this.epoch &&
       (previous === undefined || previous.committedOrderEpoch === this.epoch)
-    )
+    ) {
       return previous === undefined || entry.committedRank < previous.committedRank;
+    }
     const last = this.lastContiguousRoot(entry, band);
-    if (last === undefined) return false;
-    if (previous === undefined) return true;
+    if (last === undefined) {
+      return false;
+    }
+    if (previous === undefined) {
+      return true;
+    }
     const next = firstPath(previous);
-    if (this.lastContiguousRoot(previous, band) === undefined) return false;
+    if (this.lastContiguousRoot(previous, band) === undefined) {
+      return false;
+    }
     const position = last.compareDocumentPosition(next);
     // Following alone preserves paint order; disconnected and ancestor relations do not.
     return (position & (1 | 8 | 16)) === 0 && (position & 4) !== 0;
@@ -197,12 +222,16 @@ export class RetainedDomOrder {
 
   private lastContiguousRoot(entry: MountedSceneElement, band: RenderBand): SVGElement | undefined {
     let last = firstPath(entry);
-    if (!this.dom.group(band).contains(last)) return undefined;
+    if (!this.dom.group(band).contains(last)) {
+      return undefined;
+    }
     if (entry.group === null) {
       for (let index = 1; index < entry.paths.length; index += 1) {
         const next = entry.paths[index]!.node;
-        // eslint-disable-next-line no-restricted-syntax -- Only this element's owned multipart roots are inspected.
-        if (last.nextSibling !== next) return undefined;
+        // Only this element's owned multipart roots are inspected.
+        if (last.nextSibling !== next) {
+          return undefined;
+        }
         last = next;
       }
     }
@@ -224,7 +253,9 @@ export function publishVisibilityRun(
   };
   for (let index = run.count - 1; index >= 0; index -= 1) {
     const entry = run.entries[index];
-    if (entry === undefined) continue;
+    if (entry === undefined) {
+      continue;
+    }
     const connectedRevisit = run.entrants[index]
       ? commitPublishedEntry(entry, run, options, epoch)
       : false;
@@ -239,7 +270,9 @@ export function publishVisibilityRun(
       continue;
     }
     publication.append(entry);
-    if (!run.entrants[index]) options.instrumentation.domReorders += 1;
+    if (!run.entrants[index]) {
+      options.instrumentation.domReorders += 1;
+    }
     flushCachedSuccessor(entry, run.entries[index - 1] ?? run.successor, options, flush);
   }
   flush(run.successor);
@@ -258,8 +291,9 @@ function flushCachedSuccessor(
     (next === undefined ||
       (options.store.get(successor.id)?.rank ?? successor.rank) <
         (options.store.get(next.id)?.rank ?? next.rank))
-  )
+  ) {
     flush(successor);
+  }
 }
 
 export function publishVisibilityRuns(frame: {
@@ -274,7 +308,9 @@ export function publishVisibilityRuns(frame: {
   frame.output.length = 0;
   for (let index = 0; index < frame.count; index += 1) {
     const run = frame.runs[index];
-    if (run === undefined) continue;
+    if (run === undefined) {
+      continue;
+    }
     frame.output.push(
       ...publishVisibilityRun(
         run,
@@ -283,10 +319,14 @@ export function publishVisibilityRuns(frame: {
         frame.atomicPreserveRetainedOrder ?? run.preserveRetainedOrder,
       ),
     );
-    if (frame.entrants === undefined) continue;
+    if (frame.entrants === undefined) {
+      continue;
+    }
     for (let item = 0; item < run.count; item += 1) {
       const entry = run.entries[item];
-      if (entry !== undefined) frame.entrants.delete(entry.id);
+      if (entry !== undefined) {
+        frame.entrants.delete(entry.id);
+      }
       run.entries[item] = undefined;
     }
     run.count = 0;
@@ -318,7 +358,9 @@ function removeVisibilityExitNode(
     readonly onRemoved: ((id: string) => void) | undefined;
   },
 ): void {
-  if (!removeMountedElementNode(entry)) return;
+  if (!removeMountedElementNode(entry)) {
+    return;
+  }
   finalization.pending.exitIndex += 1;
   finalization.pending.exitReadiness?.consume(entry.id);
   options.mounted.delete(entry.id);
@@ -342,18 +384,24 @@ function restoreProtectedExit(
   options: ExitOptions,
   publication: ScenePublicationBudget | undefined,
 ): boolean {
-  if (entry.detachedPathCount === 0) return true;
+  if (entry.detachedPathCount === 0) {
+    return true;
+  }
   const roots = mountedRootCount(entry);
-  if ((publication?.remainingRoots ?? Infinity) < roots) return false;
+  if ((publication?.remainingRoots ?? Infinity) < roots) {
+    return false;
+  }
   let anchor = firstPath(entry);
   const group = resolveSceneRootParent(entry, options);
   for (let index = entry.paths.length - 1; index >= 0; index -= 1) {
-    const node = entry.paths[index]!.node;
+    const { node } = entry.paths[index]!;
     group.insertBefore(node, anchor);
     anchor = node;
   }
   entry.detachedPathCount = 0;
-  if (publication !== undefined) publication.remainingRoots -= roots;
+  if (publication !== undefined) {
+    publication.remainingRoots -= roots;
+  }
   options.instrumentation.domRootsPublished += roots;
   options.instrumentation.domFragmentRuns += roots;
   return true;
@@ -366,15 +414,18 @@ function visibilityExitReadiness(
   options: ExitOptions,
   now: number,
 ): "ready" | "retry" | "wait" {
-  if (options.isExitReady?.(entry.id, now) !== false) return "ready";
+  if (options.isExitReady?.(entry.id, now) !== false) {
+    return "ready";
+  }
   const finish = options.exitReadyAt?.(entry.id);
   if (
     pending.exitReadiness === undefined ||
     finish === undefined ||
     finish <= now ||
     entry.detachedPathCount > 0
-  )
+  ) {
     return "wait";
+  }
   pending.exitReadiness.update(entry.id, finish);
   return "retry";
 }
@@ -410,25 +461,34 @@ export function removeVisibilityExits(
     if (
       (frame.publication?.remainingRemovals ?? 64 - removedNodes) <= 0 ||
       (visitedNodes > 0 && frame.now() >= frame.deadline)
-    )
+    ) {
       return false;
-    if (pending.exitReadiness?.select(frame) === false) return false;
+    }
+    if (pending.exitReadiness?.select(frame) === false) {
+      return false;
+    }
     const id = pending.exitIds[pending.exitIndex];
     const entry = id === undefined ? undefined : options.mounted.get(id);
     visitedNodes += 1;
     if (entry === undefined || !frame.isExit(entry.id)) {
-      if (entry !== undefined && !restoreProtectedExit(entry, options, frame.publication))
+      if (entry !== undefined && !restoreProtectedExit(entry, options, frame.publication)) {
         return false;
+      }
       skipVisibilityExit(id, pending, frame.onSkipped);
       continue;
     }
     const readiness = visibilityExitReadiness(entry, pending, options, frame.now());
-    if (readiness === "wait") return false;
-    if (readiness === "retry") continue;
+    if (readiness === "wait") {
+      return false;
+    }
+    if (readiness === "retry") {
+      continue;
+    }
     const record = options.store.get(entry.id);
     removedNodes += 1;
-    if (frame.publication !== undefined)
+    if (frame.publication !== undefined) {
       frame.publication.remainingRemovals = (frame.publication.remainingRemovals ?? 64) - 1;
+    }
     removeVisibilityExitNode(entry, record, options, { pending, onRemoved: frame.onRemoved });
   }
   return true;

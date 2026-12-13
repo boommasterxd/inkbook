@@ -1,18 +1,3 @@
-import {
-  copyValidatedSampleExtrema,
-  validatedSampleExtrema,
-} from "../../../../domain/schema/stroke-sample-extrema";
-import { assertStrokeSamplesV1 } from "../../../../domain/elements/public";
-import {
-  captureRuntimeElementHeader,
-  captureRuntimeTextElementSteps,
-  copyStrokeSamplesToRuntimeSteps,
-} from "../../../../domain/elements/runtime-element-copy";
-import { isStoredStroke } from "../../../../domain/elements/stroke-replacement-proof";
-import {
-  assertSampleCopyInput,
-  isImmutableStrokeSampleSource,
-} from "../../../../domain/elements/runtime-sample-copy";
 import type {
   InkElementV1,
   InkSnapshotV1,
@@ -20,15 +5,29 @@ import type {
   StrokeElementV1,
   StrokeSamplesV1,
 } from "../../../../domain/schema/public";
-import { runtimeSliceWorkProfile } from "../slice-scheduler";
-import { assertStagedSampleCapacity } from "../../../serialization/output/serialization-input-preparation";
+import {
+  assertSampleCopyInput,
+  isImmutableStrokeSampleSource,
+} from "../../../../domain/elements/runtime-sample-copy";
+import {
+  captureRuntimeHeaderSteps,
+  copyStrokeSamplesToRuntimeSteps,
+} from "../../../../domain/elements/runtime-element-copy";
 import {
   completeSerializationSteps,
   consumeSerializationSteps,
 } from "../../../serialization/output/serialization-model-preparation";
+import {
+  copyValidatedSampleExtrema,
+  validatedSampleExtrema,
+} from "../../../../domain/schema/stroke-sample-extrema";
 import type { RuntimeSliceContext } from "../types";
+import { assertStagedSampleCapacity } from "../../../serialization/output/serialization-input-preparation";
+import { assertStrokeSamplesV1 } from "../../../../domain/elements/public";
+import { isStoredStroke } from "../../../../domain/elements/stroke-replacement-proof";
+import { runtimeSliceWorkProfile } from "../slice-scheduler";
 
-export type RuntimeStrokeSamples = StrokeSamplesV1 & Readonly<Float64Array>;
+export type RuntimeStrokeSamples = Readonly<Float64Array>;
 type RuntimeStrokeElement = Omit<StrokeElementV1, "points"> & {
   readonly points: RuntimeStrokeSamples;
 };
@@ -46,7 +45,7 @@ export function* validateRuntimeSamplesSteps(
     assertStrokeSamplesV1(points.subarray(start, Math.min(length, start + samplesPerStep * 3)));
     yield;
   }
-  return points as RuntimeStrokeSamples;
+  return points;
 }
 
 export function adoptTransferredStrokeSamples(points: Float64Array): RuntimeStrokeSamples {
@@ -138,14 +137,17 @@ function* copyElementsSteps(
   const sampleCounts = { strokes: 0, strokePoints: 0 };
   for (let index = 0; index < elements.length; index += 1) {
     const element = elements[index]!;
-    const header =
-      Object.getOwnPropertyDescriptor(element, "kind")?.value === "text"
-        ? yield* captureRuntimeTextElementSteps(element)
-        : captureRuntimeElementHeader(element);
-    if (element.kind !== "stroke") copied.push(header as unknown as RuntimeInkElement);
-    else {
+    const header = yield* captureRuntimeHeaderSteps(element);
+    if (header.kind !== "stroke") {
+      copied.push(header);
+    } else {
+      if (element.kind !== "stroke") {
+        throw new TypeError("Stroke kind changed during runtime staging.");
+      }
       assertStagedSampleCapacity(sampleCounts, element.points.length, `$.elements[${index}]`);
-      if (derivations !== undefined) assertValidatedStrokeSource(element, derivations, index);
+      if (derivations !== undefined) {
+        assertValidatedStrokeSource(element, derivations, index);
+      }
       const points = yield* copyStrokeSteps(
         element,
         pointCopies,
@@ -153,7 +155,7 @@ function* copyElementsSteps(
         ownsSamples,
         samplesPerStep,
       );
-      copied.push({ ...header, points } as unknown as RuntimeStrokeElement);
+      copied.push({ ...header, points });
     }
     yield;
   }
@@ -170,16 +172,24 @@ function* copyStrokeSteps(
   const source = element.points;
   const immutable = isImmutableStrokeSampleSource(source) || isStoredStroke(element);
   const retained = immutable ? pointCopies?.get(source) : undefined;
-  if (retained !== undefined) return retained;
-  if (source instanceof Float64Array && (ownsSamples || isStoredStroke(element))) return source;
+  if (retained !== undefined) {
+    return retained;
+  }
+  if (source instanceof Float64Array && (ownsSamples || isStoredStroke(element))) {
+    return source;
+  }
   const candidate = yield* copyStrokeSamplesToRuntimeSteps(source, samplesPerStep);
   const copiedImmutable = immutable || isImmutableStrokeSampleSource(source);
   const points =
     validated && (copiedImmutable || ownsSamples)
-      ? (candidate as RuntimeStrokeSamples)
+      ? candidate
       : yield* validateRuntimeSamplesSteps(candidate, samplesPerStep);
-  if (copiedImmutable || ownsSamples) copyValidatedSampleExtrema(source, points);
-  if (copiedImmutable) pointCopies?.set(source, points);
+  if (copiedImmutable || ownsSamples) {
+    copyValidatedSampleExtrema(source, points);
+  }
+  if (copiedImmutable) {
+    pointCopies?.set(source, points);
+  }
   return points;
 }
 

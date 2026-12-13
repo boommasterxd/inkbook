@@ -1,67 +1,57 @@
-import type { TextFontLibraryPort } from "./embeds/active-editor/text-preparation";
-import { createImageDialogOpenings } from "./images/image-dialog-openings";
-import { registerVaultLifecycle } from "./runtime/vault-lifecycle";
-import { ReadingMarkdownIndex } from "./embeds/reading-markdown-index";
-import { createPhoneSheetHost } from "./menus/panels/phone-sheet-host";
-import { OnboardingPreference } from "./settings/onboarding-preference";
-import { readMarkdownExportSource } from "./embeds/export/markdown-export-source";
-import { ExportGeometryCache } from "./embeds/export/export-geometry-cache";
-import { NativePdfOptionsGateway } from "./embeds/export/native-pdf-options";
+import {
+  type CompletedEmptyLineInsertion,
+  type InkbookInsertionCommand,
+  InsertionContextMenuController,
+  PenTapInsertionController,
+  createObsidianEmbedActions,
+  createObsidianEmbedPasteController,
+  createObsidianInsertionController,
+  registerInkbookCommands,
+} from "./commands";
+import { type Editor, type MarkdownFileInfo, MarkdownView, Plugin, getLanguage } from "obsidian";
+import type { InkbookFeedbackCode, InkbookFeedbackManager } from "./feedback";
+import { type InkbookSettingsModalController, InkbookSettingsStore } from "./settings";
+import {
+  ObsidianWorkspaceRuntime,
+  PresentationLifecycleRegistry,
+  createLivePreviewExtension,
+  createReadingViewPostProcessor,
+} from "./embeds";
+import { createPluginInterface, registerInsertionExtensions } from "./plugin-interface";
 import {
   registerDocumentStatusBar,
   resolveDocumentStatusPane,
 } from "./runtime/document-status-bar-binding";
-import {
-  MarkdownRenderer,
-  MarkdownView,
-  Plugin,
-  getLanguage,
-  type Editor,
-  type MarkdownFileInfo,
-  type MarkdownRenderChild,
-} from "obsidian";
+import type { ColorSchemeBroadcaster } from "./theme/color-scheme";
+import { OnboardingPreference } from "./settings/onboarding-preference";
+
+import { ReadingMarkdownIndex } from "./embeds/reading-markdown-index";
+import type { TextFontLibraryPort } from "./embeds/active-editor/text-preparation";
 
 import { confirmInkbookAction } from "./dialogs/action-dialog";
-import { showHeadlessRecoveryNotice } from "./embeds/workspace/recovery-notice";
-
-import {
-  InsertionContextMenuController,
-  createObsidianInsertionController,
-  createObsidianEmbedActions,
-  createObsidianEmbedPasteController,
-  PenTapInsertionController,
-  registerInkbookCommands,
-  type CompletedEmptyLineInsertion,
-  type InkbookInsertionCommand,
-} from "./commands";
-import {
-  createLivePreviewExtension,
-  createObsidianDocumentResolver,
-  createReadingViewPostProcessor,
-  ObsidianInkbookDocumentRecognition,
-  ObsidianWorkspaceRuntime,
-  PresentationLifecycleRegistry,
-} from "./embeds";
+import { createEmbedIntegration } from "./plugin-embed-integration";
+import { createImageDialogOpenings } from "./images/image-dialog-openings";
+import { createPhoneSheetHost } from "./menus/panels/phone-sheet-host";
 import { registerInkbookIcons } from "./icons/inkbook-icons";
-import type { InkbookFeedbackManager, InkbookFeedbackCode } from "./feedback";
-import { InkbookSettingsStore, type InkbookSettingsModalController } from "./settings";
-import type { ColorSchemeBroadcaster } from "./theme/color-scheme";
-import { createPluginInterface, registerInsertionExtensions } from "./plugin-interface";
+import { registerVaultLifecycle } from "./runtime/vault-lifecycle";
+import { showHeadlessRecoveryNotice } from "./embeds/workspace/recovery-notice";
 
 export async function activateInkbookPlugin(
   plugin: Plugin,
   isActive: () => boolean = () => true,
 ): Promise<(() => void) | undefined> {
   const settings = await loadSettings(plugin);
-  if (!isActive()) return undefined;
+  if (!isActive()) {
+    return undefined;
+  }
   const unregisterIcons = registerInkbookIcons();
   const lifetime = new AbortController();
-  let runtimeForSettings: ObsidianWorkspaceRuntime | undefined;
-  const workScheduler = schedulerFromRuntime(() => runtimeForSettings);
+  const activation: { runtime?: ObsidianWorkspaceRuntime } = {};
+  const workScheduler = schedulerFromRuntime(() => activation.runtime);
   const { settingTab, settingsModal, scheme, feedback } = createPluginInterface(
     plugin,
     settings,
-    () => runtimeForSettings,
+    () => activation.runtime,
     lifetime.signal,
   );
   let layoutReady = false;
@@ -69,38 +59,18 @@ export async function activateInkbookPlugin(
   plugin.register(() => embedActions.dispose());
   const ui = { settingsModal, settingTab };
   const runtime = createRuntime(plugin, settings, scheme, embedActions, feedback, ui);
-  runtimeForSettings = runtime;
+  activation.runtime = runtime;
   const disposeStatus = registerDocumentStatusBar(plugin, runtime, settings, settings.localization);
   const validationScheduling = documentOutputScheduling(runtime, workScheduler);
   plugin.register(runtime.refreshRateProfiles.subscribe(() => settingTab.update()));
   registerSettingsSubscriptions(plugin, settings, runtime);
-  const insertion = createObsidianInsertionController(
-    plugin.app,
+  const insertionControllers = registerInsertionControls(
+    plugin,
     settings,
-    {
-      failed: (code) => showGlobalFeedback(plugin, feedback, code),
-      inserted: (completed) => showInsertionFeedback(plugin, feedback, runtime, completed),
-    },
-    createPlacementFeedback(plugin, feedback),
-    validationScheduling,
-  );
-  const insertionCommand = registerInsertionCommands(
-    plugin,
     runtime,
-    insertion,
+    feedback,
+    validationScheduling,
     () => layoutReady,
-    settings.localization,
-  );
-  const insertionMenu = registerInsertionMenu(
-    plugin,
-    insertionCommand,
-    (editor, path, line) => layoutReady && insertion.canInsertAtLine(editor, path, line),
-    workScheduler,
-  );
-  const penTap = new PenTapInsertionController(
-    insertion,
-    () => layoutReady && settings.getDeviceSettings().penTapInsertion === "handwriting",
-    insertionCommand,
   );
   const lifecycle = new PresentationLifecycleRegistry();
   const integration = createEmbedIntegration(
@@ -123,12 +93,14 @@ export async function activateInkbookPlugin(
   plugin.registerMarkdownPostProcessor(createReadingViewPostProcessor(ports, readingMarkdownIndex));
   plugin.registerEditorExtension(createLivePreviewExtension(ports));
   plugin.app.workspace.onLayoutReady(() => {
-    if (lifetime.signal.aborted || !isActive()) return;
+    if (lifetime.signal.aborted || !isActive()) {
+      return;
+    }
     layoutReady = true;
     registerVaultLifecycle(plugin, runtime, documentRecognition);
     registerMarkdownHistory(plugin, runtime);
     documentRecognition.markLayoutReady();
-    registerInsertionExtensions(plugin, { penTap, insertionMenu, embedPaste }, (code) =>
+    registerInsertionExtensions(plugin, { ...insertionControllers, embedPaste }, (code) =>
       showGlobalFeedback(plugin, feedback, code),
     );
   });
@@ -147,6 +119,45 @@ export async function activateInkbookPlugin(
     scheme.clear();
     unregisterIcons();
   };
+}
+
+function registerInsertionControls(
+  plugin: Plugin,
+  settings: InkbookSettingsStore,
+  runtime: ObsidianWorkspaceRuntime,
+  feedback: InkbookFeedbackManager,
+  validationScheduling: ReturnType<typeof documentOutputScheduling>,
+  ready: () => boolean,
+) {
+  const insertion = createObsidianInsertionController(
+    plugin.app,
+    settings,
+    {
+      failed: (code) => showGlobalFeedback(plugin, feedback, code),
+      inserted: (completed) => showInsertionFeedback(plugin, feedback, runtime, completed),
+    },
+    createPlacementFeedback(plugin, feedback),
+    validationScheduling,
+  );
+  const insertionCommand = registerInsertionCommands(
+    plugin,
+    runtime,
+    insertion,
+    ready,
+    settings.localization,
+  );
+  const insertionMenu = registerInsertionMenu(
+    plugin,
+    insertionCommand,
+    (editor, path, line) => ready() && insertion.canInsertAtLine(editor, path, line),
+    validationScheduling.workScheduler,
+  );
+  const penTap = new PenTapInsertionController(
+    insertion,
+    () => ready() && settings.getDeviceSettings().penTapInsertion === "handwriting",
+    insertionCommand,
+  );
+  return { insertionMenu, penTap };
 }
 
 function registerInsertionCommands(
@@ -170,7 +181,9 @@ function registerInsertionCommands(
 function schedulerFromRuntime(getRuntime: () => ObsidianWorkspaceRuntime | undefined) {
   return (ownerWindow: Window | null) => {
     const runtime = getRuntime();
-    if (runtime === undefined) throw new Error("Workspace runtime is unavailable.");
+    if (runtime === undefined) {
+      throw new Error("Workspace runtime is unavailable.");
+    }
     return runtime.refreshRateProfiles.workScheduler(ownerWindow);
   };
 }
@@ -266,73 +279,6 @@ function registerSettingsSubscriptions(
   plugin.register(settings.subscribeVaultSettings((value) => runtime.updateVaultSettings(value)));
 }
 
-function createEmbedIntegration(
-  plugin: Plugin,
-  lifecycle: PresentationLifecycleRegistry,
-  scheme: ColorSchemeBroadcaster,
-  runtime: ObsidianWorkspaceRuntime,
-  localization: InkbookSettingsStore["localization"],
-) {
-  const exportGeometryCache = new ExportGeometryCache();
-  const nativePdfOptions = new NativePdfOptionsGateway(plugin.app);
-  const documentRecognition = new ObsidianInkbookDocumentRecognition(plugin.app.vault, {
-    deferUntilLayoutReady: true,
-    workScheduler: (ownerWindow) => runtime.refreshRateProfiles.workScheduler(ownerWindow),
-  });
-  runtime.setSafeStaticProofProvider((documentId) =>
-    documentRecognition.safeStaticProof(documentId),
-  );
-  runtime.setConfirmedOutputReceiver((documentId, output) => {
-    if (output !== undefined)
-      documentRecognition.acceptConfirmedOutput(
-        documentId,
-        output.content,
-        output.outputHash,
-        output.signature,
-      );
-  });
-  return {
-    dispose: () => {
-      exportGeometryCache.dispose();
-      nativePdfOptions.dispose();
-      documentRecognition.dispose();
-    },
-    documentRecognition,
-    ports: {
-      localization,
-      bindNativePdfOptions: (root: HTMLElement, sourcePath: string) =>
-        nativePdfOptions.bind(root, sourcePath),
-      exportGeometryCache,
-      acquireSchedulingProfile: (owner: MarkdownRenderChild) => {
-        const document = owner.containerEl.ownerDocument;
-        const key = `inkbook-export-${crypto.randomUUID()}`;
-        runtime.refreshRateProfiles.acquire(key, document.defaultView, document);
-        let released = false;
-        const release = () => {
-          if (released) return;
-          released = true;
-          runtime.refreshRateProfiles.release(key);
-        };
-        owner.register(release);
-        return release;
-      },
-      renderExportLabel: (label: string, target: HTMLElement, owner: MarkdownRenderChild) =>
-        MarkdownRenderer.render(plugin.app, label, target, "", owner),
-      readMarkdownSource: (sourcePath: string) => readMarkdownExportSource(plugin.app, sourcePath),
-      prepareStaticExport: (documentId: string) => runtime.prepareStaticExport(documentId),
-      documents: documentRecognition,
-      workScheduler: (ownerWindow: Window | null) =>
-        runtime.refreshRateProfiles.workScheduler(ownerWindow),
-      subscribeSchedulingProfile: (listener: () => void) =>
-        runtime.refreshRateProfiles.subscribe(listener),
-      lifecycle,
-      resolveDocument: createObsidianDocumentResolver(plugin.app),
-      scheme,
-      sessions: runtime,
-    },
-  };
-}
-
 async function loadSettings(plugin: Plugin): Promise<InkbookSettingsStore> {
   const settings = new InkbookSettingsStore(
     {
@@ -371,23 +317,25 @@ function showInsertionFeedback(
   insertion: CompletedEmptyLineInsertion,
 ): void {
   const ownerWindow = feedbackOwnerWindow(plugin);
-  let releaseUndoHint = (): void => undefined;
+  const undoHint: { release?: () => void } = {};
   const inserted = feedback.showInWindow(ownerWindow, {
     actions: [
       {
         id: "undo-insertion",
         run: async () => {
           const removed = await insertion.undo();
-          if (removed) runtime.abortAutoActivation(insertion.filePath);
+          if (removed) {
+            runtime.abortAutoActivation(insertion.filePath);
+          }
           return removed;
         },
       },
     ],
     code: "handwriting-inserted",
-    onClosed: () => releaseUndoHint(),
+    onClosed: () => undoHint.release?.(),
     timeoutMs: 5_000,
   });
-  releaseUndoHint = runtime.queueAutoActivation(
+  undoHint.release = runtime.queueAutoActivation(
     insertion.filePath,
     ownerWindow,
     (retry) => {
@@ -415,7 +363,9 @@ function feedbackOwnerWindow(plugin: Plugin): Window {
   const view = plugin.app.workspace.getActiveViewOfType(MarkdownView)?.containerEl;
   const fallback = plugin.app.workspace.containerEl;
   const ownerWindow = (view ?? fallback).ownerDocument.defaultView;
-  if (ownerWindow === null) throw new Error("Inkbook feedback requires an owning window.");
+  if (ownerWindow === null) {
+    throw new Error("Inkbook feedback requires an owning window.");
+  }
   return ownerWindow;
 }
 
@@ -459,7 +409,9 @@ function registerWorkspaceLifecycle(
   );
   plugin.registerEvent(
     plugin.app.workspace.on("quit", (tasks) => {
-      if (runtime.hasUnsavedChanges()) tasks.add(() => runtime.prepareForQuit());
+      if (runtime.hasUnsavedChanges()) {
+        tasks.add(() => runtime.prepareForQuit());
+      }
     }),
   );
   plugin.registerEvent(

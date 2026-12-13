@@ -21,8 +21,9 @@ export function fitImageRasterSize(
     requestedScale <= 0 ||
     !Number.isSafeInteger(maximumPixels) ||
     maximumPixels < 1
-  )
+  ) {
     throw new RangeError("Invalid raster size or resolution budget.");
+  }
   const scale = Math.min(
     requestedScale,
     Math.sqrt(Math.min(maximumPixels, IMAGE_LIMITS.resourcePixels) / (width * height)),

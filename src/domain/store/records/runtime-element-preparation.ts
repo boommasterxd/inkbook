@@ -1,11 +1,11 @@
-import { copyRuntimeElementSteps } from "../../elements/runtime-element-copy";
-import { validateRuntimeReplacementSteps } from "../../elements/runtime-replacement-validation";
-import type { InkElementV1 } from "../../schema/public";
-import { takeImmutableElementOwnershipSteps } from "./immutability";
-import type { MutationPreparationScheduler } from "../mutations/mutation-preparation-scheduler";
 import type { ElementRecord } from "../types";
-import { preparedInsertionBounds } from "../mutations/prepared-insertion-element";
+import type { InkElementV1 } from "../../schema/public";
+import type { MutationPreparationScheduler } from "../mutations/mutation-preparation-scheduler";
+import { copyRuntimeElementSteps } from "../../elements/runtime-element-copy";
 import { isElementLockReplacement } from "./element-lock";
+import { preparedInsertionBounds } from "../mutations/prepared-insertion-element";
+import { takeImmutableElementOwnershipSteps } from "./immutability";
+import { validateRuntimeReplacementSteps } from "../../elements/runtime-replacement-validation";
 
 /** Validate the same privately staged values that record preparation will adopt. */
 export function prepareRuntimeElement(
@@ -14,8 +14,12 @@ export function prepareRuntimeElement(
   retained: ElementRecord | undefined,
   scheduler: MutationPreparationScheduler,
 ): InkElementV1 | "cancelled" | Promise<InkElementV1 | "cancelled"> {
-  if (current !== undefined && isElementLockReplacement(current.element, element)) return element;
-  if (current === undefined && preparedInsertionBounds(element) !== undefined) return element;
+  if (current !== undefined && isElementLockReplacement(current.element, element)) {
+    return element;
+  }
+  if (current === undefined && preparedInsertionBounds(element) !== undefined) {
+    return element;
+  }
   const owned = retained ?? current;
   const points = owned?.element.kind === "stroke" ? owned.element.points : undefined;
   const phase = { copying: true };
@@ -40,8 +44,10 @@ function* prepareRuntimeElementSteps(
   // Preserve the shared-deadline checkpoint between staging and validation.
   yield;
   const validation = yield* validateRuntimeReplacementSteps(owned?.element ?? {}, staged);
-  if (!validation.ok) throw new RangeError(`Invalid runtime element: ${validation.error.code}`);
-  return (yield* takeImmutableElementOwnershipSteps(staged)) as InkElementV1;
+  if (!validation.ok) {
+    throw new RangeError(`Invalid runtime element: ${validation.error.code}`);
+  }
+  return yield* takeImmutableElementOwnershipSteps(staged);
 }
 
 function rethrowPreparationError(error: unknown, copying: boolean): never {

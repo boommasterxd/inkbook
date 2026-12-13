@@ -1,20 +1,20 @@
 import type {
   PreparedPressureGeometryPort,
-  PressureWindow,
-  PressureWindowMeasurement,
   PressurePathWindow,
   PressurePreparationMode,
+  PressureWindow,
+  PressureWindowMeasurement,
 } from "./prepared-pressure-geometry";
-import { iteratePressureContourApproximation } from "./pressure-contour-approximation";
-import type { PointV1 } from "../../schema/types";
-import type { PressureOutlinePiece } from "./pressure-outline-piece";
+import { type PressureAdditions, pressureAdditionCount } from "./pressure-additions";
 import {
+  type PressureUnionResult,
   iteratePressureUnion,
   pressureUnionFastPath,
-  type PressureUnionResult,
 } from "./pressure-union";
-import { pressureAdditionCount, type PressureAdditions } from "./pressure-additions";
 import { MAX_PRESSURE_BOUNDARY_SCALAR_ENTRIES } from "./pressure-boundary-scalars";
+import type { PointV1 } from "../../schema/types";
+import type { PressureOutlinePiece } from "./pressure-outline-piece";
+import { iteratePressureContourApproximation } from "./pressure-contour-approximation";
 
 export type { PressureWindow } from "./prepared-pressure-geometry";
 
@@ -51,7 +51,9 @@ export function preparePressureWindows(
     }
     const steps = preparePressureWindowSteps(pieces.slice(start, start + 64));
     let step = steps.next();
-    while (!step.done) step = steps.next();
+    while (!step.done) {
+      step = steps.next();
+    }
     windows.push(step.value);
     pressureGeometry?.publishWindow(start / 64, step.value);
   }
@@ -101,8 +103,13 @@ export function completeLivePressureWindow(
 ): PressureWindow {
   const job = preparePressureWindowResult(prepared.pieces, prepared.union, "full");
   let step = job.next();
-  while (!step.done) step = job.next();
-  return step.value as PressureWindow;
+  while (!step.done) {
+    step = job.next();
+  }
+  if (step.value.kind !== "window") {
+    throw new Error("Full pressure preparation requires selection geometry.");
+  }
+  return step.value;
 }
 
 function* preparePressureWindowResult(
@@ -131,8 +138,9 @@ function* preparePressureWindowResult(
       );
     // One bounded contour can add at most four triangles per input polyline point.
     // Reject before beginning another contour, bounding retained window additions.
-    if (commands > pieces.length * 16 || pressureAdditionCount(additions) > 4 * 4096)
+    if (commands > pieces.length * 16 || pressureAdditionCount(additions) > 4 * 4096) {
       return completedWindow(result.contours, mode === "full" ? [] : { count: 0 });
+    }
     yield;
   }
   return completedWindow(loops, additions);
@@ -149,12 +157,13 @@ function completedWindow(
 
 /** Retained numeric payload; JavaScript object overhead depends on the runtime. */
 export function pressureWindowMemoryUsage(window: PressureWindow | PressurePathWindow): number {
-  if (window.kind === "path-window")
+  if (window.kind === "path-window") {
     return window.loops.reduce(
       (bytes, loop) =>
         bytes + loop.reduce((total, edge) => total + (edge.kind === "line" ? 32 : 64), 0),
       0,
     );
+  }
   return measurePressureWindow(window).numericBytes;
 }
 
@@ -175,18 +184,28 @@ export function measurePressureWindow(
         points.add(segment.center);
         scalarBytes += 2 * 8;
       }
-      if (freeze) Object.freeze(segment);
+      if (freeze) {
+        Object.freeze(segment);
+      }
     }
-    if (freeze) Object.freeze(loop);
+    if (freeze) {
+      Object.freeze(loop);
+    }
   }
   overhead += 48 + window.additions.length * 8;
   for (const polygon of window.additions) {
     overhead += 48 + polygon.length * (8 + 24);
-    for (const point of polygon) points.add(point);
-    if (freeze) Object.freeze(polygon);
+    for (const point of polygon) {
+      points.add(point);
+    }
+    if (freeze) {
+      Object.freeze(polygon);
+    }
   }
   if (freeze) {
-    for (const point of points) Object.freeze(point);
+    for (const point of points) {
+      Object.freeze(point);
+    }
     Object.freeze(window.additions);
     Object.freeze(window.loops);
     Object.freeze(window);
@@ -202,8 +221,10 @@ export function pressureWindowRetainedBytes(window: PressureWindow): number {
 
 /** Numeric payload of a pending, unmerged capsule. */
 export function pressureOutlinePieceMemoryUsage(piece: PressureOutlinePiece): number {
-  if (piece.kind === "dot") return ("pressure" in piece.center ? 4 : 3) * 8;
-  const capsule = piece.capsule;
+  if (piece.kind === "dot") {
+    return ("pressure" in piece.center ? 4 : 3) * 8;
+  }
+  const { capsule } = piece;
   const points = new Set([
     capsule.start.center,
     capsule.end.center,

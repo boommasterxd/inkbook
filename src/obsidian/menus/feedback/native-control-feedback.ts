@@ -1,6 +1,6 @@
-import type { Translator } from "../../../domain/localization";
+import { type MenuFeedbackRegistration, registerMenuFeedback } from "./menu-feedback";
 import type { MotionPreference } from "../../../rendering/motion/transitions";
-import { registerMenuFeedback, type MenuFeedbackRegistration } from "./menu-feedback";
+import type { Translator } from "../../../domain/localization";
 
 export interface NativeControlFeedbackOptions {
   readonly t?: Translator;
@@ -14,10 +14,14 @@ export function registerNativeControlFeedback(
   options: NativeControlFeedbackOptions,
 ): MenuFeedbackRegistration {
   const ownerWindow = root.ownerDocument.defaultView;
-  if (ownerWindow === null) return Object.assign(() => undefined, { refresh: () => undefined });
+  if (ownerWindow === null) {
+    return Object.assign(() => undefined, { refresh: () => undefined });
+  }
   const updatePreference = (): void => {
     const preference = options.readMotion();
-    if (root.dataset.inkbookMotion !== preference) root.dataset.inkbookMotion = preference;
+    if (root.dataset.inkbookMotion !== preference) {
+      root.dataset.inkbookMotion = preference;
+    }
   };
   updatePreference();
   const release = registerMenuFeedback(root, root, ownerWindow);
@@ -27,7 +31,9 @@ export function registerNativeControlFeedback(
   root.addEventListener("keydown", updatePreference, true);
   let disposed = false;
   const dispose = (): void => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     disposed = true;
     unsubscribe?.();
     root.removeEventListener("pointerdown", updatePreference, true);
@@ -38,7 +44,9 @@ export function registerNativeControlFeedback(
   };
   return Object.assign(dispose, {
     refresh: () => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       updatePreference();
       release.refresh();
     },

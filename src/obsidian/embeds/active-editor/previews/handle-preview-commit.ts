@@ -1,20 +1,20 @@
-import type { PointV1 } from "../../../../domain/schema/public";
-import type { SnappingSettingsV1 } from "../../../../domain/settings/types";
-import type { ToolSystemCursor } from "../../../../editor/input/tool-cursor";
-import type { PointerSample } from "../../../../editor/input/index";
 import type {
   ConnectedSelectionPreviewSession,
   SelectedElementGeometry,
 } from "../../../../editor/selection/public";
-import type { SelectionScalePreviewPlan } from "./selection-scale-preview";
 import type {
   OrientedSelectionFrame,
   SelectionFrameSession,
   SelectionHandleSession,
 } from "../../../../editor/selection/public";
 import type { ActiveEditorHistory } from "../history";
-import type { PreparedElementHistory } from "../prepared-element-history";
 import type { HandleInteractionRenderer } from "./handle-presentation";
+import type { PointV1 } from "../../../../domain/schema/public";
+import type { PointerSample } from "../../../../editor/input/index";
+import type { PreparedElementHistory } from "../prepared-element-history";
+import type { SelectionScalePreviewPlan } from "./selection-scale-preview";
+import type { SnappingSettingsV1 } from "../../../../domain/settings/types";
+import type { ToolSystemCursor } from "../../../../editor/input/tool-cursor";
 import { commitPreviewReplacement } from "./preview-replacement-commit";
 
 export interface ActiveHandleGesture {
@@ -46,7 +46,7 @@ interface HandleCommitOptions {
 /** Transfers the gesture snapshot to atomic history preparation while retaining its preview. */
 export function commitHandlePreview(options: HandleCommitOptions, onSettled?: () => void): boolean {
   const { active } = options;
-  const transform = active.session.preview.transform;
+  const { transform } = active.session.preview;
   const requiresFramePreparation =
     transform?.kind === "scale" && active.frame !== null && active.selectedIds.size > 1;
   const commit = requiresFramePreparation

@@ -1,9 +1,9 @@
-import { encodeBinaryResource } from "../serialization/binary-resource";
-import type { ImageResourceV3 } from "../../domain/schema/public";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { IMAGE_LIMITS } from "../../domain/images/image-limits";
 import { ChunkedSha256 } from "../serialization/chunked-output-sha256";
+import { IMAGE_LIMITS } from "../../domain/images/image-limits";
+import type { ImageResourceV3 } from "../../domain/schema/public";
 import { SampleBase64Reader } from "../serialization/metadata/sample-base64";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { encodeBinaryResource } from "../serialization/binary-resource";
 import { inspectImageHeaderSteps } from "./image-header";
 
 const validated = new WeakSet<ImageResourceV3>();
@@ -26,14 +26,20 @@ export async function createImageResource(
   let inspected = inspection.next();
   while (!inspected.done) {
     const pending = scheduler.checkpoint(signal, "background");
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal?.throwIfAborted();
     inspected = inspection.next();
   }
   const header = inspected.value;
-  if (header.mimeType !== mimeType) throw new RangeError("Image MIME type does not match content.");
-  if (options?.requireLosslessWebp === true && header.lossless !== true)
+  if (header.mimeType !== mimeType) {
+    throw new RangeError("Image MIME type does not match content.");
+  }
+  if (options?.requireLosslessWebp === true && header.lossless !== true) {
     throw new RangeError("A lossless WebP resource is required.");
+  }
   const encoded = await encodeBinaryResource(bytes, scheduler, signal);
   const resource = Object.freeze({
     mimeType: header.mimeType,
@@ -52,12 +58,14 @@ export function* decodeImageResourceSteps(
   if (
     typeof resource.data !== "string" ||
     resource.data.length > Math.ceil(IMAGE_LIMITS.resourceBytes / 3) * 4
-  )
+  ) {
     throw new RangeError("Image resource exceeds byte capacity.");
-  const data = resource.data;
+  }
+  const { data } = resource;
   const reader = new SampleBase64Reader(data);
-  if (reader.byteLength > IMAGE_LIMITS.resourceBytes)
+  if (reader.byteLength > IMAGE_LIMITS.resourceBytes) {
     throw new RangeError("Image resource exceeds byte capacity.");
+  }
   const bytes = new Uint8Array(reader.byteLength);
   const native = (bytes as NativeBase64Target).setFromBase64;
   if (typeof native === "function") {
@@ -66,15 +74,17 @@ export function* decodeImageResourceSteps(
       signal?.throwIfAborted();
       const part = data.slice(offset, offset + BASE64_DECODE_CHARACTERS);
       const final = offset + part.length === data.length;
-      if (!(final ? /^[A-Za-z0-9+/]+={0,2}$/u : /^[A-Za-z0-9+/]+$/u).test(part))
+      if (!(final ? /^[A-Za-z0-9+/]+={0,2}$/u : /^[A-Za-z0-9+/]+$/u).test(part)) {
         throw new RangeError("Invalid image resource Base64.");
+      }
       const decoded = native.call(bytes.subarray(written), part, {
         alphabet: "base64",
         lastChunkHandling: "strict",
       });
       const expected = Math.min((part.length / 4) * 3, bytes.length - written);
-      if (decoded.read !== part.length || decoded.written !== expected)
+      if (decoded.read !== part.length || decoded.written !== expected) {
         throw new RangeError("Invalid native image resource Base64 result.");
+      }
       written += decoded.written;
       yield;
     }
@@ -83,7 +93,9 @@ export function* decodeImageResourceSteps(
   for (let offset = 0; offset < bytes.length; offset += 4096) {
     signal?.throwIfAborted();
     const end = Math.min(offset + 4096, bytes.length);
-    for (let index = offset; index < end; index++) bytes[index] = reader.read();
+    for (let index = offset; index < end; index++) {
+      bytes[index] = reader.read();
+    }
     yield;
   }
   return bytes;
@@ -95,7 +107,9 @@ export function* validateImageResourceSteps(
   signal?: AbortSignal,
 ): Generator<void> {
   signal?.throwIfAborted();
-  if (validated.has(resource)) return;
+  if (validated.has(resource)) {
+    return;
+  }
   const bytes = yield* decodeImageResourceSteps(resource, signal);
   const header = yield* inspectImageHeaderSteps(bytes);
   const hash = new ChunkedSha256();
@@ -109,13 +123,18 @@ export function* validateImageResourceSteps(
     header.mimeType !== resource.mimeType ||
     header.width !== resource.width ||
     header.height !== resource.height
-  )
+  ) {
     throw new RangeError("Image resource identity or dimensions do not match content.");
-  if (Object.isFrozen(resource)) validated.add(resource);
+  }
+  if (Object.isFrozen(resource)) {
+    validated.add(resource);
+  }
 }
 
 export function canonicalImageResource(resource: ImageResourceV3): ImageResourceV3 {
-  if (validated.has(resource)) return resource;
+  if (validated.has(resource)) {
+    return resource;
+  }
   const copy = Object.freeze({
     id: resource.id,
     mimeType: resource.mimeType,

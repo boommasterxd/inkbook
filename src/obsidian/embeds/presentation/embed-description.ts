@@ -18,7 +18,9 @@ export function updateEmbedDescription(
   const record: EmbedDescription | undefined =
     descriptions.get(root) ??
     (preview === undefined ? undefined : createEmbedDescription(root, preview));
-  if (record === undefined) return;
+  if (record === undefined) {
+    return;
+  }
   descriptions.set(root, record);
   record.label.textContent = description
     ? t("host.embed.editDescription", { description })
@@ -28,8 +30,12 @@ export function updateEmbedDescription(
     record.span.id = `inkbook-embed-description-${++nextDescription}`;
     record.span.hidden = true;
   }
-  if (record.span !== undefined) record.span.textContent = description ?? "";
-  for (const control of record.controls) connectDescription(control, record.span);
+  if (record.span !== undefined) {
+    record.span.textContent = description ?? "";
+  }
+  for (const control of record.controls) {
+    connectDescription(control, record.span);
+  }
 }
 
 function createEmbedDescription(root: HTMLElement, preview: HTMLElement): EmbedDescription {
@@ -53,17 +59,23 @@ export function observeEmbedDescriptionLanguage(
 
 export function bindEmbedDescription(root: HTMLElement, control: HTMLElement): () => void {
   const record = descriptions.get(root);
-  if (record === undefined) return () => undefined;
+  if (record === undefined) {
+    return () => undefined;
+  }
   record.controls.add(control);
   connectDescription(control, record.span);
   return () => {
     record.controls.delete(control);
-    if (record.span !== undefined) removeDescription(control, record.span.id);
+    if (record.span !== undefined) {
+      removeDescription(control, record.span.id);
+    }
   };
 }
 
 function connectDescription(control: HTMLElement, span: HTMLElement | undefined): void {
-  if (span === undefined) return;
+  if (span === undefined) {
+    return;
+  }
   removeDescription(control, span.id);
   if (span.textContent) {
     const previous = control.getAttribute("aria-describedby");
@@ -75,6 +87,9 @@ function removeDescription(control: HTMLElement, id: string): void {
   const ids = (control.getAttribute("aria-describedby") ?? "")
     .split(/\s+/)
     .filter((value) => value && value !== id);
-  if (ids.length === 0) control.removeAttribute("aria-describedby");
-  else control.setAttribute("aria-describedby", ids.join(" "));
+  if (ids.length === 0) {
+    control.removeAttribute("aria-describedby");
+  } else {
+    control.setAttribute("aria-describedby", ids.join(" "));
+  }
 }

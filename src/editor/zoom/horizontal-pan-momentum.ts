@@ -38,7 +38,9 @@ export class HorizontalPanMomentum {
   }
 
   public record(screenDeltaX: number, timestamp: number): void {
-    if (!Number.isFinite(screenDeltaX) || !validTime(timestamp)) return;
+    if (!Number.isFinite(screenDeltaX) || !validTime(timestamp)) {
+      return;
+    }
     const previous = this.#latestTime();
     if (previous !== undefined && timestamp < previous) {
       this.#resetSamples();
@@ -90,9 +92,13 @@ export class HorizontalPanMomentum {
   }
 
   public advance(timestamp: number): number {
-    if (!this.#active || !validTime(timestamp)) return 0;
+    if (!this.#active || !validTime(timestamp)) {
+      return 0;
+    }
     const elapsed = timestamp - this.#lastFrameTime;
-    if (elapsed <= 0) return 0;
+    if (elapsed <= 0) {
+      return 0;
+    }
     if (elapsed > MAX_FRAME_GAP_MS) {
       this.cancel();
       return 0;
@@ -105,13 +111,16 @@ export class HorizontalPanMomentum {
     const decay = Math.exp(-DECAY_PER_SECOND * seconds);
     const distance = (this.#velocity * (1 - decay)) / DECAY_PER_SECOND;
     this.#velocity *= decay;
-    if (seconds < elapsed / 1_000 || Math.abs(this.#velocity) <= STOP_SPEED_PX_PER_SECOND)
+    if (seconds < elapsed / 1_000 || Math.abs(this.#velocity) <= STOP_SPEED_PX_PER_SECOND) {
       this.cancel();
+    }
     return distance;
   }
 
   #latestTime(): number | undefined {
-    if (this.#count === 0) return undefined;
+    if (this.#count === 0) {
+      return undefined;
+    }
     return this.#times[(this.#next - 1 + SAMPLE_CAPACITY) % SAMPLE_CAPACITY];
   }
 
@@ -138,8 +147,12 @@ export class HorizontalPanMomentum {
     for (let offset = 0; offset < this.#count; offset += 1) {
       const index = (start + offset) % SAMPLE_CAPACITY;
       const time = this.#times[index] ?? 0;
-      if (time > lastMotion || lastMotion - time > SAMPLE_WINDOW_MS) continue;
-      if (count === 0) first = index;
+      if (time > lastMotion || lastMotion - time > SAMPLE_WINDOW_MS) {
+        continue;
+      }
+      if (count === 0) {
+        first = index;
+      }
       count += 1;
     }
     const velocity = estimateTouchPanVelocity(this.#positions, this.#times, first, count);

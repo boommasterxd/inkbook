@@ -1,9 +1,9 @@
 import {
+  type SnapshotValidationOptions,
   validateInkSnapshotV1,
   validateInkSnapshotV1Steps,
   validateRuntimeInkSnapshotV1,
   validateRuntimeInkSnapshotV1Steps,
-  type SnapshotValidationOptions,
 } from "../../../domain/schema/snapshot-validation";
 
 const CURRENT_INKBOOK_SNAPSHOT_VERSION = 1;
@@ -35,9 +35,13 @@ export function* migrateSnapshotSequentiallySteps(
   migrations: readonly SnapshotMigrationStep[],
   currentVersion = CURRENT_INKBOOK_SNAPSHOT_VERSION,
 ): Generator<void, SnapshotMigrationResult> {
-  if (!isVersion(currentVersion)) return { code: "invalid-version", ok: false };
+  if (!isVersion(currentVersion)) {
+    return { code: "invalid-version", ok: false };
+  }
   const sourceVersion = readInkbookVersion(input);
-  if (sourceVersion === null) return { code: "invalid-version", ok: false };
+  if (sourceVersion === null) {
+    return { code: "invalid-version", ok: false };
+  }
   if (sourceVersion > currentVersion) {
     return { code: "unsupported-version", ok: false, sourceVersion };
   }
@@ -46,7 +50,9 @@ export function* migrateSnapshotSequentiallySteps(
   }
 
   const bySource = indexMigrations(migrations, currentVersion);
-  if (bySource === null) return { code: "invalid-migration", ok: false, sourceVersion };
+  if (bySource === null) {
+    return { code: "invalid-migration", ok: false, sourceVersion };
+  }
   let value = input;
   let version = sourceVersion;
   while (version < currentVersion) {
@@ -117,18 +123,25 @@ function indexMigrations(
 }
 
 function readInkbookVersion(value: unknown): number | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  return record.format === "inkbook" && isVersion(record.version) ? record.version : null;
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    !("format" in value) ||
+    !("version" in value)
+  ) {
+    return null;
+  }
+  return value.format === "inkbook" && isVersion(value.version) ? value.version : null;
 }
 
 function isVersion(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function migrateVersionZero(value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("Version 0 snapshot root must be an object.");
   }
-  return { ...(value as Record<string, unknown>), version: 1 };
+  return { ...value, version: 1 };
 }

@@ -23,7 +23,9 @@ export abstract class VersionedCache<T> {
   }
 
   protected retainCached(id: string, version: number, value: T, bytes: number): void {
-    if (!this.#retentionEnabled) return;
+    if (!this.#retentionEnabled) {
+      return;
+    }
     this.#lru.set(id, version, value, bytes);
   }
 
@@ -52,7 +54,9 @@ export abstract class VersionedCache<T> {
   }
 
   public setRetentionEnabled(enabled: boolean): void {
-    if (enabled === this.#retentionEnabled) return;
+    if (enabled === this.#retentionEnabled) {
+      return;
+    }
     this.#retentionEnabled = enabled;
     if (!enabled) {
       this.#policyEvictions += this.#lru.statistics().entries;

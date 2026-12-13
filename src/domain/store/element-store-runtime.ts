@@ -1,26 +1,26 @@
-import { PreparedPressurePathCache } from "./records/prepared-pressure-path-cache";
+import type {
+  ElementRecord,
+  ElementStoreInstrumentation,
+  ElementStoreMemoryUsage,
+  StoreDelta,
+  StoreDeltaListener,
+} from "./types";
 import {
   PreparedStrokeCenterCache,
   sameLocalSelectionShape,
 } from "./records/prepared-stroke-center-cache";
-import type { StrokeElementV1 } from "../schema/public";
-import type { PreparedPressureGeometryPort } from "../geometry/pressure/prepared-pressure-geometry";
-import { PreparedPressureWindowCache } from "./records/prepared-pressure-window-cache";
-import { isAnchorTarget, type ResolvedShapeAnchor } from "../geometry/anchors";
-
-import { SemanticAnchorCache } from "./records/semantic-anchor-cache";
+import { type ResolvedShapeAnchor, isAnchorTarget } from "../geometry/anchors";
 import {
   applyStoreDeltaBytes,
   estimateInitialStoreBytes,
 } from "./records/active-document-memory-estimate";
-import type {
-  ElementRecord,
-  ElementStoreMemoryUsage,
-  ElementStoreInstrumentation,
-  StoreDelta,
-  StoreDeltaListener,
-} from "./types";
 import type { MutableStoreInstrumentation } from "./instrumentation";
+import type { PreparedPressureGeometryPort } from "../geometry/pressure/prepared-pressure-geometry";
+
+import { PreparedPressurePathCache } from "./records/prepared-pressure-path-cache";
+import { PreparedPressureWindowCache } from "./records/prepared-pressure-window-cache";
+import { SemanticAnchorCache } from "./records/semantic-anchor-cache";
+import type { StrokeElementV1 } from "../schema/public";
 
 interface PressureCacheAccess {
   records: ((id: string) => ElementRecord | undefined) | undefined;
@@ -58,14 +58,18 @@ export class ElementStoreRuntime {
   }
 
   public semanticAnchors(record: ElementRecord | undefined): readonly ResolvedShapeAnchor[] | null {
-    if (record === undefined || !isAnchorTarget(record.element)) return null;
+    if (record === undefined || !isAnchorTarget(record.element)) {
+      return null;
+    }
     const result = this.#anchorCache.resolve(
       record.element.id,
       record.geometryVersion,
       record.element,
     );
     if (!result.hit && this.#anchorCache.retentionEnabled) {
-      for (const listener of this.#memoryListeners) listener();
+      for (const listener of this.#memoryListeners) {
+        listener();
+      }
     }
     return result.anchors;
   }
@@ -85,7 +89,7 @@ export class ElementStoreRuntime {
     const stroke = (): StrokeElementV1 | undefined => {
       const value = access.records?.(id);
       return value?.geometryVersion === geometryVersion && value.element.kind === "stroke"
-        ? (value.element as StrokeElementV1)
+        ? value.element
         : undefined;
     };
     const current = () => stroke()?.style.pressureEnabled === true;
@@ -98,33 +102,64 @@ export class ElementStoreRuntime {
       local: () => local,
       readCenters: (index) => local.readCenters?.(index),
       publishCenters: (index, centers) => local.publishCenters?.(index, centers),
-      readPath: () =>
-        current() ? (isLocal() ? local.readPath?.() : paths.read(id, geometryVersion)) : undefined,
+      readPath: () => {
+        if (current()) {
+          if (isLocal()) {
+            return local.readPath?.();
+          } else {
+            return paths.read(id, geometryVersion);
+          }
+        } else {
+          return undefined;
+        }
+      },
       publishPath: (parts) => {
-        if (!current()) return;
-        if (isLocal()) return local.publishPath?.(parts);
+        if (!current()) {
+          return;
+        }
+        if (isLocal()) {
+          return local.publishPath?.(parts);
+        }
         const previous = paths.statistics().bytes;
         paths.publish(id, geometryVersion, parts);
-        if (previous !== paths.statistics().bytes) access.notify?.();
+        if (previous !== paths.statistics().bytes) {
+          access.notify?.();
+        }
       },
-      readWindow: (index) =>
-        current()
-          ? isLocal()
-            ? local.readWindow(index)
-            : cache.read(id, geometryVersion, index)
-          : undefined,
-      readWindowMeasurement: (index) =>
-        current()
-          ? isLocal()
-            ? local.readWindowMeasurement?.(index)
-            : cache.readMeasurement(id, geometryVersion, index)
-          : undefined,
+      readWindow: (index) => {
+        if (current()) {
+          if (isLocal()) {
+            return local.readWindow(index);
+          } else {
+            return cache.read(id, geometryVersion, index);
+          }
+        } else {
+          return undefined;
+        }
+      },
+      readWindowMeasurement: (index) => {
+        if (current()) {
+          if (isLocal()) {
+            return local.readWindowMeasurement?.(index);
+          } else {
+            return cache.readMeasurement(id, geometryVersion, index);
+          }
+        } else {
+          return undefined;
+        }
+      },
       publishWindow: (index, window) => {
-        if (!current()) return;
-        if (isLocal()) return local.publishWindow(index, window);
+        if (!current()) {
+          return;
+        }
+        if (isLocal()) {
+          return local.publishWindow(index, window);
+        }
         const previous = cache.statistics().bytes;
         const numericBytes = cache.publish(id, geometryVersion, index, window);
-        if (previous !== cache.statistics().bytes) access.notify?.();
+        if (previous !== cache.statistics().bytes) {
+          access.notify?.();
+        }
         return numericBytes;
       },
     };
@@ -139,14 +174,18 @@ export class ElementStoreRuntime {
     const windows = this.#pressureCache;
     const paths = this.#pressurePaths;
     const key = `local:${id}`;
+    const retainedBytes = () =>
+      centers.statistics().bytes + windows.statistics().bytes + paths.statistics().bytes;
     const prepare = <T>(work: (stroke: StrokeElementV1) => T): T | undefined => {
       const stroke = current();
-      if (stroke === undefined) return;
-      const retainedBytes = () =>
-        centers.statistics().bytes + windows.statistics().bytes + paths.statistics().bytes;
+      if (stroke === undefined) {
+        return undefined;
+      }
       const before = retainedBytes();
       const result = work(stroke);
-      if (before !== retainedBytes()) this.#pressureAccess.notify?.();
+      if (before !== retainedBytes()) {
+        this.#pressureAccess.notify?.();
+      }
       return result;
     };
     const local: PreparedPressureGeometryPort = {
@@ -188,14 +227,20 @@ export class ElementStoreRuntime {
         : this.#pressurePaths.versionsFor(ids);
     for (const [id] of versions) {
       const current = record(id);
-      if (current?.element.kind !== "stroke" || !current.element.style.pressureEnabled) continue;
-      const parts = this.#pressurePaths.readLocal(id, current.element as StrokeElementV1);
-      if (parts !== undefined) yield { record: current, parts };
+      if (current?.element.kind !== "stroke" || !current.element.style.pressureEnabled) {
+        continue;
+      }
+      const parts = this.#pressurePaths.readLocal(id, current.element);
+      if (parts !== undefined) {
+        yield { record: current, parts };
+      }
     }
   }
 
   public releasePressureGeometry(): void {
-    if (this.#pressureReleased) return;
+    if (this.#pressureReleased) {
+      return;
+    }
     this.#pressureReleased = true;
     this.#pressureAccess.records = undefined;
     this.#pressureAccess.notify = undefined;
@@ -206,7 +251,9 @@ export class ElementStoreRuntime {
   }
 
   private notifyMemory(): void {
-    for (const listener of this.#memoryListeners) listener();
+    for (const listener of this.#memoryListeners) {
+      listener();
+    }
   }
 
   public subscribe(listener: StoreDeltaListener): () => void {
@@ -281,7 +328,7 @@ export class ElementStoreRuntime {
         if (
           before?.kind !== "stroke" ||
           after?.kind !== "stroke" ||
-          !sameLocalSelectionShape(before as StrokeElementV1, after as StrokeElementV1)
+          !sameLocalSelectionShape(before, after)
         ) {
           this.#strokeCenters.invalidate(change.id);
           this.#pressureCache.invalidate(`local:${change.id}`);
@@ -296,9 +343,12 @@ export class ElementStoreRuntime {
       this.#pressureCache.statistics().bytes +
         this.#pressurePaths.statistics().bytes +
         this.#strokeCenters.statistics().bytes
-    )
+    ) {
       this.notifyMemory();
-    for (const listener of this.#listeners) listener(delta);
+    }
+    for (const listener of this.#listeners) {
+      listener(delta);
+    }
     return delta;
   }
 }

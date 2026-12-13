@@ -1,7 +1,7 @@
+import { type SceneDeltaRoutingPorts, routeSceneDelta } from "./scene-delta-router";
+import type { SceneCommitCoordinator } from "./scene-commit-coordinator";
 import type { SceneMotionController } from "./presentation/scene-motion-controller";
 import type { ScenePreviewCommitController } from "./presentation/preview-commit-handoff";
-import type { SceneCommitCoordinator } from "./scene-commit-coordinator";
-import { routeSceneDelta, type SceneDeltaRoutingPorts } from "./scene-delta-router";
 import type { SceneStoreDelta } from "./types";
 import { TRANSITION_DURATIONS } from "../motion/transitions";
 
@@ -64,13 +64,17 @@ export class SceneDeltaCoordinator {
   }
 
   public addFades(ids: readonly string[]): void {
-    for (const id of ids) this.#fadedIds.add(id);
+    for (const id of ids) {
+      this.#fadedIds.add(id);
+    }
   }
 
   public removeFades(ids: readonly string[]): readonly string[] {
     const active: string[] = [];
     for (const id of ids) {
-      if (this.#fadedIds.delete(id)) active.push(id);
+      if (this.#fadedIds.delete(id)) {
+        active.push(id);
+      }
     }
     return active;
   }

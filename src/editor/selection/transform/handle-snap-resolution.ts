@@ -1,24 +1,24 @@
-import { pointDistance, rotatePointClockwise } from "../../../domain/geometry/public";
+import { ANGULAR_SNAP_MINIMUM_LENGTH_CSS_PIXELS, resolvePointAngleSnap } from "./angular-snap";
 import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
-import type { SnapCandidate } from "../../snapping/snap-candidate";
-
 import type {
   SelectionHandleAction,
   SelectionSnapGuide,
   SelectionSnapPorts,
 } from "../handle-types";
-import { ANGULAR_SNAP_MINIMUM_LENGTH_CSS_PIXELS, resolvePointAngleSnap } from "./angular-snap";
-import { linearBendSnapGuide } from "./linear-bend";
+
 import { isLinearElement, worldLinearEndpoint } from "./linear-elements";
-import { editLinearEndpointFromWorld } from "./linear-transforms";
-import { resolveRotationSnap } from "./rotation-snap";
-import { selectionSnapFeatureEnabled } from "./snap-features";
+import { pointDistance, rotatePointClockwise } from "../../../domain/geometry/public";
 import {
   resolveCoordinateAxisSnap,
   resolveCoordinateOriginSnap,
   resolveTableColumnSnap,
   resolveTableHeaderSnap,
 } from "./structural-handle-snap";
+import type { SnapCandidate } from "../../snapping/snap-candidate";
+import { editLinearEndpointFromWorld } from "./linear-transforms";
+import { linearBendSnapGuide } from "./linear-bend";
+import { resolveRotationSnap } from "./rotation-snap";
+import { selectionSnapFeatureEnabled } from "./snap-features";
 
 export const HANDLE_SNAP_PIXELS = 5;
 
@@ -35,7 +35,9 @@ export function selectionRotationDelta(
   currentPointer: PointV1,
   snap: SelectionSnapPorts | undefined,
 ): number {
-  if (action.kind !== "rotate") throw new Error("Expected a rotate action.");
+  if (action.kind !== "rotate") {
+    throw new Error("Expected a rotate action.");
+  }
   return resolveRotationSnap({
     center: action.center,
     currentPointer,
@@ -56,8 +58,12 @@ export function selectionHandleSnapGuide(
   snap: SelectionSnapPorts | undefined,
 ): SelectionSnapGuide | null {
   const context = { currentPointer, elements, snap };
-  if (action.kind === "linear-endpoint") return linearEndpointGuide(action, context, candidate);
-  if (action.kind === "rotate") return rotationGuide(action, startPointer, currentPointer, snap);
+  if (action.kind === "linear-endpoint") {
+    return linearEndpointGuide(action, context, candidate);
+  }
+  if (action.kind === "rotate") {
+    return rotationGuide(action, startPointer, currentPointer, snap);
+  }
   if (action.kind === "coordinate-axis" || action.kind === "coordinate-origin") {
     return selectionSnapFeatureEnabled(snap, "angles")
       ? coordinateSnapGuide(action, context)
@@ -76,16 +82,23 @@ function linearEndpointGuide(
   context: TargetedGuideContext,
   candidate: SnapCandidate | null,
 ): SelectionSnapGuide | null {
-  if (candidate !== null) return { kind: "anchor", point: candidate.point };
-  if (!selectionSnapFeatureEnabled(context.snap, "angles")) return null;
+  if (candidate !== null) {
+    return { kind: "anchor", point: candidate.point };
+  }
+  if (!selectionSnapFeatureEnabled(context.snap, "angles")) {
+    return null;
+  }
   const element = context.elements.find(({ id }) => id === action.elementId);
-  if (element === undefined || !isLinearElement(element)) return null;
+  if (element === undefined || !isLinearElement(element)) {
+    return null;
+  }
   const opposite = worldLinearEndpoint(element, action.endpoint === "start" ? "end" : "start");
   if (
     pointDistance(opposite, context.currentPointer) * selectionSnapZoom(context.snap) <
     ANGULAR_SNAP_MINIMUM_LENGTH_CSS_PIXELS
-  )
+  ) {
     return null;
+  }
   const result = resolvePointAngleSnap({
     origin: opposite,
     point: context.currentPointer,
@@ -96,7 +109,9 @@ function linearEndpointGuide(
   const replacement = editLinearEndpointFromWorld(element, action.endpoint, result.point, {
     straightTolerance: HANDLE_SNAP_PIXELS / selectionSnapZoom(context.snap),
   });
-  if (element.bend === null ? !result.snapped : replacement.bend !== null) return null;
+  if (element.bend === null ? !result.snapped : replacement.bend !== null) {
+    return null;
+  }
   return {
     end: replacement[action.endpoint],
     kind: "angular",
@@ -110,13 +125,16 @@ function bendSnapGuide(
 ): SelectionSnapGuide | null {
   const { currentPointer, elements, snap } = context;
   const element = elements.find(({ id }) => id === action.elementId);
-  if (element === undefined) throw new RangeError("The handle target is not selected.");
+  if (element === undefined) {
+    throw new RangeError("The handle target is not selected.");
+  }
   if (
     isLinearElement(element) &&
     pointDistance(element.start, element.end) * selectionSnapZoom(snap) <
       ANGULAR_SNAP_MINIMUM_LENGTH_CSS_PIXELS
-  )
+  ) {
     return null;
+  }
   const guide = linearBendSnapGuide(
     element,
     currentPointer,
@@ -130,7 +148,9 @@ function coordinateSnapGuide(
   context: TargetedGuideContext,
 ): SelectionSnapGuide | null {
   const element = context.elements.find(({ id }) => id === action.elementId);
-  if (element?.kind !== "coordinate-system") return null;
+  if (element?.kind !== "coordinate-system") {
+    return null;
+  }
   const zoom = selectionSnapZoom(context.snap);
   if (action.kind === "coordinate-axis") {
     const result = resolveCoordinateAxisSnap(
@@ -168,7 +188,9 @@ function tableSnapGuide(
   context: TargetedGuideContext,
 ): SelectionSnapGuide | null {
   const element = context.elements.find(({ id }) => id === action.elementId);
-  if (element?.kind !== "table") return null;
+  if (element?.kind !== "table") {
+    return null;
+  }
   const localPointer = rotatePointClockwise(
     context.currentPointer,
     element.pivot,
@@ -179,7 +201,9 @@ function tableSnapGuide(
     action.kind === "table-header"
       ? resolveTableHeaderSnap(element, localPointer, tolerance)
       : resolveTableColumnSnap(element, action.separatorIndex, localPointer, tolerance);
-  if (!result.snapped) return null;
+  if (!result.snapped) {
+    return null;
+  }
   const width = element.columns * element.columnWidth;
   const localStart =
     action.kind === "table-header"
@@ -209,9 +233,15 @@ export function linearEndpointSnapPoint(
   candidate: SnapCandidate | null,
   snap: SelectionSnapPorts | undefined,
 ): PointV1 {
-  if (!isLinearElement(element)) throw new TypeError("Expected a linear drawing element.");
-  if (candidate !== null) return candidate.point;
-  if (!selectionSnapFeatureEnabled(snap, "angles")) return pointer;
+  if (!isLinearElement(element)) {
+    throw new TypeError("Expected a linear drawing element.");
+  }
+  if (candidate !== null) {
+    return candidate.point;
+  }
+  if (!selectionSnapFeatureEnabled(snap, "angles")) {
+    return pointer;
+  }
   const opposite = worldLinearEndpoint(element, endpoint === "start" ? "end" : "start");
   return resolvePointAngleSnap({
     origin: opposite,

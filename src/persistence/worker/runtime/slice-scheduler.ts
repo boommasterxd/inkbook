@@ -1,11 +1,11 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { InputActivityGate } from "./input-activity-gate";
 import type {
   DocumentRuntimeRequest,
   InputAwareSliceScheduler,
   RuntimeSliceContext,
   RuntimeSliceWorkProfile,
 } from "./types";
+import { InputActivityGate } from "./input-activity-gate";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { isNavigationSceneRequest } from "./request-admission";
 
 export function runtimeSliceContext(
@@ -14,12 +14,16 @@ export function runtimeSliceContext(
   request: DocumentRuntimeRequest,
   waitForAdmission?: () => Promise<void> | undefined,
 ): RuntimeSliceContext | undefined {
-  if (scheduler === null && waitForAdmission === undefined) return undefined;
+  if (scheduler === null && waitForAdmission === undefined) {
+    return undefined;
+  }
   const sliceMilliseconds = scheduler?.getSliceMilliseconds?.bind(scheduler);
   const workProfile = scheduler?.getSliceWorkProfile?.bind(scheduler);
   const checkpoint = (): Promise<void> | undefined => {
     const admission = waitForAdmission?.();
-    if (admission !== undefined) return admission.then(checkpoint);
+    if (admission !== undefined) {
+      return admission.then(checkpoint);
+    }
     const pending = scheduler?.checkpoint(
       signal,
       isNavigationSceneRequest(request) ? "frame" : undefined,
@@ -54,21 +58,31 @@ export function createMainThreadRequestCheckpoint(
   const priority = required || exportRequest ? "frame" : "background";
   const waitForGates = (): Promise<void> | undefined => {
     const ready = options.inputGate.waitUntilInactive(signal);
-    if (ready !== undefined) return ready.then(checkpoint);
+    if (ready !== undefined) {
+      return ready.then(checkpoint);
+    }
     const navigation = required ? undefined : options.navigationGate.waitUntilInactive(signal);
-    if (navigation !== undefined) return navigation.then(checkpoint);
+    if (navigation !== undefined) {
+      return navigation.then(checkpoint);
+    }
     signal.throwIfAborted();
     return undefined;
   };
   const checkpoint = (): Promise<void> | undefined => {
     const gates = waitForGates();
-    if (gates !== undefined) return gates;
-    const pending =
-      priority === "background"
-        ? options.scheduler.checkpoint(signal)
-        : options.scheduler.shouldYield()
-          ? options.scheduler.nextFrame(signal, "frame")
-          : undefined;
+    if (gates !== undefined) {
+      return gates;
+    }
+    let pending;
+    if (priority === "background") {
+      pending = options.scheduler.checkpoint(signal);
+    } else {
+      if (options.scheduler.shouldYield()) {
+        pending = options.scheduler.nextFrame(signal, "frame");
+      } else {
+        pending = undefined;
+      }
+    }
     return pending?.then(waitForGates);
   };
   return () => {
@@ -133,7 +147,9 @@ export class GestureAwareSliceScheduler implements InputAwareSliceScheduler {
 
   public setLiveInputActive(active: boolean): void {
     this.#liveInputActive = active;
-    if (!active) this.#inputGate.notifyInactive();
+    if (!active) {
+      this.#inputGate.notifyInactive();
+    }
   }
 
   public getSliceMilliseconds(): number {
@@ -152,14 +168,22 @@ export class GestureAwareSliceScheduler implements InputAwareSliceScheduler {
 
   public checkpoint(signal: AbortSignal, priority?: "frame"): Promise<void> | undefined {
     const ready = this.#inputGate.waitUntilInactive(signal);
-    if (ready !== undefined) return ready.then(() => this.checkpoint(signal, priority));
-    const pending =
-      priority === "frame"
-        ? this.#workScheduler.shouldYield()
-          ? this.#workScheduler.nextFrame(signal, "frame")
-          : undefined
-        : this.#workScheduler.checkpoint(signal);
-    if (pending !== undefined) return pending.then(() => signal.throwIfAborted());
+    if (ready !== undefined) {
+      return ready.then(() => this.checkpoint(signal, priority));
+    }
+    let pending;
+    if (priority === "frame") {
+      if (this.#workScheduler.shouldYield()) {
+        pending = this.#workScheduler.nextFrame(signal, "frame");
+      } else {
+        pending = undefined;
+      }
+    } else {
+      pending = this.#workScheduler.checkpoint(signal);
+    }
+    if (pending !== undefined) {
+      return pending.then(() => signal.throwIfAborted());
+    }
     signal.throwIfAborted();
     return undefined;
   }
@@ -170,7 +194,9 @@ export class GestureAwareSliceScheduler implements InputAwareSliceScheduler {
     priority?: "frame",
   ): Promise<T> {
     const pending = this.checkpoint(signal, priority);
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      await pending;
+    }
     return operation(signal);
   }
 

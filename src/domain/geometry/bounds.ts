@@ -1,7 +1,21 @@
-import { strokeLocalGeometry, strokeWorldPoint } from "./stroke-position";
+import {
+  type ArrowNodeGeometry,
+  arrowNodeGeometry,
+  linearEndpointDirections,
+  nodeSize,
+} from "./element-path";
+import {
+  type Bounds,
+  boundsFromPoints,
+  expandBounds,
+  quadraticBounds,
+  rotatePointClockwise,
+  unionBounds,
+} from "./primitives";
 import type {
   BoxShapeElementV1,
   CoordinateSystemElementV1,
+  ImageElementV3,
   InkElementV1,
   LinearElementV1,
   PointV1,
@@ -9,28 +23,16 @@ import type {
   StrokeElementV1,
   TableElementV1,
   TextElementV2,
-  ImageElementV3,
 } from "../schema/types";
 import { shapeVertices, tableWidth } from "./creation";
-import {
-  arrowNodeGeometry,
-  linearEndpointDirections,
-  nodeSize,
-  type ArrowNodeGeometry,
-} from "./element-path";
-import {
-  boundsFromPoints,
-  expandBounds,
-  quadraticBounds,
-  rotatePointClockwise,
-  unionBounds,
-  type Bounds,
-} from "./primitives";
+import { strokeLocalGeometry, strokeWorldPoint } from "./stroke-position";
 
 export function calculateElementBounds(element: InkElementV1): Bounds {
   const steps = calculateElementBoundsSteps(element, Number.POSITIVE_INFINITY);
   let result = steps.next();
-  while (!result.done) result = steps.next();
+  while (!result.done) {
+    result = steps.next();
+  }
   return result.value;
 }
 
@@ -42,10 +44,15 @@ export function* calculateElementBoundsSteps(
   if (pointsPerStep <= 0 || (!Number.isInteger(pointsPerStep) && pointsPerStep !== Infinity)) {
     throw new RangeError("Bounds sample batches must be positive integers or Infinity.");
   }
-  if (element.kind === "stroke") return yield* strokeBoundsSteps(element, pointsPerStep);
-  if (element.kind === "coordinate-system") return coordinateSystemBounds(element);
-  if (element.kind === "table" || element.kind === "text" || element.kind === "image")
+  if (element.kind === "stroke") {
+    return yield* strokeBoundsSteps(element, pointsPerStep);
+  }
+  if (element.kind === "coordinate-system") {
+    return coordinateSystemBounds(element);
+  }
+  if (element.kind === "table" || element.kind === "text" || element.kind === "image") {
     return rotatedBoxBounds(element);
+  }
   if (
     element.kind === "line" ||
     element.kind === "arrow" ||
@@ -104,22 +111,20 @@ function* localStrokeBoundsSteps(
     const next = index === samples.length - 3 ? index : index + 3;
     const x =
       index === 0 || index === samples.length - 3
-        ? (samples[index] as number)
-        : 0.25 * (samples[previous] as number) +
-          0.5 * (samples[index] as number) +
-          0.25 * (samples[next] as number);
+        ? samples[index]!
+        : 0.25 * samples[previous]! + 0.5 * samples[index]! + 0.25 * samples[next]!;
     const y =
       index === 0 || index === samples.length - 3
-        ? (samples[index + 1] as number)
-        : 0.25 * (samples[previous + 1] as number) +
-          0.5 * (samples[index + 1] as number) +
-          0.25 * (samples[next + 1] as number);
+        ? samples[index + 1]!
+        : 0.25 * samples[previous + 1]! + 0.5 * samples[index + 1]! + 0.25 * samples[next + 1]!;
     const { x: rotatedX, y: rotatedY } = strokeWorldPoint(stroke, { x, y });
     minX = Math.min(minX, rotatedX);
     minY = Math.min(minY, rotatedY);
     maxX = Math.max(maxX, rotatedX);
     maxY = Math.max(maxY, rotatedY);
-    if ((index / 3 + 1) % pointsPerStep === 0 && index + 3 < samples.length) yield;
+    if ((index / 3 + 1) % pointsPerStep === 0 && index + 3 < samples.length) {
+      yield;
+    }
   }
   return expandBounds({ maxX, maxY, minX, minY }, effectiveStrokeWidth(stroke) / 2);
 }
@@ -132,7 +137,9 @@ function linearBounds(linear: LinearElementV1): Bounds {
   const width =
     linear.kind === "straight-highlighter" ? linear.style.width * 2.5 : linear.style.outlineWidth;
   bounds = expandBounds(bounds, width / 2);
-  if (linear.kind !== "arrow") return bounds;
+  if (linear.kind !== "arrow") {
+    return bounds;
+  }
 
   const directions = linearEndpointDirections(start, end, bend);
   const size = nodeSize(linear.style.outlineWidth, start, end);
@@ -149,7 +156,9 @@ function linearBounds(linear: LinearElementV1): Bounds {
 }
 
 function closedShapeBounds(shape: BoxShapeElementV1): Bounds {
-  if (shape.kind === "ellipse" || shape.kind === "rectangle") return rotatedBoxBounds(shape);
+  if (shape.kind === "ellipse" || shape.kind === "rectangle") {
+    return rotatedBoxBounds(shape);
+  }
   const rotated = shapeVertices(shape).map((point) => rotatedFor(shape, point));
   return expandBounds(boundsFromPoints(rotated), shape.style.outlineWidth / 2);
 }
@@ -208,9 +217,15 @@ function coordinateSystemBounds(system: CoordinateSystemElementV1): Bounds {
 }
 
 function nodeBounds(node: ArrowNodeGeometry, fallback: PointV1): Bounds {
-  if (node.kind === "none") return boundsFromPoints([fallback]);
-  if (node.kind === "open") return boundsFromPoints([node.endpoint, ...node.tips]);
-  if (node.kind === "polygon") return boundsFromPoints(node.points);
+  if (node.kind === "none") {
+    return boundsFromPoints([fallback]);
+  }
+  if (node.kind === "open") {
+    return boundsFromPoints([node.endpoint, ...node.tips]);
+  }
+  if (node.kind === "polygon") {
+    return boundsFromPoints(node.points);
+  }
   return {
     minX: node.center.x - node.radius,
     minY: node.center.y - node.radius,

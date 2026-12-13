@@ -1,6 +1,6 @@
+import type { PrepareExportGeometryRequest, RuntimeSliceContext } from "../types";
 import { ChunkedInkbookInputParser } from "../../../serialization/input/chunked-input-codec";
 import { SafeStaticProof } from "../../../serialization/input/safe-static-proof";
-import type { PrepareExportGeometryRequest, RuntimeSliceContext } from "../types";
 import { parseRuntimeInput } from "./parse-runtime-input";
 import { writeRuntimeInput } from "./runtime-input-writing";
 

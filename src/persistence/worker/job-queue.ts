@@ -83,15 +83,17 @@ export class WorkerJobQueue<TPayload> {
 
   /** A speculative owner and its foreground successor may each yield to navigation. */
   public suspendActive(): void {
-    if (this.#suspended.length >= 2 || this.#active === null)
+    if (this.#suspended.length >= 2 || this.#active === null) {
       throw new Error("Worker suspension capacity is exhausted or no job is active.");
+    }
     this.#suspended.push(this.#active);
     this.#active = null;
   }
 
   public resumeActive(): void {
-    if (this.#active !== null || this.#suspended.length === 0)
+    if (this.#active !== null || this.#suspended.length === 0) {
       throw new Error("A suspended worker job requires an empty active slot.");
+    }
     this.#active = this.#suspended.pop()!;
   }
 
@@ -109,7 +111,9 @@ export class WorkerJobQueue<TPayload> {
   /** Release a cancelled queued required request without disturbing the active job. */
   public cancelPendingRequired(id: string): boolean {
     const index = this.#required.findIndex((job) => job.id === id);
-    if (index === -1) return false;
+    if (index === -1) {
+      return false;
+    }
     this.#required.splice(index, 1);
     return true;
   }
@@ -124,7 +128,8 @@ export class WorkerJobQueue<TPayload> {
 
   #admitRequired(job: WorkerJob<TPayload>): QueueAdmission {
     if (
-      this.#required.length + this.#suspended.filter((job) => job.kind === "required").length >=
+      this.#required.length +
+        this.#suspended.filter((pending) => pending.kind === "required").length >=
       this.#requiredCapacity
     ) {
       return "full";
@@ -158,12 +163,14 @@ export class WorkerJobQueue<TPayload> {
   }
 
   #orderedPending(): WorkerJob<TPayload>[] {
-    return [
+    const ordered = [
       ...(this.#unlock === null ? [] : [this.#unlock]),
       ...this.#required,
       ...(this.#clipboard === null ? [] : [this.#clipboard]),
       ...(this.#export === null ? [] : [this.#export]),
-    ].sort((left, right) => PRIORITY[left.kind] - PRIORITY[right.kind]);
+    ];
+    ordered.sort((left, right) => PRIORITY[left.kind] - PRIORITY[right.kind]);
+    return ordered;
   }
 
   #takeHighestPriority(
@@ -185,7 +192,9 @@ export class WorkerJobQueue<TPayload> {
       return job;
     }
     const job = this.#export;
-    if (job === null || !eligible(job)) return null;
+    if (job === null || !eligible(job)) {
+      return null;
+    }
     this.#export = null;
     return job;
   }

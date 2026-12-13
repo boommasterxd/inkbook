@@ -1,6 +1,6 @@
-import type { RenderBand } from "../../../domain/commands/render-bands";
-import type { MountedSceneElement } from "./mounted-element";
 import type { SceneElementRecord, SceneStorePort } from "../types";
+import type { MountedSceneElement } from "./mounted-element";
+import type { RenderBand } from "../../../domain/commands/render-bands";
 
 interface RootBlock {
   readonly band: RenderBand;
@@ -27,7 +27,9 @@ export class ConnectedRootOrder {
     const owner = this.#owners.get(entry.id);
     const proof = this.#proofs.get(entry);
     if (owner !== undefined) {
-      if (owner.band === entry.band && proof?.rank === entry.rank) return;
+      if (owner.band === entry.band && proof?.rank === entry.rank) {
+        return;
+      }
       this.remove(entry.id);
     }
     this.#ranks.set(entry, { epoch: this.#epoch, rank: entry.rank });
@@ -35,18 +37,26 @@ export class ConnectedRootOrder {
     const blocks = this.#bands[entry.band];
     const index = this.blockIndex(entry, blocks);
     const block = blocks[index] ?? blocks[index - 1] ?? { band: entry.band, entries: [] };
-    if (blocks.length === 0) blocks.push(block);
+    if (blocks.length === 0) {
+      blocks.push(block);
+    }
     block.entries.splice(this.entryIndex(entry, block.entries), 0, entry);
     this.#owners.set(entry.id, block);
-    if (block.entries.length <= MAXIMUM_BLOCK_ENTRIES) return;
+    if (block.entries.length <= MAXIMUM_BLOCK_ENTRIES) {
+      return;
+    }
     const next = { band: block.band, entries: block.entries.splice(MAXIMUM_BLOCK_ENTRIES / 2) };
     blocks.splice(blocks.indexOf(block) + 1, 0, next);
-    for (const moved of next.entries) this.#owners.set(moved.id, next);
+    for (const moved of next.entries) {
+      this.#owners.set(moved.id, next);
+    }
   }
 
   public remove(id: string): void {
     const block = this.#owners.get(id);
-    if (block === undefined) return;
+    if (block === undefined) {
+      return;
+    }
     this.#owners.delete(id);
     const index = block.entries.findIndex((entry) => entry.id === id);
     const entry = block.entries[index];
@@ -55,7 +65,9 @@ export class ConnectedRootOrder {
       this.#proofs.delete(entry);
     }
     block.entries.splice(index, 1);
-    if (block.entries.length >= MAXIMUM_BLOCK_ENTRIES / 4) return;
+    if (block.entries.length >= MAXIMUM_BLOCK_ENTRIES / 4) {
+      return;
+    }
     const blocks = this.#bands[block.band];
     const position = blocks.indexOf(block);
     if (block.entries.length === 0) {
@@ -66,12 +78,15 @@ export class ConnectedRootOrder {
     if (
       neighbor === undefined ||
       block.entries.length + neighbor.entries.length > MAXIMUM_BLOCK_ENTRIES
-    )
+    ) {
       return;
+    }
     const left = blocks.indexOf(neighbor) < position ? neighbor : block;
     const right = left === block ? neighbor : block;
     left.entries.push(...right.entries);
-    for (const moved of right.entries) this.#owners.set(moved.id, left);
+    for (const moved of right.entries) {
+      this.#owners.set(moved.id, left);
+    }
     blocks.splice(blocks.indexOf(right), 1);
   }
 
@@ -103,9 +118,12 @@ export class ConnectedRootOrder {
     let high = blocks.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      const entries = blocks[middle]!.entries;
-      if (this.earlier(entries[entries.length - 1]!, record)) low = middle + 1;
-      else high = middle;
+      const { entries } = blocks[middle]!;
+      if (this.earlier(entries[entries.length - 1]!, record)) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
     }
     return low;
   }
@@ -118,8 +136,11 @@ export class ConnectedRootOrder {
     let high = entries.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      if (this.earlier(entries[middle]!, record)) low = middle + 1;
-      else high = middle;
+      if (this.earlier(entries[middle]!, record)) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
     }
     return low;
   }

@@ -1,7 +1,7 @@
-import type { PointerSample } from "../../../../editor/input/index";
-import type { SelectionHandle } from "../../../../editor/selection/public";
 import type { ActiveEditorHandleInteraction } from "../previews/handle-interaction";
 import type { ActiveEditorNavigation } from "../navigation/navigation";
+import type { PointerSample } from "../../../../editor/input/index";
+import type { SelectionHandle } from "../../../../editor/selection/public";
 
 interface HandlePointerPorts {
   readonly handles: Pick<
@@ -27,16 +27,21 @@ export function beginHandlePointer(
     ports.handles.pointerDown(
       pointer,
       event.shiftKey,
-      event.altKey === true,
+
+      event.altKey,
       request.preferredHandle,
     )
   ) {
     ports.beginHandlePointer(pointer.pointerType);
     ports.capturePointer(event.pointerId);
-    if (event.cancelable) event.preventDefault();
+    if (event.cancelable) {
+      event.preventDefault();
+    }
     return true;
   }
-  if (!request.preferredHandle) return false;
+  if (!request.preferredHandle) {
+    return false;
+  }
   ports.navigation.finish();
   ports.setSnappingInverted?.(event.pointerId, null);
   return true;
@@ -56,14 +61,20 @@ export function finishHandlePointer(
       !ports.handles.pointerMove(
         ports.navigation.pageSample(pointer),
         event.shiftKey,
-        event.altKey === true,
+
+        event.altKey,
       ))
-  )
+  ) {
     return false;
-  if (!finished) ports.handles.pointerUp(event.pointerId);
+  }
+  if (!finished) {
+    ports.handles.pointerUp(event.pointerId);
+  }
   ports.releasePointer(event.pointerId);
   ports.finishHandlePointer();
   ports.setSnappingInverted?.(event.pointerId, null);
-  if (event.cancelable) event.preventDefault();
+  if (event.cancelable) {
+    event.preventDefault();
+  }
   return true;
 }

@@ -1,4 +1,4 @@
-import { reduceInput, type InputState } from "../../../../editor/input/index";
+import { type InputState, reduceInput } from "../../../../editor/input/index";
 import type { ActiveEditorControllerOptions } from "../controller-types";
 
 export function createActiveEditorTouchMode(
@@ -39,7 +39,9 @@ export class ActiveEditorTouchMode {
   }
 
   public updateAvailable(available: boolean): boolean {
-    if (available === this.#available) return false;
+    if (available === this.#available) {
+      return false;
+    }
     this.#available = available;
     this.#syncTouchAction();
     return true;

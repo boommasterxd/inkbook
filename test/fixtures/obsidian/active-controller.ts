@@ -1,54 +1,34 @@
-import { vi } from "vitest";
 import * as Settings from "../../../src/domain/settings";
-import { ElementStore } from "../../../src/domain/store/public";
-import { createDragElement } from "../../../src/editor/tools/public";
-import { ActiveEditorController } from "../../../src/obsidian/embeds/active-editor/controller";
-import type { ActiveEditorControllerOptions } from "../../../src/obsidian/embeds/active-editor/controller-types";
-import { ActiveEditorHistory } from "../../../src/obsidian/embeds/active-editor/history";
-import { attachActiveSceneInputListeners } from "../../../src/obsidian/embeds/active-scene/active-scene-input";
-import { ElementSceneStore } from "../../../src/obsidian/embeds/active-editor/scene-store";
-import type { EditableDocumentModel } from "../../../src/obsidian/embeds/document-session/document-model-port";
 import type { MenuItemPort, MenuPort, MenuPosition } from "../../../src/obsidian/menus/index";
+import { ActiveEditorController } from "../../../src/obsidian/embeds/active-editor/controller";
+import { ActiveEditorHistory } from "../../../src/obsidian/embeds/active-editor/history";
 import type { BrowserScrollElement } from "../../../src/obsidian/scrolling/index";
-import type { SvgSceneRenderer } from "../../../src/rendering/scene/index";
+import type { EditableDocumentModel } from "../../../src/obsidian/embeds/document-session/document-model-port";
+import { ElementSceneStore } from "../../../src/obsidian/embeds/active-editor/scene-store";
+import { ElementStore } from "../../../src/domain/store/public";
+import { SvgSceneRenderer } from "../../../src/rendering/scene/index";
+import { attachActiveSceneInputListeners } from "../../../src/obsidian/embeds/active-scene/active-scene-input";
+import { createDragElement } from "../../../src/editor/tools/public";
 
-import type { SceneToolCursorFrame } from "../../../src/rendering/scene/tool-cursor";
+import { vi } from "vitest";
 import { workSchedulerFromFrames } from "./work-scheduler";
-export function createHarness(
-  options: Partial<
-    Pick<
-      ActiveEditorControllerOptions,
-      | "deviceSettings"
-      | "model"
-      | "onboardingPreference"
-      | "onFeedback"
-      | "confirmEraseAll"
-      | "onImportImages"
-      | "onCropImage"
-      | "menuFactory"
-    >
-  > = {},
-  rendererOverrides: Partial<SvgSceneRenderer> = {},
-) {
-  const input = createDiv();
-  input.tabIndex = 0;
-  const captured = new Set<number>();
-  const capture = {
-    has: vi.fn((pointerId: number) => captured.has(pointerId)),
-    release: vi.fn((pointerId: number) => captured.delete(pointerId)),
-    set: vi.fn((pointerId: number) => captured.add(pointerId)),
-  };
-  input.hasPointerCapture = capture.has;
-  input.releasePointerCapture = capture.release;
-  input.setPointerCapture = capture.set;
-  const container = createDiv();
-  const owner = document.body as unknown as BrowserScrollElement;
+export function createHarness() {
+  const container = document.body.appendChild(document.createElement("div"));
+  const owner = document.body;
   defineGeometry(container, owner);
-  const store = options.model?.store ?? new ElementStore([selectableElement()]);
+  const store = new ElementStore([selectableElement()]);
   const sceneStore = new ElementSceneStore(store);
+  const model = createActiveEditorModel(store);
   const menu = new RecordedMenu();
-  const renderer = Object.assign(rendererPort(input), rendererOverrides);
-  const model = options.model ?? createActiveEditorModel(store);
+  const workScheduler = workSchedulerFromFrames(window);
+  const renderer = new SvgSceneRenderer({
+    container,
+    layout: { readViewport: () => ({ left: 0, top: 0, width: 800, height: 600 }) },
+    page: model.page,
+    reducedMotion: true,
+    store: sceneStore,
+    workScheduler,
+  });
   const controller = new ActiveEditorController({
     applyZoomLayout: vi.fn(),
     backgroundSpacing: () => ({ dots: 25, lines: 25, squares: 25 }),
@@ -70,58 +50,25 @@ export function createHarness(
     onPagePreview: vi.fn(),
     onStateChanged: vi.fn(),
     renderIcon: vi.fn(),
-    renderer: renderer as unknown as SvgSceneRenderer,
-    workScheduler: workSchedulerFromFrames(window),
+    renderer,
+    workScheduler,
     sceneStore,
     selectionMoveLayout: { begin: vi.fn(), finish: vi.fn(), updateBottom: vi.fn() },
     scrollOwner: owner,
     snapping: Settings.createBuiltInSettings().snapping,
     startupTool: "draw",
-    ...options,
   });
-  const removeInputListeners = attachActiveSceneInputListeners(
-    renderer as unknown as SvgSceneRenderer,
-    controller,
-  );
-  const listener = (event: KeyboardEvent): void => controller.handleKeyDown(event);
-  input.addEventListener("keydown", listener);
+  const removeInputListeners = attachActiveSceneInputListeners(renderer, controller);
   return {
-    capture,
     controller,
     dispose: () => {
-      input.removeEventListener("keydown", listener);
       removeInputListeners();
       controller.dispose();
+      renderer.destroy();
       sceneStore.release();
-      input.remove();
       container.remove();
     },
-    input,
-    key: (value: string, options: KeyboardEventInit = {}) => key(input, value, options),
-    menu,
-    paste: (types: readonly string[], getData: (mime: string) => string) =>
-      paste(input, types, getData),
-    selectElement: () => {
-      controller.handleToolbarAction("select");
-      controller.handlePointerDown(primaryPointer());
-      controller.handlePointerUp(primaryPointer());
-    },
-    renderer,
   };
-}
-
-export function primaryPointer(clientX = 50, clientY = 100): PointerEvent {
-  const event = new PointerEvent("pointerdown", {
-    bubbles: true,
-    button: 0,
-    buttons: 1,
-    clientX,
-    clientY,
-    pointerId: 7,
-    pointerType: "mouse",
-  });
-  Object.defineProperty(event, "isPrimary", { value: true });
-  return event;
 }
 
 function selectableElement() {
@@ -134,13 +81,7 @@ function selectableElement() {
   });
 }
 
-export function createDiv(): HTMLDivElement {
-  const element = document.createElementNS("http://www.w3.org/1999/xhtml", "div") as HTMLDivElement;
-  document.body.append(element);
-  return element;
-}
-
-export function createActiveEditorModel(store: ElementStore): EditableDocumentModel {
+function createActiveEditorModel(store: ElementStore): EditableDocumentModel {
   return {
     mutationAvailability: "available",
     arrangeElements: vi.fn(),
@@ -179,40 +120,6 @@ export function createActiveEditorModel(store: ElementStore): EditableDocumentMo
   };
 }
 
-function rendererPort(inputSurface: HTMLDivElement) {
-  let cursorReader: ((layoutChanged: boolean) => SceneToolCursorFrame) | undefined;
-  return {
-    textDocument: inputSurface.ownerDocument,
-    requestToolCursorFrame: vi.fn((reader: (layoutChanged: boolean) => SceneToolCursorFrame) => {
-      cursorReader = reader;
-    }),
-    flushToolCursorFrame: () => cursorReader?.(false),
-    commitLivePath: vi.fn(),
-    clearElementFade: vi.fn(),
-    clearLiveStroke: vi.fn(),
-    commitLiveStroke: vi.fn(),
-    clearElementPreviews: vi.fn(),
-    clearPreviewTransforms: vi.fn(),
-    flushPointerFeedbackFrame: vi.fn<() => void>(),
-    inputSurface,
-    interruptMotionForPointerDown: vi.fn(),
-    setCamera: vi.fn(),
-    setMinimumBackgroundBlockSize: vi.fn(),
-    sceneCommitProof: 0,
-    setViewport: vi.fn<SvgSceneRenderer["setViewport"]>(),
-    setElementFade: vi.fn(),
-    setElementPreviews: vi.fn(),
-    setLivePath: vi.fn(),
-    setOverlayPath: vi.fn(),
-    setPreviewTransform: vi.fn(),
-    setSelectionOverlayPath: vi.fn<(path: string | null) => void>(),
-    setSelectedElements: vi.fn<(ids: ReadonlySet<string>) => void>(),
-    setSnapMarkerPath: vi.fn(),
-    suppressMotionForNextDelta: vi.fn(),
-    updateLiveStroke: vi.fn(),
-  };
-}
-
 function defineGeometry(container: HTMLElement, owner: BrowserScrollElement): void {
   container.getBoundingClientRect = () => rect(0, 0, 800, 600);
   owner.getBoundingClientRect = () => rect(0, 0, 800, 600);
@@ -236,28 +143,6 @@ function rect(left: number, top: number, width: number, height: number): DOMRect
     y: top,
     toJSON: () => ({}),
   };
-}
-
-export function key(target: HTMLElement, value: string, options: KeyboardEventInit): KeyboardEvent {
-  const event = new KeyboardEvent("keydown", {
-    bubbles: true,
-    cancelable: true,
-    key: value,
-    ...options,
-  });
-  target.dispatchEvent(event);
-  return event;
-}
-
-function paste(
-  target: HTMLElement,
-  types: readonly string[],
-  getData: (mime: string) => string,
-): ClipboardEvent {
-  const event = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
-  Object.defineProperty(event, "clipboardData", { value: { getData, types } });
-  target.dispatchEvent(event);
-  return event;
 }
 
 class RecordedMenu implements MenuPort {

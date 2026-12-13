@@ -1,7 +1,7 @@
 import type { ChangeDesc, Text } from "@codemirror/state";
-import { textTableBodySteps } from "../../../domain/text/markdown-tables";
 import type { TextMarkdownTableCell } from "../../../domain/text/text-types";
 import type { TextTableMount } from "./text-field-editor-types";
+import { textTableBodySteps } from "../../../domain/text/markdown-tables";
 
 /** One composed mapping keeps cell navigation independent of asynchronous table preparation. */
 export class TextTableSourceMap {
@@ -39,11 +39,14 @@ export class TextTableSourceMap {
   ): TextMarkdownTableCell | undefined {
     const sourceRow = context.block.table?.rows[row];
     const cell = sourceRow?.cells[column];
-    if (!sourceRow || !cell || !this.#changes) return cell;
+    if (!sourceRow || !cell || !this.#changes) {
+      return cell;
+    }
     const last = sourceRow.cells[sourceRow.cells.length - 1]!;
     if (last.start === last.end && last.end === sourceRow.end) {
-      if (this.#row?.document === this.#document && this.#row.index === row)
+      if (this.#row?.document === this.#document && this.#row.index === row) {
         return this.#reconcile(cell, this.#row.cells[column]);
+      }
       // Native input must target the repaired cell atomically. Only this protocol-bounded row
       // is parsed, once per Text identity; all ordinary rows use composed position mapping.
       const start = this.#position(sourceRow.start, -1);
@@ -53,8 +56,12 @@ export class TextTableSourceMap {
         sourceRow.cells.length,
       );
       let next = steps.next();
-      while (!next.done) next = steps.next();
-      if (next.value) this.#row = { document: this.#document, index: row, cells: next.value.cells };
+      while (!next.done) {
+        next = steps.next();
+      }
+      if (next.value) {
+        this.#row = { document: this.#document, index: row, cells: next.value.cells };
+      }
       return this.#reconcile(cell, next.value?.cells[column]);
     }
     return {
@@ -72,7 +79,9 @@ export class TextTableSourceMap {
   }
 
   #reconcile(cell: TextMarkdownTableCell, resolved: TextMarkdownTableCell | undefined) {
-    if (!resolved || cell.start === cell.end) return resolved;
+    if (!resolved || cell.start === cell.end) {
+      return resolved;
+    }
     return {
       ...resolved,
       contentStart: Math.max(resolved.start, this.#position(cell.contentStart, -1)),

@@ -15,10 +15,14 @@ export function retainBandSnapshot(ids: readonly string[]): readonly string[] {
 /** Synchronous Store writers copy a retained snapshot before changing its order. */
 export function mutableBand(bands: StoreBands, band: RenderBand): string[] {
   const ids = bands[band];
-  if (retainedSnapshots.has(ids) || Object.isFrozen(ids)) {
-    const copy = [...ids];
-    bands[band] = copy;
-    return copy;
+  if (isWritableBand(ids)) {
+    return ids;
   }
-  return ids as string[];
+  const copy = [...ids];
+  bands[band] = copy;
+  return copy;
+}
+
+function isWritableBand(ids: readonly string[]): ids is string[] {
+  return !retainedSnapshots.has(ids) && !Object.isFrozen(ids);
 }

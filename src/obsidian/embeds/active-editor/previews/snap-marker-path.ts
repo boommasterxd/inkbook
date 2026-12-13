@@ -19,7 +19,9 @@ export function selectionSnapGuidePath(
   guide: SelectionSnapGuide,
   pageToScreen: (point: PointV1) => PointV1,
 ): string {
-  if (guide.kind === "anchor") return snapMarkerPath(pageToScreen(guide.point));
+  if (guide.kind === "anchor") {
+    return snapMarkerPath(pageToScreen(guide.point));
+  }
   if (guide.kind === "angular") {
     const end = pageToScreen(guide.end);
     return [guide.start, ...(guide.additionalStarts ?? [])]
@@ -58,7 +60,9 @@ function symmetricBendAxis(start: PointV1, end: PointV1, curvePoint: PointV1): s
 function extendedSegmentPath(start: PointV1, end: PointV1): string {
   const delta = { x: end.x - start.x, y: end.y - start.y };
   const length = Math.hypot(delta.x, delta.y);
-  if (length === 0) return "";
+  if (length === 0) {
+    return "";
+  }
   const extension = {
     x: (delta.x * SNAP_GUIDE_EXTENSION_CSS_PIXELS) / length,
     y: (delta.y * SNAP_GUIDE_EXTENSION_CSS_PIXELS) / length,

@@ -1,13 +1,17 @@
-import { setIcon } from "obsidian";
+import { type TableControlBounds, textTableControlPositions } from "./text-table-control-position";
+import {
+  TextTableHover,
+  type TextTableHoverTarget,
+  containsTableEventTarget,
+} from "./text-table-hover";
+import { TextTableTarget, type TextTableTargetCell } from "./text-table-target";
+import { observeMenuMotionPreference, playMenuMotion } from "../../menus/feedback/menu-motion";
 import type { EditorView } from "@codemirror/view";
+import { TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
+import type { TextEditingCoordinates } from "../../../rendering/scene/text-editing-geometry";
 import type { TextTableEdit } from "../../../domain/text/text-table-edits";
 import { effectiveTransitionDuration } from "../../runtime/effective-motion";
-import { observeMenuMotionPreference, playMenuMotion } from "../../menus/feedback/menu-motion";
-import { TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
-import { textTableControlPositions, type TableControlBounds } from "./text-table-control-position";
-import { TextTableTarget, type TextTableTargetCell } from "./text-table-target";
-import { TextTableHover, type TextTableHoverTarget } from "./text-table-hover";
-import type { TextEditingCoordinates } from "../../../rendering/scene/text-editing-geometry";
+import { setIcon } from "obsidian";
 
 export type TextTableUiAction = TextTableEdit | { readonly kind: "source" };
 type TableAlignment = Extract<TextTableEdit, { kind: "align-column" }>["alignment"];
@@ -107,15 +111,22 @@ export class TextTableControls {
     options.signal.addEventListener("abort", () => this.dispose(), {
       signal: this.#lifetime.signal,
     });
-    if (options.signal.aborted) this.dispose();
-    else this.refresh();
+    if (options.signal.aborted) {
+      this.dispose();
+    } else {
+      this.refresh();
+    }
   }
 
   public refresh(): void {
-    if (this.#lifetime.signal.aborted) return;
+    if (this.#lifetime.signal.aborted) {
+      return;
+    }
     this.#lastCell = this.options.activeCell() ?? this.#lastCell;
     const { rows, columns } = this.options.shape();
-    for (const button of this.#buttons) button.disabled = rows === 0 || columns === 0;
+    for (const button of this.#buttons) {
+      button.disabled = rows === 0 || columns === 0;
+    }
     const labels = this.options.ui?.labels;
     if (labels) {
       for (const [index, label] of [labels.addRow, labels.addColumn, labels.menu].entries()) {
@@ -130,9 +141,13 @@ export class TextTableControls {
   }
 
   public setSuspended(suspended: boolean): void {
-    if (this.#lifetime.signal.aborted || this.#suspended === suspended) return;
+    if (this.#lifetime.signal.aborted || this.#suspended === suspended) {
+      return;
+    }
     this.#suspended = suspended;
-    if (suspended) this.#hover.stop(this.#hoverTarget);
+    if (suspended) {
+      this.#hover.stop(this.#hoverTarget);
+    }
     this.#layer.inert = suspended;
     this.#layer.hidden = suspended || this.#visible;
     this.#root.style.opacity = this.#visible ? "1" : "0";
@@ -140,7 +155,9 @@ export class TextTableControls {
     if (suspended) {
       this.#stopMotion?.();
       this.#target.hide();
-    } else this.refresh();
+    } else {
+      this.refresh();
+    }
   }
 
   public dispose(): void {
@@ -153,13 +170,15 @@ export class TextTableControls {
   }
 
   #bindVisibility(): void {
-    const node = this.options.node;
-    const signal = this.#lifetime.signal;
+    const { node } = this.options;
+    const { signal } = this.#lifetime;
     for (const surface of [node, this.#layer]) {
       surface.addEventListener(
         "pointerenter",
         () => {
-          if (!this.#suspended) this.#hover.enter(this.#hoverTarget);
+          if (!this.#suspended) {
+            this.#hover.enter(this.#hoverTarget);
+          }
         },
         { signal },
       );
@@ -182,15 +201,16 @@ export class TextTableControls {
     }
     const anchor = this.#motionAnchor();
     const ownerWindow = anchor.ownerDocument.defaultView;
-    if (ownerWindow)
+    if (ownerWindow) {
       this.#releasePreference = observeMenuMotionPreference(anchor, ownerWindow, () => {
         this.#stopMotion?.();
         this.#root.style.opacity = this.#visible ? "1" : "0";
       });
+    }
   }
 
   #bindPlacement(): void {
-    const signal = this.#lifetime.signal;
+    const { signal } = this.#lifetime;
     const update = () => this.#measure();
     this.options.view.dom.addEventListener(TEXT_PREVIEW_VIEWPORT_EVENT, update, { signal });
     const ownerWindow = this.#root.ownerDocument.defaultView;
@@ -201,19 +221,29 @@ export class TextTableControls {
   }
 
   #measure(): void {
-    if (!this.#visible || this.#suspended || this.#measurePending || this.#lifetime.signal.aborted)
+    if (
+      !this.#visible ||
+      this.#suspended ||
+      this.#measurePending ||
+      this.#lifetime.signal.aborted
+    ) {
       return;
+    }
     this.#measurePending = true;
     this.options.view.requestMeasure({
       key: this,
       read: () => {
-        if (this.#lifetime.signal.aborted || this.#suspended || !this.#visible) return undefined;
+        if (this.#lifetime.signal.aborted || this.#suspended || !this.#visible) {
+          return undefined;
+        }
         const window = this.#root.ownerDocument.defaultView;
         let following = this.options.node.nextElementSibling;
-        if (following?.classList.contains("inkbook-text-line-boundary"))
+        if (following?.classList.contains("inkbook-text-line-boundary")) {
           following = following.nextElementSibling;
-        if (following?.classList.contains("cm-line") && !following.textContent)
+        }
+        if (following?.classList.contains("cm-line") && !following.textContent) {
           following = following.nextElementSibling;
+        }
         const project = (rect: DOMRect) => this.options.coordinates?.toDrawingRect(rect) ?? rect;
         const table = project(this.options.node.getBoundingClientRect());
         const placement = textTableControlPositions(
@@ -241,15 +271,17 @@ export class TextTableControls {
       },
       write: (placement) => {
         this.#measurePending = false;
-        if (this.#lifetime.signal.aborted || this.#suspended || !this.#visible || !placement)
+        if (this.#lifetime.signal.aborted || this.#suspended || !this.#visible || !placement) {
           return;
+        }
         this.#hoverBounds = placement.visible ? placement.bounds : undefined;
         this.#layer.hidden = false;
         this.#root.classList.toggle("inkbook-text-table-controls-hidden", !placement.visible);
         placement.buttons.forEach((position, index) => {
-          const style = this.#buttons[index]!.style;
-          for (const [name, value] of Object.entries(position))
+          const { style } = this.#buttons[index]!;
+          for (const [name, value] of Object.entries(position)) {
             style.setProperty(name, typeof value === "number" ? `${value}px` : value);
+          }
         });
         this.#updateTarget();
       },
@@ -258,25 +290,33 @@ export class TextTableControls {
 
   #motionAnchor(): HTMLElement {
     const frame = this.#root.ownerDocument.defaultView?.frameElement;
-    return frame ? (frame as HTMLElement) : this.options.node;
+    const parentWindow = frame?.ownerDocument.defaultView;
+    return parentWindow && frame instanceof parentWindow.HTMLElement ? frame : this.options.node;
   }
 
   #updateVisibility(
     nextFocus: EventTarget | null = this.options.node.ownerDocument.activeElement,
   ): void {
-    if (this.#lifetime.signal.aborted) return;
+    if (this.#lifetime.signal.aborted) {
+      return;
+    }
     const focused =
       nextFocus !== null &&
-      "nodeType" in nextFocus &&
-      (this.options.node.contains(nextFocus as Node) ||
-        this.#layer.contains(nextFocus as Node) ||
+      (containsTableEventTarget(this.options.node, nextFocus) ||
+        containsTableEventTarget(this.#layer, nextFocus) ||
         this.#layer.contains(this.#root.ownerDocument.activeElement));
     const visible =
       this.#hovered || this.#menuOpen || focused || this.options.activeCell() !== undefined;
-    if (visible === this.#visible) return;
+    if (visible === this.#visible) {
+      return;
+    }
     this.#visible = visible;
-    if (this.#suspended) return;
-    if (visible) this.#measure();
+    if (this.#suspended) {
+      return;
+    }
+    if (visible) {
+      this.#measure();
+    }
     const ownerWindow = this.#root.ownerDocument.defaultView;
     const opacity = ownerWindow?.getComputedStyle(this.#root).opacity ?? (visible ? "0" : "1");
     this.#stopMotion?.();
@@ -287,7 +327,9 @@ export class TextTableControls {
       { opacity: [Number(opacity), visible ? 1 : 0] },
       motionWindow ? effectiveTransitionDuration(anchor, motionWindow, "styleChange") : 0,
       () => {
-        if (!this.#visible) this.#root.classList.add("inkbook-text-table-controls-hidden");
+        if (!this.#visible) {
+          this.#root.classList.add("inkbook-text-table-controls-hidden");
+        }
       },
     );
   }
@@ -315,7 +357,9 @@ export class TextTableControls {
       (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (this.#suspended) return;
+        if (this.#suspended) {
+          return;
+        }
         action(button);
       },
       { signal: this.#lifetime.signal },
@@ -326,14 +370,17 @@ export class TextTableControls {
   }
 
   #openMenu(anchor: HTMLButtonElement): void {
-    const ui = this.options.ui;
-    if (!ui || anchor.getAttribute("aria-expanded") === "true") return;
+    const { ui } = this.options;
+    if (!ui || anchor.getAttribute("aria-expanded") === "true") {
+      return;
+    }
     const shape = this.options.shape();
     const cell = this.options.activeCell() ?? this.#lastCell;
     this.#menuCell = cell;
     this.#preview = undefined;
     this.#updateTarget();
-    const focus = this.#root.ownerDocument.activeElement as HTMLElement | null;
+    const focus = this.#root.ownerDocument.activeElement;
+    const ownerWindow = this.#root.ownerDocument.defaultView;
     anchor.setAttribute("aria-expanded", "true");
     this.#menuOpen = true;
     this.#updateVisibility();
@@ -357,8 +404,14 @@ export class TextTableControls {
         this.#target.hide();
         this.#menuOpen = false;
         anchor.setAttribute("aria-expanded", "false");
-        if (!this.#lifetime.signal.aborted && focus?.isConnected)
+        if (
+          !this.#lifetime.signal.aborted &&
+          focus?.isConnected &&
+          ownerWindow &&
+          (focus instanceof ownerWindow.HTMLElement || focus instanceof ownerWindow.SVGElement)
+        ) {
           focus.focus({ preventScroll: true });
+        }
         this.#updateVisibility();
       },
     });

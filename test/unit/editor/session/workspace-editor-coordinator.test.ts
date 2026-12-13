@@ -1,5 +1,3 @@
-import { describe, expect, it, vi } from "vitest";
-
 import {
   activate,
   createHarness,
@@ -8,6 +6,8 @@ import {
   documentB,
   enterHeadlessRecovery,
 } from "./workspace-editor-coordinator-fixture";
+
+import { describe, expect, it, vi } from "vitest";
 
 describe("WorkspaceEditorCoordinator", () => {
   it("locks the attached editor only after cancelling input and confirming its latest save", async () => {

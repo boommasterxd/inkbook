@@ -6,10 +6,10 @@ import type {
   MetadataGuardedFileRead,
   NewFilePort,
 } from "../../persistence/saving/save-ports";
+import { type PathNormalizer, VaultBoundaryError, normalizeVaultPath } from "./boundary";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
-import { VerifiedMetadataGuardedFileRead } from "../../persistence/saving/verified-file-read";
 import { MetadataGuardedFileReadCandidate } from "../../persistence/saving/metadata-guarded-file-read";
-import { normalizeVaultPath, VaultBoundaryError, type PathNormalizer } from "./boundary";
+import { VerifiedMetadataGuardedFileRead } from "../../persistence/saving/verified-file-read";
 
 type HostConstructor<T> = abstract new (...arguments_: never[]) => T;
 
@@ -17,6 +17,19 @@ export interface ObsidianFileClasses {
   readonly file: HostConstructor<TFile>;
   readonly folder: HostConstructor<TFolder>;
 }
+
+export type ObsidianFileVault = Pick<
+  Vault,
+  | "getFileByPath"
+  | "getRoot"
+  | "getFolderByPath"
+  | "cachedRead"
+  | "readBinary"
+  | "read"
+  | "process"
+  | "on"
+  | "create"
+>;
 
 export interface UnlockFile {
   readonly bytes: ArrayBuffer;
@@ -41,10 +54,14 @@ export class ObsidianVaultFileAdapter implements ExistingFilePort, NewFilePort {
   readonly #classes: ObsidianFileClasses;
   readonly #normalizePath: PathNormalizer;
   readonly #operationsByPath = new Map<string, Promise<void>>();
-  readonly #vault: Vault;
+  readonly #vault: ObsidianFileVault;
   readonly #modifications = new WeakMap<TFile, number>();
 
-  constructor(vault: Vault, classes: ObsidianFileClasses, normalizePath: PathNormalizer) {
+  constructor(
+    vault: ObsidianFileVault,
+    classes: ObsidianFileClasses,
+    normalizePath: PathNormalizer,
+  ) {
     this.#vault = vault;
     this.#classes = classes;
     this.#normalizePath = normalizePath;
@@ -159,7 +176,9 @@ export class ObsidianVaultFileAdapter implements ExistingFilePort, NewFilePort {
     maximumBytes: number,
     onCreated?: (created: TrackedCreatedVaultFile) => void,
   ): Promise<CreatedVaultFileRead> {
-    if (onCreated === undefined) return this.#createAndReadBack(path, content, maximumBytes, false);
+    if (onCreated === undefined) {
+      return this.#createAndReadBack(path, content, maximumBytes, false);
+    }
     const normalizedPath = normalizeVaultPath(path, this.#normalizePath);
     const owner = new Component();
     let ownedFile: TFile | undefined;
@@ -191,7 +210,9 @@ export class ObsidianVaultFileAdapter implements ExistingFilePort, NewFilePort {
         transferred = true;
       });
     } finally {
-      if (!transferred) release();
+      if (!transferred) {
+        release();
+      }
     }
   }
 
@@ -250,7 +271,9 @@ export class ObsidianVaultFileAdapter implements ExistingFilePort, NewFilePort {
     );
     this.#operationsByPath.set(path, tail);
     return result.finally(() => {
-      if (this.#operationsByPath.get(path) === tail) this.#operationsByPath.delete(path);
+      if (this.#operationsByPath.get(path) === tail) {
+        this.#operationsByPath.delete(path);
+      }
     });
   }
 
@@ -287,20 +310,27 @@ export class ObsidianVaultFileAdapter implements ExistingFilePort, NewFilePort {
     const content = await read(file);
     const identity = this.#verifyStableRead(normalizedPath, file, before);
     const isCurrent = () => this.#isCurrentRead(file, identity, generation);
-    if (!isCurrent()) throw new VaultBoundaryError("unexpected-host-result");
+    if (!isCurrent()) {
+      throw new VaultBoundaryError("unexpected-host-result");
+    }
     // UTF-16 length is a constant-time lower bound for UTF-8 bytes. Exact size is
     // checked by the worker or by comparison with the verified canonical export.
     assertSizeWithinLimit(content.length, maximumBytes);
-    if (deferByteVerification)
+    if (deferByteVerification) {
       return new MetadataGuardedFileReadCandidate(content, identity, isCurrent);
+    }
     const verified = VerifiedMetadataGuardedFileRead.create(
       content,
       identity,
       maximumBytes,
       isCurrent,
     );
-    if (verified === "too-large") throw new VaultBoundaryError("file-too-large");
-    if (verified === "size-mismatch") throw new VaultBoundaryError("unexpected-host-result");
+    if (verified === "too-large") {
+      throw new VaultBoundaryError("file-too-large");
+    }
+    if (verified === "size-mismatch") {
+      throw new VaultBoundaryError("unexpected-host-result");
+    }
     return verified;
   }
 
@@ -332,7 +362,9 @@ function assertMaximumBytes(maximumBytes: number): void {
 }
 
 function assertSizeWithinLimit(size: number, maximumBytes: number): void {
-  if (size > maximumBytes) throw new VaultBoundaryError("file-too-large");
+  if (size > maximumBytes) {
+    throw new VaultBoundaryError("file-too-large");
+  }
 }
 
 function snapshotIdentity(file: TFile): FileReadIdentity {

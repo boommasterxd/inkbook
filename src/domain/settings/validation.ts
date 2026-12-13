@@ -1,24 +1,24 @@
-import { loadTextDefaults } from "./text-defaults";
-import { BUILT_IN_COLORS } from "./color-palette";
 import {
   ARROW_NODES,
   CLOSED_SHAPE_TOOLS,
-  MIN_SCROLL_PRELOAD_MARGIN_PX,
+  type ColorV1,
+  type HighlighterDefaultsV1,
   MAX_SCROLL_PRELOAD_MARGIN_PX,
+  MIN_SCROLL_PRELOAD_MARGIN_PX,
   OUTLINE_ONLY_TOOLS,
   OUTLINE_STYLES,
   OUTLINE_WIDTHS,
+  type OutlineDefaultsV1,
   PEN_WIDTHS,
+  type PenDefaultsV1,
   SELECTION_AREAS,
   SELECTION_INCLUSIONS,
-  type ColorV1,
-  type HighlighterDefaultsV1,
-  type OutlineDefaultsV1,
-  type PenDefaultsV1,
   type SettingsDiagnostic,
   type ShapeDefaultsV1,
   type ToolDefaultsV1,
 } from "./types";
+import { BUILT_IN_COLORS } from "./color-palette";
+import { loadTextDefaults } from "./text-defaults";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -31,12 +31,18 @@ export function isRecord(value: unknown): value is UnknownRecord {
 }
 
 export function hasExactKeys(value: unknown, keys: readonly string[]): value is UnknownRecord {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value)) {
+    return false;
+  }
   let count = 0;
   for (const key in value) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    if (!Object.prototype.hasOwnProperty.call(value, key)) {
+      continue;
+    }
     count += 1;
-    if (count > keys.length || !keys.includes(key)) return false;
+    if (count > keys.length || !keys.includes(key)) {
+      return false;
+    }
   }
   return (
     count === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
@@ -44,7 +50,8 @@ export function hasExactKeys(value: unknown, keys: readonly string[]): value is 
 }
 
 export function isOneOf<T>(value: unknown, allowed: readonly T[]): value is T {
-  return allowed.includes(value as T);
+  const candidates: readonly unknown[] = allowed;
+  return candidates.includes(value);
 }
 
 export function isScrollPreloadMarginPx(value: unknown): value is number {
@@ -66,8 +73,12 @@ export function isIntegerInRange(
 }
 
 function isColor(value: unknown): value is ColorV1 {
-  if (!isRecord(value) || typeof value.type !== "string") return false;
-  if (value.type === "theme-text") return hasExactKeys(value, ["type"]);
+  if (!isRecord(value) || typeof value.type !== "string") {
+    return false;
+  }
+  if (value.type === "theme-text") {
+    return hasExactKeys(value, ["type"]);
+  }
   return (
     value.type === "rgba" &&
     hasExactKeys(value, ["type", "value"]) &&
@@ -87,7 +98,9 @@ export function validOrDefault<T>(
   diagnostics: SettingsDiagnostic[],
   path: string,
 ): T {
-  if (predicate(input)) return structuredClone(input);
+  if (predicate(input)) {
+    return structuredClone(input);
+  }
   invalid(diagnostics, path);
   return structuredClone(fallback);
 }
@@ -270,7 +283,7 @@ function loadShapes(
     invalid(diagnostics, "toolDefaults.shapes");
     return structuredClone(fallback);
   }
-  const result = {} as ToolDefaultsV1["shapes"];
+  const result = { ...fallback };
   for (const tool of CLOSED_SHAPE_TOOLS) {
     if (tool === "star" && !(tool in input)) {
       result[tool] = structuredClone(fallback[tool]);

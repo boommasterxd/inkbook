@@ -1,6 +1,6 @@
-import type { InkbookDeviceSettingsV2 } from "../../domain/settings";
 import { MOTION_TOKENS, STANDARD_EASING } from "../../rendering/motion/transitions";
-import { observeEffectiveMotion, type ObserveMotion } from "../runtime/effective-motion";
+import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
+import type { InkbookDeviceSettingsV2 } from "../../domain/settings";
 import { animateOwnedElement } from "../runtime/element-motion";
 
 const disclosureDuration = MOTION_TOKENS.standard / 1000;
@@ -30,31 +30,42 @@ export class SettingsPanelMotion {
       panel,
       readMotion,
       (reduced) => {
-        if (reduced && !this.#disposed) this.#showHeight();
+        if (reduced && !this.#disposed) {
+          this.#showHeight();
+        }
       },
       observeMotion,
     );
   }
 
   public setExpanded(expanded: boolean, onCollapsed?: () => void): void {
-    if (this.#disposed) return;
-    if (expanded || expanded !== this.#expanded || onCollapsed !== undefined)
+    if (this.#disposed) {
+      return;
+    }
+    if (expanded || expanded !== this.#expanded || onCollapsed !== undefined) {
       this.#onCollapsed = expanded ? undefined : onCollapsed;
+    }
     const reduced = this.#reducedMotion();
     if (expanded === this.#expanded && !reduced) {
-      if (this.panel.hidden) this.#completeCollapse();
+      if (this.panel.hidden) {
+        this.#completeCollapse();
+      }
       return;
     }
     const from = reduced ? undefined : this.#visibleHeight();
     this.#expanded = expanded;
     this.panel.inert = !expanded;
-    if (expanded) this.panel.hidden = false;
+    if (expanded) {
+      this.panel.hidden = false;
+    }
     this.#showHeight(from);
   }
 
   /** Keep the outer panel stable across a synchronous content replacement. */
   public updateContent(update: () => void): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const from = this.#expanded && !this.#reducedMotion() ? this.#visibleHeight() : undefined;
     if (from !== undefined) {
       this.#stop();
@@ -63,12 +74,16 @@ export class SettingsPanelMotion {
     try {
       update();
     } finally {
-      if (this.#expanded && !this.#disposed) this.#showHeight(from);
+      if (this.#expanded && !this.#disposed) {
+        this.#showHeight(from);
+      }
     }
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#onCollapsed = undefined;
     this.#releasePreference();
@@ -95,7 +110,9 @@ export class SettingsPanelMotion {
         duration: disclosureDuration,
         ease: STANDARD_EASING,
         onComplete: () => {
-          if (this.#animation !== animation) return;
+          if (this.#animation !== animation) {
+            return;
+          }
           this.#animation = undefined;
           this.#content.setCssProps({ height: target });
           this.#completeCollapse();
@@ -107,7 +124,9 @@ export class SettingsPanelMotion {
 
   #visibleHeight(): string | undefined {
     const content = this.#content;
-    if (!content.isConnected || typeof content.animate !== "function") return undefined;
+    if (!content.isConnected || typeof content.animate !== "function") {
+      return undefined;
+    }
     const height = content.ownerDocument.defaultView?.getComputedStyle(content).height;
     return height?.endsWith("px") === true ? height : undefined;
   }
@@ -120,7 +139,9 @@ export class SettingsPanelMotion {
 
   #reducedMotion(): boolean {
     const motion = this.readMotion();
-    if (motion !== "system") return motion === "reduced";
+    if (motion !== "system") {
+      return motion === "reduced";
+    }
     return (
       this.panel.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)")
         .matches ?? true
@@ -128,7 +149,9 @@ export class SettingsPanelMotion {
   }
 
   #completeCollapse(): void {
-    if (this.#disposed || this.#expanded) return;
+    if (this.#disposed || this.#expanded) {
+      return;
+    }
     this.panel.hidden = true;
     const onCollapsed = this.#onCollapsed;
     this.#onCollapsed = undefined;

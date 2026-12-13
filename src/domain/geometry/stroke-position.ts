@@ -14,7 +14,9 @@ export function strokeWorldPoint(stroke: StrokeElementV1, point: PointV1): Point
 
 /** Geometry for a retained path positioned by an outer SVG translation. */
 export function strokeLocalGeometry(stroke: StrokeElementV1): StrokeElementV1 {
-  if (stroke.offset === undefined) return stroke;
+  if (stroke.offset === undefined) {
+    return stroke;
+  }
   const { offset, ...local } = stroke;
   return {
     ...local,

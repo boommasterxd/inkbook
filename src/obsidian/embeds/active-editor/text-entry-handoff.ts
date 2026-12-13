@@ -1,9 +1,9 @@
+import { TextHandleProjection, textHandleDocument } from "./text-handle-projection";
+import type { ActiveEditorNavigation } from "./navigation/navigation";
 import type { ElementStore } from "../../../domain/store/public";
+import type { TextEditingCoordinates } from "../../../rendering/scene/text-editing-geometry";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { rotatePointClockwise } from "../../../domain/geometry/public";
-import type { ActiveEditorNavigation } from "./navigation/navigation";
-import { TextHandleProjection } from "./text-handle-projection";
-import type { TextEditingCoordinates } from "../../../rendering/scene/text-editing-geometry";
 
 /** Owns only the initiating canvas tap until the native source becomes ready. */
 export class TextEntryHandoff {
@@ -26,25 +26,40 @@ export class TextEntryHandoff {
   }
 
   public activate(id: string, position: number): void {
-    if (this.#disposed || this.#pending) return;
+    if (this.#disposed || this.#pending) {
+      return;
+    }
     const pending = { id };
     this.#pending = pending;
     const release = () => {
-      if (this.#pending === pending) this.#pending = undefined;
+      if (this.#pending === pending) {
+        this.#pending = undefined;
+      }
     };
     void this.options.edit(id, position).then(release, release);
   }
 
   public claim(event: PointerEvent): boolean {
     const pending = this.#pending;
-    if (!pending || !primaryEntryContact(event)) return false;
+    if (!pending || !primaryEntryContact(event)) {
+      return false;
+    }
     const element = this.options.store.get(pending.id)?.element;
-    if (element?.kind !== "text") return false;
+    if (element?.kind !== "text") {
+      return false;
+    }
+    const coordinates = this.options.coordinates?.();
+    const source = textHandleDocument(
+      event.target,
+      this.options.ownerWindow.document,
+      undefined,
+      coordinates?.drawingDocument,
+    );
     const projection = new TextHandleProjection(
-      event,
+      source,
       this.options.ownerWindow,
       this.options.scheduler,
-      this.options.coordinates?.(),
+      coordinates,
     );
     try {
       const point = this.options.navigation.pageSample(

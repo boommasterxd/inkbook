@@ -1,11 +1,11 @@
-import { canonicalizeGeometryNumber, type TextElementV2 } from "../../../domain/schema/public";
-import type { TextDefaultsV2 } from "../../../domain/settings/types";
-import type { EditableDocumentModel } from "../document-session/document-model-port";
-import { registerAppliedDocumentMutation } from "./document-history";
+import { type TextElementV2, canonicalizeGeometryNumber } from "../../../domain/schema/public";
 import type { ActiveEditorHistory } from "./history";
+import type { EditableDocumentModel } from "../document-session/document-model-port";
 import type { ProvisionalTextCreation } from "./text-provisional-creation";
-import { textPaddingForWidth } from "../../../domain/geometry/text-padding";
+import type { TextDefaultsV2 } from "../../../domain/settings/types";
 import type { TextReflow } from "../../../editor/selection/transform/text-reflow-session";
+import { registerAppliedDocumentMutation } from "./document-history";
+import { textPaddingForWidth } from "../../../domain/geometry/text-padding";
 
 export async function createAndAppendTextField(
   box: { readonly x: number; readonly y: number; readonly width: number },
@@ -40,19 +40,25 @@ export async function appendCreatedTextField(
     readonly mount: (element: TextElementV2) => Promise<boolean>;
   },
 ): Promise<boolean> {
-  const revision = options.model.revision;
+  const { revision } = options.model;
   const isCancelled = () =>
     options.isDisposed() ||
     options.history.isDisposed ||
     options.history.isTraversing ||
     options.model.revision !== revision;
   const prepared = await options.model.prepareElementAppend([element], { isCancelled });
-  if (prepared.status !== "prepared" || prepared.token === null || isCancelled()) return false;
+  if (prepared.status !== "prepared" || prepared.token === null || isCancelled()) {
+    return false;
+  }
   const applied = options.model.commitPreparedElementMutation(prepared.token);
-  if (applied === null) return false;
-  if (options.edit && element.source.trim().length === 0)
+  if (applied === null) {
+    return false;
+  }
+  if (options.edit && element.source.trim().length === 0) {
     options.creation.begin(element.id, applied.payloadBytes);
-  else registerAppliedDocumentMutation(options.history, options.model, applied);
+  } else {
+    registerAppliedDocumentMutation(options.history, options.model, applied);
+  }
   options.onSelection(new Set([element.id]));
   options.onStateChanged();
   let mounted = false;
@@ -78,7 +84,9 @@ export function createTextFieldDraft(
   const x = canonicalizeGeometryNumber(box.x);
   const y = canonicalizeGeometryNumber(box.y);
   const width = canonicalizeGeometryNumber(box.width);
-  if (width <= 0) throw new RangeError("A text field requires a positive width.");
+  if (width <= 0) {
+    throw new RangeError("A text field requires a positive width.");
+  }
   return {
     ...identity,
     kind: "text",

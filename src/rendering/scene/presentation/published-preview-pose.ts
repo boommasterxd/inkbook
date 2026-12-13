@@ -1,5 +1,5 @@
-import { SelectionFeedbackTransforms } from "./selection-feedback-transforms";
 import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import { SelectionFeedbackTransforms } from "./selection-feedback-transforms";
 
 const CANONICAL: PreviewTransform = {
   transform: "matrix(1 0 0 1 0 0)",
@@ -19,7 +19,9 @@ export class PublishedPreviewPose {
     get: (id) => (this.#members.has(id) ? this.#preview : undefined),
   });
   public hold(ids: readonly string[]): void {
-    if (this.#ids.length === 0) this.publish(ids, CANONICAL);
+    if (this.#ids.length === 0) {
+      this.publish(ids, CANONICAL);
+    }
   }
   public publish(ids: readonly string[], preview: PreviewTransform = CANONICAL): void {
     if (ids !== this.#ids) {

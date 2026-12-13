@@ -1,5 +1,5 @@
+import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 
 /** A real zero-height block makes each hard line a structural native height-map entry. */
 class TextLineBoundaryWidget extends WidgetType {
@@ -27,9 +27,14 @@ export const setTextLineBoundaries = StateEffect.define<DecorationSet>();
 export const textLineBoundaries = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update: (previous, transaction) => {
-    for (const effect of transaction.effects)
-      if (effect.is(setTextLineBoundaries)) return effect.value;
-    if (!transaction.docChanged) return previous;
+    for (const effect of transaction.effects) {
+      if (effect.is(setTextLineBoundaries)) {
+        return effect.value;
+      }
+    }
+    if (!transaction.docChanged) {
+      return previous;
+    }
     let mapped = previous.map(transaction.changes);
     transaction.changes.iterChangedRanges((_from, _to, start, end) => {
       mapped = mapped.update({

@@ -1,14 +1,14 @@
-import { VersionedCache } from "../../../domain/cache/versioned-cache";
-import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
 import {
+  type MountedSceneElement,
   setMountedElementFade,
   setMountedElementMotion,
   updateMountedPaint,
   updatePreviewTransform,
-  type MountedSceneElement,
 } from "./mounted-element";
-import { DETACHED_ELEMENT_CACHE_MAX_BYTES } from "../constants";
+import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
 import { ConnectedRootOrder } from "./connected-root-order";
+import { DETACHED_ELEMENT_CACHE_MAX_BYTES } from "../constants";
+import { VersionedCache } from "../../../domain/cache/versioned-cache";
 
 /** Owns only complete detached committed roots, independently of mounted order. */
 export class DetachedSceneElementCache extends VersionedCache<MountedSceneElement> {
@@ -24,21 +24,30 @@ export class DetachedSceneElementCache extends VersionedCache<MountedSceneElemen
 
   public retain(entry: MountedSceneElement, isNeeded?: (id: string) => boolean): boolean {
     // Image decoders belong only to visible roots and bounded active motion snapshots.
-    if (entry.image !== undefined) return false;
+    if (entry.image !== undefined) {
+      return false;
+    }
     const connected =
       entry.group === null
         ? entry.paths.some(({ node }) => node.parentNode !== null)
         : entry.group.parentNode !== null;
     // Partial exits and transient preview geometry cannot become committed revisits.
-    if (connected || entry.displayedPathParts !== entry.pathParts || !this.retentionEnabled)
+    if (connected || entry.displayedPathParts !== entry.pathParts || !this.retentionEnabled) {
       return false;
-    if (this.#owned.get(entry.id) === entry) return true;
+    }
+    if (this.#owned.get(entry.id) === entry) {
+      return true;
+    }
     const bytes = detachedElementBytes(entry);
-    if (bytes > this.maximumBytes) return false;
+    if (bytes > this.maximumBytes) {
+      return false;
+    }
     this.invalidate(entry.id);
     while (this.cachedBytes + bytes > this.maximumBytes) {
       const oldest = this.#owned.keys().next().value;
-      if (oldest === undefined || isNeeded?.(oldest)) return false;
+      if (oldest === undefined || isNeeded?.(oldest)) {
+        return false;
+      }
       this.invalidate(oldest);
       this.#rootEvictions += 1;
     }
@@ -90,11 +99,16 @@ export class DetachedSceneElementCache extends VersionedCache<MountedSceneElemen
     instrumentation: MutableSceneInstrumentation,
   ): MountedSceneElement | undefined {
     const entry = this.takeCached(record.id, record.geometryVersion);
-    if (entry === undefined) return undefined;
-    if (entry.fadeActive) setMountedElementFade(entry, null);
+    if (entry === undefined) {
+      return undefined;
+    }
+    if (entry.fadeActive) {
+      setMountedElementFade(entry, null);
+    }
     setMountedElementMotion(entry, null);
-    if (entry.paintVersion !== record.paintVersion)
+    if (entry.paintVersion !== record.paintVersion) {
       updateMountedPaint(entry, record, entry.pathParts, instrumentation);
+    }
     entry.displayedElement = record.element;
     entry.band = record.band;
     entry.rank = record.rank;
@@ -109,7 +123,9 @@ export class DetachedSceneElementCache extends VersionedCache<MountedSceneElemen
   }
 
   private forget(entry: MountedSceneElement): void {
-    if (!this.#owned.delete(entry.id)) return;
+    if (!this.#owned.delete(entry.id)) {
+      return;
+    }
     this.#roots -= entry.group === null ? entry.paths.length : 1;
   }
 }

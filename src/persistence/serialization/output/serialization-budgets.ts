@@ -1,23 +1,23 @@
-import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/public";
-import type { InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
-import { documentStaticByteLength } from "./document-assembly";
-import { EncodedByteBudget, encodedByteLength } from "./encoded-byte-budget";
-import { snapshotMetadataPrefix } from "./document-assembly";
-import { codecFailure } from "../codec-failure";
-import { derivePageExtent } from "../../../domain/geometry/public";
-import { serializeSvgNumber } from "../../documents/svg-number";
-import {
-  backgroundFitsStaticLimit,
-  backgroundPathDataByteLength,
-  type BackgroundFragmentCache,
-} from "./background";
-import { MAXIMUM_TOTAL_PATH_DATA_BYTES } from "../../documents/svg-output-limits";
 import type {
   Background,
   PreparedSerialization,
   SerializationBudgets,
 } from "./incremental-document-serializer-types";
+import {
+  type BackgroundFragmentCache,
+  backgroundFitsStaticLimit,
+  backgroundPathDataByteLength,
+} from "./background";
+import { EncodedByteBudget, encodedByteLength } from "./encoded-byte-budget";
+import type { InkSnapshotV1, PageV1 } from "../../../domain/schema/public";
 import type { DocumentCodecResult } from "../types";
+import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/public";
+import { MAXIMUM_TOTAL_PATH_DATA_BYTES } from "../../documents/svg-output-limits";
+import { codecFailure } from "../codec-failure";
+import { derivePageExtent } from "../../../domain/geometry/public";
+import { documentStaticByteLength } from "./document-assembly";
+import { serializeSvgNumber } from "../../documents/svg-number";
+import { snapshotMetadataPrefix } from "./document-assembly";
 
 function createSerializationBudgets(
   revision: number,
@@ -49,7 +49,9 @@ export function prepareSerialization(
     return codecFailure("invalid-delta", "Serializer has no initialized document model.");
   }
   const resolvedBackground = resolveBackground(page, maximumBottom, backgroundCache);
-  if (!resolvedBackground.ok) return resolvedBackground;
+  if (!resolvedBackground.ok) {
+    return resolvedBackground;
+  }
   const { background, lockedHeight } = resolvedBackground.value;
   const metadataPrefix = snapshotMetadataPrefix(revision, page, snapshot);
   const { output, metadata } = createSerializationBudgets(
@@ -92,10 +94,11 @@ export function checkBackgroundLimit(
   if (
     !backgroundFitsStaticLimit(page.background, lockedHeight, FILE_SCHEMA_LIMITS.totalInputBytes) ||
     backgroundPathDataByteLength(page.background, lockedHeight) > MAXIMUM_TOTAL_PATH_DATA_BYTES
-  )
+  ) {
     return codecFailure(
       "static-output-limit-exceeded",
       "Generated background exceeds file limits.",
     );
+  }
   return { ok: true, value: undefined };
 }

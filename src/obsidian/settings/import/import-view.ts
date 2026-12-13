@@ -1,21 +1,21 @@
-import { importDiagnosticText } from "./import-diagnostic-text";
-import { quantity } from "./import-quantity";
-import type { Localization } from "../../../domain/localization";
-import { setIcon } from "obsidian";
-import type { InkImportJournal, InkImportPreview } from "../../import/types";
+import { type ImportSelectionChange, createImportSelection } from "./import-selection";
 import {
+  type ImportViewContext,
+  renderImportDisclosure,
   renderImportFinding,
   renderImportFindings,
-  renderImportDisclosure,
   renderImportIcon,
-  type ImportViewContext,
 } from "./import-findings";
-import { renderPagedItems } from "./paged-findings";
-import { renderImportIntroduction, renderImportStep } from "./import-journey";
-import { createImportSelection, type ImportSelectionChange } from "./import-selection";
+import type { InkImportJournal, InkImportPreview } from "../../import/types";
 import { buildImportPreviewFindings, prepareImportPreviewFindings } from "./preview-findings";
-import { createPreviewFindingsView, renderPreviewFindings } from "./import-review-findings";
 import { createImportExamplePreloader, renderImportExamples } from "./import-examples";
+import { createPreviewFindingsView, renderPreviewFindings } from "./import-review-findings";
+import { renderImportIntroduction, renderImportStep } from "./import-journey";
+import type { Localization } from "../../../domain/localization";
+import { importDiagnosticText } from "./import-diagnostic-text";
+import { quantity } from "./import-quantity";
+import { renderPagedItems } from "./paged-findings";
+import { setIcon } from "obsidian";
 
 export type { ImportViewContext } from "./import-findings";
 
@@ -83,9 +83,8 @@ export function renderImportPreview(
       files: quantity(preview.sources.length, "handwriting", context.localization),
     }),
   });
-  let updateFindings: ((change: ImportSelectionChange) => void) | undefined;
   const selection = createImportSelection(preview, context, (count, notes, change) => {
-    updateFindings?.(change);
+    updateFindings(change);
     selectionChanged(count, notes);
   });
   selectionChanged(selection.selectedCount, selection.noteCount);
@@ -118,11 +117,14 @@ export function renderImportPreview(
   );
   const gallery = renderImportExamples(container, context);
   const publishFindings = createPreviewFindingsView(container, context, gallery);
-  updateFindings = (change) => {
-    if (change.kind === "all") findings.setAllSelected(change.selected);
-    else findings.setSelected(change.path, change.selected);
+  function updateFindings(change: ImportSelectionChange): void {
+    if (change.kind === "all") {
+      findings.setAllSelected(change.selected);
+    } else {
+      findings.setSelected(change.path, change.selected);
+    }
     publishFindings(findings.findings);
-  };
+  }
   publishFindings(findings.findings);
   return selection.snapshot;
 }
@@ -132,7 +134,9 @@ function renderScanLimit(
   preview: InkImportPreview,
   context: ImportViewContext,
 ): void {
-  if (!preview.truncated) return;
+  if (!preview.truncated) {
+    return;
+  }
   renderNotice(container, {
     title: context.localization.t("import.scanLimit"),
     text: context.localization.t("import.scanLimitDescription"),
@@ -225,7 +229,9 @@ export function renderImportJournal(
 
 export function formatImportDate(journal: InkImportJournal, localization: Localization): string {
   const date = new Date(journal.createdAt);
-  if (!Number.isFinite(date.getTime())) return localization.t("import.undated");
+  if (!Number.isFinite(date.getTime())) {
+    return localization.t("import.undated");
+  }
   return localization.date(date, { dateStyle: "medium", timeStyle: "short" });
 }
 
@@ -284,8 +290,9 @@ function renderSummary(
   const block = container.createDiv({ cls: "inkbook-import-summary-block" });
   const copy = block.createDiv({ cls: "inkbook-import-summary-copy" });
   copy.createEl("h3", { text: presentation.heading, cls: "inkbook-import-heading" });
-  if (presentation.summary !== undefined)
+  if (presentation.summary !== undefined) {
     copy.createEl("p", { text: presentation.summary, cls: "inkbook-import-summary" });
+  }
 }
 
 function renderNotice(

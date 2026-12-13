@@ -1,23 +1,23 @@
+import {
+  type MountedSceneElement,
+  createMountedElement,
+  retainTextScaleFeedback,
+  updatePreviewTransform,
+} from "../content/mounted-element";
+import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
+import type { Bounds } from "../../../domain/geometry/primitives";
+import type { DetachedSceneElementCache } from "../content/detached-element-cache";
+import { MountSlice } from "./mount-slice";
+import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
+import type { ProgressivePreviewPath } from "../content/progressive-preview-path";
+import { RemoteScenePaths } from "../content/remote-scene-paths";
+import type { SceneImageResources } from "../content/image-resources";
+import type { ScenePathCache } from "../content/path-cache";
+import { SceneTextPreparation } from "../content/scene-text-preparation";
 import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
 import type { TextElementV2 } from "../../../domain/schema/public";
-import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
-import {
-  createMountedElement,
-  updatePreviewTransform,
-  retainTextScaleFeedback,
-  type MountedSceneElement,
-} from "../content/mounted-element";
-import type { MountSlice } from "./mount-slice";
-import type { ScenePathCache } from "../content/path-cache";
-import type { ProgressivePreviewPath } from "../content/progressive-preview-path";
-import { localPressureGeometry } from "../content/stroke-position";
-import { RemoteScenePaths } from "../content/remote-scene-paths";
-import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
-import type { DetachedSceneElementCache } from "../content/detached-element-cache";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { SceneTextPreparation } from "../content/scene-text-preparation";
-import type { Bounds } from "../../../domain/geometry/primitives";
-import type { SceneImageResources } from "../content/image-resources";
+import { localPressureGeometry } from "../content/stroke-position";
 
 export interface PreviewTransform {
   readonly textBasis?: TextElementV2 | undefined;
@@ -117,8 +117,9 @@ export class SceneMountPreparation {
       pending !== undefined &&
       retainVisible?.(pending.id) === true &&
       this.options.store.get(pending.id)?.geometryVersion === pending.version
-    )
+    ) {
       return;
+    }
     this.cancelLocal();
   }
 
@@ -131,18 +132,26 @@ export class SceneMountPreparation {
     const cached = this.#cached;
     this.#cached = undefined;
     cached?.text?.cancelPreparation();
-    if (cached) this.options.detachedCache?.retain(cached);
+    if (cached) {
+      this.options.detachedCache?.retain(cached);
+    }
   }
 
   public pauseLocal(id: string): void {
-    if (this.#pending?.id === id) this.cancelLocal();
+    if (this.#pending?.id === id) {
+      this.cancelLocal();
+    }
   }
 
   public release(id: string, deferRetarget = false): void {
-    if (this.#cached?.id === id) this.cancelCached();
+    if (this.#cached?.id === id) {
+      this.cancelCached();
+    }
     this.#text.cancel(id);
     this.#remote.invalidate(id, deferRetarget);
-    if (this.#pending?.id === id) this.cancelLocal();
+    if (this.#pending?.id === id) {
+      this.cancelLocal();
+    }
   }
 
   public flushRetargets(): void {
@@ -150,11 +159,14 @@ export class SceneMountPreparation {
   }
 
   public finish(id: string, version?: number): void {
-    if (this.#cached?.id === id) this.cancelCached();
+    if (this.#cached?.id === id) {
+      this.cancelCached();
+    }
     this.#text.cancel(id);
     this.#remote.release(id, this.options.upcomingIds, version);
-    if (this.#pending?.id === id && (version === undefined || this.#pending.version === version))
+    if (this.#pending?.id === id && (version === undefined || this.#pending.version === version)) {
       this.cancelLocal();
+    }
   }
 
   public stage(
@@ -168,13 +180,16 @@ export class SceneMountPreparation {
       (this.#cached.id !== record.id ||
         this.#cached.geometryVersion !== record.geometryVersion ||
         this.#cached.paintVersion !== record.paintVersion)
-    )
+    ) {
       this.cancelCached();
+    }
     let entry =
       this.#cached ?? this.options.detachedCache?.take(record, this.options.instrumentation);
     if (entry === undefined) {
       const parts = this.prepare(record, slice, allowLocal);
-      if (parts === undefined) return undefined;
+      if (parts === undefined) {
+        return undefined;
+      }
       entry = createMountedElement(
         this.options.ownerDocument,
         record,
@@ -200,8 +215,9 @@ export class SceneMountPreparation {
     }
     if (entry.text) {
       this.#cached = entry;
-      if (!slice.prepare({ step: (deadline, now) => entry.text!.prepareViewport(deadline, now) }))
+      if (!slice.prepare({ step: (deadline, now) => entry.text!.prepareViewport(deadline, now) })) {
         return undefined;
+      }
       this.#cached = undefined;
     }
     return entry;
@@ -213,8 +229,12 @@ export class SceneMountPreparation {
     allowLocal = true,
     preemptLocal = false,
   ): readonly SvgPathPart[] | undefined {
-    if (record.element.kind === "image") return [];
-    if (record.element.kind === "text") return this.prepareOther(record, slice, undefined);
+    if (record.element.kind === "image") {
+      return [];
+    }
+    if (record.element.kind === "text") {
+      return this.prepareOther(record, slice, undefined);
+    }
     const { store } = this.options;
     const pressure = store.pressureGeometry?.(record.id, record.geometryVersion);
     const cached = this.cachedPath(record, pressure);
@@ -222,7 +242,9 @@ export class SceneMountPreparation {
       this.finish(record.id, record.geometryVersion);
       return cached;
     }
-    if (record.element.kind !== "stroke") return this.prepareOther(record, slice, pressure);
+    if (record.element.kind !== "stroke") {
+      return this.prepareOther(record, slice, pressure);
+    }
     return this.prepareStroke(record, slice, allowLocal, preemptLocal, pressure);
   }
 
@@ -234,11 +256,17 @@ export class SceneMountPreparation {
     pressure: PreparedPressureGeometryPort | undefined,
   ): readonly SvgPathPart[] | undefined {
     const { pathCache } = this.options;
-    if (preemptLocal && this.#pending?.id !== record.id) this.cancelLocal();
+    if (preemptLocal && this.#pending?.id !== record.id) {
+      this.cancelLocal();
+    }
     if (this.#pending?.id !== record.id || this.#pending.version !== record.geometryVersion) {
-      if (this.#pending !== undefined) return undefined;
+      if (this.#pending !== undefined) {
+        return undefined;
+      }
       const remote = this.#remote.read(record, this.options.upcomingIds ?? (() => []));
-      if (remote === "pending") return undefined;
+      if (remote === "pending") {
+        return undefined;
+      }
       if (remote !== undefined) {
         return remote;
       }
@@ -248,7 +276,9 @@ export class SceneMountPreparation {
         path: pathCache.startPreparation(record.element, pressure),
       };
     }
-    if (!allowLocal || !slice.prepare(this.#pending.path)) return undefined;
+    if (!allowLocal || !slice.prepare(this.#pending.path)) {
+      return undefined;
+    }
     const parts = this.#pending.path.parts!;
     localPressureGeometry(record.element, pressure)?.publishPath?.(parts);
     pathCache.completePreparation(record.element, parts, record.geometryVersion);
@@ -264,7 +294,9 @@ export class SceneMountPreparation {
     const cached =
       pathCache.take(record.id, record.geometryVersion) ??
       pathCache.read(record.element, pressure, record.geometryVersion);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      return cached;
+    }
     const prepared = this.options.takePreparedPath?.(record);
     if (prepared !== undefined) {
       localPressureGeometry(record.element, pressure)?.publishPath?.(prepared);
@@ -277,7 +309,35 @@ export class SceneMountPreparation {
     slice: MountSlice,
     pressure: PreparedPressureGeometryPort | undefined,
   ): readonly SvgPathPart[] | undefined {
-    if (record.element.kind === "text") return this.#text.prepare(record, slice) ? [] : undefined;
+    if (record.element.kind === "text") {
+      return this.#text.prepare(record, slice) ? [] : undefined;
+    }
     return this.options.pathCache.build(record.element, pressure);
   }
+}
+
+/** Admits already mounted canonical geometry through the shared scene path preparation. */
+export function createMountedGeometryAdmission(
+  preparation: () => SceneMountPreparation,
+  canPrepare: (id: string) => boolean,
+) {
+  let waitingForGeometryAdmission = false;
+  return {
+    prepareGeometry: (
+      record: SceneElementRecord,
+      deadline: number,
+      now: () => number,
+      preemptLocal: boolean,
+    ) => {
+      if (!preemptLocal && !canPrepare(record.id)) {
+        waitingForGeometryAdmission = true;
+        preparation().pauseLocal(record.id);
+        return undefined;
+      }
+      waitingForGeometryAdmission = false;
+      return preparation().prepare(record, new MountSlice(deadline, now), true, preemptLocal);
+    },
+    waitingForPaths: () => waitingForGeometryAdmission || preparation().waiting,
+    releaseGeometry: (id: string, version?: number) => preparation().finish(id, version),
+  };
 }

@@ -1,8 +1,8 @@
+import { canvasSnapshot, inkSvg, tldrawSnapshot } from "./fixtures";
 import { describe, expect, it } from "vitest";
 import { convertObsidianInk } from "../../../../../src/persistence/import/obsidian-ink/convert";
-import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
 import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
-import { canvasSnapshot, inkSvg, tldrawSnapshot } from "./fixtures";
+import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
 
 const options = () => ({
   timestamp: 1234,
@@ -32,8 +32,10 @@ describe("Obsidian Ink handwritten document conversion", () => {
         pressureEnabled: true,
       },
     });
-    const points = imported.snapshot.elements[0];
-    if (points?.kind !== "stroke") throw new Error("Expected imported handwriting.");
+    const [points] = imported.snapshot.elements;
+    if (points?.kind !== "stroke") {
+      throw new Error("Expected imported handwriting.");
+    }
     expect([
       points.points[0],
       points.points[1],
@@ -43,10 +45,14 @@ describe("Obsidian Ink handwritten document conversion", () => {
     expect(imported.transcript).toBe("A & B < C\nnext");
     const serialized = serializeInkbookDocument(imported.snapshot);
     expect(serialized.ok).toBe(true);
-    if (!serialized.ok) throw new Error(serialized.error.message);
+    if (!serialized.ok) {
+      throw new Error(serialized.error.message);
+    }
     const parsed = await parseInkbookDocumentForTest(serialized.value.svg);
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(parsed.value.snapshot).toEqual(imported.snapshot);
+    if (parsed.ok) {
+      expect(parsed.value.snapshot).toEqual(imported.snapshot);
+    }
   });
 });
 

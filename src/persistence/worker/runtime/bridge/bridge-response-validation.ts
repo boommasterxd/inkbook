@@ -1,6 +1,6 @@
+import { isDocumentRuntimeWireResult, isDocumentRuntimeWireUnlockBatch } from "../wire/wire-codec";
 import type { BridgeResponse } from "./bridge-messages";
 import type { WorkerRuntimeFailure } from "./worker-bridge-contracts";
-import { isDocumentRuntimeWireResult, isDocumentRuntimeWireUnlockBatch } from "../wire/wire-codec";
 
 export function isBridgeResponse(value: unknown): value is BridgeResponse {
   return (
@@ -32,9 +32,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /** Only standard exception names are diagnostic; messages may contain document content. */
 export function workerEventErrorName(event: unknown): WorkerRuntimeFailure["errorName"] {
-  if (!isObject(event) || !isObject(event.error) || typeof event.error.name !== "string")
+  if (!isObject(event) || !isObject(event.error) || typeof event.error.name !== "string") {
     return undefined;
-  const names = [
+  }
+  const names: readonly NonNullable<WorkerRuntimeFailure["errorName"]>[] = [
     "Error",
     "TypeError",
     "RangeError",
@@ -44,7 +45,6 @@ export function workerEventErrorName(event: unknown): WorkerRuntimeFailure["erro
     "AbortError",
     "NotSupportedError",
   ];
-  return names.includes(event.error.name)
-    ? (event.error.name as WorkerRuntimeFailure["errorName"])
-    : undefined;
+  const { name } = event.error;
+  return names.find((candidate) => candidate === name);
 }

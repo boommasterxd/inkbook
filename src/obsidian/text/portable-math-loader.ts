@@ -1,11 +1,11 @@
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { TextMathResolver } from "../../rendering/text/text-layout-types";
 import {
+  type EmbeddedModuleImporter,
   EmbeddedModuleLoader,
   sanitizeOwnedModuleUrl,
-  type EmbeddedModuleImporter,
 } from "../runtime/embedded-module-loader";
 import { PORTABLE_MATH_GZIP } from "./portable-math-source";
+import type { TextMathResolver } from "../../rendering/text/text-layout-types";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 export interface PortableMathEngine extends TextMathResolver {
   dispose(): void;
@@ -39,15 +39,19 @@ export class PortableMathModuleLoader {
 export const portableMathLoader = new PortableMathModuleLoader();
 
 function requirePortableMathModule(value: unknown): PortableMathModule {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("createPortableMathRenderer" in value) ||
-    typeof value.createPortableMathRenderer !== "function"
-  ) {
+  if (!isPortableMathModule(value)) {
     throw new Error("The embedded portable math module is invalid.");
   }
-  return value as PortableMathModule;
+  return value;
+}
+
+function isPortableMathModule(value: unknown): value is PortableMathModule {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "createPortableMathRenderer" in value &&
+    typeof value.createPortableMathRenderer === "function"
+  );
 }
 
 async function nativeImport(url: string): Promise<unknown> {

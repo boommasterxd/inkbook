@@ -1,5 +1,3 @@
-import { validateTextStyleValue } from "../../domain/settings/text-style-values";
-import type { TextDefaultsV2 } from "../../domain/settings/types";
 import type {
   ArrowNodeV1,
   ColorV1,
@@ -7,12 +5,14 @@ import type {
   ShapeStyleV1,
   StrokeStyleV1,
 } from "../../domain/schema/public";
+import type { SelectionAreaV1, SelectionInclusionV1 } from "../../domain/settings/types";
 import {
   canonicalizeGeometryNumber,
   canonicalizeUnitIntervalNumber,
   isRgbaColor,
 } from "../../domain/schema/public";
-import type { SelectionAreaV1, SelectionInclusionV1 } from "../../domain/settings/types";
+import type { TextDefaultsV2 } from "../../domain/settings/types";
+import { validateTextStyleValue } from "../../domain/settings/text-style-values";
 
 export type TextStyleChange = {
   [Key in keyof TextDefaultsV2]: {
@@ -47,15 +47,17 @@ export function validateChange(change: StyleChange): void {
   if (
     change.property.startsWith("text-") &&
     !validateTextStyleValue(textStyleKey(change.property), change.value)
-  )
+  ) {
     throw new RangeError("Invalid text style value.");
+  }
   if (
     (change.property === "pressure-enabled" ||
       change.property === "hold-to-shape-enabled" ||
       change.property === "snapping-enabled") &&
     typeof change.value !== "boolean"
-  )
+  ) {
     throw new RangeError("Tool behavior preferences must be boolean values.");
+  }
   validateColorChange(change);
   validateOpacityChange(change);
   if (
@@ -90,6 +92,10 @@ export function canonicalStyleChange(change: StyleChange): StyleChange {
   return { ...change, value: canonicalizeUnitIntervalNumber(change.value) };
 }
 
+export function isTextStyleChange(change: StyleChange): change is TextStyleChange {
+  return change.property.startsWith("text-");
+}
+
 function validateColorChange(change: StyleChange): void {
   if (
     change.property !== "color" &&
@@ -121,8 +127,8 @@ function validateOpacityChange(change: StyleChange): void {
   }
 }
 
-export function textStyleKey(property: string): keyof TextDefaultsV2 {
+export function textStyleKey(property: string): string {
   return property
     .slice(5)
-    .replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase()) as keyof TextDefaultsV2;
+    .replace(/-(?<letter>[a-z])/g, (_match, letter: string) => letter.toUpperCase());
 }

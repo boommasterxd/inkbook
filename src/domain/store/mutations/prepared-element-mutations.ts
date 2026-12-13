@@ -1,37 +1,35 @@
-import {
-  planElementMutation,
-  type ElementMutationPlan,
-  type MutationSource,
-} from "./element-mutation";
-import { prepareRemovalMutation } from "./removal-mutation";
-import { createRemovalTransition } from "./removal-transition";
-import { ownedHistoryReplaySteps } from "./owned-history-replay";
-import { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
-import { isRetainedMutationDirection } from "./mutation-history";
-import type { MutationOrder } from "./mutation-order";
-import { prepareArrangementMutation } from "./arrangement-mutation";
-import type { ArrangeAction } from "../../commands/arrange";
-import { prepareAppendMutation } from "./append-mutation";
-import { HistoryBandStates, type HistoryBandState } from "./history-band-state";
-import type { InkElementV1 } from "../../schema/public";
-import { assertElementUnlocked, protectElementDelta } from "../records/element-lock";
-import {
-  captureOwnedMutationHistory,
-  STABLE_RELATIVE_ORDER,
-  type OwnedMutationHistory,
-  type OwnedMutationReplay,
-} from "./owned-mutation-history";
 import type {
   AppliedElementMutation,
   AppliedRemovalResult,
   ElementMutation,
-  ElementRank,
   ElementMutationCommitResult,
+  ElementRank,
   PreparedElementMutation,
   PreparedElementMutationResult,
-  StoreSliceScheduler,
   StoreDelta,
+  StoreSliceScheduler,
 } from "../types";
+import type { ElementMutationPlan, MutationSource } from "./element-mutation-types";
+import { type HistoryBandState, HistoryBandStates } from "./history-band-state";
+import {
+  type OwnedMutationHistory,
+  type OwnedMutationReplay,
+  STABLE_RELATIVE_ORDER,
+  captureOwnedMutationHistory,
+} from "./owned-mutation-history";
+import { assertElementUnlocked, protectElementDelta } from "../records/element-lock";
+import type { ArrangeAction } from "../../commands/arrange";
+import type { InkElementV1 } from "../../schema/public";
+import type { MutationOrder } from "./mutation-order";
+import { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
+import { createPreparedElementMutation } from "../types";
+import { createRemovalTransition } from "./removal-transition";
+import { isRetainedMutationDirection } from "./mutation-history";
+import { ownedHistoryReplaySteps } from "./owned-history-replay";
+import { planElementMutation } from "./element-mutation";
+import { prepareAppendMutation } from "./append-mutation";
+import { prepareArrangementMutation } from "./arrangement-mutation";
+import { prepareRemovalMutation } from "./removal-mutation";
 
 interface VersionedMutationSource extends MutationSource {
   readonly mutationVersion: number;
@@ -82,9 +80,12 @@ export class PreparedElementMutations {
       shouldYield: scheduler.shouldYield,
       yieldControl: scheduler.yieldControl,
     });
-    if (source.mutationVersion !== this.#readVersion() || scheduler.isCancelled?.())
+    if (source.mutationVersion !== this.#readVersion() || scheduler.isCancelled?.()) {
       return "cancelled";
-    if (prepared === null || prepared === "cancelled") return prepared;
+    }
+    if (prepared === null || prepared === "cancelled") {
+      return prepared;
+    }
     this.#trustedRemovalVersions.set(prepared.mutation, source.mutationVersion);
     this.#trustedOrders.set(prepared.mutation, {
       mutationVersion: source.mutationVersion,
@@ -114,7 +115,9 @@ export class PreparedElementMutations {
     if (mutation === "cancelled" || version !== this.#readVersion() || scheduler.isCancelled?.()) {
       return { status: "cancelled", token: null };
     }
-    if (mutation === null) return { status: "noop", token: null };
+    if (mutation === null) {
+      return { status: "noop", token: null };
+    }
     return this.#prepare(mutation, scheduler, undefined, false, true);
   }
 
@@ -127,10 +130,14 @@ export class PreparedElementMutations {
     if (scheduler.protectLocked === true) {
       const work = new MutationPreparationScheduler(scheduler);
       for (const id of selection) {
-        if (!(work.checkpoint() || (await work.resume())))
+        // oxlint-disable-next-line no-await-in-loop -- Admit each selected ID before checking whether its record is locked.
+        if (!(work.checkpoint() || (await work.resume()))) {
           return { status: "cancelled", token: null };
+        }
         const element = source.records.get(id)?.element;
-        if (element !== undefined) assertElementUnlocked(element);
+        if (element !== undefined) {
+          assertElementUnlocked(element);
+        }
       }
     }
     const prepared = await prepareArrangementMutation(
@@ -169,9 +176,12 @@ export class PreparedElementMutations {
       prepared === "cancelled" ||
       mutationVersion !== this.#readVersion() ||
       scheduler.isCancelled?.()
-    )
+    ) {
       return Promise.resolve({ status: "cancelled", token: null });
-    if (prepared === null) return Promise.resolve({ status: "noop", token: null });
+    }
+    if (prepared === null) {
+      return Promise.resolve({ status: "noop", token: null });
+    }
     this.#trustedOrders.set(prepared.mutation, {
       mutationVersion,
       order: prepared.order,
@@ -212,7 +222,9 @@ export class PreparedElementMutations {
       );
       const retainedMutation =
         pendingMutation instanceof Promise ? await pendingMutation : pendingMutation;
-      if (retainedMutation === "cancelled") return { status: "cancelled", token: null };
+      if (retainedMutation === "cancelled") {
+        return { status: "cancelled", token: null };
+      }
       proof = { ...proof, retainedMutation };
     }
     let plan: ElementMutationPlan | "cancelled" | null;
@@ -239,17 +251,22 @@ export class PreparedElementMutations {
     ) {
       return { status: "cancelled", token: null };
     }
-    if (plan === null) return { status: "noop", token: null };
+    if (plan === null) {
+      return { status: "noop", token: null };
+    }
     if (
       !(await protectElementDelta(
         plan.delta,
         { ...scheduler, isCancelled: work.isCancelled },
         replay !== undefined,
       ))
-    )
+    ) {
       return { status: "cancelled", token: null };
-    if (retained) this.#retainedReplays.add(plan);
-    const token = Object.freeze({}) as PreparedElementMutation;
+    }
+    if (retained) {
+      this.#retainedReplays.add(plan);
+    }
+    const token = createPreparedElementMutation();
     this.#prepared.set(token, { mutationVersion: source.mutationVersion, plan });
     return { status: "prepared", token };
   }
@@ -318,9 +335,13 @@ export class PreparedElementMutations {
     mutation: ElementMutation,
     replay: AppliedElementMutation | undefined,
   ): OwnedMutationReplay | undefined {
-    if (replay === undefined) return undefined;
+    if (replay === undefined) {
+      return undefined;
+    }
     const history = this.#ownedHistory.get(replay);
-    if (history === undefined) return undefined;
+    if (history === undefined) {
+      return undefined;
+    }
     return { history, bandsTrusted: this.#bandStates.trusts(mutation, replay) };
   }
 }

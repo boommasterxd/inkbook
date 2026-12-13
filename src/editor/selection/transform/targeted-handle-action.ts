@@ -1,22 +1,11 @@
-import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
-import type { SnapCandidate } from "../../snapping/snap-candidate";
-
-import { editLinearBendFromCurvePoint } from "./linear-bend";
-import { isLinearElement } from "./linear-elements";
 import {
   HANDLE_SNAP_PIXELS,
   linearEndpointSnapPoint,
   selectionSnapZoom,
 } from "./handle-snap-resolution";
-import { canonicalHandlePoint } from "./handle-session-geometry";
-import { selectionSnapFeatureEnabled } from "./snap-features";
+import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
+
 import type { SelectionHandleAction, SelectionSnapPorts } from "../handle-types";
-import {
-  resolveCoordinateAxisSnap,
-  resolveCoordinateOriginSnap,
-  resolveTableColumnSnap,
-  resolveTableHeaderSnap,
-} from "./structural-handle-snap";
 import {
   editCoordinateAxis,
   editCoordinateOrigin,
@@ -24,8 +13,27 @@ import {
   editTableColumn,
   editTableHeader,
 } from "./transforms";
+import {
+  resolveCoordinateAxisSnap,
+  resolveCoordinateOriginSnap,
+  resolveTableColumnSnap,
+  resolveTableHeaderSnap,
+} from "./structural-handle-snap";
+import type { SnapCandidate } from "../../snapping/snap-candidate";
+import { canonicalHandlePoint } from "./handle-session-geometry";
+import { editLinearBendFromCurvePoint } from "./linear-bend";
+import { isLinearElement } from "./linear-elements";
+import { selectionSnapFeatureEnabled } from "./snap-features";
 
 type TargetedHandleAction = Extract<SelectionHandleAction, { readonly elementId: string }>;
+
+export function selectedHandleTarget(elements: readonly InkElementV1[], id: string): InkElementV1 {
+  const element = elements.find((candidate) => candidate.id === id);
+  if (element === undefined) {
+    throw new RangeError("The handle target is not selected.");
+  }
+  return element;
+}
 
 interface TargetedHandleInput {
   readonly action: TargetedHandleAction;
@@ -36,7 +44,9 @@ interface TargetedHandleInput {
 }
 
 export function materializeTargetedHandle(input: TargetedHandleInput): InkElementV1 {
-  if (input.action.kind === "linear-endpoint") return editLinearHandleEndpoint(input);
+  if (input.action.kind === "linear-endpoint") {
+    return editLinearHandleEndpoint(input);
+  }
   if (input.action.kind === "linear-bend") {
     return editLinearBendFromCurvePoint(
       input.element,
@@ -54,7 +64,9 @@ export function materializeTargetedHandle(input: TargetedHandleInput): InkElemen
 
 function editLinearHandleEndpoint(input: TargetedHandleInput): InkElementV1 {
   const { action, candidate, element, pointer, snap } = input;
-  if (action.kind !== "linear-endpoint") throw new Error("Expected a linear endpoint action.");
+  if (action.kind !== "linear-endpoint") {
+    throw new Error("Expected a linear endpoint action.");
+  }
   if (!isLinearElement(element)) {
     throw new TypeError("Endpoint handles require a linear drawing element.");
   }
@@ -73,7 +85,9 @@ function editLinearHandleEndpoint(input: TargetedHandleInput): InkElementV1 {
 
 function editTableHandle(input: TargetedHandleInput): InkElementV1 {
   const { action, element, pointer, snap } = input;
-  if (element.kind !== "table") throw new TypeError("Table handles require a table.");
+  if (element.kind !== "table") {
+    throw new TypeError("Table handles require a table.");
+  }
   if (action.kind !== "table-header" && action.kind !== "table-column") {
     throw new Error("Expected a table handle action.");
   }
@@ -90,12 +104,7 @@ function editTableHandle(input: TargetedHandleInput): InkElementV1 {
       resolveTableHeaderSnap(element, localPointer, tolerance).point.y,
     );
   }
-  const point = resolveTableColumnSnap(
-    element,
-    action.separatorIndex,
-    localPointer,
-    tolerance,
-  ).point;
+  const { point } = resolveTableColumnSnap(element, action.separatorIndex, localPointer, tolerance);
   return editTableColumn(element, action.separatorIndex, point.x);
 }
 

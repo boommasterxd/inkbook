@@ -50,9 +50,13 @@ export class TextTableTarget {
     cell: TextTableTargetCell,
     action?: TextTableEdit,
   ): void {
-    if (layout.rows < 1 || layout.columns < 1) return this.hide();
+    if (layout.rows < 1 || layout.columns < 1) {
+      return this.hide();
+    }
     const height = layout.rowTop(layout.rows);
-    if (height <= 0 || layout.width <= 0) return this.hide();
+    if (height <= 0 || layout.width <= 0) {
+      return this.hide();
+    }
     this.#showGeometry(layout, cell, action, height);
   }
 
@@ -74,7 +78,7 @@ export class TextTableTarget {
     const columnAction = action && action.kind.includes("column");
     if (rowAction) {
       x = 0;
-      width = layout.width;
+      ({ width } = layout);
       if (action.kind === "append-row" || action.kind === "insert-row") {
         const index =
           action.kind === "append-row"
@@ -85,21 +89,22 @@ export class TextTableTarget {
     } else if (columnAction) {
       y = 0;
       areaHeight = height;
-      if (action.kind === "insert-column")
+      if (action.kind === "insert-column") {
         edge = `M${String(action.column * columnWidth)} 0V${String(height)}`;
+      }
     }
     const warning = action?.kind === "delete-row" || action?.kind === "delete-column";
     const paint = `${String(layout.width)}:${String(height)}:${String(x)}:${String(y)}:${String(width)}:${String(areaHeight)}:${edge}:${String(warning)}`;
-    if (paint === this.#paint) return;
+    if (paint === this.#paint) {
+      return;
+    }
     this.#paint = paint;
     this.#svg.removeAttribute("hidden");
     this.#svg.setAttribute("data-warning", String(warning));
     this.#svg.setAttribute("width", String(layout.width));
     this.#svg.setAttribute("height", String(height));
-    this.#svg.setAttribute(
-      "data-inkbook-table-target",
-      rowAction ? "row" : columnAction ? "column" : "cell",
-    );
+    const columnOrCell = columnAction ? "column" : "cell";
+    this.#svg.setAttribute("data-inkbook-table-target", rowAction ? "row" : columnOrCell);
     for (const [name, value] of Object.entries({ x, y, width, height: areaHeight })) {
       this.#outline.setAttribute(name, String(value));
       this.#area.setAttribute(name, String(value));
@@ -108,7 +113,9 @@ export class TextTableTarget {
   }
 
   public hide(): void {
-    if (!this.#paint) return;
+    if (!this.#paint) {
+      return;
+    }
     this.#paint = "";
     this.#svg.setAttribute("hidden", "");
   }

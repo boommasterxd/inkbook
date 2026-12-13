@@ -1,9 +1,3 @@
-import type { InkSnapshotV1 } from "../../../../domain/schema/public";
-import {
-  packElements,
-  packElementsChunked,
-  type RuntimeWireSliceOptions,
-} from "./element-wire-codec";
 import type {
   FullModelSyncRuntimeRequest,
   IncrementalModelSyncRuntimeRequest,
@@ -11,13 +5,20 @@ import type {
 } from "../types";
 import {
   MODEL_SYNC_POINT_BUFFER_TRANSFER_LIMIT,
-  prepareModelSyncPointArenaSteps,
   type PackedModelSyncElements,
+  prepareModelSyncPointArenaSteps,
 } from "./model-sync-point-arena";
+import {
+  type RuntimeWireSliceOptions,
+  packElements,
+  packElementsChunked,
+} from "./element-wire-codec";
 import {
   completeSerializationSteps,
   consumeSerializationSteps,
 } from "../../../serialization/output/serialization-model-preparation";
+import type { InkSnapshotV1 } from "../../../../domain/schema/public";
+import { requireTransferableBuffer } from "./transferable-bytes";
 
 interface FullModelSyncWireRequest extends Omit<FullModelSyncRuntimeRequest, "snapshot" | "type"> {
   readonly snapshot: Omit<InkSnapshotV1, "elements"> & {
@@ -105,7 +106,11 @@ function encodeIncremental(
 }
 
 function buffers(elements: PackedModelSyncElements): Transferable[] {
-  if ("format" in elements)
-    return [elements.pointArena.buffer as ArrayBuffer, elements.pointLengths.buffer as ArrayBuffer];
-  return elements.pointBuffers.map((buffer) => buffer.buffer as ArrayBuffer);
+  if ("format" in elements) {
+    return [
+      requireTransferableBuffer(elements.pointArena),
+      requireTransferableBuffer(elements.pointLengths),
+    ];
+  }
+  return elements.pointBuffers.map(requireTransferableBuffer);
 }

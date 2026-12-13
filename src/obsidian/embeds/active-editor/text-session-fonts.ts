@@ -1,17 +1,17 @@
-import type { FontResourceV2, TextStyleV2 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { fontResourceCssFamily } from "../../../domain/text/font-family";
+import { BUILTIN_FONT_FAMILIES, loadBuiltinFont } from "../../../persistence/fonts/builtin-fonts";
 import {
+  type FontFaceDescriptor,
   matchFontFace,
   textFontFaceRequest as textFontRequest,
-  type FontFaceDescriptor,
 } from "../../../domain/text/font-face-matching";
-import { BUILTIN_FONT_FAMILIES, loadBuiltinFont } from "../../../persistence/fonts/builtin-fonts";
-import type { FontFaceRequest } from "../../../persistence/fonts/font-resources";
-import { serializeFontStylesheet } from "../../../persistence/serialization/output/text-fonts";
-import type { SvgSceneRenderer } from "../../../rendering/scene/index";
+import type { FontResourceV2, TextStyleV2 } from "../../../domain/schema/public";
 import type { EditableDocumentModel } from "../document-session/document-model-port";
+import type { FontFaceRequest } from "../../../persistence/fonts/font-resources";
+import type { SvgSceneRenderer } from "../../../rendering/scene/index";
 import type { TextFontBinding } from "./text-session-font-bindings";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { fontResourceCssFamily } from "../../../domain/text/font-family";
+import { serializeFontStylesheet } from "../../../persistence/serialization/output/text-fonts";
 
 export interface TextFontLibraryPort {
   match?(request: FontFaceRequest): (FontFaceDescriptor & { readonly id: string }) | undefined;
@@ -75,7 +75,9 @@ export class TextSessionFonts {
     options: TextFontLoadOptions = {},
   ): Promise<ReadonlyMap<string, FontResourceV2>> {
     this.#assertActive(signal);
-    if (this.#canReuse(requests, options)) return this.#selected;
+    if (this.#canReuse(requests, options)) {
+      return this.#selected;
+    }
     this.#ready = undefined;
     const document = this.options.renderer.textDocument;
     if (this.#document !== document) {
@@ -93,6 +95,7 @@ export class TextSessionFonts {
       signal,
     );
     for (const request of requests) {
+      // oxlint-disable-next-line no-await-in-loop -- Resolution shares the missing-resource cache across requests.
       const face = await this.#resolve(request, signal, {
         preserveEmbedded: options.preserveEmbedded === true,
         aliases: aliases.get(request.family),
@@ -100,21 +103,30 @@ export class TextSessionFonts {
       });
       this.#assertActive(signal);
       selected.set(textFontRequestKey(request), face);
-      if (!available.has(face.id)) missing.set(face.id, face);
+      if (!available.has(face.id)) {
+        missing.set(face.id, face);
+      }
     }
-    if (missing.size) await this.options.model.ensureFontResources?.([...missing.values()]);
+    if (missing.size) {
+      await this.options.model.ensureFontResources?.([...missing.values()]);
+    }
     this.#assertActive(signal);
     const registry = this.options.model.fontResources ?? [...selected.values()];
     if (!sameResources(this.#registry, registry)) {
       this.options.renderer.setTextFonts(serializeFontStylesheet(registry));
       this.#registry = [...registry];
     }
-    for (const request of requests)
+    for (const request of requests) {
+      // oxlint-disable-next-line no-await-in-loop -- Bound native font loading to one pending face at a time.
       await this.#loadNative(request, selected.get(textFontRequestKey(request))!, signal);
+    }
     const resources = new Map(registry.map((resource) => [resource.id, resource]));
     for (const binding of retainedFaces.values()) {
       const face = resources.get(binding.id);
-      if (!face) throw new Error("A bound text font resource is unavailable.");
+      if (!face) {
+        throw new Error("A bound text font resource is unavailable.");
+      }
+      // oxlint-disable-next-line no-await-in-loop -- Bound native font loading to one pending face at a time.
       await this.#loadNative(
         {
           family: binding.family,
@@ -146,7 +158,9 @@ export class TextSessionFonts {
 
   #assertActive(signal: AbortSignal): void {
     signal.throwIfAborted();
-    if (this.#disposed) throw new Error("Text fonts disposed.");
+    if (this.#disposed) {
+      throw new Error("Text fonts disposed.");
+    }
   }
 
   async #resolve(
@@ -164,26 +178,39 @@ export class TextSessionFonts {
     );
     const byId = new Map(available.map((resource) => [resource.id, resource]));
     const exact = matchFontFace(candidates, request, false);
-    if (exact) return byId.get(exact.id)!;
+    if (exact) {
+      return byId.get(exact.id)!;
+    }
     if (options.preserveEmbedded) {
       const retained = matchFontFace(candidates, request);
-      if (retained) return byId.get(retained.id)!;
+      if (retained) {
+        return byId.get(retained.id)!;
+      }
     }
-    if (BUILTIN_FONT_FAMILIES.some((family) => family === request.family))
+    if (BUILTIN_FONT_FAMILIES.some((family) => family === request.family)) {
       return this.#builtinFace(request);
+    }
     const matched = this.options.library?.match?.(request);
     if (matched !== undefined) {
       const best = matchFontFace([...candidates, matched], request);
       const embedded = available.find((resource) => resource.id === best?.id);
-      if (embedded) return embedded;
+      if (embedded) {
+        return embedded;
+      }
       const prepared = options.missing.get(matched.id);
-      if (best?.id === matched.id && prepared?.family === matched.family) return prepared;
+      if (best?.id === matched.id && prepared?.family === matched.family) {
+        return prepared;
+      }
     }
     const resolved = await this.options.library?.resolve(request, signal);
     signal.throwIfAborted();
-    if (resolved) return available.find((resource) => resource.id === resolved.id) ?? resolved;
+    if (resolved) {
+      return available.find((resource) => resource.id === resolved.id) ?? resolved;
+    }
     const fallback = matchFontFace(candidates, request);
-    if (fallback) return byId.get(fallback.id)!;
+    if (fallback) {
+      return byId.get(fallback.id)!;
+    }
     throw new Error("The requested font is unavailable.");
   }
 
@@ -223,7 +250,7 @@ export class TextSessionFonts {
         });
       this.#loaded.set(key, loaded);
     }
-    let abort = () => undefined as void;
+    let abort: (() => void) | undefined;
     const cancelled = new Promise<never>((_resolve, reject) => {
       abort = () =>
         reject(
@@ -236,7 +263,9 @@ export class TextSessionFonts {
     try {
       await Promise.race([loaded, cancelled]);
     } finally {
-      signal.removeEventListener("abort", abort);
+      if (abort !== undefined) {
+        signal.removeEventListener("abort", abort);
+      }
     }
   }
 
@@ -291,12 +320,17 @@ async function collectFontBindings(
     retainedFaces.set(`${binding.id}:${binding.bold}:${binding.italic}`, binding);
     addAlias(binding);
     const pending = scheduler.checkpoint(signal, "frame");
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal.throwIfAborted();
   }
   if (base) {
     retainedFaces.set(`${base.id}:${base.bold}:${base.italic}`, base);
-    if (!bindings?.length) addAlias(base);
+    if (!bindings?.length) {
+      addAlias(base);
+    }
   }
   return { retainedFaces, aliases };
 }

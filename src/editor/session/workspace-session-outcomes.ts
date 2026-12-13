@@ -1,13 +1,13 @@
-import type { SaveResult, UnlockResult, WorkspaceSessionNotifications } from "./session-port";
-import { transitionSession } from "./session-state";
 import {
+  type ActivationRecord,
+  type CurrentSession,
   isExactLatestConfirmation,
   notifyAttachedRecovery,
   notifyHeadlessRecovery,
   resolveActivatedRecord,
-  type ActivationRecord,
-  type CurrentSession,
 } from "./workspace-editor-coordinator-model";
+import type { SaveResult, UnlockResult, WorkspaceSessionNotifications } from "./session-port";
+import { transitionSession } from "./session-state";
 
 interface UnlockAdoption {
   readonly activationIsCurrent: (activation: ActivationRecord) => boolean;
@@ -17,11 +17,15 @@ interface UnlockAdoption {
 }
 
 export function adoptUnlockResult(request: UnlockAdoption): "done" | "release" {
-  if (!request.operationIsCurrent) return "done";
+  if (!request.operationIsCurrent) {
+    return "done";
+  }
   request.current.unlockOperation = undefined;
-  const activation = request.current.activation;
+  const { activation } = request.current;
   request.current.activation = undefined;
-  if (activation === undefined || !request.activationIsCurrent(activation)) return "release";
+  if (activation === undefined || !request.activationIsCurrent(activation)) {
+    return "release";
+  }
   if (request.result.status !== "active") {
     request.current.state = transitionSession(request.current.state, "load-failed");
     activation.resolve(
@@ -53,7 +57,9 @@ interface SaveAdoption {
 }
 
 export function adoptSaveResult(request: SaveAdoption): "done" | "release" | "restart" {
-  if (!request.operationIsCurrent) return "done";
+  if (!request.operationIsCurrent) {
+    return "done";
+  }
   request.current.saveOperation = undefined;
   if (request.result.status === "failed") {
     request.current.state = transitionSession(request.current.state, "save-failed");

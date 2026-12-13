@@ -1,31 +1,32 @@
-import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import type { MountedSceneElement } from "../content/mounted-element";
-import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
-import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import {
+  type PublishedSelectionTranslation,
+  SelectionRunTranslation,
+} from "./selection-run-translation";
 import type { SceneDeltaEntry, SceneElementRecord } from "../types";
-import type { ProgressivePreviewTransform } from "./progressive-preview-request";
 import {
-  selectionRunPlanMemoryUsage,
-  SelectionRunPlanning,
-  type SelectionRunPlan,
-} from "./selection-run-plan";
-import { SelectionRunGroups } from "./selection-run-groups";
-import { SelectionRunTraces } from "./selection-run-traces";
-import { SceneRunStrokeWidth } from "./selection-run-width";
-import type { SelectionFeedbackTransforms } from "./selection-feedback-transforms";
-import {
+  type SelectionFeedbackTransforms,
   selectionExceptionElements,
   selectionExceptionTransforms,
 } from "./selection-feedback-transforms";
-import { SelectionRunTargets } from "./selection-run-targets";
-import { SelectionRunRebase } from "./selection-run-rebase";
-
-import { SelectionRunFeedback, type SelectionRunPorts } from "./selection-run-feedback";
+import { SelectionRunGroups, writeSelectionRunReadiness } from "./selection-run-groups";
 import {
-  SelectionRunTranslation,
-  type PublishedSelectionTranslation,
-} from "./selection-run-translation";
+  type SelectionRunPlan,
+  type SelectionRunPlanning,
+  selectionRunPlanMemoryUsage,
+} from "./selection-run-plan";
+import type { InkElementV1 } from "../../../domain/schema/public";
+import type { MountedSceneElement } from "../content/mounted-element";
+import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import type { ProgressivePreviewTransform } from "./progressive-preview-request";
+import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
+import { SceneRunStrokeWidth } from "./selection-run-width";
+import { SelectionRunFeedback } from "./selection-run-feedback";
+import type { SelectionRunPorts } from "./selection-run-ports";
+import { SelectionRunRebase } from "./selection-run-rebase";
+import { SelectionRunTargets } from "./selection-run-targets";
+
+import { SelectionRunTraces } from "./selection-run-traces";
+import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
 
 /** Plans prepared physical cohorts through the existing scene admission. */
 export class SceneSelectionRuns {
@@ -82,18 +83,22 @@ export class SceneSelectionRuns {
       retaining: () => {
         this.#ready = false;
         this.#cleaning = false;
-        this.readyAttribute();
+        writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
       },
       finished: (hasSkipped) => {
         this.#ready =
           !this.#retire && !hasSkipped && this.#requested === this.#selection && this.groups.ready;
-        if (!this.#ready) this.#cleaning = true;
+        if (!this.#ready) {
+          this.#cleaning = true;
+        }
         this.#version = this.ports.store.beginOrder?.();
         this.#planning = undefined;
-        this.readyAttribute();
+        writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
       },
       cleared: () => {
-        if (this.#requested !== this.#selection) this.restart();
+        if (this.#requested !== this.#selection) {
+          this.restart();
+        }
       },
     });
   }
@@ -127,19 +132,22 @@ export class SceneSelectionRuns {
     return this.has(id) && !this.#exceptions.has(id);
   }
   public invalidate(kind: "geometry" | "structure" = "structure"): void {
-    if ((this.active || this.#feedback.committing) && kind === "structure") this.#retire = true;
+    if ((this.active || this.#feedback.committing) && kind === "structure") {
+      this.#retire = true;
+    }
     if (
       this.active ||
       this.#feedback.committing ||
       this.#cleaning ||
       (this.#plan === undefined && this.#planning === undefined && !this.#fallback)
-    )
+    ) {
       return;
+    }
     this.#ready = false;
     this.#rebase.clear();
     this.#fallback = false;
     this.#cleaning = true;
-    this.readyAttribute();
+    writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
   }
   public geometryChanged(id: string, change: SceneDeltaEntry | undefined): void {
     if (
@@ -151,86 +159,93 @@ export class SceneSelectionRuns {
       this.#rebase.track(change, this.#plan.members.get(id), this.ports.mounted.get(id))
     ) {
       this.#ready = false;
-      this.readyAttribute();
+      writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
       return;
     }
     this.invalidate("geometry");
   }
   public finishDelta(geometryOnly: boolean): void {
-    if (!this.#rebase.active) return;
+    if (!this.#rebase.active) {
+      return;
+    }
     if (!geometryOnly) {
       this.invalidate();
       return;
     }
     this.#version = this.ports.store.beginOrder?.();
     this.#planning = undefined;
-    if (!this.#rebase.pending) this.finishRebase();
+    if (!this.#rebase.pending) {
+      this.finishRebase();
+    }
   }
   private finishRebase(): void {
     this.#rebase.clear();
     this.#ready = !this.#cleaning && this.groups.ready;
-    this.readyAttribute();
+    writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
   }
   public mounted(entry: MountedSceneElement): void {
     if (this.#plan?.members.has(entry.id) === true && !this.active && !this.#feedback.committing) {
       this.#ready = false;
       this.#cleaning = true;
-      this.readyAttribute();
+      writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
     }
   }
   public unmounted(id: string): void {
     this.#feedback.unmounted(id);
     const entry = this.#plan?.members.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     this.#width.release(entry);
     if (!this.active && !this.#feedback.committing) {
       this.#ready = false;
       this.#cleaning = true;
-      this.readyAttribute();
+      writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
     }
   }
   public setSelection(selection: ReadonlySet<string>): void {
-    if (selection === this.#requested) return;
+    if (selection === this.#requested) {
+      return;
+    }
     this.#translation.clear();
     this.#requested = selection;
     this.#ready = false;
     this.#fallback = false;
-    this.readyAttribute();
-    if (!this.#feedback.active) this.restart();
+    writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
+    if (!this.#feedback.active) {
+      this.restart();
+    }
   }
   private restart(): void {
     this.#rebase.clear();
     this.#cleaning = this.#plan !== undefined;
-    if (this.#cleaning) return;
+    if (this.#cleaning) {
+      return;
+    }
     this.#selection = this.#requested;
-    this.#planning =
-      this.#selection === undefined
-        ? undefined
-        : new SelectionRunPlanning(
-            this.#selection,
-            this.ports.store,
-            this.ports.mounted,
-            (entry) =>
-              (entry.group === null ? entry.paths.length : 1) +
-              Number(this.ports.trace(entry.id) !== undefined),
-            (entry) => this.#translation.accepts(entry),
-          );
+    this.#planning = this.#translation.plan(this.#selection, this.ports);
     this.#plan = undefined;
     this.#version = undefined;
   }
-  /** Retires the old cohort only; true means complete, false preserves pending ownership. */
   /** False only while eligible inactive cleanup still needs the shared slice. */
   public cleanupInactive(deadline: number, now: () => number): boolean {
-    if (this.#feedback.committing || this.#feedback.active) return true;
-    if (this.#retire && !this.#cleaning) this.invalidate();
-    if (!this.#cleaning) return true;
+    if (this.#feedback.committing || this.#feedback.active) {
+      return true;
+    }
+    if (this.#retire && !this.#cleaning) {
+      this.invalidate();
+    }
+    if (!this.#cleaning) {
+      return true;
+    }
     if (
       !this.groups.cleanup(deadline, now, (entry) => {
         this.#width.release(entry);
         this.#traces.releaseMember(entry);
       })
-    )
+    ) {
       return false;
+    }
     this.#traces.cleanup();
     this.#plan = undefined;
     this.#planning?.cancel();
@@ -249,16 +264,21 @@ export class SceneSelectionRuns {
     now: () => number,
     publication: ScenePublicationBudget,
   ): boolean {
-    if (this.#feedback.committing || this.#feedback.active) return this.pending;
-    if (!this.cleanupInactive(deadline, now)) return true;
-    while (this.#planning !== undefined && !this.#planning.done && now() < deadline)
+    if (this.#feedback.committing || this.#feedback.active) {
+      return this.pending;
+    }
+    if (!this.cleanupInactive(deadline, now)) {
+      return true;
+    }
+    while (this.#planning !== undefined && !this.#planning.done && now() < deadline) {
       this.#planning.step();
+    }
     if (this.#plan === undefined && this.#planning?.done) {
       const plan = this.#planning.result;
       if (plan === undefined) {
         this.#planning = undefined;
         this.#fallback = true;
-        this.readyAttribute();
+        writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
         return false;
       }
       this.#plan = plan;
@@ -266,12 +286,16 @@ export class SceneSelectionRuns {
       this.groups.begin(plan.groups);
     }
     const plan = this.#plan;
-    if (plan === undefined) return this.pending;
+    if (plan === undefined) {
+      return this.pending;
+    }
     if (!this.sourceValid()) {
       this.invalidate();
       return true;
     }
-    if (!this.#traces.prepare(deadline, now, publication)) return true;
+    if (!this.#traces.prepare(deadline, now, publication)) {
+      return true;
+    }
     if (
       !this.groups.prepare(deadline, now, publication, (entry) => {
         const record = this.ports.store.get(entry.id);
@@ -282,7 +306,7 @@ export class SceneSelectionRuns {
         ) {
           this.#ready = false;
           this.#cleaning = true;
-          this.readyAttribute();
+          writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
           return false;
         }
         this.#width.prepare(entry);
@@ -290,10 +314,11 @@ export class SceneSelectionRuns {
         this.#traces.member(entry);
         return true;
       })
-    )
+    ) {
       return true;
+    }
     this.#ready = this.groups.ready;
-    this.readyAttribute();
+    writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
     return !this.#ready;
   }
   public prepareTranslation(
@@ -303,9 +328,13 @@ export class SceneSelectionRuns {
     now: () => number,
     publication: ScenePublicationBudget,
   ): boolean {
-    if (!this.stageTranslation(request, published)) return false;
+    if (!this.stageTranslation(request, published)) {
+      return false;
+    }
     this.prepare(deadline, now, publication);
-    if (!this.#ready || !this.#feedback.canUse(request.feedback)) return false;
+    if (!this.#ready || !this.#feedback.canUse(request.feedback)) {
+      return false;
+    }
     this.#feedback.adoptTranslationBasis(published());
     return true;
   }
@@ -315,12 +344,6 @@ export class SceneSelectionRuns {
   ): boolean {
     const matches = this.#translation.stage(this.#requested, request, published);
     return !this.active && !this.committing && matches;
-  }
-  private readyAttribute(): void {
-    if (this.#ready) this.ports.dom.svg.setAttribute("data-inkbook-run-ready", "true");
-    else this.ports.dom.svg.removeAttribute("data-inkbook-run-ready");
-    if (this.#fallback) this.ports.dom.svg.setAttribute("data-inkbook-run-fallback", "true");
-    else this.ports.dom.svg.removeAttribute("data-inkbook-run-fallback");
   }
   public canUse(feedback: ProgressivePreviewTransform | undefined): boolean {
     return this.#feedback.canUse(feedback);
@@ -373,11 +396,16 @@ export class SceneSelectionRuns {
     if (proof !== "untracked") {
       if (proof === "invalid" || (!this.#exceptions.has(entry.id) && !this.groups.owns(entry))) {
         this.invalidate();
-      } else if (record !== undefined && !this.#exceptions.has(entry.id))
+      } else if (record !== undefined && !this.#exceptions.has(entry.id)) {
         this.#targets.prepare(entry, record);
-      if (this.#rebase.active && !this.#rebase.pending) this.finishRebase();
+      }
+      if (this.#rebase.active && !this.#rebase.pending) {
+        this.finishRebase();
+      }
     }
-    if (this.groups.owns(entry)) this.#width.prepare(entry);
+    if (this.groups.owns(entry)) {
+      this.#width.prepare(entry);
+    }
     return ready;
   }
   public bindTrace(entry: MountedSceneElement): void {
@@ -421,23 +449,20 @@ export class SceneSelectionRuns {
     return this.#feedback.clear();
   }
   public memoryUsage(): number {
-    if (this.#released) return 0;
+    if (this.#released) {
+      return 0;
+    }
     return (
       (this.#planning?.memoryUsage(this.#plan !== undefined) ??
         selectionRunPlanMemoryUsage(this.#plan, true)) +
       this.#exceptions.size * 40 +
       this.groups.memoryUsage() +
       this.#traces.memoryUsage() +
-      this.widthMemoryEstimate() +
+      this.#width.ownedMemoryEstimate() +
       this.#targets.memoryUsage() +
       this.#feedback.memoryUsage() +
       this.#rebase.memoryUsage()
     );
-  }
-  private widthMemoryEstimate(): number {
-    const owned = this.#width.memoryUsage();
-    // Owned-storage estimate only; actual DOM/browser allocator costs are measured separately.
-    return owned.trackedEntries * 64 + owned.trackedPaths * 192 + owned.paletteOverrides * 128;
   }
   public release(): void {
     this.#released = true;

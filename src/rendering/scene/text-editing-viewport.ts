@@ -1,15 +1,15 @@
-import type { MountedTextPresentation } from "./content/mounted-text";
 import type { SceneCamera, SceneViewport } from "./types";
 import {
+  type TextClientRect,
+  type TextEditingBounds,
+  type TextEditingMatrix,
   inverseTextMatrix,
   textCameraMatrix,
   textElementMatrix,
   textPreviewMatrix,
   textRectBounds,
-  type TextClientRect,
-  type TextEditingMatrix,
-  type TextEditingBounds,
 } from "./text-editing-geometry";
+import type { MountedTextPresentation } from "./content/mounted-text";
 import type { SceneDocumentAssets } from "./scene-surface-document";
 import { multiplyAffineMatrices } from "../../domain/geometry/affine-matrix";
 
@@ -57,26 +57,27 @@ export class TextEditingViewport {
     this.write(options.container, "--inkbook-text-editor-width", options.bounds.width);
     this.write(options.clip, "--inkbook-text-viewport-top", 0);
     this.write(options.clip, "--inkbook-text-viewport-height", options.bounds.height);
-    const context = options.context;
-    if (context?.viewport) this.update(context.viewport, context.camera, false);
+    const { context } = options;
+    if (context?.viewport) {
+      this.update(context.viewport, context.camera, false);
+    }
   }
 
   public updateBounds(bounds: TextEditingBounds): void {
-    if (this.#released) return;
-    if (
-      ["x", "y", "width", "height"].every(
-        (name) =>
-          this.#canonicalBounds[name as keyof TextEditingBounds] ===
-          bounds[name as keyof TextEditingBounds],
-      )
-    )
+    if (this.#released) {
       return;
+    }
+    if (sameEditingBounds(this.#canonicalBounds, bounds)) {
+      return;
+    }
     this.#canonicalBounds = bounds;
     this.commitBounds();
   }
 
   public setContentHeight(height: number) {
-    if (this.#released || !Number.isFinite(height) || height < 0) return undefined;
+    if (this.#released || !Number.isFinite(height) || height < 0) {
+      return undefined;
+    }
     this.#contentHeight = height;
     this.commitBounds();
     const { x, y, width, height: extent } = this.#bounds;
@@ -91,13 +92,9 @@ export class TextEditingViewport {
       ...this.#canonicalBounds,
       height: Math.max(this.#canonicalBounds.height, this.#contentHeight),
     };
-    if (
-      ["x", "y", "width", "height"].every(
-        (name) =>
-          this.#bounds[name as keyof TextEditingBounds] === bounds[name as keyof TextEditingBounds],
-      )
-    )
+    if (sameEditingBounds(this.#bounds, bounds)) {
       return;
+    }
     this.#bounds = bounds;
     this.#nativeReadPending = true;
     this.write(this.options.container, "--inkbook-text-editor-height", bounds.height);
@@ -107,8 +104,10 @@ export class TextEditingViewport {
   }
 
   public update(viewport: SceneViewport, camera: SceneCamera, native = true): void {
-    if (this.#released) return;
-    const element = this.options.text.element;
+    if (this.#released) {
+      return;
+    }
+    const { element } = this.options.text;
     this.#camera = camera;
     const key = [
       viewport.left,
@@ -127,8 +126,9 @@ export class TextEditingViewport {
     ].join(",");
     const sameGeometry = key === this.#key;
     const previewTransform = this.options.text.group.getAttribute("transform");
-    if (sameGeometry && previewTransform === this.#previewTransform && !this.#nativeReadPending)
+    if (sameGeometry && previewTransform === this.#previewTransform && !this.#nativeReadPending) {
       return;
+    }
     this.#key = key;
     this.#previewTransform = previewTransform;
     const local = native ? this.readMatrix(this.options.text.group) : undefined;
@@ -165,14 +165,19 @@ export class TextEditingViewport {
       values?.get("--inkbook-text-viewport-height") !== `${clippedHeight}px`;
     this.write(this.options.clip, "--inkbook-text-viewport-top", top);
     this.write(this.options.clip, "--inkbook-text-viewport-height", clippedHeight);
-    if (this.options.isolatedInput)
+    if (this.options.isolatedInput) {
       this.write(this.options.container, "--inkbook-text-viewport-top", top);
-    if (geometryChanged || clipChanged) this.options.onChanged?.(geometryChanged);
+    }
+    if (geometryChanged || clipChanged) {
+      this.options.onChanged?.(geometryChanged);
+    }
   }
 
   public pageBounds(rect: TextClientRect) {
     if (this.options.isolatedInput) {
-      if (this.#released) return undefined;
+      if (this.#released) {
+        return undefined;
+      }
       const { x, y } = this.#bounds;
       return textRectBounds(
         {
@@ -190,7 +195,9 @@ export class TextEditingViewport {
   }
 
   public toDrawingPoint(point: { readonly x: number; readonly y: number }) {
-    if (this.#released) return undefined;
+    if (this.#released) {
+      return undefined;
+    }
     const matrix = this.inputMatrix();
     const x = point.x + this.#bounds.x,
       y = point.y + this.#bounds.y + this.#visibleTop;
@@ -198,9 +205,13 @@ export class TextEditingViewport {
   }
 
   public fromDrawingPoint(point: { readonly x: number; readonly y: number }) {
-    if (this.#released) return undefined;
+    if (this.#released) {
+      return undefined;
+    }
     const inverse = inverseTextMatrix(this.inputMatrix());
-    if (!inverse) return undefined;
+    if (!inverse) {
+      return undefined;
+    }
     return {
       x: inverse.a * point.x + inverse.c * point.y + inverse.e - this.#bounds.x,
       y: inverse.b * point.x + inverse.d * point.y + inverse.f - this.#bounds.y - this.#visibleTop,
@@ -208,7 +219,9 @@ export class TextEditingViewport {
   }
 
   public toDrawingRect(rect: TextClientRect): TextClientRect | undefined {
-    if (this.#released) return undefined;
+    if (this.#released) {
+      return undefined;
+    }
     const { x, y } = this.#bounds;
     const result = textRectBounds(
       {
@@ -254,8 +267,19 @@ export class TextEditingViewport {
       values = new Map();
       this.#values.set(node, values);
     }
-    if (values.get(name) === formatted) return;
+    if (values.get(name) === formatted) {
+      return;
+    }
     node.style.setProperty(name, formatted);
     values.set(name, formatted);
   }
+}
+
+function sameEditingBounds(left: TextEditingBounds, right: TextEditingBounds): boolean {
+  return (
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height
+  );
 }

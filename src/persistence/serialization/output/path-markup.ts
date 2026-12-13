@@ -1,28 +1,32 @@
-import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
-import { isPointElement, type SvgPathPart } from "../../../domain/geometry/element-path";
-import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
-import {
-  buildElementPathParts,
-  effectiveStrokeWidth,
-  outlineDashPattern,
-} from "../../../domain/geometry/public";
 import type {
   ColorV1,
   InkElementV1,
   OutlineStyleV1,
   ShapeStyleV1,
 } from "../../../domain/schema/public";
-import { serializeSvgNumber, serializeSvgOpacity } from "../../documents/svg-number";
 import { DOCUMENT_PALETTE, type ThemeClass } from "../../documents/svg-theme";
+import { type SvgPathPart, isPointElement } from "../../../domain/geometry/element-path";
+import {
+  buildElementPathParts,
+  effectiveStrokeWidth,
+  outlineDashPattern,
+} from "../../../domain/geometry/public";
+import { serializeSvgNumber, serializeSvgOpacity } from "../../documents/svg-number";
+import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
 import { serializeImageMarkup } from "./image-markup";
 import { serializeTextMarkup } from "./text-markup";
+import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
 
 type AttributeValue = number | string;
 type PathAttributes = Readonly<Record<string, AttributeValue | undefined>>;
 
 export function serializeElementPaths(element: InkElementV1): string[] {
-  if (element.kind === "image") return [serializeImageMarkup(element)];
-  if (element.kind === "text") return [...serializeTextMarkup(element)];
+  if (element.kind === "image") {
+    return [serializeImageMarkup(element)];
+  }
+  if (element.kind === "text") {
+    return [...serializeTextMarkup(element)];
+  }
   return serializeParts(
     element,
     buildElementPathParts(element.kind === "stroke" ? strokeLocalGeometry(element) : element),
@@ -30,8 +34,12 @@ export function serializeElementPaths(element: InkElementV1): string[] {
 }
 
 export function serializeParts(element: InkElementV1, parts: readonly SvgPathPart[]): string[] {
-  if (element.kind === "image") return [serializeImageMarkup(element)];
-  if (element.kind === "text") return [...serializeTextMarkup(element)];
+  if (element.kind === "image") {
+    return [serializeImageMarkup(element)];
+  }
+  if (element.kind === "text") {
+    return [...serializeTextMarkup(element)];
+  }
   if (element.kind === "stroke" && element.style.pressureEnabled) {
     const paint = normalizeStrokePaint(element.style);
     const opaque = { ...element, style: { ...element.style, color: paint.color, opacity: 1 } };
@@ -69,7 +77,9 @@ function strokeTranslationAttribute(element: Extract<InkElementV1, { kind: "stro
 export function serializePath(d: string, attributes: PathAttributes): string {
   const serialized = [`d="${d}"`];
   for (const [name, value] of Object.entries(attributes)) {
-    if (value !== undefined) serialized.push(`${name}="${formatAttribute(value)}"`);
+    if (value !== undefined) {
+      serialized.push(`${name}="${formatAttribute(value)}"`);
+    }
   }
   return `<path ${serialized.join(" ")}/>`;
 }
@@ -81,10 +91,14 @@ export function serializedPathDataByteLength(pathMarkup: string, offsets?: numbe
   let cursor = 0;
   while (cursor < pathMarkup.length) {
     const start = pathMarkup.indexOf(prefix, cursor);
-    if (start < 0) break;
+    if (start < 0) {
+      break;
+    }
     const dataStart = start + prefix.length;
     const end = pathMarkup.indexOf('"', dataStart);
-    if (end < 0) throw new Error("invalid-serialized-path-markup");
+    if (end < 0) {
+      throw new Error("invalid-serialized-path-markup");
+    }
     bytes += end - dataStart;
     offsets?.push(dataStart, end);
     cursor = end + 1;
@@ -97,7 +111,7 @@ function serializeStrokePart(
   d: string,
   paint: "fill" | "stroke",
 ): string {
-  const style = element.style;
+  const { style } = element;
   if (paint === "fill") {
     const color = paintValue(style.color, "fill");
     return serializePath(d, {
@@ -165,7 +179,9 @@ function outlineStrokeAttributes(style: OutlineStyleV1, point: boolean): PathAtt
 }
 
 function formatAttribute(value: AttributeValue): string {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return value;
+  }
   return serializePaintNumber(value);
 }
 
@@ -184,8 +200,12 @@ function paintValue(
 function shapeThemeClass(style: ShapeStyleV1): ThemeClass | undefined {
   const outlineTheme = style.outlineColor.type === "theme-text";
   const fillTheme = style.fillColor?.type === "theme-text";
-  if (outlineTheme && fillTheme) return "inkbook-theme-stroke-fill";
-  if (outlineTheme) return "inkbook-theme-stroke";
+  if (outlineTheme && fillTheme) {
+    return "inkbook-theme-stroke-fill";
+  }
+  if (outlineTheme) {
+    return "inkbook-theme-stroke";
+  }
   return fillTheme ? "inkbook-theme-fill" : undefined;
 }
 

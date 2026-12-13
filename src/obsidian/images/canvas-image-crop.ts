@@ -1,20 +1,20 @@
-import type { Localization } from "../../domain/localization";
-import { applyImageCrop } from "../../domain/images/image-crop";
-import type { Keymap } from "obsidian";
 import type { ImageCropV3, ImageElementV3, ImageResourceV3 } from "../../domain/schema/public";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { STANDARD_EASING, type MotionPreference } from "../../rendering/motion/transitions";
-import type { SvgSceneRenderer } from "../../rendering/scene/scene-renderer";
-import { bindElementLanguage } from "../../rendering/localization/element-language";
-import { registerNativeControlFeedback } from "../menus/feedback/native-control-feedback";
-import { animateOwnedElement } from "../runtime/element-motion";
+import { type MotionPreference, STANDARD_EASING } from "../../rendering/motion/transitions";
 import { effectiveTransitionDuration, observeEffectiveMotion } from "../runtime/effective-motion";
+import type { BrowserScrollElement } from "../scrolling/index";
+import { EditorChromeViewport } from "../embeds/active-editor/layout/editor-chrome-viewport";
 import { ImageCropDraft } from "./image-crop-draft";
 import { ImageCropHandles } from "./image-crop-handles";
 import { ImageCropLayout } from "./image-crop-layout";
+import type { Keymap } from "obsidian";
+import type { Localization } from "../../domain/localization";
+import type { SvgSceneRenderer } from "../../rendering/scene/scene-renderer";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { animateOwnedElement } from "../runtime/element-motion";
+import { applyImageCrop } from "../../domain/images/image-crop";
+import { bindElementLanguage } from "../../rendering/localization/element-language";
 import { installMenuEscapeScope } from "../menus/menu-escape-scope";
-import { EditorChromeViewport } from "../embeds/active-editor/layout/editor-chrome-viewport";
-import type { BrowserScrollElement } from "../scrolling/index";
+import { registerNativeControlFeedback } from "../menus/feedback/native-control-feedback";
 
 export interface CanvasImageCropOptions {
   readonly container: HTMLElement;
@@ -40,13 +40,17 @@ export interface CanvasImageCropOptions {
 export function openCanvasImageCrop(
   options: CanvasImageCropOptions,
 ): Promise<ImageCropV3 | undefined> {
-  if (options.signal.aborted) return Promise.resolve(undefined);
+  if (options.signal.aborted) {
+    return Promise.resolve(undefined);
+  }
   return new Promise((resolve, reject) => {
     let failed = false;
     const crop = new CanvasImageCrop(
       options,
       (result) => {
-        if (!failed) resolve(result);
+        if (!failed) {
+          resolve(result);
+        }
       },
       reject,
     );
@@ -106,7 +110,7 @@ class CanvasImageCrop {
   }
 
   public open(): void {
-    const options = this.options;
+    const { options } = this;
     options.onActiveChanged(true);
     this.#release.push(() => options.onActiveChanged(false));
     this.#release.push(bindElementLanguage(this.#root, options.localization));
@@ -126,11 +130,14 @@ class CanvasImageCrop {
       sourcePoint: this.#layout.sourcePoint,
       update: () => this.#schedule(false),
     });
-    for (const type of ["pointerdown", "mousedown", "click", "dblclick"] as const)
+    for (const type of ["pointerdown", "mousedown", "click", "dblclick"] as const) {
       this.#listen(this.#root, type, (event) => event.stopPropagation());
-    this.#listen(this.#root.ownerDocument, "keydown", (event) => this.#key(event));
-    this.#listen(this.#root.ownerDocument, "scroll", () => this.#schedule(true), true);
-    const ownerWindow = this.#root.ownerDocument.defaultView!;
+    }
+    const { ownerDocument } = this.#root;
+    ownerDocument.addEventListener("keydown", this.#key);
+    this.#release.push(() => ownerDocument.removeEventListener("keydown", this.#key));
+    this.#listen(ownerDocument, "scroll", () => this.#schedule(true), true);
+    const ownerWindow = ownerDocument.defaultView!;
     this.#listen(ownerWindow, "resize", () => this.#schedule(true));
     const viewport = ownerWindow.visualViewport;
     if (viewport) {
@@ -161,7 +168,7 @@ class CanvasImageCrop {
       .querySelector<HTMLButtonElement>('[data-edges="left top"]')!
       .focus({ preventScroll: true });
     const duration = effectiveTransitionDuration(this.#root, ownerWindow, "fallback");
-    if (duration > 0)
+    if (duration > 0) {
       this.#animation = animateOwnedElement(
         this.#root,
         { opacity: [0, 1] },
@@ -170,7 +177,10 @@ class CanvasImageCrop {
           ease: [...STANDARD_EASING],
         },
       );
-    if (options.signal.aborted) this.close();
+    }
+    if (options.signal.aborted) {
+      this.close();
+    }
   }
 
   #action(key: "images.cancel" | "images.apply", icon: string, activate: () => void): void {
@@ -189,65 +199,91 @@ class CanvasImageCrop {
     });
   }
 
-  #listen<K extends keyof DocumentEventMap>(
-    target: Document | HTMLElement | Window,
-    type: K,
-    listener: (event: DocumentEventMap[K]) => void,
-    capture = false,
-  ): void {
-    target.addEventListener(type, listener as EventListener, capture);
-    this.#release.push(() => target.removeEventListener(type, listener as EventListener, capture));
+  #listen(target: EventTarget, type: string, listener: EventListener, capture = false): void {
+    target.addEventListener(type, listener, capture);
+    this.#release.push(() => target.removeEventListener(type, listener, capture));
   }
 
-  #key(event: KeyboardEvent): void {
-    if (!this.#root.contains(event.target as Node)) return;
+  readonly #key = (event: KeyboardEvent): void => {
+    const { ownerDocument } = this.#root;
+    const owner = ownerDocument.defaultView;
+    if (
+      owner === null ||
+      !(event.target instanceof owner.Node) ||
+      !this.#root.contains(event.target)
+    ) {
+      return;
+    }
     if (event.key === "Tab") {
       const buttons = [...this.#root.querySelectorAll<HTMLButtonElement>("button")];
-      const index = buttons.indexOf(this.#root.ownerDocument.activeElement as HTMLButtonElement);
+      const { activeElement } = ownerDocument;
+      const index = buttons.findIndex((button) => button === activeElement);
       buttons[(index + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length]!.focus({
         preventScroll: true,
       });
-    } else if (event.key === "Escape") this.close();
-    else if (event.key === "Enter") {
-      if (event.target === this.#actions.firstElementChild) this.close();
-      else this.close({ ...this.#draft.crop });
+    } else if (event.key === "Escape") {
+      this.close();
+    } else if (event.key === "Enter") {
+      if (event.target === this.#actions.firstElementChild) {
+        this.close();
+      } else {
+        this.close({ ...this.#draft.crop });
+      }
     } else if (event.key === "Home") {
       this.#draft.reset();
       this.#schedule(false);
-    } else return;
+    } else {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-  }
+  };
 
   #needsMeasure = false;
   #schedule(measure: boolean): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     this.#needsMeasure ||= measure;
-    if (this.#frame !== undefined) return;
+    if (this.#frame !== undefined) {
+      return;
+    }
     let synchronous = false;
     const frame = this.options.scheduler.requestFrame(() => {
       synchronous = true;
       this.#frame = undefined;
-      if (this.#closed) return;
-      if (this.#needsMeasure) this.#layout.measure();
+      if (this.#closed) {
+        return;
+      }
+      if (this.#needsMeasure) {
+        this.#layout.measure();
+      }
       this.#needsMeasure = false;
       this.#paint();
     }, "input");
-    if (!synchronous) this.#frame = frame;
+    if (!synchronous) {
+      this.#frame = frame;
+    }
   }
 
   #paint(): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     this.#presentation?.update(this.#draft.crop);
     this.options.renderer.flushPointerFeedbackFrame();
     this.#layout.update(this.#draft.crop, this.#outline);
   }
 
   public close(result?: ImageCropV3): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     this.#closed = true;
     const restoreFocus = this.#root.contains(this.#root.ownerDocument.activeElement);
-    if (this.#frame !== undefined) this.options.scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.options.scheduler.cancelFrame(this.#frame);
+    }
     this.#animation?.stop();
     this.#handles?.dispose();
     let failure: Error | undefined;
@@ -262,15 +298,21 @@ class CanvasImageCrop {
     } finally {
       this.#presentation?.dispose();
       this.#root.remove();
-      for (const release of this.#release.reverse()) release();
+      for (let index = this.#release.length - 1; index >= 0; index -= 1) {
+        this.#release[index]?.();
+      }
       if (
         restoreFocus &&
         this.options.renderer.inputSurface.isConnected &&
         !this.options.renderer.inputSurface.inert
-      )
+      ) {
         this.options.renderer.inputSurface.focus({ preventScroll: true });
+      }
     }
-    if (failure !== undefined) this.reject(failure);
-    else this.resolve(result);
+    if (failure !== undefined) {
+      this.reject(failure);
+    } else {
+      this.resolve(result);
+    }
   }
 }

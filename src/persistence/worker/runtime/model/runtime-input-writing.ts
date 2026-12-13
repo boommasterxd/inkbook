@@ -6,8 +6,11 @@ export async function writeRuntimeInput(
   input: string | Uint8Array,
   chunkBytes: number,
 ): Promise<void> {
-  if (typeof input === "string") await writeStringInput(parser, input, chunkBytes);
-  else await writeInputByteChunks(parser, input, chunkBytes);
+  if (typeof input === "string") {
+    await writeStringInput(parser, input, chunkBytes);
+  } else {
+    await writeInputByteChunks(parser, input, chunkBytes);
+  }
 }
 
 async function writeStringInput(
@@ -19,9 +22,14 @@ async function writeStringInput(
   for (let offset = 0; offset < input.length;) {
     let end = Math.min(input.length, offset + chunkCodeUnits);
     const trailing = input.charCodeAt(end - 1);
-    if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) end -= 1;
+    if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) {
+      end -= 1;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Feed the stateful parser in source order.
     const written = await parser.write(encoder.encode(input.slice(offset, end)));
-    if (!written.ok) return;
+    if (!written.ok) {
+      return;
+    }
     offset = end;
   }
 }

@@ -1,10 +1,11 @@
-import { playMenuMotion } from "../../menus/feedback/menu-motion";
 import {
   effectiveTransitionDuration,
   observeEffectiveMotion,
 } from "../../runtime/effective-motion";
 import type { ExampleImage } from "./import-example-images";
 import type { ImportViewContext } from "./import-findings";
+import { bindImportExampleButton } from "./import-example-button";
+import { playMenuMotion } from "../../menus/feedback/menu-motion";
 
 type Side = "before" | "after";
 export type ImagePair = Readonly<Record<Side, ExampleImage>>;
@@ -20,9 +21,11 @@ export function createImportExampleComparison(container: HTMLElement, context: I
   const comparison = view.createDiv({ cls: "inkbook-import-examples-pair" });
   let cancelMotion: (() => void) | undefined;
   let pair: ImagePair | undefined;
-  const state = context.state;
+  const { state } = context;
   const stateKey = context.path ?? "examples";
-  if (state !== undefined) state.exampleSides ??= new Map();
+  if (state !== undefined) {
+    state.exampleSides ??= new Map();
+  }
   let selected = state?.exampleSides?.get(stateKey) ?? "before";
   const figures = SIDES.map((side) =>
     createSide(comparison, switches, context.localization.t(`import.${side}`)),
@@ -45,41 +48,44 @@ export function createImportExampleComparison(container: HTMLElement, context: I
     const active = selected === side;
     entry.button.setAttribute("aria-pressed", String(active));
     entry.figure.hidden = compactLayout.matches && !active;
-    if (!entry.figure.hidden && pair !== undefined) setImage(entry.image, pair[side], context);
+    if (!entry.figure.hidden && pair !== undefined) {
+      setImage(entry.image, pair[side], context);
+    }
   };
   const resize = (): void => {
     const focusedSwitch = figures.some(({ button }) => owner.document.activeElement === button);
     switches.hidden = !compactLayout.matches;
     SIDES.forEach(publish);
-    if (focusedSwitch && !compactLayout.matches) view.focus({ preventScroll: true });
+    if (focusedSwitch && !compactLayout.matches) {
+      view.focus({ preventScroll: true });
+    }
   };
   view.tabIndex = -1;
   const release = SIDES.map((side, index) => {
     const { button, image } = figures[index]!;
     const prepare = (): void => {
-      if (pair !== undefined) setImage(image, pair[side], context);
+      if (pair !== undefined) {
+        setImage(image, pair[side], context);
+      }
     };
     const select = (): void => {
-      if (selected === side) return;
+      if (selected === side) {
+        return;
+      }
       selected = side;
       state?.exampleSides?.set(stateKey, side);
       SIDES.forEach(publish);
       animate();
     };
-    for (const event of ["focus", "pointerenter", "pointerdown"])
-      button.addEventListener(event, prepare);
-    button.addEventListener("click", select);
-    return () => {
-      for (const event of ["focus", "pointerenter", "pointerdown"])
-        button.removeEventListener(event, prepare);
-      button.removeEventListener("click", select);
-    };
+    return bindImportExampleButton(button, prepare, select);
   });
   const releaseMotion = observeEffectiveMotion(
     view,
     context.readMotion,
     (reduced) => {
-      if (reduced) finishMotion();
+      if (reduced) {
+        finishMotion();
+      }
     },
     context.observeMotion,
   );
@@ -89,7 +95,9 @@ export function createImportExampleComparison(container: HTMLElement, context: I
     finishMotion();
     releaseMotion();
     compactLayout.removeEventListener("change", resize);
-    for (const dispose of release) dispose();
+    for (const dispose of release) {
+      dispose();
+    }
   });
   return {
     animate,
@@ -121,7 +129,9 @@ function createSide(comparison: HTMLElement, buttons: HTMLElement, label: string
 }
 
 function setImage(image: HTMLImageElement, source: ExampleImage, context: ImportViewContext): void {
-  if (image.getAttribute("src") === source.src) return;
+  if (image.getAttribute("src") === source.src) {
+    return;
+  }
   image.width = source.width;
   image.height = source.height;
   image.alt = context.localization.t(source.alt, source.altParameters);

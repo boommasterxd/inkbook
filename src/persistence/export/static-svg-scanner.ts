@@ -10,8 +10,12 @@ export function* findStaticSvgTokenSteps(
   for (let cursor = start; cursor < input.length; cursor += SCAN_UNITS) {
     const chunk = input.slice(cursor, cursor + SCAN_UNITS + token.length - 1);
     const offset = chunk.indexOf(token);
-    if (exhausted()) yield;
-    if (offset >= 0) return cursor + offset;
+    if (exhausted()) {
+      yield;
+    }
+    if (offset >= 0) {
+      return cursor + offset;
+    }
   }
   return -1;
 }

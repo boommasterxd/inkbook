@@ -1,10 +1,10 @@
 "use strict";
 
 const { execFileSync } = require("node:child_process");
-const { identifier } = require("./planner.cjs");
+const { identifier, object } = require("./planner.cjs");
 const fs = require("node:fs");
 const os = require("node:os");
-const path = require("node:path");
+const nodePath = require("node:path");
 
 /** @param {string[]} args @returns {string} */
 function invoke(args) {
@@ -22,7 +22,9 @@ function invoke(args) {
 
 /** @param {string} repository @returns {import('./types').Api} */
 function createGhApi(repository) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("Invalid repository");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) {
+    throw new Error("Invalid repository");
+  }
   const base = `repos/${repository}/`;
   /** @param {string} path @param {string[]} flags */
   const request = (path, flags) => {
@@ -36,11 +38,14 @@ function createGhApi(repository) {
     read: (path) => JSON.parse(request(path, ["--method", "GET"])),
     list: (path, field) => {
       const pages = JSON.parse(request(path, ["--method", "GET", "--paginate", "--slurp"]));
-      if (!Array.isArray(pages) || pages.length > 50)
+      if (!Array.isArray(pages) || pages.length > 50) {
         throw new Error("Incomplete or oversized GitHub inventory");
+      }
       return pages.flatMap((page) => {
         const rows = Array.isArray(page) ? page : page[field];
-        if (!Array.isArray(rows)) throw new Error("Malformed paginated GitHub inventory");
+        if (!Array.isArray(rows)) {
+          throw new Error("Malformed paginated GitHub inventory");
+        }
         return rows;
       });
     },
@@ -60,9 +65,11 @@ function downloadReceipts(api, repository, runId, attempt) {
       `repos/${repository}/actions/runs/${identifier(runId)}/artifacts?per_page=100`,
       "artifacts",
     )
-    .map((item) => /** @type {Record<string, unknown>} */ (item))
+    .map(object)
     .filter((item) => item.name === name);
-  if (!artifacts.length) return [];
+  if (!artifacts.length) {
+    return [];
+  }
   if (
     artifacts.length !== 1 ||
     artifacts[0].expired !== false ||
@@ -71,7 +78,7 @@ function downloadReceipts(api, repository, runId, attempt) {
   ) {
     throw new Error("Invalid or ambiguous producer receipt artifact");
   }
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cache-lifecycle-receipts-"));
+  const directory = fs.mkdtempSync(nodePath.join(os.tmpdir(), "cache-lifecycle-receipts-"));
   try {
     invoke([
       "run",
@@ -84,10 +91,14 @@ function downloadReceipts(api, repository, runId, attempt) {
       "--repo",
       repository,
     ]);
-    const file = path.join(directory, "replacements.json");
-    if (fs.statSync(file).size > 65536) throw new Error("Producer receipt exceeds size budget");
+    const file = nodePath.join(directory, "replacements.json");
+    if (fs.statSync(file).size > 65536) {
+      throw new Error("Producer receipt exceeds size budget");
+    }
     const value = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!Array.isArray(value) || value.length > 20) throw new Error("Invalid producer receipts");
+    if (!Array.isArray(value) || value.length > 20) {
+      throw new Error("Invalid producer receipts");
+    }
     return value;
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 import type { ColorV1 } from "../../domain/schema/public";
-import { SVG_NAMESPACE } from "./constants";
 import type { MutableSceneInstrumentation } from "./types";
+import { SVG_NAMESPACE } from "./constants";
 
 /** Cursor geometry uses viewport CSS pixels, independent of native scrolling and camera. */
 export type SceneToolCursor = {
@@ -85,7 +85,9 @@ export class SceneToolCursorWriter {
 
   /** Position-only input update; pending presentation changes remain frame-owned. */
   public move(x: number, y: number): void {
-    if (this.#dirty || this.#pending === null) return;
+    if (this.#dirty || this.#pending === null) {
+      return;
+    }
     this.attribute(this.dom.group, "transform", `translate(${String(x)} ${String(y)})`);
   }
 
@@ -100,14 +102,18 @@ export class SceneToolCursorWriter {
   }
 
   public write(): void {
-    if (!this.#dirty) return;
+    if (!this.#dirty) {
+      return;
+    }
     this.#dirty = false;
     const state = this.#pending;
     // SVG children can override inherited visibility, but cannot override ancestor display.
     this.attribute(this.dom.group, "display", state === null ? "none" : "inline");
-    if (state === null) return;
+    if (state === null) {
+      return;
+    }
     this.attribute(this.dom.group, "transform", `translate(${String(state.x)} ${String(state.y)})`);
-    const clip = state.clip;
+    const { clip } = state;
     this.attribute(
       this.dom.surface,
       "clip-path",
@@ -118,10 +124,14 @@ export class SceneToolCursorWriter {
     const eraser = state.kind === "eraser";
     for (const ring of this.dom.rings) {
       this.attribute(ring, "visibility", eraser ? "visible" : "hidden");
-      if (eraser) this.attribute(ring, "r", String(state.radius));
+      if (eraser) {
+        this.attribute(ring, "r", String(state.radius));
+      }
     }
     this.attribute(this.dom.icon, "visibility", eraser ? "hidden" : "visible");
-    if (!eraser) this.writeIcon(state);
+    if (!eraser) {
+      this.writeIcon(state);
+    }
   }
 
   private writeIcon(state: Extract<SceneToolCursor, { kind: "tool" }>): void {
@@ -129,7 +139,9 @@ export class SceneToolCursorWriter {
       if (this.#icon !== undefined) {
         this.#icon.remove();
         this.#applied.delete(this.#icon);
-        for (const node of this.#fillNodes) this.#applied.delete(node);
+        for (const node of this.#fillNodes) {
+          this.#applied.delete(node);
+        }
       }
       this.#icon = state.icon;
       this.#fillNodes = state.icon === undefined ? [] : iconGeometry(state.icon);
@@ -161,7 +173,9 @@ export class SceneToolCursorWriter {
       applied = new Map();
       this.#applied.set(node, applied);
     }
-    if (applied.get(name) === value) return;
+    if (applied.get(name) === value) {
+      return;
+    }
     node.setAttribute(name, value);
     applied.set(name, value);
     this.instrumentation.attributeWrites += 1;
@@ -182,8 +196,16 @@ function iconGeometry(root: SVGElement): SVGElement[] {
       geometry.push(node);
     }
     // One-time traversal of a new detached toolbar icon, never scene reconciliation.
-    // eslint-disable-next-line no-restricted-syntax -- Inspect only a newly attached toolbar icon, never retained scene content.
-    for (const child of Array.from(node.children)) pending.push(child as SVGElement);
+    // Inspect only a newly attached toolbar icon, never retained scene content.
+    for (const child of node.children) {
+      if (isSvgElement(child)) {
+        pending.push(child);
+      }
+    }
   }
   return geometry;
+}
+
+function isSvgElement(node: Element): node is SVGElement {
+  return node.namespaceURI === SVG_NAMESPACE;
 }

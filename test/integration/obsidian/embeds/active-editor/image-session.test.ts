@@ -1,17 +1,21 @@
+// @vitest-environment happy-dom
+
 import { expect, it, vi } from "vitest";
 
+import { operation, persistenceHarness } from "../document-session/vault-session-fixtures";
 import { ActiveEditorHistory } from "../../../../../src/obsidian/embeds/active-editor/history";
 import { ActiveImageSession } from "../../../../../src/obsidian/embeds/active-editor/image-session";
 import type { ImageImportRequest } from "../../../../../src/obsidian/embeds/active-scene/editor-chrome-openings";
 import { rasterResource } from "../../../../fixtures/persistence/image-svg";
-import { operation, persistenceHarness } from "../document-session/vault-session-fixtures";
 
 it("imports all selected PDF pages as one reversible locked image batch", async () => {
   const { session } = persistenceHarness();
   try {
     await expect(session.unlock(operation())).resolves.toMatchObject({ status: "active" });
     const model = session.documentModel;
-    if (model === undefined) throw new Error("Expected an active document model.");
+    if (model === undefined) {
+      throw new Error("Expected an active document model.");
+    }
     const history = new ActiveEditorHistory(model);
     const resource = rasterResource();
     const before = model.revision;
@@ -20,7 +24,7 @@ it("imports all selected PDF pages as one reversible locked image batch", async 
     const images = new ActiveImageSession({
       model,
       history,
-      ownerWindow: { crypto: globalThis.crypto } as Window,
+      ownerWindow: window,
       isEnabled: () => true,
       finishText: () => Promise.resolve(true),
       selection: () => new Set(),

@@ -61,7 +61,9 @@ export class StreamingSvgMetadataParser {
 
     const carryLength = closingPrefixLength(combined);
     const rawEnd = combined.length - carryLength;
-    if (!this.#consumeRaw(combined.slice(0, rawEnd))) return this.#invalidate();
+    if (!this.#consumeRaw(combined.slice(0, rawEnd))) {
+      return this.#invalidate();
+    }
     this.#closingCarry = combined.slice(rawEnd);
     return { kind: "collecting" };
   }
@@ -74,7 +76,9 @@ export class StreamingSvgMetadataParser {
 
   #consumeRaw(input: string): boolean {
     const inputBytes = this.#encoder.encode(input).byteLength;
-    if (this.#rawBytes + inputBytes > this.#maximumBytes) return false;
+    if (this.#rawBytes + inputBytes > this.#maximumBytes) {
+      return false;
+    }
     this.#rawBytes += inputBytes;
     if (this.#entityCarry.length === 0 && !input.includes("&")) {
       return !input.includes("<") && this.#appendDecoded(input, inputBytes);
@@ -86,18 +90,24 @@ export class StreamingSvgMetadataParser {
     let literalStart = 0;
     while (cursor < combined.length) {
       const character = combined[cursor];
-      if (character === "<") return false;
+      if (character === "<") {
+        return false;
+      }
       if (character !== "&") {
         cursor += 1;
         continue;
       }
-      if (!this.#appendDecoded(combined.slice(literalStart, cursor))) return false;
+      if (!this.#appendDecoded(combined.slice(literalStart, cursor))) {
+        return false;
+      }
       const entity = matchAllowedEntity(combined, cursor);
       if (entity.kind === "partial") {
         this.#entityCarry = combined.slice(cursor);
         return true;
       }
-      if (entity.kind === "invalid" || !this.#appendDecoded(entity.value)) return false;
+      if (entity.kind === "invalid" || !this.#appendDecoded(entity.value)) {
+        return false;
+      }
       cursor += entity.length;
       literalStart = cursor;
     }
@@ -105,18 +115,26 @@ export class StreamingSvgMetadataParser {
   }
 
   #appendDecoded(value: string, knownBytes?: number): boolean {
-    if (value.length === 0) return true;
+    if (value.length === 0) {
+      return true;
+    }
     const valueBytes = knownBytes ?? this.#encoder.encode(value).byteLength;
-    if (this.#decodedBytes + valueBytes > this.#maximumBytes) return false;
+    if (this.#decodedBytes + valueBytes > this.#maximumBytes) {
+      return false;
+    }
     this.#decodedBytes += valueBytes;
     this.#decodedParts.push(value);
     this.#decodedPartCharacters += value.length;
-    if (this.#decodedPartCharacters >= DECODED_CHUNK_CHARACTERS) this.#flushDecodedParts();
+    if (this.#decodedPartCharacters >= DECODED_CHUNK_CHARACTERS) {
+      this.#flushDecodedParts();
+    }
     return true;
   }
 
   #flushDecodedParts(): void {
-    if (this.#decodedParts.length === 0) return;
+    if (this.#decodedParts.length === 0) {
+      return;
+    }
     this.#decodedChunks.push(this.#decodedParts.join(""));
     this.#decodedParts.length = 0;
     this.#decodedPartCharacters = 0;
@@ -138,7 +156,9 @@ export class StreamingSvgMetadataParser {
 function closingPrefixLength(input: string): number {
   const maximum = Math.min(input.length, METADATA_CLOSE.length - 1);
   for (let length = maximum; length > 0; length -= 1) {
-    if (METADATA_CLOSE.startsWith(input.slice(input.length - length))) return length;
+    if (METADATA_CLOSE.startsWith(input.slice(input.length - length))) {
+      return length;
+    }
   }
   return 0;
 }

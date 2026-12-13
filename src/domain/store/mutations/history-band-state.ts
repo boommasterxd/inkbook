@@ -1,5 +1,5 @@
-import type { RenderBand } from "../../commands/render-bands";
 import type { AppliedElementMutation, ElementMutation, StoreDelta } from "../types";
+import type { RenderBand } from "../../commands/render-bands";
 
 /** Identity witnesses describe exact orders, independently of record versions. */
 export type HistoryBandState = Readonly<Record<RenderBand, object>>;
@@ -17,13 +17,19 @@ export class HistoryBandStates {
 
   public trusts(requested: ElementMutation, transition: AppliedElementMutation): boolean {
     const retained = this.#transitions.get(transition);
-    if (retained === undefined) return false;
-    const source =
-      requested === transition.forward
-        ? retained.before
-        : requested === transition.reverse
-          ? retained.after
-          : undefined;
+    if (retained === undefined) {
+      return false;
+    }
+    let source;
+    if (requested === transition.forward) {
+      source = retained.before;
+    } else {
+      if (requested === transition.reverse) {
+        source = retained.after;
+      } else {
+        source = undefined;
+      }
+    }
     return (
       source !== undefined &&
       source.image === this.#current.image &&
@@ -51,7 +57,9 @@ export class HistoryBandStates {
       content: delta.dirtyBands.content ? {} : before.content,
       highlight: delta.dirtyBands.highlight ? {} : before.highlight,
     });
-    if (transition !== undefined && retained === undefined) this.retain(transition, before);
+    if (transition !== undefined && retained === undefined) {
+      this.retain(transition, before);
+    }
   }
 
   public retain(transition: AppliedElementMutation, before: HistoryBandState): void {

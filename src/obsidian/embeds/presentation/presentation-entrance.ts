@@ -1,7 +1,7 @@
-import { isReducedMotion, type MotionPreference } from "../../../rendering/motion/transitions";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { type MotionPreference, isReducedMotion } from "../../../rendering/motion/transitions";
 import { ActiveHeightTransition } from "../active-editor/layout/height-transition";
 import { LAYOUT_TRANSITION_CLASS } from "./transition-scroll-stability";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 const ENTRANCE_CLASS = "inkbook-presentation-entering";
 const HEIGHT_PROPERTY = "--inkbook-presentation-block-size";
@@ -64,7 +64,9 @@ export class PresentationEntrance {
   }
 
   prepare(): void {
-    if (this.#finished) return;
+    if (this.#finished) {
+      return;
+    }
     if (this.#state.presented || this.#reducedMotion()) {
       this.#finish(true);
       return;
@@ -83,7 +85,9 @@ export class PresentationEntrance {
   }
 
   showLoading(): void {
-    if (this.#held && !this.#finished && this.#height < 48) this.#animateTo(48, false);
+    if (this.#held && !this.#finished && this.#height < 48) {
+      this.#animateTo(48, false);
+    }
   }
 
   get activationReady(): Promise<boolean> {
@@ -91,7 +95,9 @@ export class PresentationEntrance {
   }
 
   resumePreview(): void {
-    if (!this.#held && !this.#activeTarget) return;
+    if (!this.#held && !this.#activeTarget) {
+      return;
+    }
     this.#transition.cancel();
     this.#held = false;
     this.#activeTarget = false;
@@ -101,7 +107,9 @@ export class PresentationEntrance {
   }
 
   revealActive(height: number): boolean {
-    if (!this.#held || this.#finished || !Number.isFinite(height) || height <= 0) return false;
+    if (!this.#held || this.#finished || !Number.isFinite(height) || height <= 0) {
+      return false;
+    }
     this.#held = false;
     this.#activeTarget = true;
     this.#options.root.classList.add("inkbook-presentation-activating");
@@ -112,21 +120,28 @@ export class PresentationEntrance {
   measure(): void {
     this.#resolveMeasured?.(true);
     this.#resolveMeasured = undefined;
-    if (this.#finished || this.#held || this.#activeTarget) return;
+    if (this.#finished || this.#held || this.#activeTarget) {
+      return;
+    }
     if (this.#reducedMotion()) {
       this.#finish(true);
       return;
     }
     const target = this.#options.preview.getBoundingClientRect().height;
-    if (!Number.isFinite(target) || target <= 0 || Math.abs(target - this.#target) < 0.5) return;
+    if (!Number.isFinite(target) || target <= 0 || Math.abs(target - this.#target) < 0.5) {
+      return;
+    }
     this.#animateTo(target);
   }
 
   #animateTo(target: number, complete = true): void {
     this.#target = target;
     if (this.#reducedMotion()) {
-      if (complete) this.#finish(true);
-      else this.#applyHeight(target);
+      if (complete) {
+        this.#finish(true);
+      } else {
+        this.#applyHeight(target);
+      }
       return;
     }
     this.#transition.begin({
@@ -135,11 +150,16 @@ export class PresentationEntrance {
       applySurfaceTarget: () => undefined,
       sceneCommitPending: () => false,
       applyFrame: (height) => {
-        if (this.#reducedMotion()) this.#finish(true);
-        else this.#applyHeight(height);
+        if (this.#reducedMotion()) {
+          this.#finish(true);
+        } else {
+          this.#applyHeight(height);
+        }
       },
       onComplete: () => {
-        if (complete) this.#finish(true);
+        if (complete) {
+          this.#finish(true);
+        }
       },
     });
   }
@@ -149,7 +169,9 @@ export class PresentationEntrance {
   }
 
   readonly #handleMotionChange = (): void => {
-    if (this.#reducedMotion()) this.#finish(true);
+    if (this.#reducedMotion()) {
+      this.#finish(true);
+    }
   };
 
   #applyHeight(height: number): void {
@@ -163,7 +185,9 @@ export class PresentationEntrance {
   }
 
   #finish(presented: boolean): void {
-    if (this.#finished) return;
+    if (this.#finished) {
+      return;
+    }
     this.#finished = true;
     this.#held = false;
     this.#activeTarget = false;

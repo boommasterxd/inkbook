@@ -1,7 +1,7 @@
 import {
+  type SceneDocumentAssets,
   configureSceneDocument,
   createSceneFrame,
-  type SceneDocumentAssets,
 } from "./scene-surface-document";
 import { SCENE_SURFACE_STYLES } from "./scene-surface-styles";
 import { SVG_NAMESPACE } from "./constants";
@@ -26,13 +26,10 @@ export class TextEditingInputDocument {
       readonly onInvalidated: () => void;
     },
   ) {
-    const ownerDocument = options.group.ownerDocument;
+    const { ownerDocument } = options.group;
     const node = ownerDocument.createElementNS(SVG_NAMESPACE, "foreignObject");
     this.node = node;
-    this.clip = ownerDocument.createElementNS(
-      "http://www.w3.org/1999/xhtml",
-      "div",
-    ) as HTMLDivElement;
+    this.clip = ownerDocument.createElement("div");
     this.clip.setAttribute("class", "inkbook-text-editor-viewport");
     node.setAttribute("pointer-events", "auto");
     node.setAttribute("overflow", "visible");
@@ -57,17 +54,16 @@ export class TextEditingInputDocument {
     this.document = document;
     configureSceneDocument(document);
     const language = ownerDocument.documentElement.getAttribute("lang");
-    if (language) document.documentElement.setAttribute("lang", language);
-    const inputStyle = document.createElementNS("http://www.w3.org/1999/xhtml", "style");
+    if (language) {
+      document.documentElement.setAttribute("lang", language);
+    }
+    const inputStyle = document.createElement("style");
     inputStyle.textContent = `${SCENE_SURFACE_STYLES}
       html { height: 100%; overflow: clip; }
       body { position: fixed; inset: 0; width: 100%; height: 100%; overflow: clip; }
     `;
     document.head.append(inputStyle);
-    this.container = document.createElementNS(
-      "http://www.w3.org/1999/xhtml",
-      "div",
-    ) as HTMLDivElement;
+    this.container = document.createElement("div");
     this.container.setAttribute("class", "inkbook-text-editor");
     document.body.append(this.container);
     try {
@@ -78,7 +74,9 @@ export class TextEditingInputDocument {
     }
     frame.addEventListener("load", this.#load);
     this.ready = (this.#assets?.ready ?? Promise.resolve()).then(() => {
-      if (!this.#disposed && !this.valid) throw new Error("Text input document replaced.");
+      if (!this.#disposed && !this.valid) {
+        throw new Error("Text input document replaced.");
+      }
     });
     void this.ready.catch(() => undefined);
   }
@@ -90,7 +88,9 @@ export class TextEditingInputDocument {
     return this.#assets?.prepare() ?? Promise.resolve();
   }
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#frame.removeEventListener("load", this.#load);
     this.#assets?.dispose();
@@ -99,8 +99,9 @@ export class TextEditingInputDocument {
     this.node.remove();
   }
   readonly #load = (): void => {
-    if (this.#disposed || this.#invalidated || this.#frame.contentDocument === this.document)
+    if (this.#disposed || this.#invalidated || this.#frame.contentDocument === this.document) {
       return;
+    }
     this.#invalidated = true;
     this.node.setAttribute("visibility", "hidden");
     this.options.onInvalidated();

@@ -1,9 +1,9 @@
-import { backgroundGuideLayout } from "../../../domain/geometry/public";
 import type { BackgroundV1, PageV1 } from "../../../domain/schema/public";
-import { PAGE_MARGIN, PAGE_WIDTH } from "../../../domain/schema/public";
-import { serializeSvgNumber } from "../../documents/svg-number";
 import { DOCUMENT_PALETTE, DOCUMENT_THEME_FALLBACK } from "../../documents/svg-theme";
+import { PAGE_MARGIN, PAGE_WIDTH } from "../../../domain/schema/public";
+import { backgroundGuideLayout } from "../../../domain/geometry/public";
 import { serializePath } from "./path-markup";
+import { serializeSvgNumber } from "../../documents/svg-number";
 
 const GUIDE_WIDTH = 1;
 const DOT_WIDTH = 2;
@@ -15,7 +15,9 @@ export function backgroundFitsStaticLimit(
   maximumBytes: number,
 ): boolean {
   const pageBytes = serializePage(lockedHeight).length;
-  if (background.type === "none") return pageBytes <= maximumBytes;
+  if (background.type === "none") {
+    return pageBytes <= maximumBytes;
+  }
   const commands = backgroundCommandStatistics(background, lockedHeight);
   const wrapperBytes = serializePath("", guideAttributes(background.type)).length;
   const pathCount = Math.ceil(commands.subpaths / SUBPATHS_PER_GUIDE_PATH);
@@ -47,7 +49,9 @@ export class BackgroundFragmentCache {
   }
 
   public resolve(page: PageV1, lockedHeight: number, maximumBytes: number): string | null {
-    if (!backgroundFitsStaticLimit(page.background, lockedHeight, maximumBytes)) return null;
+    if (!backgroundFitsStaticLimit(page.background, lockedHeight, maximumBytes)) {
+      return null;
+    }
     const key = `${JSON.stringify(page.background)}:${lockedHeight}`;
     if (key !== this.#key) {
       this.#key = key;
@@ -60,7 +64,9 @@ export class BackgroundFragmentCache {
 
 export function serializeBackgroundPaths(background: BackgroundV1, lockedHeight: number): string[] {
   const page = serializePage(lockedHeight);
-  if (background.type === "none") return [page];
+  if (background.type === "none") {
+    return [page];
+  }
 
   const guidePaths =
     background.type === "dots"
@@ -102,7 +108,9 @@ function backgroundCommandStatistics(
   }
   const fixedHorizontalBytes = number(extent.startX).length + number(extent.endX).length + 4;
   const horizontalBytes = ys.count * fixedHorizontalBytes + 2 * ys.serializedBytes;
-  if (background.type === "lines") return { bytes: horizontalBytes, subpaths: ys.count };
+  if (background.type === "lines") {
+    return { bytes: horizontalBytes, subpaths: ys.count };
+  }
   const fixedVerticalBytes = number(extent.coverageStartY).length + number(extent.endY).length + 4;
   return {
     bytes: horizontalBytes + xs.count * fixedVerticalBytes + 2 * xs.serializedBytes,
@@ -211,7 +219,9 @@ class GuidePathChunks {
 
   public push(subpath: string): void {
     this.current.push(subpath);
-    if (this.current.length === SUBPATHS_PER_GUIDE_PATH) this.flush();
+    if (this.current.length === SUBPATHS_PER_GUIDE_PATH) {
+      this.flush();
+    }
   }
 
   public finish(): string[] {
@@ -220,7 +230,9 @@ class GuidePathChunks {
   }
 
   private flush(): void {
-    if (this.current.length === 0) return;
+    if (this.current.length === 0) {
+      return;
+    }
     this.completed.push(this.current.join(""));
     this.current = [];
   }

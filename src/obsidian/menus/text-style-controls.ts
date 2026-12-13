@@ -1,6 +1,4 @@
 import { Localization, type Translator } from "../../domain/localization";
-import type { TextDefaultsV2 } from "../../domain/settings/types";
-import type { TextSelectionStyleSummary } from "../../editor/tools/text-style-summary";
 import type { StyleChoiceOption, StyleControl } from "./editor-menu-types";
 import {
   colorStyleOptions,
@@ -8,6 +6,8 @@ import {
   serializeNullableStyleColor,
   serializeStyleColor,
 } from "./style-color-options";
+import type { TextDefaultsV2 } from "../../domain/settings/types";
+import type { TextSelectionStyleSummary } from "../../editor/tools/text-style-summary";
 
 export const BUILT_IN_TEXT_FONT_OPTIONS: readonly StyleChoiceOption[] = [
   { label: "Inter", value: "inter" },
@@ -23,23 +23,26 @@ export function createTextStyleControls(
 ): readonly StyleControl[] {
   const selected = "kind" in values;
   const style = selected ? values.style : values;
-  const backgroundColor = values.backgroundColor;
-  const alignment = values.alignment;
+  const { backgroundColor } = values;
+  const { alignment } = values;
   const choices = (
-    id: string,
-    value: unknown,
+    id: "color" | "text-font-family" | "text-alignment" | "text-background-color",
+    value: string | null,
     options: readonly StyleChoiceOption[],
-    serialize: (value: never) => string = String,
   ): StyleControl => ({
     id,
     kind: "choice",
-    label: t(`editor.control.${id}` as Parameters<Translator>[0]),
-    mixed: value === "mixed",
-    value: value === "mixed" ? null : serialize(value as never),
+    label: t(`editor.control.${id}`),
+    mixed: value === null,
+    value,
     options,
   });
   return [
-    choices("color", style.color, colorStyleOptions(t), serializeStyleColor),
+    choices(
+      "color",
+      style.color === "mixed" ? null : serializeStyleColor(style.color),
+      colorStyleOptions(t),
+    ),
     {
       id: "opacity",
       kind: "number",
@@ -50,7 +53,11 @@ export function createTextStyleControls(
       value: style.opacity === "mixed" ? null : style.opacity,
       mixed: style.opacity === "mixed",
     },
-    choices("text-font-family", style.fontFamily, fontOptions),
+    choices(
+      "text-font-family",
+      style.fontFamily === "mixed" ? null : style.fontFamily,
+      fontOptions,
+    ),
     {
       id: "text-font-size",
       kind: "number",
@@ -71,7 +78,7 @@ export function createTextStyleControls(
     })),
     choices(
       "text-alignment",
-      alignment,
+      alignment === "mixed" ? null : alignment,
       (["left", "center", "right", "justify"] as const).map((value) => ({
         value,
         label: t(`editor.option.${value}`),
@@ -79,9 +86,8 @@ export function createTextStyleControls(
     ),
     choices(
       "text-background-color",
-      backgroundColor,
+      backgroundColor === "mixed" ? null : serializeNullableStyleColor(backgroundColor),
       fillColorStyleOptions(t),
-      serializeNullableStyleColor,
     ),
     {
       id: "text-background-opacity",

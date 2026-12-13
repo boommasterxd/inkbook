@@ -1,20 +1,20 @@
-import type { EditorView } from "@codemirror/view";
-import type { TextElementV2 } from "../../../domain/schema/public";
-import type { TextSourceRange } from "../../../domain/text/text-types";
+import {
+  type PreparedTextDecorations,
+  buildTextDecorations,
+  createTextPreviewField,
+} from "./text-preview-decorations";
 import type {
   TextFieldEditorOptions,
   TextMathWidgetPorts,
   TextTableEditingPort,
 } from "./text-field-editor-types";
-import {
-  buildTextDecorations,
-  createTextPreviewField,
-  type PreparedTextDecorations,
-} from "./text-preview-decorations";
+import type { EditorView } from "@codemirror/view";
 import type { IndexedTextPreview } from "./text-preview-index";
+import type { TextElementV2 } from "../../../domain/schema/public";
 import { TextMathWidget } from "./text-math-widget";
-import { activateTextPreview } from "./text-preview-widget";
+import type { TextSourceRange } from "../../../domain/text/text-types";
 import { TextTableWidget } from "./text-table-widget";
+import { activateTextPreview } from "./text-preview-widget";
 
 /** The actual target widgets are prepared offscreen before one geometry publication. */
 export class TextPreviewGeometry {
@@ -40,9 +40,9 @@ export class TextPreviewGeometry {
     signal: AbortSignal,
   ): Promise<PreparedTextDecorations> {
     const view = this.options.view();
-    const state = view.state;
+    const { state } = view;
     const viewport = view.visibleRanges.map(({ from, to }) => ({ start: from, end: to }));
-    const tableMode = state.field(this.field).tableMode;
+    const { tableMode } = state.field(this.field);
     const blockViewport = { start: view.viewport.from, end: view.viewport.to };
     const decorations = buildTextDecorations(
       state,
@@ -51,11 +51,14 @@ export class TextPreviewGeometry {
       this.#ports(element),
       tableMode,
     );
-    for (let cursor = decorations.iter(); cursor.value; cursor.next()) {
-      const spec = cursor.value.spec as { readonly widget?: unknown };
-      const widget = spec.widget;
-      if (widget instanceof TextMathWidget || widget instanceof TextTableWidget)
+    for (const cursor = decorations.iter(); cursor.value; cursor.next()) {
+      const spec: unknown = cursor.value.spec;
+      const widget =
+        spec !== null && typeof spec === "object" && "widget" in spec ? spec.widget : undefined;
+      if (widget instanceof TextMathWidget || widget instanceof TextTableWidget) {
+        // oxlint-disable-next-line no-await-in-loop -- Prepare one offscreen widget at a time to bound staging work.
         await widget.prepare(view, signal);
+      }
       signal.throwIfAborted();
     }
     return {
@@ -69,8 +72,8 @@ export class TextPreviewGeometry {
   }
 
   #ports(prepared?: TextElementV2): TextMathWidgetPorts {
-    const options = this.options;
-    const editor = options.editor;
+    const { options } = this;
+    const { editor } = options;
     const element = () => prepared ?? options.element();
     return {
       blockViewport: () => ({

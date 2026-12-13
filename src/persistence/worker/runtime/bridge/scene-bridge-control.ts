@@ -1,12 +1,13 @@
-import type { PurposeOperationIdentity } from "../../protocol";
 import type {
-  BridgeControl,
   BridgeBatchAcknowledgement,
+  BridgeControl,
   BridgeScenePaths,
   BridgeUnlockBatch,
 } from "./bridge-messages";
 import type { DocumentRuntimeRequest, DocumentRuntimeResult } from "../types";
+import type { PurposeOperationIdentity } from "../../protocol";
 import type { ScenePathReceiver } from "./scene-path-receiver";
+import type { WorkerBridgeEndpoint } from "./worker-bridge-contracts";
 import { cancelsSpeculativeSceneRequest } from "../request-admission";
 
 interface ControllableRequest {
@@ -19,28 +20,32 @@ interface ControllableRequest {
 }
 
 export function cancelSpeculativeScenePreparations(
-  endpoint: { postMessage(message: unknown): void },
+  endpoint: Pick<WorkerBridgeEndpoint, "postMessage">,
   pending: Map<number, ControllableRequest>,
   keepNavigationReserve = false,
 ): void {
-  for (const candidate of pending.values())
+  for (const candidate of pending.values()) {
     if (
       candidate.request.type === "prepare-scene-paths" &&
       cancelsSpeculativeSceneRequest(candidate.request, keepNavigationReserve)
-    )
+    ) {
       controlScenePreparation(endpoint, pending, candidate.request.identity);
+    }
+  }
 }
 
 export function controlScenePreparation(
-  endpoint: { postMessage(message: unknown): void },
+  endpoint: Pick<WorkerBridgeEndpoint, "postMessage">,
   pending: Map<number, ControllableRequest>,
   identity: PurposeOperationIdentity,
   ids?: readonly string[],
   onTransportFailure?: () => void,
 ): void {
   for (const [id, candidate] of pending) {
-    const request = candidate.request;
-    if (request.type !== "prepare-scene-paths" || !matches(request.identity, identity)) continue;
+    const { request } = candidate;
+    if (request.type !== "prepare-scene-paths" || !matches(request.identity, identity)) {
+      continue;
+    }
     if (ids !== undefined) {
       candidate.sceneReceiver.retarget(ids);
       continue;
@@ -57,14 +62,17 @@ export function controlScenePreparation(
     });
   }
   try {
-    endpoint.postMessage({
+    const message: BridgeControl = {
       action: ids === undefined ? "cancel-scene-paths" : "retarget-scene-paths",
       identity,
       ...(ids === undefined ? {} : { ids }),
       type: "inkbook-worker-control",
-    } satisfies BridgeControl);
+    };
+    endpoint.postMessage(message, []);
   } catch (error) {
-    if (onTransportFailure === undefined) throw error;
+    if (onTransportFailure === undefined) {
+      throw error;
+    }
     onTransportFailure();
   }
 }
@@ -79,15 +87,16 @@ function matches(candidate: PurposeOperationIdentity, identity: PurposeOperation
 }
 
 export function acknowledgePathBatch(
-  endpoint: { postMessage(message: unknown): void },
+  endpoint: Pick<WorkerBridgeEndpoint, "postMessage">,
   message: BridgeScenePaths | BridgeUnlockBatch,
   accepted: boolean,
 ): void {
-  endpoint.postMessage({
+  const acknowledgement: BridgeBatchAcknowledgement = {
     accepted,
     batchIndex:
       message.type === "inkbook-worker-scene-paths" ? message.batchIndex : message.batch.batchIndex,
     requestId: message.requestId,
     type: "inkbook-worker-batch-acknowledgement",
-  } satisfies BridgeBatchAcknowledgement);
+  };
+  endpoint.postMessage(acknowledgement, []);
 }

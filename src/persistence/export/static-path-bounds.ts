@@ -17,7 +17,9 @@ export class StaticPathBounds {
       return;
     }
     this.#include(endY);
-    if (command === "M") return;
+    if (command === "M") {
+      return;
+    }
     this.#include(startY);
     if (command === "Q" || command === "q") {
       this.#include(values[1]! + (command === "q" ? startY : 0));
@@ -51,7 +53,9 @@ export class StaticPathBounds {
     this.#include(position.startY);
     this.#include(position.endY);
     // SVG omits arcs whose endpoints coincide, regardless of radii or flags.
-    if (dx === 0 && dy === 0) return;
+    if (dx === 0 && dy === 0) {
+      return;
+    }
     const radiusX = values[0]!;
     const radiusY = values[1]!;
     const lambda = (dx / radiusX) ** 2 + (dy / radiusY) ** 2;

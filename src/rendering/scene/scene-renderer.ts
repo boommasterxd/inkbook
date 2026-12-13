@@ -1,32 +1,32 @@
-import { SceneFrameScheduler } from "./scene-frame-scheduler";
-import type { SceneToolCursorFrameReader } from "./tool-cursor";
+import type * as Scene from "./types";
 import type * as Schema from "../../domain/schema/public";
-import { SceneBackgroundController } from "./scene-background-controller";
-import { DetachedSceneElementCache } from "./content/detached-element-cache";
-import { DEFAULT_CAMERA } from "./constants";
-import { SceneContentRenderer } from "./content-renderer";
-import { SceneElementPreviews } from "./presentation/scene-element-previews";
 import * as fadeController from "./presentation/element-fade-controller";
-import { SceneFrameWriter } from "./scene-frame-writer";
-import { createFrameWork, type SceneFrameWork } from "./scene-frame-work";
+import * as runtime from "./scene-runtime";
 import * as stats from "./instrumentation";
-import { ScenePathCache, type PreparedScenePath } from "./content/path-cache";
-import { ScenePreviewInput } from "./presentation/scene-preview-input";
-import { SceneDom } from "./scene-dom";
+import { type PreparedScenePath, ScenePathCache } from "./content/path-cache";
+import { type SceneFrameRendering, createSceneFrameRendering } from "./scene-frame-work";
+import { DEFAULT_CAMERA } from "./constants";
+import { DetachedSceneElementCache } from "./content/detached-element-cache";
+import { SceneBackgroundController } from "./scene-background-controller";
 import { SceneCommitCoordinator } from "./scene-commit-coordinator";
+import { SceneContentRenderer } from "./content-renderer";
 import { SceneContentScheduler } from "./scene-content-scheduler";
 import { SceneDeltaCoordinator } from "./scene-delta-coordinator";
+import { SceneDom } from "./scene-dom";
+import { SceneElementPreviews } from "./presentation/scene-element-previews";
+import { SceneFrameScheduler } from "./scene-frame-scheduler";
+import { SceneFrameWriter } from "./scene-frame-writer";
+import { SceneImageCropController } from "./scene-image-crop";
 import { SceneLiveStrokeRenderer } from "./content/live-stroke-renderer";
 import { SceneMotionController } from "./presentation/scene-motion-controller";
+import { ScenePreviewInput } from "./presentation/scene-preview-input";
 import { SceneResourcePolicy } from "./scene-resource-policy";
-import { SceneVisibilityCoordinator } from "./scene-visibility-coordinator";
-import * as runtime from "./scene-runtime";
-import type * as Scene from "./types";
-import { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
-import { SceneVisibilityState } from "./visibility/visibility-state";
-import { SceneTextController } from "./scene-text-controller";
-import { SceneImageCropController } from "./scene-image-crop";
 import { SceneSelectionController } from "./scene-selection-controller";
+import { SceneTextController } from "./scene-text-controller";
+import type { SceneToolCursorFrameReader } from "./tool-cursor";
+import { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
+import { SceneVisibilityCoordinator } from "./scene-visibility-coordinator";
+import { SceneVisibilityState } from "./visibility/visibility-state";
 export class SvgSceneRenderer {
   readonly #selection = new SceneSelectionController(() => {
     runtime.assertSceneActive(this.#disposed);
@@ -38,9 +38,11 @@ export class SvgSceneRenderer {
   });
   public readonly setSelectedElements = this.#selection.select;
   public readonly setSelectionHighlightsEnabled = this.#selection.highlights;
+  public readonly setOverlayPath = this.#selection.overlay;
   public readonly setSelectionOverlayPath = this.#selection.outline;
   public readonly setLockedSelectionOverlayPath = this.#selection.lockedOutline;
   public readonly setSnapMarkerPath = this.#selection.snap;
+  public readonly promoteVisible = this.#selection.promote;
   readonly #crop = new SceneImageCropController(
     () => [this.#dom, this.#stats, this.#camera, this.#content],
     () => this.#frames.schedule(),
@@ -58,7 +60,7 @@ export class SvgSceneRenderer {
   #disposed = false;
   readonly #dom: SceneDom;
   readonly #frameWriter: SceneFrameWriter;
-  readonly #frameWork: SceneFrameWork;
+  readonly #rendering: SceneFrameRendering;
   readonly #frames: SceneFrameScheduler;
   readonly #sceneCommits: SceneCommitCoordinator;
   readonly #deltas: SceneDeltaCoordinator;
@@ -142,14 +144,8 @@ export class SvgSceneRenderer {
     );
     this.#sceneCommits = new SceneCommitCoordinator(options.onSceneCommitted);
     this.#sceneCommits.markPending();
-    this.#frameWork = createFrameWork(
-      this.#background,
-      this.#frameWriter,
-      [this.#content, this.#contentScheduler, this.#elementPreviews, this.#motion],
-      this.#scheduler,
-      () => [this.#viewport, this.#camera, this.#visibilityCoordinator],
-    );
     this.#previewInput = this.createPreviewInput();
+    this.#rendering = this.createFrameRendering();
     this.#deltas = new SceneDeltaCoordinator({
       commits: this.#sceneCommits,
       motion: this.#motion,
@@ -188,8 +184,13 @@ export class SvgSceneRenderer {
   }
   public applyDelta(delta: Scene.SceneStoreDelta): void {
     runtime.assertSceneActive(this.#disposed);
-    if (this.#layoutDirty || this.#background.dirty || !this.#visibilityCoordinator.canReuseRemoval)
+    if (
+      this.#layoutDirty ||
+      this.#background.dirty ||
+      !this.#visibilityCoordinator.canReuseRemoval
+    ) {
       this.#visibility.removalReuse.invalidate();
+    }
     this.#deltas.apply(delta, this.#visibilityCoordinator);
     this.#elementPreviews.applyMounted(this.#content.takeCommittedPreviewIds());
     this.#liveStroke.settleCommits((id) => this.#options.store.get(id) === undefined);
@@ -208,13 +209,17 @@ export class SvgSceneRenderer {
   }
   public setScrollPreloadMarginPx(value: number): void {
     runtime.assertSceneActive(this.#disposed);
-    if (this.#visibilityCoordinator.setScrollPreloadMarginPx(value)) this.#frames.schedule();
+    if (this.#visibilityCoordinator.setScrollPreloadMarginPx(value)) {
+      this.#frames.schedule();
+    }
   }
   public setActiveDocumentMemoryPressure(active: boolean): void {
     runtime.assertSceneActive(this.#disposed);
     this.#resourcePolicy.setActiveDocumentMemoryPressure(active);
     this.#visibilityCoordinator.setActiveDocumentMemoryPressure(active);
-    if (this.#content.hasMountedWork) this.#frames.schedule();
+    if (this.#content.hasMountedWork) {
+      this.#frames.schedule();
+    }
   }
   public setDocumentPrewarmEnabled(enabled: boolean): void {
     runtime.assertSceneActive(this.#disposed);
@@ -227,9 +232,13 @@ export class SvgSceneRenderer {
   }
   public setCamera(camera: Scene.SceneCamera): void {
     runtime.validateCamera(camera);
-    if (camera.x === this.#camera.x && camera.zoom === this.#camera.zoom) return;
+    if (camera.x === this.#camera.x && camera.zoom === this.#camera.zoom) {
+      return;
+    }
     const zoomChanged = camera.zoom !== this.#camera.zoom;
-    if (this.#visibilityCoordinator.initialVisibleOnly) this.#sceneCommits.markPending();
+    if (this.#visibilityCoordinator.initialVisibleOnly) {
+      this.#sceneCommits.markPending();
+    }
     this.#camera = camera;
     this.#crop.camera(camera);
     this.#frameWriter.setCamera(camera);
@@ -242,8 +251,12 @@ export class SvgSceneRenderer {
   public setViewport(viewport: Scene.SceneViewport): void {
     runtime.validateViewport(viewport);
     this.#layoutDirty = false;
-    if (runtime.sameViewport(this.#viewport, viewport)) return;
-    if (this.#visibilityCoordinator.initialVisibleOnly) this.#sceneCommits.markPending();
+    if (runtime.sameViewport(this.#viewport, viewport)) {
+      return;
+    }
+    if (this.#visibilityCoordinator.initialVisibleOnly) {
+      this.#sceneCommits.markPending();
+    }
     this.#viewport = viewport;
     this.#frameWriter.invalidateCursorLayout();
     this.#visibilityCoordinator.setContext(this.#camera, viewport);
@@ -254,19 +267,24 @@ export class SvgSceneRenderer {
     this.#layoutInvalidationVersion += 1;
     this.#layoutDirty = true;
     this.#frameWriter.invalidateCursorLayout();
-    if (requestCommit || this.#visibilityCoordinator.initialVisibleOnly)
+    if (requestCommit || this.#visibilityCoordinator.initialVisibleOnly) {
       this.#sceneCommits.markPending();
+    }
     this.#frames.schedule();
   }
   public setPage(page: Schema.PageV1, height?: number): void {
     runtime.assertSceneActive(this.#disposed);
-    if (!this.#background.setPage(page, height)) return;
+    if (!this.#background.setPage(page, height)) {
+      return;
+    }
     this.#sceneCommits.markPending();
     this.#frames.schedule();
   }
   public setMinimumBackgroundBlockSize(value: number): void {
     runtime.assertSceneActive(this.#disposed);
-    if (!this.#background.setMinimumBlockSize(value)) return;
+    if (!this.#background.setMinimumBlockSize(value)) {
+      return;
+    }
     this.#sceneCommits.markPending();
     this.#frames.schedule();
   }
@@ -305,19 +323,15 @@ export class SvgSceneRenderer {
   }
   public commitLiveStroke(id: string, prepared?: PreparedScenePath): void {
     runtime.assertSceneActive(this.#disposed);
-    if (prepared !== undefined)
+    if (prepared !== undefined) {
       this.#pathCache.retainPreparedFromStore(id, prepared, this.#options.store);
+    }
     this.#liveStroke.commit(id, (band) => this.#dom.group(band));
     this.#frames.schedule();
   }
   public clearLiveStroke(): void {
     runtime.assertSceneActive(this.#disposed);
     this.#liveStroke.clear();
-  }
-  public setOverlayPath(d: string | null): void {
-    runtime.assertSceneActive(this.#disposed);
-    if (!this.#frameWriter.setOverlayPath(d)) return;
-    this.#frames.schedule();
   }
   public suppressMotionForNextDelta(ids: readonly string[]): void {
     runtime.assertSceneActive(this.#disposed);
@@ -341,7 +355,9 @@ export class SvgSceneRenderer {
   ): void {
     runtime.assertSceneActive(this.#disposed);
     this.#crop.flush();
-    if (refreshCursorLayout) this.#frameWriter.readToolCursor(true);
+    if (refreshCursorLayout) {
+      this.#frameWriter.readToolCursor(true);
+    }
     this.#contentScheduler.prepareTranslation(this.#transformPreviews, deadline);
     this.#frameWriter.writePointerFeedback(
       this.#transformPreviews,
@@ -388,10 +404,6 @@ export class SvgSceneRenderer {
     runtime.assertSceneActive(this.#disposed);
     this.#previewInput.clear("element");
   }
-  public promoteVisible(id: string): void {
-    runtime.assertSceneActive(this.#disposed);
-    if (this.#content.promoteVisible(id)) this.#frames.schedule();
-  }
   public instrumentation(): Scene.SceneInstrumentationSnapshot {
     return this.#resourcePolicy.instrumentation(this.#stats, this.#background.cache);
   }
@@ -404,13 +416,17 @@ export class SvgSceneRenderer {
   public readonly mountedIds = (band: Scene.SceneBand) => this.#content.mountedIds(band);
   public replaceGeneration(): void {
     runtime.assertSceneActive(this.#disposed);
-    if (this.#visibilityCoordinator.initialVisibleOnly) this.#sceneCommits.markPending();
+    if (this.#visibilityCoordinator.initialVisibleOnly) {
+      this.#sceneCommits.markPending();
+    }
     this.#frames.replaceGeneration();
     this.#visibilityCoordinator.invalidate();
     this.#frames.schedule();
   }
   public destroy(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#crop.release();
     this.#text.release();
@@ -430,8 +446,12 @@ export class SvgSceneRenderer {
     this.#sceneCommits.release();
   }
   private renderFrame(frameTime: number, scene: boolean): void {
-    if (!scene) return this.#frameWriter.flushToolCursor();
-    if (this.#layoutDirty || this.#background.dirty) this.#visibility.removalReuse.invalidate();
+    if (!scene) {
+      return this.#frameWriter.flushToolCursor();
+    }
+    if (this.#layoutDirty || this.#background.dirty) {
+      this.#visibility.removalReuse.invalidate();
+    }
     this.#motion.expireSuppression();
     const startedAt = Number.isFinite(frameTime) ? frameTime : this.#scheduler.now();
     const deadline = this.#scheduler.deadline();
@@ -444,41 +464,28 @@ export class SvgSceneRenderer {
       );
       this.#layoutDirty = false;
     }
-    this.#frameWriter.readToolCursor();
-    this.#visibilityCoordinator.releaseCommittedPreview(this.#previewInput.commits);
-    this.#visibilityCoordinator.prepare(this.#viewport, this.#camera, deadline);
-    this.#transformPreviews.refreshContext();
-    this.flushPointerFeedbackFrame(deadline);
-    this.#text.updateViewport(this.#viewport, this.#camera);
-    const previewTransforms = this.#elementPreviews.previewTransforms(
-      this.#transformPreviews.values,
+    this.#rendering.write(startedAt, deadline, this.#viewport, this.#camera);
+  }
+  private createFrameRendering(): SceneFrameRendering {
+    return createSceneFrameRendering(
+      this.#background,
+      this.#frameWriter,
+      [this.#content, this.#contentScheduler, this.#elementPreviews, this.#motion],
+      this.#scheduler,
+      () => [this.#viewport, this.#camera, this.#visibilityCoordinator],
+      {
+        visibility: this.#visibilityCoordinator,
+        previewCommits: this.#previewInput.commits,
+        transforms: this.#transformPreviews,
+        text: this.#text,
+        liveStroke: this.#liveStroke,
+        crop: this.#crop,
+        commits: this.#sceneCommits,
+        frames: this.#frames,
+        resources: this.#resourcePolicy,
+        flushPointerFeedback: (deadline) => this.flushPointerFeedbackFrame(deadline),
+      },
     );
-    this.#visibilityCoordinator.releaseLostPreviews(
-      previewTransforms,
-      () => this.#elementPreviews.values,
-    );
-    this.#motion.writeSelectionFeedback(startedAt);
-    const hadRunCommit = this.#content.hasRunCommitOwnership;
-    let work = this.#frameWork.write(
-      startedAt,
-      deadline,
-      previewTransforms,
-      this.#elementPreviews.values,
-    );
-    if (hadRunCommit && !this.#content.hasRunCommitOwnership) {
-      // The next admitted frame rechecks the existing deferred-exit dependency.
-      work = { ...work, pendingVisibility: true };
-    }
-    this.#visibilityCoordinator.finishMountedFrame(
-      this.#liveStroke,
-      this.#frameWriter.livePathCommits,
-      this.#motion,
-      startedAt,
-    );
-    this.#frameWriter.writeSelection(this.#elementPreviews, this.#motion);
-    this.#crop.flush();
-    this.#frameWork.complete(work, this.#sceneCommits, this.#frames);
-    if (this.#scheduler.now() < deadline) this.#resourcePolicy.notifyUsageChanged();
   }
   private createPreviewInput(): ScenePreviewInput {
     return new ScenePreviewInput(this.#motion, this.#content, {

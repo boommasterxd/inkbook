@@ -1,60 +1,31 @@
-import type { ArrangeAction } from "../../../domain/commands/arrange";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { TRANSITION_DURATIONS } from "../../../rendering/motion/transitions";
-import type { PasteInvocation } from "../../../persistence/clipboard/public";
 import {
   TOOLBAR_ACTION_CONFIRMATION_MS,
   type ToolbarActionConfirmation,
 } from "../../../rendering/ui/toolbar-types";
-import type { InkbookFeedbackCode } from "../../feedback";
-import type { ContextMenuAction } from "../../menus/index";
-import type { EditableDocumentModel } from "../document-session/vault-document-session";
-
-import { ActiveEditorClipboardController } from "./controller-clipboard";
-import type { SynchronousClipboardData } from "./clipboard-reader";
-import { isClipboardAction } from "./controller-helpers";
-import { isTextOnlySelection } from "./clipboard-text-copy";
 import {
   arrangeSelectionAvailability,
   canArrangeSelection,
   editableSelection,
 } from "./controller-elements";
 import { ActiveDocumentHistory } from "./document-history";
-import type { ActiveEditorHistory } from "./history";
-import type { ElementSceneStore } from "./scene-store";
-import { ActiveImageSession, type ActiveImageSessionOptions } from "./image-session";
+import type { ActiveEditorActionsOptions } from "./controller-action-options";
+import { ActiveEditorClipboardController } from "./controller-clipboard";
+import { ActiveImageSession } from "./image-session";
+import type { ArrangeAction } from "../../../domain/commands/arrange";
+import type { ContextMenuAction } from "../../menus/index";
+import type { EditableDocumentModel } from "../document-session/vault-document-session";
 import { ElementLockSession } from "./element-lock-session";
+import type { ElementSceneStore } from "./scene-store";
+import type { InkbookFeedbackCode } from "../../feedback";
+import type { PasteInvocation } from "../../../persistence/clipboard/public";
+import type { SynchronousClipboardData } from "./clipboard-reader";
+import { TRANSITION_DURATIONS } from "../../../rendering/motion/transitions";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { feedbackForClipboardResult } from "./clipboard-feedback";
+import { isClipboardAction } from "./controller-helpers";
+import { isTextOnlySelection } from "./clipboard-text-copy";
 
-export interface ActiveEditorActionsOptions extends Pick<
-  ActiveImageSessionOptions,
-  "onImportImages" | "onCropImage"
-> {
-  readonly finishText?: () => Promise<boolean>;
-  readonly copyTextFieldsAsText?: boolean;
-  readonly onPasteText?: import("./controller-clipboard").ActiveEditorClipboardOptions["onPasteText"];
-  readonly confirmEraseAll?: ((signal: AbortSignal) => Promise<boolean>) | undefined;
-  readonly currentSelection: () => ReadonlySet<string>;
-  readonly history: ActiveEditorHistory;
-  readonly isAttached: () => boolean;
-  readonly isEnabled: () => boolean;
-  readonly model: EditableDocumentModel;
-  readonly onCopyEmbed: () => void;
-  readonly onDeleteEmbed: () => void;
-  readonly onFeedback?: (code: InkbookFeedbackCode) => void;
-  readonly onPasteCommitted: () => void;
-  readonly onPendingChanged: (pending: boolean) => void;
-  readonly onStateChanged: () => void;
-  readonly ownerWindow: Window;
-  readonly workScheduler: WorkScheduler;
-  readonly renderer: NonNullable<ActiveImageSessionOptions["renderer"]> & {
-    setElementFade(ids: readonly string[], durationMs: number): void;
-    clearElementFade(ids: readonly string[]): void;
-  };
-  readonly sceneStore: ElementSceneStore;
-  readonly setSelection: (selection: ReadonlySet<string>) => void;
-  readonly visibleCenter: () => { readonly x: number; readonly y: number };
-  readonly lastSessionPointer: () => { readonly x: number; readonly y: number } | null;
-}
+export type { ActiveEditorActionsOptions } from "./controller-action-options";
 
 export class ActiveEditorActions {
   readonly #locks: ElementLockSession;
@@ -95,7 +66,9 @@ export class ActiveEditorActions {
       select: options.setSelection,
       finishText: options.finishText ?? (() => Promise.resolve(true)),
       onCommitted: (preserveTool) => {
-        if (preserveTool !== true) options.onPasteCommitted();
+        if (preserveTool !== true) {
+          options.onPasteCommitted();
+        }
         options.onStateChanged();
       },
       onFailed: (reason) =>
@@ -135,7 +108,9 @@ export class ActiveEditorActions {
       model: options.model,
       onPasteAvailabilityChanged: () => options.onStateChanged(),
       onPasteCommitted: (_activeTool, invocation) => {
-        if (invocation.kind !== "context-menu") options.onPasteCommitted();
+        if (invocation.kind !== "context-menu") {
+          options.onPasteCommitted();
+        }
       },
       onPendingChanged: options.onPendingChanged,
       onResult: (result) => {
@@ -143,7 +118,9 @@ export class ActiveEditorActions {
           this.#confirmClipboardAction(result.action);
         }
         const code = feedbackForClipboardResult(result);
-        if (code !== undefined && options.isAttached()) this.#onFeedback?.(code);
+        if (code !== undefined && options.isAttached()) {
+          this.#onFeedback?.(code);
+        }
       },
       onSelectionChanged: options.setSelection,
       ownerWindow: options.ownerWindow,
@@ -157,7 +134,15 @@ export class ActiveEditorActions {
 
   public get lockState(): "none" | "lock" | "unlock" {
     const state = this.#locks.selectionState;
-    return state.unlocked > 0 ? "lock" : state.locked > 0 ? "unlock" : "none";
+    if (state.unlocked > 0) {
+      return "lock";
+    } else {
+      if (state.locked > 0) {
+        return "unlock";
+      } else {
+        return "none";
+      }
+    }
   }
 
   public get hasEditableSelection(): boolean {
@@ -178,11 +163,15 @@ export class ActiveEditorActions {
     return this.#images.selectedImageId;
   }
   public importImages(point?: { readonly x: number; readonly y: number }): void {
-    if (this.#locks.pending) return;
+    if (this.#locks.pending) {
+      return;
+    }
     this.#images.import(point);
   }
   public cropImage(): void {
-    if (this.#locks.pending) return;
+    if (this.#locks.pending) {
+      return;
+    }
     this.#images.crop();
   }
 
@@ -245,7 +234,9 @@ export class ActiveEditorActions {
   }
 
   public execute(action: ContextMenuAction, invocation?: PasteInvocation): void {
-    if (action === "erase-all" && this.#eraseConfirmation !== undefined) return;
+    if (action === "erase-all" && this.#eraseConfirmation !== undefined) {
+      return;
+    }
     if (isClipboardAction(action)) {
       this.#executeClipboard(action, invocation);
       return;
@@ -253,21 +244,38 @@ export class ActiveEditorActions {
     if (!this.isAvailable(action)) {
       throw new Error(`Inkbook action is unavailable: ${action}`);
     }
-    if (action === "delete") void this.#deleteSelection();
-    else if (action === "lock-selection") this.#locks.setLocked(true);
-    else if (action === "unlock-selection") this.#locks.setLocked(false);
-    else if (action === "select-locked") this.#locks.selectLocked();
-    else if (isArrangeAction(action)) this.#arrange(action);
-    else if (action === "erase-all") void this.#eraseAll();
-    else if (action === "copy-embed") this.#onCopyEmbed();
-    else if (action === "delete-embed") this.#onDeleteEmbed();
+    if (action === "delete") {
+      void this.#deleteSelection();
+    } else if (action === "lock-selection") {
+      this.#locks.setLocked(true);
+    } else if (action === "unlock-selection") {
+      this.#locks.setLocked(false);
+    } else if (action === "select-locked") {
+      this.#locks.selectLocked();
+    } else if (isArrangeAction(action)) {
+      this.#arrange(action);
+    } else if (action === "erase-all") {
+      void this.#eraseAll();
+    } else if (action === "copy-embed") {
+      this.#onCopyEmbed();
+    } else if (action === "delete-embed") {
+      this.#onDeleteEmbed();
+    }
   }
 
   public isAvailable(action: ContextMenuAction): boolean {
-    if (!this.#isEnabled() || this.#documentHistory.pending || this.#locks.pending) return false;
-    if (action === "lock-selection") return this.lockState === "lock";
-    if (action === "unlock-selection") return this.#locks.selectionState.locked > 0;
-    if (action === "select-locked") return this.hasLockedElements;
+    if (!this.#isEnabled() || this.#documentHistory.pending || this.#locks.pending) {
+      return false;
+    }
+    if (action === "lock-selection") {
+      return this.lockState === "lock";
+    }
+    if (action === "unlock-selection") {
+      return this.#locks.selectionState.locked > 0;
+    }
+    if (action === "select-locked") {
+      return this.hasLockedElements;
+    }
     if (action === "copy-text" || action === "copy-element") {
       return this.#clipboard.canCopyOrCut && this.canCopyText;
     }
@@ -277,9 +285,15 @@ export class ActiveEditorActions {
         (action === "delete" || this.#clipboard.canCopyOrCut)
       );
     }
-    if (action === "erase-all") return this.#model.store.size > this.#model.store.lockedCount;
-    if (action === "paste") return this.canPaste;
-    if (isArrangeAction(action)) return this.canArrange(action);
+    if (action === "erase-all") {
+      return this.#model.store.size > this.#model.store.lockedCount;
+    }
+    if (action === "paste") {
+      return this.canPaste;
+    }
+    if (isArrangeAction(action)) {
+      return this.canArrange(action);
+    }
     return action === "copy-embed" || action === "delete-embed";
   }
 
@@ -314,16 +328,24 @@ export class ActiveEditorActions {
       return;
     }
     const selection = this.#currentSelection();
-    if (action === "cut" && !this.hasEditableSelection) return;
+    if (action === "cut" && !this.hasEditableSelection) {
+      return;
+    }
     const textOnly =
       (action === "copy-text" || (action === "copy" && this.#copyTextFieldsAsText)) &&
       isTextOnlySelection(this.#model.store, selection);
-    if (action === "copy-text" && !textOnly) return;
-    if (action === "copy-text" || (action === "copy" && this.#copyTextFieldsAsText && textOnly))
+    if (action === "copy-text" && !textOnly) {
+      return;
+    }
+    if (action === "copy-text" || (action === "copy" && this.#copyTextFieldsAsText && textOnly)) {
       void this.#clipboard.copyText(selection);
-    else if (action === "copy" || action === "copy-element") void this.#clipboard.copy(selection);
-    else if (action === "cut") void this.#clipboard.cut(selection);
-    else void this.#clipboard.paste(invocation ?? this.#toolbarPaste());
+    } else if (action === "copy" || action === "copy-element") {
+      void this.#clipboard.copy(selection);
+    } else if (action === "cut") {
+      void this.#clipboard.cut(selection);
+    } else {
+      void this.#clipboard.paste(invocation ?? this.#toolbarPaste());
+    }
   }
 
   #arrange(action: ArrangeAction): void {
@@ -346,9 +368,13 @@ export class ActiveEditorActions {
     this.#actionConfirmation = { action, sequence };
     this.#onStateChanged();
     const schedule = this.#ownerWindow.setTimeout?.bind(this.#ownerWindow);
-    if (schedule === undefined) return;
+    if (schedule === undefined) {
+      return;
+    }
     this.#confirmationTimer = schedule(() => {
-      if (this.#actionConfirmation?.sequence !== sequence) return;
+      if (this.#actionConfirmation?.sequence !== sequence) {
+        return;
+      }
       this.#actionConfirmation = null;
       this.#confirmationTimer = undefined;
       this.#onStateChanged();
@@ -356,7 +382,9 @@ export class ActiveEditorActions {
   }
 
   #clearConfirmationTimer(): void {
-    if (this.#confirmationTimer === undefined) return;
+    if (this.#confirmationTimer === undefined) {
+      return;
+    }
     this.#ownerWindow.clearTimeout?.(this.#confirmationTimer);
     this.#confirmationTimer = undefined;
   }
@@ -374,20 +402,25 @@ export class ActiveEditorActions {
           this.#renderer.setElementFade(ids, TRANSITION_DURATIONS.eraserPendingRemoval);
         },
       );
-      if (outcome === "applied") this.#setSelection(this.#remainingSelection(selection));
-      else if (outcome === "failed" || outcome === "stale") {
+      if (outcome === "applied") {
+        this.#setSelection(this.#remainingSelection(selection));
+      } else if (outcome === "failed" || outcome === "stale") {
         this.#onFeedback?.("history-change-failed");
       }
     } finally {
       // Committed removals retain their fade until scene cleanup; rejected ones are restored.
-      if (this.#isAttached()) this.#renderer.clearElementFade(ids);
+      if (this.#isAttached()) {
+        this.#renderer.clearElementFade(ids);
+      }
     }
   }
 
   async #eraseAll(): Promise<void> {
-    if (this.#confirmEraseAll === undefined) return;
+    if (this.#confirmEraseAll === undefined) {
+      return;
+    }
     const confirmation = new AbortController();
-    const revision = this.#model.revision;
+    const { revision } = this.#model;
     this.#eraseConfirmation = confirmation;
     try {
       const confirmed = await this.#confirmEraseAll(confirmation.signal);
@@ -397,13 +430,18 @@ export class ActiveEditorActions {
         !this.#isAttached() ||
         !this.#isEnabled() ||
         this.#model.revision !== revision
-      )
+      ) {
         return;
+      }
       await this.#removeAll(confirmation.signal);
     } catch {
-      if (!confirmation.signal.aborted) this.#onFeedback?.("history-change-failed");
+      if (!confirmation.signal.aborted) {
+        this.#onFeedback?.("history-change-failed");
+      }
     } finally {
-      if (this.#eraseConfirmation === confirmation) this.#eraseConfirmation = undefined;
+      if (this.#eraseConfirmation === confirmation) {
+        this.#eraseConfirmation = undefined;
+      }
     }
   }
 
@@ -412,9 +450,9 @@ export class ActiveEditorActions {
       this.#workScheduler,
       () => !signal.aborted && this.#isAttached(),
     );
-    if (outcome === "applied")
+    if (outcome === "applied") {
       this.#setSelection(this.#remainingSelection(this.#currentSelection()));
-    else if (outcome === "failed" || outcome === "stale") {
+    } else if (outcome === "failed" || outcome === "stale") {
       this.#onFeedback?.("history-change-failed");
     }
   }
@@ -428,30 +466,13 @@ export class ActiveEditorActions {
   }
 
   #remainingSelection(selection: ReadonlySet<string>): ReadonlySet<string> {
-    if (!this.hasLockedElements) return new Set();
+    if (!this.hasLockedElements) {
+      return new Set();
+    }
     return new Set(
       [...selection].filter((id) => this.#model.store.get(id)?.element.locked === true),
     );
   }
-}
-
-function feedbackForClipboardResult(
-  result: import("./controller-clipboard").ClipboardControllerResult,
-): InkbookFeedbackCode | undefined {
-  if (result.kind === "copied" || result.kind === "committed") return undefined;
-  if (result.reason === "busy") return "clipboard-operation-busy";
-  if (result.reason === "empty-selection") return "clipboard-copy-failed";
-  if (result.reason === "encode-failed") return "clipboard-copy-failed";
-  if (result.reason === "system-write-failed") return "clipboard-copy-fallback";
-  if (result.reason === "plain-system-write-failed") return "clipboard-copy-failed";
-  if (result.reason === "clipboard-read-failed") return "clipboard-paste-read-failed";
-  if (result.reason === "invalid-payload") return "clipboard-paste-invalid";
-  if (result.reason === "paste-failed") return "clipboard-paste-failed";
-  if (result.reason === "stale-operation") {
-    if (result.action === "cut") return "cut-selection-changed";
-    return result.action === "paste" ? "clipboard-paste-stale" : "clipboard-copy-failed";
-  }
-  return undefined;
 }
 
 function sameSelection(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {

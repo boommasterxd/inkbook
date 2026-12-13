@@ -13,7 +13,9 @@ export class NavigationActivity {
 
   public pulse(): void {
     this.#activate();
-    if (!this.#held) this.settle();
+    if (!this.#held) {
+      this.settle();
+    }
   }
 
   public hold(): void {
@@ -25,7 +27,9 @@ export class NavigationActivity {
   public settle(): void {
     this.#held = false;
     this.#clearTimer();
-    if (!this.#active) return;
+    if (!this.#active) {
+      return;
+    }
     this.#timer = this.ownerWindow.setTimeout(() => {
       this.#timer = undefined;
       this.reset();
@@ -35,7 +39,9 @@ export class NavigationActivity {
   public reset(): void {
     this.#clearTimer();
     this.#held = false;
-    if (!this.#active) return;
+    if (!this.#active) {
+      return;
+    }
     this.#active = false;
     this.onActive?.(false);
   }
@@ -46,13 +52,17 @@ export class NavigationActivity {
   }
 
   #activate(): void {
-    if (this.#active || this.onActive === undefined) return;
+    if (this.#active || this.onActive === undefined) {
+      return;
+    }
     this.#active = true;
     this.onActive(true);
   }
 
   #clearTimer(): void {
-    if (this.#timer === undefined) return;
+    if (this.#timer === undefined) {
+      return;
+    }
     this.ownerWindow.clearTimeout(this.#timer);
     this.#timer = undefined;
   }

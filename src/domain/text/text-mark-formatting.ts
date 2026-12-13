@@ -1,14 +1,14 @@
-import type { TextStyleRangeV2, TextStyleV2 } from "../schema/public";
-import { parseTextMarkdownSteps } from "./markdown-parser";
-import { textBlockSourcesSteps } from "./markdown-blocks";
+import type { TextMarkdownDocument, TextSourceRange, TextSourceState } from "./text-types";
 import {
+  type TextMarkdownFormatResult,
   firstSelectedBlock,
   forceTextMarkdownMarkSteps,
   toggleTextMarkdownMarkSteps,
-  type TextMarkdownFormatResult,
 } from "./markdown-formatting";
+import type { TextStyleRangeV2, TextStyleV2 } from "../schema/public";
 import { assertTextSourceRange, compactTextStyleRangesSteps } from "./text-source-edits";
-import type { TextMarkdownDocument, TextSourceRange, TextSourceState } from "./text-types";
+import { parseTextMarkdownSteps } from "./markdown-parser";
+import { textBlockSourcesSteps } from "./markdown-blocks";
 
 type StyleMark = "bold" | "italic" | "strikethrough";
 
@@ -32,7 +32,9 @@ export function formatTextMarkdownStyle(
 ): TextMarkFormatResult {
   const steps = formatTextMarkdownStyleSteps(state, selection, request, document);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -46,9 +48,9 @@ export function* formatTextMarkdownStyleSteps(
   const { mark, base } = request;
   const context = yield* markContextSteps(state, selection, request, document);
   const { rich, headings } = context;
-  document = context.document;
+  ({ document } = context);
   const implicit = base[mark] || headings.length > 0;
-  let desired = request.desired;
+  let { desired } = request;
   if (desired === undefined && (implicit || rich.present) && document) {
     desired = !(yield* effectiveSelectionMarkSteps(
       document,
@@ -57,19 +59,28 @@ export function* formatTextMarkdownStyleSteps(
       rich.caret ?? implicit,
     ));
   }
-  const result =
-    desired === true && base[mark]
-      ? { source: state.source, selection, changes: [], markActive: true }
-      : desired === undefined
-        ? yield* toggleTextMarkdownMarkSteps(state.source, selection, mark, context.formatSource)
-        : yield* forceTextMarkdownMarkSteps(
-            state.source,
-            selection,
-            mark,
-            desired,
-            context.formatSource,
-          );
-  if (selection.start === selection.end)
+  let result;
+  if (desired === true && base[mark]) {
+    result = { source: state.source, selection, changes: [], markActive: true };
+  } else {
+    if (desired === undefined) {
+      result = yield* toggleTextMarkdownMarkSteps(
+        state.source,
+        selection,
+        mark,
+        context.formatSource,
+      );
+    } else {
+      result = yield* forceTextMarkdownMarkSteps(
+        state.source,
+        selection,
+        mark,
+        desired,
+        context.formatSource,
+      );
+    }
+  }
+  if (selection.start === selection.end) {
     return {
       ...result,
       stateBeforeChanges: state,
@@ -77,6 +88,7 @@ export function* formatTextMarkdownStyleSteps(
         ? { typingOverride: result.markActive }
         : {}),
     };
+  }
   let stateBeforeChanges = rich.present
     ? { ...state, ranges: yield* withoutScopedMarkSteps(state, selection, mark) }
     : state;
@@ -104,7 +116,7 @@ function* markContextSteps(
   if (
     request.desired === undefined &&
     (request.mark === "bold" || request.base[request.mark] || rich.present)
-  )
+  ) {
     document =
       document?.source === state.source
         ? document
@@ -113,12 +125,17 @@ function* markContextSteps(
             ranges: state.ranges,
             paragraphs: state.paragraphs,
           });
-  const blocks =
-    document?.source === state.source
-      ? document.blocks
-      : request.mark === "bold" && request.desired !== true
-        ? yield* textBlockSourcesSteps(state.source)
-        : undefined;
+  }
+  let blocks;
+  if (document?.source === state.source) {
+    ({ blocks } = document);
+  } else {
+    if (request.mark === "bold" && request.desired !== true) {
+      blocks = yield* textBlockSourcesSteps(state.source);
+    } else {
+      blocks = undefined;
+    }
+  }
   const headings: TextSourceRange[] = [];
   if (request.mark === "bold" && blocks) {
     for (const block of selectedMarkBlocks(blocks, selection)) {
@@ -126,11 +143,12 @@ function* markContextSteps(
         block.kind === "heading" &&
         block.contentEnd >= selection.start &&
         block.contentStart <= selection.end
-      )
+      ) {
         headings.push({
           start: Math.max(selection.start, block.contentStart),
           end: Math.min(selection.end, block.contentEnd),
         });
+      }
       yield;
     }
   }
@@ -174,9 +192,13 @@ function* effectiveSelectionMarkSteps(
         { start: run.contentStart, end: run.contentEnd },
         selection,
       );
-      if (!overlaps || run.kind !== "text" || !run.text.trim()) continue;
+      if (!overlaps || run.kind !== "text" || !run.text.trim()) {
+        continue;
+      }
       found = true;
-      if (!run.style[mark]) return false;
+      if (!run.style[mark]) {
+        return false;
+      }
     }
   }
   return found ? true : fallback;
@@ -188,7 +210,9 @@ function* selectedMarkBlocks<Block extends TextSourceRange>(
 ): Generator<Block> {
   for (let index = firstSelectedBlock(blocks, selection.start); index < blocks.length; index += 1) {
     const block = blocks[index]!;
-    if (block.start > selection.end) return;
+    if (block.start > selection.end) {
+      return;
+    }
     yield block;
   }
 }
@@ -210,19 +234,24 @@ function* withoutScopedMarkSteps(
       range.style[mark] === undefined ||
       range.start >= selection.end ||
       range.end <= selection.start
-    )
+    ) {
       ranges.push(range);
-    else {
-      if (range.start < selection.start) ranges.push({ ...range, end: selection.start });
+    } else {
+      if (range.start < selection.start) {
+        ranges.push({ ...range, end: selection.start });
+      }
       const style = { ...range.style };
       delete style[mark];
-      if (Object.keys(style).length)
+      if (Object.keys(style).length) {
         ranges.push({
           start: Math.max(range.start, selection.start),
           end: Math.min(range.end, selection.end),
           style,
         });
-      if (range.end > selection.end) ranges.push({ ...range, start: selection.end });
+      }
+      if (range.end > selection.end) {
+        ranges.push({ ...range, start: selection.end });
+      }
     }
     yield;
   }

@@ -1,17 +1,6 @@
-import type {
-  PresentationLifecyclePort,
-  SessionOperationIdentity,
-  UnlockResult,
-  WorkspaceSessionNotifications,
-} from "./session-port";
-import { observeUnlock } from "./session-operation-outcomes";
 import {
-  isAttachedSession,
-  reattachSession,
-  replaceSessionAttachment,
-  transitionSession,
-} from "./session-state";
-import {
+  type ActivationRecord,
+  type CurrentSession,
   cancelActivationRecord,
   cancelRecoveryOperation,
   notifyAttachedRecovery,
@@ -19,9 +8,20 @@ import {
   sameAttachment,
   toAttachment,
   withDisposition,
-  type ActivationRecord,
-  type CurrentSession,
 } from "./workspace-editor-coordinator-model";
+import type {
+  PresentationLifecyclePort,
+  SessionOperationIdentity,
+  UnlockResult,
+  WorkspaceSessionNotifications,
+} from "./session-port";
+import {
+  isAttachedSession,
+  reattachSession,
+  replaceSessionAttachment,
+  transitionSession,
+} from "./session-state";
+import { observeUnlock } from "./session-operation-outcomes";
 
 interface SameAttachmentActivation {
   readonly adoptUnlock: (operation: SessionOperationIdentity, result: UnlockResult) => void;
@@ -40,7 +40,9 @@ export function tryActivateSameAttachment(request: SameAttachmentActivation): bo
   }
   cancelRecoveryOperation(current);
   if (current.state.phase === "unlocking") {
-    if (current.activation !== undefined) cancelActivationRecord(current.activation, "superseded");
+    if (current.activation !== undefined) {
+      cancelActivationRecord(current.activation, "superseded");
+    }
     current.activation = withDisposition(record, "already-current");
   } else if (current.state.phase === "load-error") {
     current.state = transitionSession(current.state, "retry-load");
@@ -73,7 +75,9 @@ export function handoffSession(request: SessionHandoff): void {
     current.state = reattachSession(current.state, toAttachment(record.target));
   }
   if (current.state.phase === "unlocking") {
-    if (current.activation !== undefined) cancelActivationRecord(current.activation, "superseded");
+    if (current.activation !== undefined) {
+      cancelActivationRecord(current.activation, "superseded");
+    }
     current.activation = withDisposition(record, "same-document-handoff");
     return;
   }

@@ -1,12 +1,12 @@
-import { validatePathDataSteps } from "../../../documents/path-data-validator";
+import type { DocumentExportRequest, RuntimeSliceContext } from "../types";
 import {
-  MAX_PREPARED_PRESSURE_HINT_BYTES,
   MAX_PREPARED_PRESSURE_HINTS,
-  preparedPressureHintBytes,
+  MAX_PREPARED_PRESSURE_HINT_BYTES,
   type PreparedPressurePathHint,
+  preparedPressureHintBytes,
 } from "../../../serialization/output/prepared-pressure-hints";
 import type { IncrementalDocumentSerializer } from "../../../serialization/output/incremental-document-serializer";
-import type { DocumentExportRequest, RuntimeSliceContext } from "../types";
+import { validatePathDataSteps } from "../../../documents/path-data-validator";
 
 /** Accepts only bounded, revision-bound paths from the active Store's scene cache. */
 export async function acceptPreparedPressurePaths(
@@ -15,8 +15,10 @@ export async function acceptPreparedPressurePaths(
   context?: RuntimeSliceContext,
 ): Promise<void> {
   const candidates: unknown = request.preparedPressurePaths;
-  if (!Array.isArray(candidates)) return;
-  const modelRevision = request.modelRevision;
+  if (!Array.isArray(candidates)) {
+    return;
+  }
+  const { modelRevision } = request;
   const changed =
     request.type === "export-full" || request.includeBaselinePreparedPressurePaths === true
       ? null
@@ -31,27 +33,38 @@ export async function acceptPreparedPressurePaths(
       candidate.modelRevision !== modelRevision ||
       (changed !== null && !changed.has(candidate.id)) ||
       accepted.has(candidate.id)
-    )
+    ) {
       continue;
+    }
     const size = preparedPressureHintBytes(candidate);
-    if (size > MAX_PREPARED_PRESSURE_HINT_BYTES - bytes) continue;
+    if (size > MAX_PREPARED_PRESSURE_HINT_BYTES - bytes) {
+      continue;
+    }
     bytes += size;
     const validation = validatePathDataSteps(candidate.d);
     let step = validation.next();
     while (!step.done) {
       const pending = context?.checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
       context?.signal.throwIfAborted();
       step = validation.next();
     }
-    if (step.value === null) continue;
-    if (serializer.seedPreparedPressurePath(candidate.id, candidate.d, candidate.shapeKey))
+    if (step.value === null) {
+      continue;
+    }
+    if (serializer.seedPreparedPressurePath(candidate.id, candidate.d, candidate.shapeKey)) {
       accepted.add(candidate.id);
+    }
   }
 }
 
 function captureHint(value: unknown): unknown {
-  if (value === null || typeof value !== "object") return value;
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
   const hint = value as Partial<PreparedPressurePathHint>;
   return {
     id: hint.id,
@@ -63,7 +76,9 @@ function captureHint(value: unknown): unknown {
 }
 
 function isPreparedPressurePathHint(value: unknown): value is PreparedPressurePathHint {
-  if (value === null || typeof value !== "object") return false;
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
   const hint = value as Partial<PreparedPressurePathHint>;
   return (
     typeof hint.id === "string" &&

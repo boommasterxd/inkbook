@@ -1,5 +1,5 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { ElementStore } from "../../../domain/store/public";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { prepareConnectionCycleTargets } from "../../../domain/store/records/connection-cycle-targets";
 
 const SET_HEADER_BYTES = 128;
@@ -54,10 +54,16 @@ export class ConnectionCycleCache {
     scheduler: WorkScheduler,
     signal?: AbortSignal,
   ): Promise<boolean> {
-    if (this.#released || this.#memoryPressure || signal?.aborted) return Promise.resolve(false);
+    if (this.#released || this.#memoryPressure || signal?.aborted) {
+      return Promise.resolve(false);
+    }
     if (this.#sourceId === sourceId) {
-      if (this.#ready) return Promise.resolve(true);
-      if (this.#pending !== undefined) return this.#pending;
+      if (this.#ready) {
+        return Promise.resolve(true);
+      }
+      if (this.#pending !== undefined) {
+        return this.#pending;
+      }
     }
     this.clear();
     this.#sourceId = sourceId;
@@ -65,7 +71,9 @@ export class ConnectionCycleCache {
     this.#controller = controller;
     const generation = this.#generation;
     const abort = () => {
-      if (this.#generation === generation) this.clear();
+      if (this.#generation === generation) {
+        this.clear();
+      }
     };
     signal?.addEventListener("abort", abort, { once: true });
     this.#unsubscribeSignal = () => signal?.removeEventListener("abort", abort);
@@ -79,8 +87,12 @@ export class ConnectionCycleCache {
     const pending = this.#collect(sourceId, scheduler, controller.signal, generation).finally(
       () => {
         this.#pendingReservations.delete(generation);
-        if (!this.#ready && this.#generation === generation) this.clear();
-        if (this.#pending === pending) this.#pending = undefined;
+        if (!this.#ready && this.#generation === generation) {
+          this.clear();
+        }
+        if (this.#pending === pending) {
+          this.#pending = undefined;
+        }
         this.#notifyMemoryUsage();
       },
     );
@@ -104,14 +116,18 @@ export class ConnectionCycleCache {
           yieldControl: () => scheduler.checkpoint(signal, "frame") ?? Promise.resolve(),
         },
       );
-      if (forbidden === null || signal.aborted || this.#generation !== generation) return false;
+      if (forbidden === null || signal.aborted || this.#generation !== generation) {
+        return false;
+      }
       this.#forbidden = forbidden;
       this.#ready = true;
       this.#pendingReservations.delete(generation);
       this.#notifyMemoryUsage();
       return this.#ready && this.#generation === generation;
     } catch (error) {
-      if (signal.aborted) return false;
+      if (signal.aborted) {
+        return false;
+      }
       throw error;
     }
   }
@@ -131,18 +147,24 @@ export class ConnectionCycleCache {
 
   public memoryUsage(): number {
     let bytes = this.#ready ? SET_HEADER_BYTES + this.#forbidden.size * SET_ENTRY_BYTES : 0;
-    for (const reservation of this.#pendingReservations.values()) bytes += reservation;
+    for (const reservation of this.#pendingReservations.values()) {
+      bytes += reservation;
+    }
     return bytes;
   }
 
   public setMemoryPressure(active: boolean): void {
     this.#memoryPressure = active;
-    if (active) this.clear();
+    if (active) {
+      this.clear();
+    }
   }
 
   #notifyMemoryUsage(): void {
     const bytes = this.memoryUsage();
-    if (bytes === this.#notifiedBytes) return;
+    if (bytes === this.#notifiedBytes) {
+      return;
+    }
     this.#notifiedBytes = bytes;
     this.onMemoryUsageChanged();
   }

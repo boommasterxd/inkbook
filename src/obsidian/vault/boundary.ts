@@ -1,4 +1,4 @@
-import { validateVaultPath, type ValidatedVaultPath } from "../../persistence/documents/vault-path";
+import { type ValidatedVaultPath, validateVaultPath } from "../../persistence/documents/vault-path";
 
 export type VaultBoundaryErrorCode =
   | "file-not-found"

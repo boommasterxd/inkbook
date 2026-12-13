@@ -1,14 +1,14 @@
-import {
-  validateRuntimeInkElementV1,
-  validateRuntimeInkElementV1Steps,
-} from "../schema/element-validation";
 import type { InkElementV1, StrokeElementV1 } from "../schema/types";
-import type { ValidationResult } from "../schema/validation-types";
 import {
   isStoredStroke,
   markValidatedInternalStyleReplacement,
   storedStrokeOffsetWithinRange,
 } from "./stroke-replacement-proof";
+import {
+  validateRuntimeInkElementV1,
+  validateRuntimeInkElementV1Steps,
+} from "../schema/element-validation";
+import type { ValidationResult } from "../schema/validation-types";
 
 /** A style draft may reuse field validation only while its owned source is current. */
 export function validateInternalStyleReplacement(source: InkElementV1, replacement: InkElementV1) {
@@ -29,7 +29,9 @@ export function validateInternalStyleReplacement(source: InkElementV1, replaceme
 
 function freezeStrokeHeader(stroke: StrokeElementV1): void {
   Object.freeze(stroke.pivot);
-  if (stroke.offset !== undefined) Object.freeze(stroke.offset);
+  if (stroke.offset !== undefined) {
+    Object.freeze(stroke.offset);
+  }
   Object.freeze(stroke.style.color);
   Object.freeze(stroke.style);
   Object.freeze(stroke);
@@ -39,7 +41,9 @@ function freezeStrokeHeader(stroke: StrokeElementV1): void {
 export function validateRuntimeReplacement(source: object, replacement: InkElementV1) {
   const steps = validateRuntimeReplacementSteps(source, replacement, Infinity, Infinity);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 

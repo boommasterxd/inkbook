@@ -18,10 +18,20 @@ export function registerMenuPointerDismissal(
   handlePointer: (event: PointerEvent) => void,
 ): void {
   owner.registerDomEvent(document, "pointerdown", handlePointer, true);
+  const CustomEventType = document.defaultView?.CustomEvent ?? CustomEvent;
+  const PointerEventType = document.defaultView?.PointerEvent ?? PointerEvent;
   const forwarded = (event: Event): void => {
-    const pointer = (event as CustomEvent<PointerEvent>).detail;
+    if (!(event instanceof CustomEventType)) {
+      return;
+    }
+    const pointer: unknown = event.detail;
+    if (!(pointer instanceof PointerEventType)) {
+      return;
+    }
     handlePointer(pointer);
-    if (pointer.defaultPrevented) event.preventDefault();
+    if (pointer.defaultPrevented) {
+      event.preventDefault();
+    }
   };
   document.addEventListener(CANVAS_TOUCH_START, forwarded);
   owner.register(() => document.removeEventListener(CANVAS_TOUCH_START, forwarded));

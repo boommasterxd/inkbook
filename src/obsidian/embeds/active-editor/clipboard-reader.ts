@@ -29,7 +29,9 @@ export interface SynchronousClipboardData {
 export function readSynchronousClipboardCandidates(
   data: SynchronousClipboardData | null,
 ): TextClipboardCandidates | null {
-  if (data === null) return null;
+  if (data === null) {
+    return null;
+  }
   let customCandidate: string | undefined;
   let plainCandidate: string | undefined;
   let markdownCandidate: string | undefined;
@@ -52,10 +54,12 @@ export function readSynchronousClipboardCandidates(
   if (
     sizes.some((size) => size > CLIPBOARD_LIMITS.totalInputBytes) ||
     sizes.reduce((total, size) => total + size, 0) > MAX_CANDIDATE_BLOB_BYTES
-  )
+  ) {
     return null;
-  if (customText === undefined && plainText === undefined && markdownText === undefined)
+  }
+  if (customText === undefined && plainText === undefined && markdownText === undefined) {
     return null;
+  }
   return {
     ...(customText === undefined ? {} : { customText }),
     ...(plainText === undefined ? {} : { plainText }),
@@ -68,29 +72,42 @@ export async function readClipboardCandidates(
   sessionText?: string | TextClipboardCandidates,
   preferSession = false,
 ): Promise<TextClipboardCandidates | null> {
-  if (preferSession) return sessionCandidates(sessionText);
-  if (clipboard === undefined) return sessionCandidates(sessionText);
+  if (preferSession) {
+    return sessionCandidates(sessionText);
+  }
+  if (clipboard === undefined) {
+    return sessionCandidates(sessionText);
+  }
   try {
     const candidates = await readCandidateBlobs(clipboard);
     return materializeCandidates(candidates);
   } catch (error) {
-    if (error instanceof ClipboardCandidateLimitError) return null;
+    if (error instanceof ClipboardCandidateLimitError) {
+      return null;
+    }
     return sessionCandidates(sessionText);
   }
 }
 
 async function readCandidateBlobs(clipboard: Clipboard): Promise<readonly CandidateBlob[]> {
-  if (typeof clipboard.read !== "function") throw new TypeError("Clipboard.read is unavailable.");
+  if (typeof clipboard.read !== "function") {
+    throw new TypeError("Clipboard.read is unavailable.");
+  }
   const items = await clipboard.read();
   if (items.length > MAX_CLIPBOARD_ITEMS) {
     throw new ClipboardCandidateLimitError("Clipboard item count exceeds its limit.");
   }
-  const item = items[0];
-  if (item === undefined) return [];
+  const [item] = items;
+  if (item === undefined) {
+    return [];
+  }
   const candidates: CandidateBlob[] = [];
   let aggregateBytes = 0;
   for (const mime of SUPPORTED_MIME_TYPES) {
-    if (!item.types.includes(mime)) continue;
+    if (!item.types.includes(mime)) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Enforce the aggregate byte limit before requesting another blob.
     const blob = await item.getType(mime);
     if (!Number.isSafeInteger(blob.size) || blob.size > CLIPBOARD_LIMITS.totalInputBytes) {
       throw new ClipboardCandidateLimitError("A clipboard candidate exceeds its byte limit.");
@@ -107,21 +124,20 @@ async function readCandidateBlobs(clipboard: Clipboard): Promise<readonly Candid
 async function materializeCandidates(
   candidates: readonly CandidateBlob[],
 ): Promise<TextClipboardCandidates> {
-  let customText: string | undefined;
-  let plainText: string | undefined;
-  let markdownText: string | undefined;
+  const texts: Partial<Record<CandidateBlob["mime"], string>> = {};
   for (const candidate of candidates) {
-    if (candidate.mime === INKBOOK_CLIPBOARD_WEB_MIME && customText === undefined) {
-      const text = await boundedBlobText(candidate.blob);
-      customText = text;
-    } else if (candidate.mime === "text/markdown" && markdownText === undefined) {
-      const text = await boundedBlobText(candidate.blob);
-      if (text !== "") markdownText = text;
-    } else if (candidate.mime === "text/plain" && plainText === undefined) {
-      const text = await boundedBlobText(candidate.blob);
-      if (text !== "") plainText = text;
+    if (texts[candidate.mime] !== undefined) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Bound decoded clipboard memory and stop after invalid data.
+    const text = await boundedBlobText(candidate.blob);
+    if (candidate.mime === INKBOOK_CLIPBOARD_WEB_MIME || text !== "") {
+      texts[candidate.mime] = text;
     }
   }
+  const customText = texts[INKBOOK_CLIPBOARD_WEB_MIME];
+  const plainText = texts["text/plain"];
+  const markdownText = texts["text/markdown"];
   return {
     ...(customText === undefined ? {} : { customText }),
     ...(plainText === undefined ? {} : { plainText }),
@@ -140,7 +156,9 @@ async function boundedBlobText(blob: Blob): Promise<string> {
 function sessionCandidates(
   sessionText?: string | TextClipboardCandidates,
 ): TextClipboardCandidates | null {
-  if (sessionText === undefined) return null;
+  if (sessionText === undefined) {
+    return null;
+  }
   return typeof sessionText === "string" ? { sessionText } : sessionText;
 }
 
@@ -154,7 +172,9 @@ export function hasInkbookClipboardCandidate(candidates: TextClipboardCandidates
 }
 
 export function ordinaryClipboardSource(candidates: TextClipboardCandidates): string | null {
-  if (hasInkbookClipboardCandidate(candidates)) return null;
+  if (hasInkbookClipboardCandidate(candidates)) {
+    return null;
+  }
   const source = candidates.markdownText ?? candidates.plainText;
   return source !== undefined &&
     source.length > 0 &&

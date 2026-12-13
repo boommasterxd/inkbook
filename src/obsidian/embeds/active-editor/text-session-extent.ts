@@ -1,5 +1,5 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import type { TextEditingSurface } from "../../../rendering/scene/text-editing-surface";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 export interface TextSourceExtentLayout {
   begin(): void;
@@ -35,7 +35,9 @@ export class TextSessionExtent {
   ) {}
 
   public invalidate(): void {
-    if (this.#disposed || this.#frame !== undefined || this.#measuring) return;
+    if (this.#disposed || this.#frame !== undefined || this.#measuring) {
+      return;
+    }
     this.#frame = this.options.scheduler.requestFrame(() => {
       this.#frame = undefined;
       this.#measure();
@@ -43,9 +45,13 @@ export class TextSessionExtent {
   }
 
   public reserveBottom(bottom?: number): void {
-    if (this.#disposed || (bottom !== undefined && !Number.isFinite(bottom))) return;
+    if (this.#disposed || (bottom !== undefined && !Number.isFinite(bottom))) {
+      return;
+    }
     if (bottom === undefined) {
-      if (this.#reservedBottom === undefined) return;
+      if (this.#reservedBottom === undefined) {
+        return;
+      }
       this.#reservedBottom = undefined;
       this.#finishLease(true);
       this.update();
@@ -56,13 +62,21 @@ export class TextSessionExtent {
   }
 
   public update(immediate = false, measuredHeight?: number): void {
-    if (this.#disposed) return;
-    if (this.#frame !== undefined) this.options.scheduler.cancelFrame(this.#frame);
+    if (this.#disposed) {
+      return;
+    }
+    if (this.#frame !== undefined) {
+      this.options.scheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     const height = measuredHeight ?? this.#height();
-    if (height === undefined || !Number.isFinite(height) || height < 0) return;
+    if (height === undefined || !Number.isFinite(height) || height < 0) {
+      return;
+    }
     const bounds = this.options.surface.setContentHeight(height);
-    if (!bounds || !this.options.layout) return;
+    if (!bounds || !this.options.layout) {
+      return;
+    }
     if (
       !this.#active &&
       (height > this.options.canonicalHeight() || this.#reservedBottom !== undefined)
@@ -71,18 +85,23 @@ export class TextSessionExtent {
       this.options.layout.begin();
       this.#active = true;
     }
-    if (this.#active)
+    if (this.#active) {
       this.options.layout.updateBottom(
         Math.max(bounds.maxY, this.#reservedBottom ?? bounds.maxY),
         immediate,
         true,
       );
+    }
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
-    if (this.#frame !== undefined) this.options.scheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.options.scheduler.cancelFrame(this.#frame);
+    }
     this.#finishLease();
   }
 
@@ -95,15 +114,21 @@ export class TextSessionExtent {
     this.#measuring = true;
     const complete = (height: number | undefined) => {
       this.#measuring = false;
-      if (height !== undefined) this.update(false, height);
+      if (height !== undefined) {
+        this.update(false, height);
+      }
     };
     const height = input.measureContentHeight(complete);
-    if (height !== undefined) complete(height);
+    if (height !== undefined) {
+      complete(height);
+    }
   }
 
   #height(): number | undefined {
     const input = this.options.input();
-    if (!input) return undefined;
+    if (!input) {
+      return undefined;
+    }
     return (
       input.measureContentHeight?.() ??
       (Number.isFinite(input.view.scaleY) && input.view.scaleY > 0
@@ -115,8 +140,11 @@ export class TextSessionExtent {
   #finishLease(immediate = false): void {
     if (this.#active) {
       const changed = this.#initialCanonicalHeight !== this.options.canonicalHeight();
-      if (immediate) this.options.layout?.finish(changed, undefined, true);
-      else this.options.layout?.finish(changed);
+      if (immediate) {
+        this.options.layout?.finish(changed, undefined, true);
+      } else {
+        this.options.layout?.finish(changed);
+      }
     }
     this.#active = false;
     this.#initialCanonicalHeight = undefined;

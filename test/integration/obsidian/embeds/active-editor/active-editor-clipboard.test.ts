@@ -1,23 +1,29 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
 
-import type { InkElementV1 } from "../../../../../src/domain/schema/public";
-import { createBuiltInSettings } from "../../../../../src/domain/settings/defaults";
-import { ElementStore, type ElementMutation } from "../../../../../src/domain/store/public";
-import { createDragElement } from "../../../../../src/editor/tools/public";
-import { type PastePlan } from "../../../../../src/persistence/clipboard/public";
-import { type EncodedClipboard } from "../../../../../src/persistence/clipboard/types";
+import {
+  ClipboardItemFixture,
+  createClipboardDocumentModel,
+  createDeferredPreparation,
+  createEncodedClipboardFixture,
+  createPastePlan,
+} from "./active-editor-clipboard-fixtures";
+import { type ElementMutation, ElementStore } from "../../../../../src/domain/store/public";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActiveEditorClipboardController } from "../../../../../src/obsidian/embeds/active-editor/controller-clipboard";
 import { ActiveEditorHistory } from "../../../../../src/obsidian/embeds/active-editor/history";
 import type { EditableDocumentModel } from "../../../../../src/obsidian/embeds/document-session/vault-document-session";
+import { type EncodedClipboard } from "../../../../../src/persistence/clipboard/types";
+import type { InkElementV1 } from "../../../../../src/domain/schema/public";
+import { type PastePlan } from "../../../../../src/persistence/clipboard/public";
+import { createBuiltInSettings } from "../../../../../src/domain/settings/defaults";
+import { createDragElement } from "../../../../../src/editor/tools/public";
+import { createPreparedElementMutation } from "../../../../../src/domain/store/types";
 import { immediateWorkScheduler } from "../../../../fixtures/obsidian/immediate-work-scheduler";
-import {
-  ClipboardItemFixture as FakeClipboardItem,
-  createClipboardDocumentModel,
-  createEncodedClipboardFixture,
-  createDeferredPreparation,
-  createPastePlan,
-  createPreparedToken,
-} from "./active-editor-clipboard-fixtures";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("active editor clipboard bridge", () => {
   it("writes interoperable system text, guards cut versions, and pastes its readback", async () => {
@@ -30,11 +36,15 @@ describe("active editor clipboard bridge", () => {
     let pendingMutation: ElementMutation | undefined;
     const prepareElementMutation = vi.fn(async (mutation: ElementMutation) => {
       pendingMutation = mutation;
-      return { status: "prepared" as const, token: createPreparedToken() };
+      return { status: "prepared" as const, token: createPreparedElementMutation() };
     });
     const commitPreparedElementMutation = vi.fn(() => {
-      if (pendingMutation?.removeIds !== undefined) return cutTransition;
-      if (pendingMutation?.elements !== undefined) return pasteTransition;
+      if (pendingMutation?.removeIds !== undefined) {
+        return cutTransition;
+      }
+      if (pendingMutation?.elements !== undefined) {
+        return pasteTransition;
+      }
       return appliedMutation("history");
     });
     const planClipboardPaste = vi.fn(async () => pastePlan);
@@ -43,19 +53,16 @@ describe("active editor clipboard bridge", () => {
       { commitPreparedElementMutation, planClipboardPaste, prepareElementMutation },
       encoded,
     );
-    const writes: FakeClipboardItem[][] = [];
-    const ownerWindow = {
-      Blob,
-      ClipboardItem: FakeClipboardItem,
-      navigator: {
-        clipboard: {
-          read: async () => writes[writes.length - 1] ?? [],
-          readText: async () => "",
-          write: async (items: FakeClipboardItem[]) => void writes.push(items),
-          writeText: vi.fn(async () => undefined),
-        },
-      },
-    } as unknown as Window;
+    const writes: ClipboardItems[] = [];
+    vi.stubGlobal("ClipboardItem", ClipboardItemFixture);
+    vi.spyOn(window.navigator.clipboard, "read").mockImplementation(
+      async () => writes[writes.length - 1] ?? [],
+    );
+    vi.spyOn(window.navigator.clipboard, "readText").mockResolvedValue("");
+    vi.spyOn(window.navigator.clipboard, "write").mockImplementation(
+      async (items) => void writes.push(items),
+    );
+    vi.spyOn(window.navigator.clipboard, "writeText").mockResolvedValue(undefined);
     let selection: ReadonlySet<string> = new Set([selected.id]);
     const onPasteCommitted = vi.fn();
     const history = new ActiveEditorHistory(model);
@@ -72,7 +79,7 @@ describe("active editor clipboard bridge", () => {
       onSelectionChanged: (next) => {
         selection = next;
       },
-      ownerWindow,
+      ownerWindow: window,
     });
 
     await controller.cut(selection);
@@ -263,17 +270,11 @@ function rectangle(id = "00000000-0000-4000-8000-000000000001", offset = 0): Ink
 }
 
 function clipboardWindow(): Window {
-  return {
-    Blob,
-    ClipboardItem: FakeClipboardItem,
-    confirm: () => true,
-    navigator: {
-      clipboard: {
-        read: async () => [],
-        readText: async () => "",
-        write: async () => undefined,
-        writeText: async () => undefined,
-      },
-    },
-  } as unknown as Window;
+  vi.stubGlobal("ClipboardItem", ClipboardItemFixture);
+  vi.stubGlobal("confirm", () => true);
+  vi.spyOn(window.navigator.clipboard, "read").mockResolvedValue([]);
+  vi.spyOn(window.navigator.clipboard, "readText").mockResolvedValue("");
+  vi.spyOn(window.navigator.clipboard, "write").mockResolvedValue(undefined);
+  vi.spyOn(window.navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  return window;
 }

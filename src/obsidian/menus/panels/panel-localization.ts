@@ -1,5 +1,5 @@
-import { bindElementLanguage } from "../../../rendering/localization/element-language";
 import type { Localization } from "../../../domain/localization";
+import { bindElementLanguage } from "../../../rendering/localization/element-language";
 import { setMenuSurfaceLabel } from "../menu-dom";
 interface PanelLocaleOptions {
   readonly localization?: Localization | undefined;
@@ -11,21 +11,31 @@ export function bindPanelLocale(
   options: PanelLocaleOptions,
   updates: (() => void)[],
 ): () => void {
-  const localization = options.localization;
-  if (localization === undefined) return () => undefined;
+  const { localization } = options;
+  if (localization === undefined) {
+    return () => undefined;
+  }
   const releaseLanguage = bindElementLanguage(surface, localization);
-  if (options.kind !== "dialog")
+  if (options.kind !== "dialog") {
     updates.push(() => {
-      const key =
-        options.kind === "style"
-          ? "editor.action.style"
-          : options.kind === "background"
-            ? "editor.action.background"
-            : "editor.ui.menu";
+      let key: Parameters<Localization["t"]>[0];
+      if (options.kind === "style") {
+        key = "editor.action.style";
+      } else {
+        if (options.kind === "background") {
+          key = "editor.action.background";
+        } else {
+          key = "editor.ui.menu";
+        }
+      }
       const label = options.readLabel?.() ?? localization.t(key);
-      if (surface.hasAttribute("aria-labelledby")) setMenuSurfaceLabel(surface, label);
-      else surface.setAttribute("aria-label", label);
+      if (surface.hasAttribute("aria-labelledby")) {
+        setMenuSurfaceLabel(surface, label);
+      } else {
+        surface.setAttribute("aria-label", label);
+      }
     });
+  }
   const unsubscribe = localization.subscribe(() => updates.forEach((update) => update()));
   return () => {
     unsubscribe();

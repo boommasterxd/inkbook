@@ -1,10 +1,10 @@
-import type { SvgPathPart } from "../../../domain/geometry/element-path";
+import type { CommittedPreviewGeometry } from "../presentation/committed-preview-geometry";
+import type { MountedSceneElement } from "./mounted-element";
 import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
 import type { SceneElementRecord } from "../types";
-import type { CommittedPreviewGeometry } from "../presentation/committed-preview-geometry";
-import type { SceneSelectionRuns } from "../presentation/selection-runs";
 import type { ScenePathCache } from "./path-cache";
-import type { MountedSceneElement } from "./mounted-element";
+import type { SceneSelectionRuns } from "../presentation/selection-runs";
+import type { SvgPathPart } from "../../../domain/geometry/element-path";
 import { sameStrokeShape } from "./stroke-position";
 
 interface GeometryPathContext {
@@ -29,7 +29,9 @@ export function mountedGeometryPath(
   record: SceneElementRecord,
   context: GeometryPathContext,
 ): readonly SvgPathPart[] | undefined {
-  if (record.element.kind === "text" || record.element.kind === "image") return [];
+  if (record.element.kind === "text" || record.element.kind === "image") {
+    return [];
+  }
   const { retained, runs, paths, pressure, deadline, now } = context;
   const pending =
     retained.has(record.id) ||
@@ -38,13 +40,14 @@ export function mountedGeometryPath(
   const existing = sameStrokeShape(entry.displayedElement, record.element)
     ? entry.displayedPathParts
     : undefined;
-  return (
-    existing ??
-    paths.read(record.element, pressure, record.geometryVersion) ??
-    (pending
-      ? record.element.kind === "stroke" && context.currentVersion
-        ? context.prepare(record, deadline, now, runs.committing)
-        : retained.prepare(record, deadline, now, pressure)
-      : paths.build(record.element, pressure))
-  );
+  const cached = existing ?? paths.read(record.element, pressure, record.geometryVersion);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (!pending) {
+    return paths.build(record.element, pressure);
+  }
+  return record.element.kind === "stroke" && context.currentVersion
+    ? context.prepare(record, deadline, now, runs.committing)
+    : retained.prepare(record, deadline, now, pressure);
 }

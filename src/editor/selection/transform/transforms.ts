@@ -1,12 +1,3 @@
-import { scaledTextContent } from "../../../domain/geometry/text-scale";
-import {
-  assertFinitePoint,
-  canonicalPoint,
-  normalizeRotation,
-  rotatePointClockwise,
-  roundCanonical,
-} from "../../../domain/geometry/public";
-import { translateStrokeForReplacement } from "../../../domain/elements/stroke-replacement-proof";
 import type {
   CoordinateSystemElementV1,
   InkElementV1,
@@ -14,8 +5,17 @@ import type {
   PointV1,
   StrokeElementV1,
 } from "../../../domain/schema/public";
-import { rotateLinearElement } from "./linear-transforms";
+import {
+  assertFinitePoint,
+  canonicalPoint,
+  normalizeRotation,
+  rotatePointClockwise,
+  roundCanonical,
+} from "../../../domain/geometry/public";
 import { isLinearElement } from "./linear-elements";
+import { rotateLinearElement } from "./linear-transforms";
+import { scaledTextContent } from "../../../domain/geometry/text-scale";
+import { translateStrokeForReplacement } from "../../../domain/elements/stroke-replacement-proof";
 
 export interface ScaleFactors {
   readonly x: number;
@@ -33,7 +33,9 @@ export interface TransformSliceScheduler {
 
 export function moveSelection(elements: readonly InkElementV1[], delta: PointV1): InkElementV1[] {
   assertFinitePoint(delta);
-  if (delta.x === 0 && delta.y === 0) return [...elements];
+  if (delta.x === 0 && delta.y === 0) {
+    return [...elements];
+  }
   const canonicalDelta = Object.freeze(canonicalPoint(delta));
   return elements.map((element) => translateElement(element, canonicalDelta));
 }
@@ -44,16 +46,25 @@ export async function moveSelectionTimeSliced(
   scheduler: TransformSliceScheduler,
 ): Promise<InkElementV1[] | null> {
   assertFinitePoint(delta);
-  if (scheduler.isCancelled?.() ?? false) return null;
-  if (delta.x === 0 && delta.y === 0) return [...elements];
+  if (scheduler.isCancelled?.() ?? false) {
+    return null;
+  }
+  if (delta.x === 0 && delta.y === 0) {
+    return [...elements];
+  }
   const replacements: InkElementV1[] = [];
   const canonicalDelta = Object.freeze(canonicalPoint(delta));
   for (const element of elements) {
-    if (scheduler.isCancelled?.() ?? false) return null;
+    if (scheduler.isCancelled?.() ?? false) {
+      return null;
+    }
     replacements.push(translateElement(element, canonicalDelta));
     if (scheduler.shouldYield()) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
       await scheduler.yieldControl();
-      if (scheduler.isCancelled?.() ?? false) return null;
+      if (scheduler.isCancelled?.() ?? false) {
+        return null;
+      }
     }
   }
   return (scheduler.isCancelled?.() ?? false) ? null : replacements;
@@ -88,7 +99,9 @@ export function editCoordinateAxis(
   point: PointV1,
 ): CoordinateSystemElementV1 {
   const current = element.axes[axisIndex];
-  if (current === undefined) throw new RangeError("Coordinate axis index is out of range.");
+  if (current === undefined) {
+    throw new RangeError("Coordinate axis index is out of range.");
+  }
   assertFinitePoint(point);
   const axes = [...element.axes] as PointV1[];
   axes[axisIndex] = canonicalPoint(point);
@@ -119,7 +132,9 @@ export function rotateSelection(
   center: PointV1,
   degrees: number,
 ): InkElementV1[] {
-  if (!Number.isFinite(degrees)) throw new RangeError("Rotation must be finite.");
+  if (!Number.isFinite(degrees)) {
+    throw new RangeError("Rotation must be finite.");
+  }
   const selectedIds = new Set(elements.map(({ id }) => id));
   return elements.map((element) => {
     if (isLinearElement(element)) {
@@ -135,7 +150,9 @@ export function rotateSelection(
 function translateElement(element: InkElementV1, delta: PointV1): InkElementV1 {
   const translate = (point: PointV1): PointV1 =>
     canonicalPoint({ x: point.x + delta.x, y: point.y + delta.y });
-  if (element.kind === "stroke") return translateStrokeForReplacement(element, delta);
+  if (element.kind === "stroke") {
+    return translateStrokeForReplacement(element, delta);
+  }
   if (element.kind === "straight-highlighter") {
     return {
       ...element,
@@ -283,10 +300,11 @@ function scaleStrokeSamples(
   translation: PointV1,
 ): StrokeElementV1["points"] {
   const source = stroke.points;
-  const points =
-    source instanceof Float64Array
-      ? new Float64Array(source.length)
-      : new Array<number>(source.length);
+  const points: number[] | Float64Array =
+    source instanceof Float64Array ? new Float64Array(source.length) : [];
+  if (Array.isArray(points)) {
+    points.length = source.length;
+  }
   const { x, y } = anchor;
   const offsetX = stroke.offset?.x ?? 0;
   const offsetY = stroke.offset?.y ?? 0;
@@ -297,11 +315,12 @@ function scaleStrokeSamples(
     );
     points[index + 2] = source[index + 2]!;
   }
-  // The JSON schema exposes arrays; owned runtime samples also use Float64Array buffers.
-  return points as StrokeElementV1["points"];
+  return points;
 }
 
 function shouldTransformEndpoint(element: LinearElementV1, endpoint: "start" | "end"): boolean {
-  if (element.kind === "straight-highlighter") return true;
+  if (element.kind === "straight-highlighter") {
+    return true;
+  }
   return endpoint === "start" ? element.startConnection === null : element.endConnection === null;
 }

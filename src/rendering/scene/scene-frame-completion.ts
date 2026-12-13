@@ -1,5 +1,5 @@
-import type { SceneFrameScheduler } from "./scene-frame-scheduler";
 import type { SceneCommitCoordinator } from "./scene-commit-coordinator";
+import type { SceneFrameScheduler } from "./scene-frame-scheduler";
 
 export interface SceneFrameWorkResult {
   readonly backgroundDeferred: boolean;
@@ -38,6 +38,10 @@ export function completeSceneFrame(
   commits: SceneCommitCoordinator,
   frames: SceneFrameScheduler,
 ): void {
-  if (canCompleteSceneFrame(work, pending.query)) commits.completeFrame();
-  if (needsAnotherSceneFrame(work, pending.query, pending.motion, pending.exits)) frames.schedule();
+  if (canCompleteSceneFrame(work, pending.query)) {
+    commits.completeFrame();
+  }
+  if (needsAnotherSceneFrame(work, pending.query, pending.motion, pending.exits)) {
+    frames.schedule();
+  }
 }

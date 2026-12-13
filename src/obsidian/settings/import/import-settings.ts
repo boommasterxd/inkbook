@@ -1,8 +1,8 @@
-import type { SettingDefinitionGroup, SettingDefinitionRender } from "obsidian";
-
-import type { SettingsControlKey } from "../control-values";
-import { settingsAction, withSettingsActionFeedback } from "../definitions/definition-helpers";
 import { ImportHistory, type ImportHistoryOptions } from "./import-history";
+
+import type { SettingDefinitionGroup, SettingDefinitionRender } from "obsidian";
+import { settingsAction, withSettingsActionFeedback } from "../definitions/definition-helpers";
+import type { SettingsControlKey } from "../control-values";
 
 interface ImportSettingsOptions extends ImportHistoryOptions {
   readonly closeOwnerOnNoteOpen?: (() => void) | undefined;

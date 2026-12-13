@@ -1,17 +1,23 @@
-import type { InkElementV1 } from "../../domain/schema/public";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { SceneContentRenderer } from "./content-renderer";
-import type { SceneElementPreviews } from "./presentation/scene-element-previews";
-import type { SceneContentScheduler } from "./scene-content-scheduler";
-import type { SceneMotionController } from "./presentation/scene-motion-controller";
-import type { PreviewTransform } from "./reconciliation/scene-visibility-reconciler";
-import { completeSceneFrame, type SceneFrameWorkResult } from "./scene-frame-completion";
-import type { SceneCommitCoordinator } from "./scene-commit-coordinator";
-import type { SceneFrameScheduler } from "./scene-frame-scheduler";
-import type { SceneBackgroundController } from "./scene-background-controller";
-import type { SceneFrameWriter } from "./scene-frame-writer";
 import type { SceneCamera, SceneViewport } from "./types";
+import { type SceneFrameWorkResult, completeSceneFrame } from "./scene-frame-completion";
+import type { InkElementV1 } from "../../domain/schema/public";
+import type { PreviewTransform } from "./reconciliation/scene-visibility-reconciler";
+import type { SceneBackgroundController } from "./scene-background-controller";
+import type { SceneCommitCoordinator } from "./scene-commit-coordinator";
+import type { SceneContentRenderer } from "./content-renderer";
+import type { SceneContentScheduler } from "./scene-content-scheduler";
+import type { SceneElementPreviews } from "./presentation/scene-element-previews";
+import type { SceneFrameScheduler } from "./scene-frame-scheduler";
+import type { SceneFrameWriter } from "./scene-frame-writer";
+import type { SceneImageCropController } from "./scene-image-crop";
+import type { SceneLiveStrokeRenderer } from "./content/live-stroke-renderer";
+import type { SceneMotionController } from "./presentation/scene-motion-controller";
+import type { ScenePreviewCommitController } from "./presentation/preview-commit-handoff";
+import type { SceneResourcePolicy } from "./scene-resource-policy";
+import type { SceneTextController } from "./scene-text-controller";
+import type { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
 import type { SceneVisibilityCoordinator } from "./scene-visibility-coordinator";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 interface SceneFrameWorkPorts {
   readonly backgroundPending: () => boolean;
@@ -24,7 +30,7 @@ interface SceneFrameWorkPorts {
   readonly writeBackground: (deadline: number, allowAtomic: boolean) => boolean;
 }
 
-export function createFrameWork(
+export function createSceneFrameRendering(
   background: SceneBackgroundController,
   writer: SceneFrameWriter,
   [content, contentScheduler, elements, motion]: readonly [
@@ -35,8 +41,12 @@ export function createFrameWork(
   ],
   scheduler: WorkScheduler,
   read: () => readonly [SceneViewport | undefined, SceneCamera, SceneVisibilityCoordinator],
-): SceneFrameWork {
-  return new SceneFrameWork({
+  output: Omit<
+    SceneFrameRenderingPorts,
+    "writer" | "workQueue" | "content" | "elements" | "motion" | "scheduler"
+  >,
+): SceneFrameRendering {
+  const workQueue = new SceneFrameWork({
     backgroundPending: () => background.dirty && read()[0] !== undefined,
     queryPending: () => read()[2].hasPendingQuery,
     content,
@@ -48,6 +58,15 @@ export function createFrameWork(
       const [viewport, camera] = read();
       return viewport !== undefined && background.write(writer, camera.zoom, deadline, allowAtomic);
     },
+  });
+  return new SceneFrameRendering({
+    ...output,
+    writer,
+    workQueue,
+    content,
+    elements,
+    motion,
+    scheduler,
   });
 }
 
@@ -119,8 +138,9 @@ export class SceneFrameWork {
     const pendingFades = now() < deadline ? content.flushElementFades(deadline, now) : fadePending;
     earlierWork ||= fadePending;
     const contentAdmitted = now() < deadline;
-    if (!contentAdmitted && !earlierWork)
+    if (!contentAdmitted && !earlierWork) {
       return this.writeLate(frameTime, deadline, transforms, elements);
+    }
     const pendingVisibility = contentAdmitted
       ? contentScheduler.write(deadline, transforms, elements)
       : content.hasPendingWork;
@@ -156,9 +176,14 @@ export class SceneFrameWork {
     } else if (contentPending) {
       pendingVisibility = contentScheduler.write(deadline, transforms, elements, true);
     }
-    if (contentPending && deferredPending) this.#preferDeferred = !this.#preferDeferred;
-    else this.#preferDeferred = false;
-    if (this.ports.backgroundPending()) this.ports.writeBackground(deadline, false);
+    if (contentPending && deferredPending) {
+      this.#preferDeferred = !this.#preferDeferred;
+    } else {
+      this.#preferDeferred = false;
+    }
+    if (this.ports.backgroundPending()) {
+      this.ports.writeBackground(deadline, false);
+    }
     return {
       backgroundDeferred: this.ports.backgroundPending(),
       pendingFades: content.pendingElementFades,
@@ -196,9 +221,82 @@ export class SceneFrameWork {
       ) {
         // A validated background DOM write is indivisible once this lane is admitted.
         this.ports.writeBackground(deadline, true);
-      } else continue;
+      } else {
+        continue;
+      }
       this.#nextDeferredLane = (lane + 1) % 4;
       return;
+    }
+  }
+}
+
+interface SceneFrameRenderingPorts {
+  readonly writer: SceneFrameWriter;
+  readonly visibility: SceneVisibilityCoordinator;
+  readonly previewCommits: ScenePreviewCommitController;
+  readonly transforms: SceneTransformPreviewController;
+  readonly text: SceneTextController;
+  readonly elements: SceneElementPreviews;
+  readonly motion: SceneMotionController;
+  readonly content: SceneContentRenderer;
+  readonly workQueue: SceneFrameWork;
+  readonly liveStroke: SceneLiveStrokeRenderer;
+  readonly crop: SceneImageCropController;
+  readonly commits: SceneCommitCoordinator;
+  readonly frames: SceneFrameScheduler;
+  readonly scheduler: WorkScheduler;
+  readonly resources: SceneResourcePolicy;
+  readonly flushPointerFeedback: (deadline: number) => void;
+}
+
+/** Publishes one admitted frame and completes its mounted feedback and commit work. */
+export class SceneFrameRendering {
+  public constructor(private readonly ports: SceneFrameRenderingPorts) {}
+
+  public write(
+    startedAt: number,
+    deadline: number,
+    viewport: SceneViewport | undefined,
+    camera: SceneCamera,
+  ): void {
+    const {
+      writer,
+      visibility,
+      previewCommits,
+      transforms,
+      text,
+      elements,
+      motion,
+      content,
+      workQueue,
+      liveStroke,
+      crop,
+      commits,
+      frames,
+      scheduler,
+      resources,
+    } = this.ports;
+    writer.readToolCursor();
+    visibility.releaseCommittedPreview(previewCommits);
+    visibility.prepare(viewport, camera, deadline);
+    transforms.refreshContext();
+    this.ports.flushPointerFeedback(deadline);
+    text.updateViewport(viewport, camera);
+    const previewTransforms = elements.previewTransforms(transforms.values);
+    visibility.releaseLostPreviews(previewTransforms, () => elements.values);
+    motion.writeSelectionFeedback(startedAt);
+    const hadRunCommit = content.hasRunCommitOwnership;
+    let work = workQueue.write(startedAt, deadline, previewTransforms, elements.values);
+    if (hadRunCommit && !content.hasRunCommitOwnership) {
+      // The next admitted frame rechecks the existing deferred-exit dependency.
+      work = { ...work, pendingVisibility: true };
+    }
+    visibility.finishMountedFrame(liveStroke, writer.livePathCommits, motion, startedAt);
+    writer.writeSelection(elements, motion);
+    crop.flush();
+    workQueue.complete(work, commits, frames);
+    if (scheduler.now() < deadline) {
+      resources.notifyUsageChanged();
     }
   }
 }

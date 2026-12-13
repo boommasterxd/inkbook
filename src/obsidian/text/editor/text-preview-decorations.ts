@@ -1,42 +1,42 @@
+import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import {
-  StateEffect,
-  StateField,
   type EditorSelection,
   type EditorState,
   type Range,
+  StateEffect,
+  StateField,
   type Text,
 } from "@codemirror/state";
-import { Decoration, EditorView, type DecorationSet, WidgetType } from "@codemirror/view";
-import type {
-  TextMarkdownBlock,
-  TextMarkSpan,
-  TextSourceRange,
-} from "../../../domain/text/text-types";
-import type { TextMathWidgetPorts } from "./text-field-editor-types";
-import type { TextStyleV2 } from "../../../domain/schema/public";
-import type { TextMathSyntaxToken } from "./text-math-syntax";
-import { TextMathWidget } from "./text-math-widget";
-import { TextTableWidget } from "./text-table-widget";
-import { TextTableSourceWidget } from "./text-table-source-widget";
-import {
-  initialTextTableMode,
-  setTextTableSource,
-  textTableInSource,
-  updateTextTableMode,
-  type TextTableMode,
-} from "./text-table-mode";
-import { TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
-import { textFontCss, textStyleCss } from "./text-field-theme";
-import { textFontFragments } from "./text-font-fragments";
-import { textBackgroundAttributes } from "./text-editor-background";
-import { textBlockAlignmentAt } from "../../../domain/text/text-paragraph-alignment";
-import type { IndexedTextPreview } from "./text-preview-index";
 import {
   TEXT_CODE_FONT_FAMILY,
   TEXT_LIST_INDENT_EM,
   textBlockBaseStyle,
   textBlockStyle,
 } from "../../../domain/text/text-layout-style";
+import type {
+  TextMarkSpan,
+  TextMarkdownBlock,
+  TextSourceRange,
+} from "../../../domain/text/text-types";
+import {
+  type TextTableMode,
+  initialTextTableMode,
+  setTextTableSource,
+  textTableInSource,
+  updateTextTableMode,
+} from "./text-table-mode";
+import { textFontCss, textStyleCss } from "./text-field-theme";
+import type { IndexedTextPreview } from "./text-preview-index";
+import { TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
+import type { TextMathSyntaxToken } from "./text-math-syntax";
+import { TextMathWidget } from "./text-math-widget";
+import type { TextMathWidgetPorts } from "./text-field-editor-types";
+import type { TextStyleV2 } from "../../../domain/schema/public";
+import { TextTableSourceWidget } from "./text-table-source-widget";
+import { TextTableWidget } from "./text-table-widget";
+import { textBackgroundAttributes } from "./text-editor-background";
+import { textBlockAlignmentAt } from "../../../domain/text/text-paragraph-alignment";
+import { textFontFragments } from "./text-font-fragments";
 
 export const setTextPreview = StateEffect.define<IndexedTextPreview>();
 export const setTextViewport = StateEffect.define<readonly TextSourceRange[]>();
@@ -66,13 +66,15 @@ export function createTextPreviewField(ports: TextMathWidgetPorts): StateField<T
       tableMode: initialTextTableMode,
     }),
     update: (previous, transaction) => {
-      let parsed = previous.parsed;
-      let viewport = previous.viewport;
+      let { parsed } = previous;
+      let { viewport } = previous;
       let refresh = transaction.selection !== undefined;
       let tables: readonly TextSourceRange[] | undefined;
       let prepared: PreparedTextDecorations | undefined;
       for (const effect of transaction.effects) {
-        if (effect.is(setPreparedTextDecorations)) prepared = effect.value;
+        if (effect.is(setPreparedTextDecorations)) {
+          prepared = effect.value;
+        }
         if (effect.is(setTextPreview)) {
           parsed = effect.value;
           tables = effect.value.document.blocks.filter((block) => block.table !== undefined);
@@ -82,11 +84,15 @@ export function createTextPreviewField(ports: TextMathWidgetPorts): StateField<T
           viewport = effect.value;
           refresh = true;
         }
-        if (effect.is(setTextTableSource)) refresh = true;
+        if (effect.is(setTextTableSource)) {
+          refresh = true;
+        }
       }
       const tableMode = updateTextTableMode(previous.tableMode, transaction, tables);
-      if (transaction.docChanged) parsed = undefined;
-      const decorations =
+      if (transaction.docChanged) {
+        parsed = undefined;
+      }
+      if (
         prepared &&
         preparedTextDecorationsMatch(prepared, {
           state: transaction.state,
@@ -94,19 +100,30 @@ export function createTextPreviewField(ports: TextMathWidgetPorts): StateField<T
           tableMode,
           ports,
         })
-          ? prepared.decorations
-          : parsed && refresh
-            ? buildTextDecorations(transaction.state, parsed, viewport, ports, tableMode)
-            : transaction.docChanged
-              ? previous.decorations.map(transaction.changes)
-              : previous.decorations;
+      ) {
+        return { parsed, viewport, decorations: prepared.decorations, tableMode };
+      }
+      if (parsed && refresh) {
+        const decorations = buildTextDecorations(
+          transaction.state,
+          parsed,
+          viewport,
+          ports,
+          tableMode,
+        );
+        return { parsed, viewport, decorations, tableMode };
+      }
+      const decorations = transaction.docChanged
+        ? previous.decorations.map(transaction.changes)
+        : previous.decorations;
       return { parsed, viewport, decorations, tableMode };
     },
     provide: (field) => [
       EditorView.decorations.from(field, (value) => value.decorations),
       EditorView.updateListener.of((update) => {
-        if (update.geometryChanged || update.viewportChanged)
+        if (update.geometryChanged || update.viewportChanged) {
           update.view.dom.dispatchEvent(new Event(TEXT_PREVIEW_VIEWPORT_EVENT));
+        }
       }),
     ],
   });
@@ -164,7 +181,9 @@ export function buildTextDecorations(
   const base = ports.style();
   const blockViewport = ports.blockViewport?.();
   for (const block of parsed.blocks.visible(blockViewport ? [blockViewport] : viewport)) {
-    if (decorateTable(state, block, result, ports, tableMode)) continue;
+    if (decorateTable(state, block, result, ports, tableMode)) {
+      continue;
+    }
     const content = parsed.content.get(block)!;
     const style =
       content.glyph?.style ??
@@ -180,7 +199,9 @@ export function buildTextDecorations(
       font: textFontCss(style, strutId),
     });
     for (const run of content.runs.visible(viewport)) {
-      if (run.start === run.end) continue;
+      if (run.start === run.end) {
+        continue;
+      }
       if (run.kind === "math") {
         decorateMath(state, block, run, result, {
           ports,
@@ -188,8 +209,8 @@ export function buildTextDecorations(
           syntax: parsed.mathSyntax.get(run)?.visible(viewport) ?? [],
         });
       } else {
-        const style = textBlockStyle(run.style, block.headingLevel, run.code);
-        decorateRun(state, run, result, { style, viewport, ports, alignment });
+        const runStyle = textBlockStyle(run.style, block.headingLevel, run.code);
+        decorateRun(state, run, result, { style: runStyle, viewport, ports, alignment });
       }
     }
     decorateSpans(state, content.spans.visible(viewport), result);
@@ -204,7 +225,9 @@ function decorateTable(
   ports: TextMathWidgetPorts,
   mode: TextTableMode,
 ): boolean {
-  if (!block.table || !ports.renderTable) return false;
+  if (!block.table || !ports.renderTable) {
+    return false;
+  }
   const source = textTableInSource(mode, block);
   const selected =
     !mode.cellSelection &&
@@ -212,7 +235,9 @@ function decorateTable(
       (range) => !range.empty && range.from < block.end && range.to > block.start,
     );
   if (source || selected) {
-    if (!source) return false;
+    if (!source) {
+      return false;
+    }
     result.push(
       Decoration.widget({
         block: true,
@@ -242,18 +267,23 @@ function decorateRun(
     readonly alignment: string;
   },
 ): void {
-  if (run.contentStart === run.contentEnd) return;
-  if (!run.code && run.contentStart > run.start)
+  if (run.contentStart === run.contentEnd) {
+    return;
+  }
+  if (!run.code && run.contentStart > run.start) {
     result.push(
       (active(state, run)
         ? Decoration.mark({ class: "cm-formatting" })
         : Decoration.replace({})
       ).range(run.start, run.contentStart),
     );
+  }
   for (const visible of presentation.viewport) {
     const start = Math.max(run.contentStart, visible.start);
     const end = Math.min(run.contentEnd, visible.end);
-    if (start >= end) continue;
+    if (start >= end) {
+      continue;
+    }
     for (const fragment of textFontFragments(start, end, presentation.ports)) {
       const id = presentation.ports.resolveFontResourceId?.(presentation.style, fragment);
       result.push(
@@ -282,7 +312,9 @@ function decorateSpans(
       [span.contentEnd, span.end],
     ];
     for (const [start, end] of delimiters) {
-      if (start >= end) continue;
+      if (start >= end) {
+        continue;
+      }
       result.push(
         (visible ? Decoration.mark({ class: "cm-formatting" }) : Decoration.replace({})).range(
           start,
@@ -303,12 +335,16 @@ function decorateBlock(
     readonly font: string;
   },
 ): string {
-  const className =
-    block.kind === "heading"
-      ? `cm-header cm-header-${block.headingLevel}`
-      : block.kind === "list-item"
-        ? "HyperMD-list-line"
-        : "";
+  let className;
+  if (block.kind === "heading") {
+    className = `cm-header cm-header-${block.headingLevel}`;
+  } else {
+    if (block.kind === "list-item") {
+      className = "HyperMD-list-line";
+    } else {
+      className = "";
+    }
+  }
   const lines = new Set<number>();
   const alignment: string[] = [];
   for (const visible of presentation.viewport) {
@@ -326,12 +362,25 @@ function decorateBlock(
           }).range(line.from),
         );
       }
-      if (line.to >= block.end || line.number >= state.doc.lines) break;
+      if (line.to >= block.end || line.number >= state.doc.lines) {
+        break;
+      }
       line = state.doc.line(line.number + 1);
     }
   }
-  const key = alignment.join(",");
-  if (block.contentStart <= block.start || block.kind === "math") return key;
+  decorateBlockMarker(state, block, result, presentation.paint);
+  return alignment.join(",");
+}
+
+function decorateBlockMarker(
+  state: EditorState,
+  block: TextMarkdownBlock,
+  result: Range<Decoration>[],
+  paint: string,
+): void {
+  if (block.contentStart <= block.start || block.kind === "math") {
+    return;
+  }
   const activeLine =
     state.doc.lineAt(state.selection.main.head).number === state.doc.lineAt(block.start).number;
   if (activeLine && !block.list) {
@@ -344,16 +393,12 @@ function decorateBlock(
   } else if (block.list) {
     result.push(
       Decoration.replace({
-        widget: new ListMarkerWidget(
-          block.list.ordered ? `${block.list.number}.` : "•",
-          presentation.paint,
-        ),
+        widget: new ListMarkerWidget(block.list.ordered ? `${block.list.number}.` : "•", paint),
       }).range(block.start, block.contentStart),
     );
   } else {
     result.push(Decoration.replace({}).range(block.start, block.contentStart));
   }
-  return key;
 }
 
 function decorateMath(
@@ -423,8 +468,9 @@ function decorateMath(
       class: "cm-formatting cm-formatting-math cm-formatting-math-end cm-keyword cm-math",
     }).range(run.contentEnd, run.end),
   );
-  for (const token of presentation.syntax)
+  for (const token of presentation.syntax) {
     result.push(Decoration.mark({ class: token.className }).range(token.start, token.end));
+  }
 }
 
 class ListMarkerWidget extends WidgetType {

@@ -1,30 +1,30 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
-import {
-  setIcon,
-  type Setting,
-  type SettingDefinitionGroup,
-  type SettingDefinitionRender,
-} from "obsidian";
-
-import { LINE_SPACINGS } from "../../../domain/settings";
-import { createBackgroundMenuContent } from "../../menus/background-menu-content";
+import { BACKGROUND_TYPES, LINE_SPACINGS } from "../../../domain/settings";
 import type {
   BackgroundMenuState,
   BackgroundSpacing,
   BackgroundType,
   StyleControl,
 } from "../../menus/editor-menu-types";
-import type { SettingsControlKey } from "../control-values";
-import { resetAction } from "./definition-helpers";
-import { renderSettingsControlContent } from "../settings-control-content";
+import {
+  type NativeControlFeedbackOptions,
+  registerNativeControlFeedback,
+} from "../../menus/feedback/native-control-feedback";
+
+import {
+  type Setting,
+  type SettingDefinitionGroup,
+  type SettingDefinitionRender,
+  setIcon,
+} from "obsidian";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
 import { createSettingsHeading, createSettingsVisualControlRow } from "../settings-row";
+import type { SettingsControlKey } from "../control-values";
+import { SettingsWriteFeedback } from "../settings-write-feedback";
+import { createBackgroundMenuContent } from "../../menus/background-menu-content";
 import { createSettingsLayoutMotion } from "../settings-layout-motion";
 import { createSettingsValidationMotion } from "../settings-validation-motion";
-import { SettingsWriteFeedback } from "../settings-write-feedback";
-import {
-  registerNativeControlFeedback,
-  type NativeControlFeedbackOptions,
-} from "../../menus/feedback/native-control-feedback";
+import { renderSettingsControlContent } from "../settings-control-content";
+import { resetAction } from "./definition-helpers";
 
 const SPACINGS = ["s", "m", "l", "xl"] as const satisfies readonly BackgroundSpacing[];
 
@@ -133,9 +133,14 @@ function renderBackgroundMenu(context: BackgroundRenderContext): void {
       getState: () => context.state.menu,
       initialState: context.state.menu,
       mutateLayout: (update) => {
-        if (context.state.disposed) return;
-        if (context.state.mutateLayout === undefined) update();
-        else context.state.mutateLayout(update);
+        if (context.state.disposed) {
+          return;
+        }
+        if (context.state.mutateLayout === undefined) {
+          update();
+        } else {
+          context.state.mutateLayout(update);
+        }
       },
       onSpacingChange: (spacing) => changeBackgroundSpacing(context, spacing),
       onSpacingPreview: (spacing) => {
@@ -157,7 +162,9 @@ function changeBackgroundSpacing(
   spacing: BackgroundSpacing,
 ): void {
   context.state.menu = { ...context.state.menu, spacing };
-  if (context.state.menu.type === "none") return;
+  if (context.state.menu.type === "none") {
+    return;
+  }
   context.validation.set(context.error, "");
   commitBackgroundValue(
     context,
@@ -230,13 +237,16 @@ function bufferControl(values: PageDefaultsValues): StyleControl {
 }
 
 function backgroundState(values: PageDefaultsValues): BackgroundMenuState {
-  return stateForType(values, values.get("pageDefaults.backgroundType") as BackgroundType);
+  const value = values.get("pageDefaults.backgroundType");
+  return stateForType(values, BACKGROUND_TYPES.find((type) => type === value) ?? "none");
 }
 
 function stateForType(values: PageDefaultsValues, type: BackgroundType): BackgroundMenuState {
-  if (type === "none") return { type, spacing: null };
+  if (type === "none") {
+    return { type, spacing: null };
+  }
   const value = Number(values.get(`pageDefaults.backgroundSpacing.${type}`));
-  const index = LINE_SPACINGS.indexOf(value as (typeof LINE_SPACINGS)[number]);
+  const index = LINE_SPACINGS.findIndex((spacing) => spacing === value);
   return { type, spacing: SPACINGS[index < 0 ? 0 : index] ?? "s" };
 }
 

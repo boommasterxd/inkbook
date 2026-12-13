@@ -1,12 +1,12 @@
 import {
   MAX_TEXT_STYLE_RANGES,
   type TextParagraphStyleV2,
-  type TextStyleRangeV2,
   type TextRangeStyleV2,
+  type TextStyleRangeV2,
 } from "../schema/public";
+import type { TextSourceChange, TextSourceRange, TextSourceState } from "./text-types";
 import { assertTextSourceRange } from "./text-source-batch";
 import { textStyleSegmentsSteps } from "./text-style-segments";
-import type { TextSourceChange, TextSourceRange, TextSourceState } from "./text-types";
 
 export {
   applyTextEditsSteps,
@@ -20,9 +20,12 @@ export function rebaseTextPosition(
   change: TextSourceChange,
   association: -1 | 1 = 1,
 ): number {
-  if (position < change.start || (position === change.start && association < 0)) return position;
-  if (position > change.end || (position === change.end && association > 0))
+  if (position < change.start || (position === change.start && association < 0)) {
+    return position;
+  }
+  if (position > change.end || (position === change.end && association > 0)) {
     return position + change.insert.length - (change.end - change.start);
+  }
   return change.start + (association < 0 ? 0 : change.insert.length);
 }
 
@@ -40,7 +43,9 @@ export function* applyTextStyleRangeSteps(
   style: TextRangeStyleV2,
 ): Generator<void, TextSourceState> {
   assertTextSourceRange(state.source, selection);
-  if (selection.start === selection.end || !Object.keys(style).length) return state;
+  if (selection.start === selection.end || !Object.keys(style).length) {
+    return state;
+  }
   const ranges = yield* compactTextStyleRangesSteps(
     [...state.ranges, { ...selection, style }],
     state.source.length,
@@ -55,14 +60,20 @@ export function* compactTextStyleRangesSteps(
   const segments = yield* textStyleSegmentsSteps(input, sourceLength);
   const ranges: TextStyleRangeV2[] = [];
   for (const segment of segments) {
-    if (!Object.keys(segment.style).length) continue;
+    if (!Object.keys(segment.style).length) {
+      continue;
+    }
     const previous = ranges[ranges.length - 1];
-    if (previous?.end === segment.start && equalTextStyle(previous.style, segment.style))
+    if (previous?.end === segment.start && equalTextStyle(previous.style, segment.style)) {
       previous.end = segment.end;
-    else ranges.push({ ...segment });
+    } else {
+      ranges.push({ ...segment });
+    }
     yield;
   }
-  if (ranges.length > MAX_TEXT_STYLE_RANGES) throw new RangeError("Text style capacity exceeded.");
+  if (ranges.length > MAX_TEXT_STYLE_RANGES) {
+    throw new RangeError("Text style capacity exceeded.");
+  }
   return ranges;
 }
 
@@ -99,24 +110,38 @@ export function* applyTextParagraphAlignmentSteps(
   while (start <= last) {
     paragraphs.set(start, { start, alignment });
     const next = state.source.indexOf("\n", start);
-    if (next < 0) break;
+    if (next < 0) {
+      break;
+    }
     start = next + 1;
     yield;
   }
-  if (following !== undefined && !paragraphs.has(following))
+  if (following !== undefined && !paragraphs.has(following)) {
     paragraphs.set(following, { start: following, alignment: followingAlignment });
-  if (paragraphs.size > MAX_TEXT_STYLE_RANGES)
+  }
+  if (paragraphs.size > MAX_TEXT_STYLE_RANGES) {
     throw new RangeError("Text paragraph capacity exceeded.");
-  return { ...state, paragraphs: [...paragraphs.values()].sort((a, b) => a.start - b.start) };
+  }
+  const ordered = [...paragraphs.values()];
+  ordered.sort((a, b) => a.start - b.start);
+  return { ...state, paragraphs: ordered };
 }
 
 function equalTextStyle(left: TextRangeStyleV2, right: TextRangeStyleV2): boolean {
-  const keys = Object.keys(left) as (keyof TextRangeStyleV2)[];
-  return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => {
+      const current: unknown = Reflect.get(left, key);
+      return current === Reflect.get(right, key);
+    })
+  );
 }
 
 function completeTextSteps<T>(steps: Generator<void, T>): T {
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }

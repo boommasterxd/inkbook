@@ -1,5 +1,5 @@
-import { canonicalizeGeometryNumber } from "../schema/canonical";
 import type { TextStyleV2 } from "../schema/types";
+import { canonicalizeGeometryNumber } from "../schema/canonical";
 
 /** Shared metrics for portable layout and the native source editor. */
 export const TEXT_LINE_HEIGHT = 1.3;

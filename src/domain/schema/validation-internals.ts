@@ -1,3 +1,9 @@
+import { MAX_JSON_DEPTH, type SchemaLimits } from "./constants";
+import type {
+  ValidationError,
+  ValidationErrorCode,
+  ValidationStatistics,
+} from "./validation-types";
 import {
   isCanonicalGeometryNumber,
   isCanonicalRotation,
@@ -5,36 +11,39 @@ import {
   isLowercaseUuidV4,
   isRgbaColor,
 } from "./canonical";
-import { MAX_JSON_DEPTH, type SchemaLimits } from "./constants";
-import type {
-  ValidationError,
-  ValidationErrorCode,
-  ValidationStatistics,
-} from "./validation-types";
 import type { StrokeSampleExtrema } from "./stroke-sample-extrema";
 import { isCapturedJsonSampleArray } from "../elements/runtime-sample-copy-producer";
 
 const nativeObjectSource = Function.prototype.toString.call(Object);
-const nativeRecordPrototypes = new WeakSet<object>();
+const nativeRecordPrototypes = new WeakSet();
 
 /** Accept only an actual realm's Object.prototype, preserving custom-prototype rejection. */
 export function hasPlainJsonRecordPrototype(value: object): boolean {
   const prototype = Reflect.getPrototypeOf(value);
-  if (prototype === null || prototype === Object.prototype || nativeRecordPrototypes.has(prototype))
+  if (
+    prototype === null ||
+    prototype === Object.prototype ||
+    nativeRecordPrototypes.has(prototype)
+  ) {
     return true;
-  if (Reflect.getPrototypeOf(prototype) !== null) return false;
+  }
+  if (Reflect.getPrototypeOf(prototype) !== null) {
+    return false;
+  }
   const constructor = Object.getOwnPropertyDescriptor(prototype, "constructor");
   if (
     constructor === undefined ||
     !("value" in constructor) ||
     typeof constructor.value !== "function"
-  )
+  ) {
     return false;
+  }
   if (
     Object.getOwnPropertyDescriptor(constructor.value, "prototype")?.value !== prototype ||
     Function.prototype.toString.call(constructor.value) !== nativeObjectSource
-  )
+  ) {
     return false;
+  }
   nativeRecordPrototypes.add(prototype);
   return true;
 }
@@ -82,7 +91,9 @@ export function assertJsonTree(
 ): number {
   const steps = assertJsonTreeSteps(value, maximumNodes, 2048, false, maximumContainerEntries);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -130,12 +141,18 @@ function* visitJsonValue(
   if (options.state.nodes > options.maximumNodes) {
     fail("json-node-limit-exceeded", path, "JSON value count exceeds the validation budget.");
   }
-  if (options.state.nodes % options.nodesPerStep === 0) yield;
+  if (options.state.nodes % options.nodesPerStep === 0) {
+    yield;
+  }
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) fail("invalid-number", path, "Numbers must be finite.");
+    if (!Number.isFinite(value)) {
+      fail("invalid-number", path, "Numbers must be finite.");
+    }
     return;
   }
-  if (value === null || typeof value === "string" || typeof value === "boolean") return;
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return;
+  }
   if (typeof value !== "object") {
     fail("invalid-json-value", path, "The value is not valid JSON data.");
   }
@@ -143,7 +160,9 @@ function* visitJsonValue(
     fail("maximum-depth-exceeded", path, `JSON nesting must not exceed ${MAX_JSON_DEPTH} levels.`);
   }
   options.state.maximumDepth = Math.max(options.state.maximumDepth, depth);
-  if (options.allowRuntimeStrokeBuffers && value instanceof Float64Array) return;
+  if (options.allowRuntimeStrokeBuffers && value instanceof Float64Array) {
+    return;
+  }
   if (Array.isArray(value)) {
     if (isCapturedJsonSampleArray(value)) {
       assertContainerWidth(value.length, path, options.maximumContainerEntries);
@@ -172,14 +191,18 @@ function* visitArrayValues(
 ): Generator<void, void> {
   assertContainerWidth(value.length, path, options.maximumContainerEntries);
   let enumerableEntries = 0;
-  // eslint-disable-next-line @typescript-eslint/no-for-in-array -- A bounded for-in walk avoids allocating a hostile wide key array.
+  // oxlint-disable-next-line typescript/no-for-in-array -- A bounded for-in walk avoids allocating a hostile wide key array.
   for (const key in value) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    if (!Object.prototype.hasOwnProperty.call(value, key)) {
+      continue;
+    }
     enumerableEntries += 1;
     if (enumerableEntries > options.maximumContainerEntries || !isArrayIndex(key, value.length)) {
       fail("invalid-json-value", path, "Arrays must contain indexed values only.");
     }
-    if (enumerableEntries % options.nodesPerStep === 0) yield;
+    if (enumerableEntries % options.nodesPerStep === 0) {
+      yield;
+    }
   }
   for (let index = value.length - 1; index >= 0; index -= 1) {
     if (!Object.prototype.hasOwnProperty.call(value, index)) {
@@ -193,7 +216,9 @@ function* visitArrayValues(
         "Array entries must be enumerable data values.",
       );
     }
-    if ((value.length - index) % options.nodesPerStep === 0) yield;
+    if ((value.length - index) % options.nodesPerStep === 0) {
+      yield;
+    }
   }
   for (let index = 0; index < value.length; index += 1) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index))!;
@@ -202,7 +227,9 @@ function* visitArrayValues(
 }
 
 function isArrayIndex(key: string, length: number): boolean {
-  if (!/^(0|[1-9][0-9]*)$/.test(key)) return false;
+  if (!/^(?:0|[1-9][0-9]*)$/.test(key)) {
+    return false;
+  }
   const index = Number(key);
   return Number.isSafeInteger(index) && index >= 0 && index < length;
 }
@@ -218,7 +245,9 @@ function* visitRecordValues(
   }
   let entries = 0;
   for (const key in value) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    if (!Object.prototype.hasOwnProperty.call(value, key)) {
+      continue;
+    }
     entries += 1;
     assertContainerWidth(entries, path, options.maximumContainerEntries);
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
@@ -249,11 +278,14 @@ export function assertRecord(value: unknown, path: string): asserts value is Unk
 export function assertExactKeys(value: UnknownRecord, keys: readonly string[], path: string): void {
   const expected = new Set(keys);
   for (const key of Object.keys(value)) {
-    if (!expected.has(key)) fail("unknown-property", `${path}.${key}`, "Unknown property.");
+    if (!expected.has(key)) {
+      fail("unknown-property", `${path}.${key}`, "Unknown property.");
+    }
   }
   for (const key of keys) {
-    if (!Object.prototype.hasOwnProperty.call(value, key))
+    if (!Object.prototype.hasOwnProperty.call(value, key)) {
       fail("missing-property", `${path}.${key}`, "Required property missing.");
+    }
   }
 }
 
@@ -262,7 +294,9 @@ export function assertLiteral<T extends string | number | boolean | null>(
   expected: T,
   path: string,
 ): asserts value is T {
-  if (value !== expected) fail("invalid-literal", path, `Expected ${String(expected)}.`);
+  if (value !== expected) {
+    fail("invalid-literal", path, `Expected ${String(expected)}.`);
+  }
 }
 
 export function assertOneOf<T extends string | number>(
@@ -276,7 +310,9 @@ export function assertOneOf<T extends string | number>(
 }
 
 export function assertBoolean(value: unknown, path: string): asserts value is boolean {
-  if (typeof value !== "boolean") fail("invalid-type", path, "Expected a boolean.");
+  if (typeof value !== "boolean") {
+    fail("invalid-type", path, "Expected a boolean.");
+  }
 }
 
 export function assertSafeInteger(
@@ -313,9 +349,14 @@ export function assertGeometryNumber(
   }
 }
 
-export function assertBoxGeometry(value: UnknownRecord, path: string, absoluteLimit: number): void {
-  for (const key of ["x", "y", "width", "height"] as const)
+export function assertBoxGeometry(
+  value: UnknownRecord,
+  path: string,
+  absoluteLimit: number,
+): asserts value is UnknownRecord & Record<"x" | "y" | "width" | "height", number> {
+  for (const key of ["x", "y", "width", "height"] as const) {
     assertGeometryNumber(value[key], `${path}.${key}`, absoluteLimit);
+  }
 }
 
 export function assertUnitInterval(value: unknown, path: string): asserts value is number {
@@ -331,15 +372,21 @@ export function assertRotation(value: unknown, path: string): asserts value is n
 }
 
 export function assertUuid(value: unknown, path: string): asserts value is string {
-  if (!isLowercaseUuidV4(value)) fail("invalid-uuid", path, "Expected a lowercase UUID v4.");
+  if (!isLowercaseUuidV4(value)) {
+    fail("invalid-uuid", path, "Expected a lowercase UUID v4.");
+  }
 }
 
 export function assertRgba(value: unknown, path: string): asserts value is `#${string}` {
-  if (!isRgbaColor(value)) fail("invalid-color", path, "Expected an uppercase #RRGGBBAA color.");
+  if (!isRgbaColor(value)) {
+    fail("invalid-color", path, "Expected an uppercase #RRGGBBAA color.");
+  }
 }
 
 export function toValidationError(error: unknown): ValidationError {
-  if (error instanceof ValidationFailure) return error.validationError;
+  if (error instanceof ValidationFailure) {
+    return error.validationError;
+  }
   return {
     code: "invalid-json-value",
     path: "$",

@@ -1,6 +1,6 @@
-import { reduceInput } from "../../../../editor/input/index";
-import { sameNavigationLayout, type NavigationCursorLayout } from "./navigation-layout";
 import type { ActiveEditorCameraUpdate, ActiveEditorNavigationOptions } from "./navigation-types";
+import { type NavigationCursorLayout, sameNavigationLayout } from "./navigation-layout";
+import { reduceInput } from "../../../../editor/input/index";
 
 type FeedbackOptions = Pick<ActiveEditorNavigationOptions, "getInput" | "setInput"> & {
   readonly applyCamera: NonNullable<ActiveEditorNavigationOptions["applyCamera"]>;
@@ -38,8 +38,9 @@ export class NavigationFeedback {
       this.#camera?.x === camera.x &&
       this.#camera.zoom === camera.zoom &&
       sameNavigationLayout(this.#layout, layout)
-    )
+    ) {
       return;
+    }
     this.#options.applyCamera(camera, layout);
     this.#camera = camera;
     this.#layout = layout;

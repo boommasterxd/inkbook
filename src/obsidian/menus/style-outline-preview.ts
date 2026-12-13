@@ -18,7 +18,9 @@ export function createOutlineStylePreview(ownerDocument: Document, value: string
   path.setAttribute("stroke-width", String(width));
   path.setAttribute("stroke-linecap", "round");
   path.setAttribute("stroke-linejoin", "round");
-  if (dash !== null) path.setAttribute("stroke-dasharray", dash.join(" "));
+  if (dash !== null) {
+    path.setAttribute("stroke-dasharray", dash.join(" "));
+  }
   svg.append(path);
   return svg;
 }

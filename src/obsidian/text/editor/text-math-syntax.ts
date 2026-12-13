@@ -25,8 +25,14 @@ export function* textMathSyntaxSteps(
 }
 
 function mathTokenClass(text: string): string {
-  if (text.startsWith("\\") || /^[\^_&]$/u.test(text)) return "cm-math cm-tag";
-  if (text.startsWith("%")) return "cm-math cm-comment";
-  if (/^\d/u.test(text)) return "cm-math cm-number";
+  if (text.startsWith("\\") || /^[\^_&]$/u.test(text)) {
+    return "cm-math cm-tag";
+  }
+  if (text.startsWith("%")) {
+    return "cm-math cm-comment";
+  }
+  if (/^\d/u.test(text)) {
+    return "cm-math cm-number";
+  }
   return /^[()[\]{}]$/u.test(text) ? "cm-bracket cm-math" : "cm-math cm-variable-2";
 }

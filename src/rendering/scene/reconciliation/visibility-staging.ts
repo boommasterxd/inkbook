@@ -1,21 +1,21 @@
-import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
-import type { MountedSceneElement } from "../content/mounted-element";
 import type { MountSlice, MountYieldReason } from "./mount-slice";
 import type {
   PendingReconciliation,
   SceneVisibilityReconcilerOptions,
 } from "./reconciliation-state";
-import type { PreviewTransform } from "./scene-mount-preparation";
-import type { SceneElementRecord } from "../types";
-import { stageVisibilityDelta } from "./visibility-delta-reconciliation";
-import type { PendingMutationRun } from "./visibility-publication";
-import { collectPendingVisibilityExits } from "./visibility-reconciliation-commit";
+import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
 import {
   SceneEntrantPriority,
   type SceneVisibilityPriority,
 } from "../visibility/scene-entrant-priority";
-import { VisibleMountOrder } from "./visible-mount-order";
 import type { VisibilityDelta, VisibilityResult } from "../visibility/visibility-state";
+import type { MountedSceneElement } from "../content/mounted-element";
+import type { PendingMutationRun } from "./visibility-publication";
+import type { PreviewTransform } from "./scene-mount-preparation";
+import type { SceneElementRecord } from "../types";
+import { VisibleMountOrder } from "./visible-mount-order";
+import { collectPendingVisibilityExits } from "./visibility-reconciliation-commit";
+import { stageVisibilityDelta } from "./visibility-delta-reconciliation";
 
 /** Only an existing membership delta carries a reusable retained SVG order proof. */
 export function canRetargetVisibilityDelta(
@@ -43,8 +43,9 @@ export function createProgressiveVisibilityDelta(
   previous?: PendingReconciliation["delta"],
 ): NonNullable<PendingReconciliation["delta"]> {
   const retained = previous?.priority;
-  if (retained !== undefined && delta !== undefined)
+  if (retained !== undefined && delta !== undefined) {
     retained.retarget(delta.entered, delta.exited, priority);
+  }
   return {
     phase: "warm",
     ids: [],
@@ -61,7 +62,9 @@ export function createProgressiveVisibilityDelta(
           has: (id) => {
             const mounted = options.mounted.get(id);
             const visible = options.visibility.contains(id);
-            if (mounted !== undefined && visible) options.onRetain?.(mounted);
+            if (mounted !== undefined && visible) {
+              options.onRetain?.(mounted);
+            }
             return mounted !== undefined || !visible;
           },
         },
@@ -85,7 +88,9 @@ function* entrantIds(visibility: VisibilityResult, entered?: readonly string[]):
     const visible = visibility[band];
     for (let index = 0; index < visible.count; index += 1) {
       const id = visible.ids[index];
-      if (id !== undefined) yield id;
+      if (id !== undefined) {
+        yield id;
+      }
     }
   }
 }
@@ -104,7 +109,9 @@ export function stageVisibilityBands(
   while (true) {
     const visible = pending.visibility[pending.cursor.band];
     while (pending.cursor.index >= 0) {
-      if (visited > 0 && now() >= deadline) return "deadline";
+      if (visited > 0 && now() >= deadline) {
+        return "deadline";
+      }
       visited += 1;
       const id = visible.ids[pending.cursor.index--];
       const reason = options.entry(id);
@@ -115,7 +122,9 @@ export function stageVisibilityBands(
       options.publish?.();
     }
     options.finish();
-    if (pending.cursor.band === "content") return undefined;
+    if (pending.cursor.band === "content") {
+      return undefined;
+    }
     pending.cursor.band = RENDER_BANDS[RENDER_BANDS.indexOf(pending.cursor.band) + 1]!;
     pending.cursor.index = pending.visibility[pending.cursor.band].count - 1;
     pending.cursor.successor = undefined;
@@ -148,12 +157,16 @@ export function stageVisibilitySlice(
 ): MountYieldReason | undefined {
   const order = pending.delta?.order;
   const building = order?.build(slice);
-  if (building !== undefined) return building;
+  if (building !== undefined) {
+    return building;
+  }
   if (order?.requiresOrderReview) {
     delete pending.delta;
   }
   let reason = options.promoted();
-  if (reason === undefined) reason = slice.blockingReason();
+  if (reason === undefined) {
+    reason = slice.blockingReason();
+  }
   reason ??=
     pending.delta === undefined
       ? options.bands()
@@ -161,8 +174,9 @@ export function stageVisibilitySlice(
           ...options,
           prepareDeferred: () => {
             const id = options.pendingId();
-            if (id === undefined || options.mounted.has(id) || !options.visibility.contains(id))
+            if (id === undefined || options.mounted.has(id) || !options.visibility.contains(id)) {
               return undefined;
+            }
             const record = options.store.get(id);
             return record !== undefined && options.stage(record, true) !== undefined
               ? record.id
@@ -170,6 +184,8 @@ export function stageVisibilitySlice(
           },
           stage: (_pending, record) => options.stage(record, false),
         });
-  if (reason !== undefined || !pending.scanExits) return reason;
+  if (reason !== undefined || !pending.scanExits) {
+    return reason;
+  }
   return collectPendingVisibilityExits(pending, slice, options.instrumentation, options.exit);
 }

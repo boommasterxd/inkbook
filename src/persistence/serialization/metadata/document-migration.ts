@@ -1,16 +1,16 @@
 import type { InkSnapshotV1, SnapshotValidationDerivations } from "../../../domain/schema/public";
 import {
+  createDocumentSnapshotMigrations,
+  migrateSnapshotSequentiallySteps,
+} from "./snapshot-migration";
+import {
   validateInkSnapshotV1Steps,
   validateParsedInkSnapshotV1Steps,
   validateRuntimeInkSnapshotV1Steps,
 } from "../../../domain/schema/snapshot-validation";
-import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
 
-import {
-  createDocumentSnapshotMigrations,
-  migrateSnapshotSequentiallySteps,
-} from "./snapshot-migration";
 import type { DocumentCodecResult } from "../types";
+import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
 
 interface MigrationValidationOptions {
   readonly metadataBytes: number;
@@ -44,7 +44,9 @@ export function* migrateAndValidateDocumentSnapshotSteps(
     yield;
     migrationStep = migration.next();
   }
-  if (!migrationStep.value.ok) return migrationFailure();
+  if (!migrationStep.value.ok) {
+    return migrationFailure();
+  }
   const validation = createValidationSteps(
     migrationStep.value.value,
     migrationStep.value.migrated,

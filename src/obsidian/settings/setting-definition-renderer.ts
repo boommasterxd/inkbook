@@ -1,14 +1,14 @@
 import {
-  SettingGroup,
   type Setting,
   type SettingDefinition,
   type SettingDefinitionGroup,
   type SettingDefinitionItem,
+  SettingGroup,
 } from "obsidian";
 
+import { type SettingsControlHost, renderSettingControl } from "./setting-control-renderer";
+import { SettingsWriteFeedback, createSettingsWriteError } from "./settings-write-feedback";
 import { bindSettingsAction, settingsGroupIdentity } from "./settings-row";
-import { renderSettingControl, type SettingsControlHost } from "./setting-control-renderer";
-import { createSettingsWriteError, SettingsWriteFeedback } from "./settings-write-feedback";
 
 export class SettingDefinitionRenderer {
   readonly #cleanups: (() => void)[] = [];
@@ -21,22 +21,30 @@ export class SettingDefinitionRenderer {
   }
 
   public dispose(): void {
-    for (const cleanup of this.#cleanups.splice(0)) cleanup();
+    for (const cleanup of this.#cleanups.splice(0)) {
+      cleanup();
+    }
   }
 
   public render(container: HTMLElement, definitions: readonly SettingDefinitionItem[]): void {
     this.dispose();
     container.replaceChildren();
-    for (const definition of definitions) this.#renderItem(container, definition);
+    for (const definition of definitions) {
+      this.#renderItem(container, definition);
+    }
   }
 
   #renderItem(container: HTMLElement, definition: SettingDefinitionItem): void {
-    if (!visible(definition)) return;
+    if (!visible(definition)) {
+      return;
+    }
     if (isGroup(definition)) {
       this.#renderGroup(container, definition);
       return;
     }
-    if (isPage(definition)) return;
+    if (isPage(definition)) {
+      return;
+    }
     const group = new SettingGroup(container);
     this.#renderDefinition(group, definition, 0, "root");
   }
@@ -50,13 +58,19 @@ export class SettingDefinitionRenderer {
       items.length === 0 &&
       definition.search === undefined &&
       (definition.extraButtons?.length ?? 0) === 0
-    )
+    ) {
       return;
+    }
     const group = new SettingGroup(container);
-    if (definition.heading !== undefined) group.setHeading(definition.heading);
-    if (definition.cls !== undefined) group.addClass(definition.cls);
-    for (const { item, index } of items)
+    if (definition.heading !== undefined) {
+      group.setHeading(definition.heading);
+    }
+    if (definition.cls !== undefined) {
+      group.addClass(definition.cls);
+    }
+    for (const { item, index } of items) {
       this.#renderDefinition(group, item, index, settingsGroupIdentity(definition));
+    }
   }
 
   #renderDefinition(
@@ -71,10 +85,14 @@ export class SettingDefinitionRenderer {
         groupIdentity,
         definition.control?.key ?? index,
       ]);
-      if (definition.desc !== undefined) setting.setDesc(definition.desc);
+      if (definition.desc !== undefined) {
+        setting.setDesc(definition.desc);
+      }
       if (definition.render !== undefined) {
         const cleanup = definition.render(setting, group);
-        if (typeof cleanup === "function") this.#cleanups.push(cleanup);
+        if (typeof cleanup === "function") {
+          this.#cleanups.push(cleanup);
+        }
       } else if (definition.action !== undefined) {
         this.#renderAction(setting, definition, index);
       } else if (definition.control !== undefined) {
@@ -83,12 +101,16 @@ export class SettingDefinitionRenderer {
       if (definition.control !== undefined && disabled(definition.control)) {
         setting.setDisabled(true);
       }
-      if (definition.action !== undefined && disabled(definition)) setting.setDisabled(true);
+      if (definition.action !== undefined && disabled(definition)) {
+        setting.setDisabled(true);
+      }
     });
   }
 
   #renderAction(setting: Setting, definition: SettingDefinition, index: number): void {
-    if (definition.action === undefined) return;
+    if (definition.action === undefined) {
+      return;
+    }
     const element = setting.settingEl;
     const writes = new SettingsWriteFeedback(this.#host.settingsFeedback?.t);
     const error = createSettingsWriteError(

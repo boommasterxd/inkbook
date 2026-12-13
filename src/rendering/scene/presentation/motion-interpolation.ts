@@ -1,16 +1,16 @@
-import { cubicBezier, mix } from "motion";
-import { STANDARD_EASING } from "../../motion/transitions";
-import type { SceneDeltaEntry } from "../types";
 import type {
   BoxShapeElementV1,
   CoordinateSystemElementV1,
-  InkElementV1,
   ImageElementV3,
+  InkElementV1,
   LinearElementV1,
   PointV1,
   StrokeElementV1,
   TableElementV1,
 } from "../../../domain/schema/public";
+import { cubicBezier, mix } from "motion";
+import { STANDARD_EASING } from "../../motion/transitions";
+import type { SceneDeltaEntry } from "../types";
 
 const standardEase = cubicBezier(...STANDARD_EASING);
 
@@ -31,7 +31,12 @@ export function interpolateElement(
   to: InkElementV1,
   progress: number,
 ): InkElementV1 {
-  if (progress >= 1 || from.kind !== to.kind) return to;
+  if (progress >= 1 || from.kind !== to.kind) {
+    return to;
+  }
+  if (isBox(to)) {
+    return isBox(from) ? interpolateBox(from, to, progress) : to;
+  }
   switch (to.kind) {
     case "stroke":
       return from.kind === "stroke" ? interpolateStroke(from, to, progress) : to;
@@ -50,7 +55,7 @@ export function interpolateElement(
     case "image":
       return from.kind === "image" ? interpolateImage(from, to, progress) : to;
     default:
-      return isBox(from) ? interpolateBox(from, to, progress) : to;
+      return to;
   }
 }
 
@@ -83,7 +88,9 @@ function interpolateStroke(
   to: StrokeElementV1,
   progress: number,
 ): StrokeElementV1 {
-  if (from.points.length !== to.points.length) return to;
+  if (from.points.length !== to.points.length) {
+    return to;
+  }
   return {
     ...base(from, to, progress),
     ...(from.offset === undefined && to.offset === undefined
@@ -126,7 +133,9 @@ function interpolateAxes(
   to: CoordinateSystemElementV1,
   progress: number,
 ): CoordinateSystemElementV1 {
-  if (from.dimension !== to.dimension) return to;
+  if (from.dimension !== to.dimension) {
+    return to;
+  }
   const shared = {
     ...base(from, to, progress),
     origin: point(from.origin, to.origin, progress),
@@ -173,7 +182,9 @@ function interpolatedColumnOffsets(
   to: TableElementV1,
   progress: number,
 ): Pick<TableElementV1, "columnOffsets"> {
-  if (from.columnOffsets === undefined && to.columnOffsets === undefined) return {};
+  if (from.columnOffsets === undefined && to.columnOffsets === undefined) {
+    return {};
+  }
   if (
     from.columnOffsets === undefined ||
     to.columnOffsets === undefined ||

@@ -23,18 +23,26 @@ export class TrackpadPanMomentum {
   }
 
   public record(delta: number, timestamp: number, cancelable: boolean): void {
-    if (!Number.isFinite(delta) || !Number.isFinite(timestamp) || timestamp < 0) return;
+    if (!Number.isFinite(delta) || !Number.isFinite(timestamp) || timestamp < 0) {
+      return;
+    }
     const previous = this.#lastSampleTime;
     const interval = previous === undefined ? undefined : timestamp - previous;
-    if (interval !== undefined && (interval < 0 || interval > BURST_GAP_MS)) this.cancel();
-    if (this.#momentum.active) this.#momentum.cancel();
+    if (interval !== undefined && (interval < 0 || interval > BURST_GAP_MS)) {
+      this.cancel();
+    }
+    if (this.#momentum.active) {
+      this.#momentum.cancel();
+    }
     this.#lastSampleTime = timestamp;
     if (!cancelable) {
       this.#native = true;
       this.#releaseDeadline = undefined;
       this.#momentum.cancel();
     }
-    if (this.#native || delta === 0) return;
+    if (this.#native || delta === 0) {
+      return;
+    }
     this.#momentum.record(delta, timestamp);
     const delay =
       interval !== undefined && interval > 0 && interval <= BURST_GAP_MS
@@ -46,7 +54,9 @@ export class TrackpadPanMomentum {
   public advance(timestamp: number): number {
     const deadline = this.#releaseDeadline;
     if (deadline !== undefined) {
-      if (timestamp < deadline) return 0;
+      if (timestamp < deadline) {
+        return 0;
+      }
       this.#releaseDeadline = undefined;
       if (
         this.#lastSampleTime === undefined ||

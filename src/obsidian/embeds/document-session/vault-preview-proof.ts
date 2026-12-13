@@ -11,7 +11,8 @@ export function readVaultPreviewProofCandidate(
     !SafeStaticProof.isAuthentic(proof) ||
     proof.totalBytes !== bytes.byteLength ||
     bytes.byteLength > FILE_SCHEMA_LIMITS.totalInputBytes
-  )
+  ) {
     return undefined;
+  }
   return currentProof() === proof ? proof : undefined;
 }

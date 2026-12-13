@@ -26,19 +26,25 @@ export class ParsedJsonProof {
 
   /** Internal decoder mint before parser-owned buffers can be published or mutated. */
   public retainDecodedStrokeSamples(samples: object, extrema: StrokeSampleExtrema): void {
-    if (!this.#consumed) this.#decodedSamples.set(samples, Object.freeze({ ...extrema }));
+    if (!this.#consumed) {
+      this.#decodedSamples.set(samples, Object.freeze({ ...extrema }));
+    }
   }
 
   /** Semantic validation consumes each decoder proof once under the same root ownership. */
   public consumeDecodedStrokeSamples(samples: object): StrokeSampleExtrema | undefined {
-    if (!this.#consumed) return undefined;
+    if (!this.#consumed) {
+      return undefined;
+    }
     const extrema = this.#decodedSamples.get(samples);
     this.#decodedSamples.delete(samples);
     return extrema;
   }
 
   public consume(value: unknown, limits: Readonly<SchemaLimits>): number | undefined {
-    if (this.#consumed || value !== this.value) return undefined;
+    if (this.#consumed || value !== this.value) {
+      return undefined;
+    }
     this.#consumed = true;
     const { finiteNumbers, maximumContainerEntries, maximumDepth, nodes } = this.statistics;
     if (
@@ -52,8 +58,9 @@ export class ParsedJsonProof {
       !Number.isSafeInteger(maximumContainerEntries) ||
       maximumContainerEntries < 0 ||
       maximumContainerEntries > jsonContainerBudget(limits)
-    )
+    ) {
       return undefined;
+    }
     return maximumDepth;
   }
 }

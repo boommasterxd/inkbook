@@ -1,14 +1,14 @@
-import type { PreparedSpatialReplacements, UniformSpatialIndex } from "../../spatial/index";
-
 import type { DocumentCapacity, DocumentCapacityPatch } from "../records/document-capacity";
-import type { ReverseConnectionPatch } from "./replacement-reverse-patch";
-import type { ReplacementHistory } from "./replacement-history";
+
 import type {
   ElementRecord,
   ElementReplacementHistoryData,
   EndpointReference,
   StoreDelta,
 } from "../types";
+import type { PreparedSpatialReplacements, UniformSpatialIndex } from "../../spatial/index";
+import type { ReplacementHistory } from "./replacement-history";
+import type { ReverseConnectionPatch } from "./replacement-reverse-patch";
 
 export interface ElementReplacementPlan {
   readonly history: ElementReplacementHistoryData;

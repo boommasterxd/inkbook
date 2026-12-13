@@ -1,7 +1,7 @@
-import { normalizePath, TFile, type App } from "obsidian";
+import { type App, TFile, normalizePath } from "obsidian";
 
-import { resolveObsidianSvgLink } from "../vault/links";
 import type { ResolvedInkbookDocument } from "./presentation/presentation-port";
+import { resolveObsidianSvgLink } from "../vault/links";
 
 export function createObsidianDocumentResolver(
   app: App,

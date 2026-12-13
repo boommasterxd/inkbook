@@ -1,15 +1,15 @@
-import type { InkElementV1, PointV1, BoxAnchorV1, TextElementV2 } from "../../domain/schema/public";
-import type { Bounds } from "../../domain/geometry/public";
+import type { BoxAnchorV1, InkElementV1, PointV1, TextElementV2 } from "../../domain/schema/public";
 import type {
   SnapCandidate,
   SnapLookupInput,
   SnapTargetReader,
   SpatialCandidateQuery,
 } from "../snapping/snap-candidate";
+import type { Bounds } from "../../domain/geometry/public";
 
 import type { SelectionReplacementPlanner } from "./selection-work-budget";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import type { TextReflow } from "./transform/text-reflow-session";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 export interface SelectedElementGeometry {
   readonly bounds: Bounds;

@@ -1,11 +1,11 @@
 import {
-  createEnglishLocalization,
   type Localization,
   type MessageKey,
+  createEnglishLocalization,
 } from "../../../domain/localization";
+import type { MenuFactoryPort, MenuPosition } from "../../menus/menu-ports";
 import type { TextTableUiAction, TextTableUiPort } from "../../text/editor/text-table-controls";
 import { LocalizedActionMenu } from "../../menus/localized-action-menu";
-import type { MenuFactoryPort, MenuPosition } from "../../menus/menu-ports";
 
 interface TableMenuOptions {
   readonly factory: MenuFactoryPort;
@@ -20,20 +20,22 @@ function anchorPosition(anchor: HTMLElement, owner: HTMLElement): MenuPosition {
   const rect = anchor.getBoundingClientRect();
   let x = rect.left;
   let y = rect.bottom;
-  let width = rect.width;
+  let { width } = rect;
   let current = anchor.ownerDocument.defaultView;
   const target = owner.ownerDocument.defaultView;
   while (current && current !== target) {
     const frame = current.frameElement;
-    if (!frame) break;
+    const ownerWindow = frame?.ownerDocument.defaultView;
+    if (ownerWindow == null || !(frame instanceof ownerWindow.HTMLElement)) {
+      break;
+    }
     const bounds = frame.getBoundingClientRect();
-    const element = frame as HTMLElement;
-    const scaleX = element.offsetWidth > 0 ? bounds.width / element.offsetWidth : 1;
-    const scaleY = element.offsetHeight > 0 ? bounds.height / element.offsetHeight : 1;
-    x = bounds.left + (x + element.clientLeft) * scaleX;
-    y = bounds.top + (y + element.clientTop) * scaleY;
+    const scaleX = frame.offsetWidth > 0 ? bounds.width / frame.offsetWidth : 1;
+    const scaleY = frame.offsetHeight > 0 ? bounds.height / frame.offsetHeight : 1;
+    x = bounds.left + (x + frame.clientLeft) * scaleX;
+    y = bounds.top + (y + frame.clientTop) * scaleY;
     width *= scaleX;
-    current = frame.ownerDocument.defaultView;
+    current = ownerWindow;
   }
   return { x, y, width };
 }
@@ -46,8 +48,12 @@ function populateMenu(actions: LocalizedActionMenu, request: TableMenuRequest): 
         request.onAction(action);
       });
       item.onHighlight?.((active) => request.onPreview?.(active ? action : undefined));
-      if (checked !== undefined) item.setChecked?.(checked);
-      if (action.kind === "delete-row" || action.kind === "delete-column") item.setWarning(true);
+      if (checked !== undefined) {
+        item.setChecked?.(checked);
+      }
+      if (action.kind === "delete-row" || action.kind === "delete-column") {
+        item.setWarning(true);
+      }
     });
   add("editor.table.row-above", "arrow-up", {
     kind: "insert-row",
@@ -99,7 +105,9 @@ export function createTextTableUi(options: TableMenuOptions): TextTableUiPort {
       };
     },
     openMenu(request) {
-      if (request.signal.aborted) return;
+      if (request.signal.aborted) {
+        return;
+      }
       const menu = options.factory.create("context");
       menu.setParentElement?.(options.owner);
       const abort = () => menu.close("immediate");

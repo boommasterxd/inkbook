@@ -1,7 +1,7 @@
-import type { InkElementV1 } from "../../../domain/schema/public";
-import { elementRenderBand, type RenderBand } from "./element-fragments";
-import { codecFailure } from "../codec-failure";
+import { type RenderBand, elementRenderBand } from "./element-fragments";
 import type { DocumentCodecResult } from "../types";
+import type { InkElementV1 } from "../../../domain/schema/public";
+import { codecFailure } from "../codec-failure";
 
 interface OrderPreparation {
   readonly currentElements: ReadonlyMap<string, InkElementV1>;
@@ -20,12 +20,16 @@ export function* prepareSerializationOrdersSteps(
   const orders = { ...source.currentOrders };
   for (const band of ["image", "highlight", "content"] as const) {
     const replacement = source.orderChanges?.[band];
-    if (!membership.affected[band] && replacement === undefined) continue;
+    if (!membership.affected[band] && replacement === undefined) {
+      continue;
+    }
     const prepared = yield* prepareBandOrder(
       { source, band, replacement, expectedSize: membership.sizes[band] },
       nodesPerStep,
     );
-    if (!prepared.ok) return prepared;
+    if (!prepared.ok) {
+      return prepared;
+    }
     orders[band] = prepared.value;
   }
   return {
@@ -57,7 +61,9 @@ function* prepareBandMembership(
       sizes[band] -= 1;
       affected[band] = true;
     }
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   for (const element of source.changed.values()) {
     const current = source.currentElements.get(element.id);
@@ -71,7 +77,9 @@ function* prepareBandMembership(
       sizes[band] += 1;
       affected[band] = true;
     }
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   return { sizes, affected };
 }
@@ -93,19 +101,26 @@ function* prepareBandOrder(
   let unchanged = true;
   let visited = 0;
   for (const id of replacement ?? current) {
-    if (++visited % nodesPerStep === 0) yield;
-    if (replacement === undefined && source.removed.has(id)) continue;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
+    if (replacement === undefined && source.removed.has(id)) {
+      continue;
+    }
     const element = source.removed.has(id)
       ? undefined
       : (source.changed.get(id) ?? source.currentElements.get(id));
-    if (element === undefined || elementRenderBand(element) !== band || seen.has(id))
+    if (element === undefined || elementRenderBand(element) !== band || seen.has(id)) {
       return invalidOrder();
+    }
     seen.add(id);
     unchanged &&= current[candidate.length] === id;
     candidate.push(id);
   }
   // Unique valid IDs in this band, at its exact projected size, prove completeness.
-  if (candidate.length !== expectedSize) return invalidOrder();
+  if (candidate.length !== expectedSize) {
+    return invalidOrder();
+  }
   unchanged &&= candidate.length === current.length;
   return { ok: true, value: unchanged ? current : candidate };
 }

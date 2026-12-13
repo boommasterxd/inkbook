@@ -1,6 +1,6 @@
 import { relative, resolve } from "node:path";
-import { createSelection } from "./ci-selection.mjs";
 import { PERFORMANCE_TEST_MANIFEST } from "./performance-test-manifest.mjs";
+import { createSelection } from "./ci-selection.mjs";
 
 export function selectionOutputs(plan) {
   const selected = new Set(plan.tests);
@@ -55,16 +55,25 @@ export function selectedPerformancePlan(plan, manifestPlan, root) {
 }
 
 export async function qualityCommands(plan, root, npmEntry, auditVerified = false) {
-  if (plan.mode === "docs") throw new Error("Documentation plans have no application checks.");
+  if (plan.mode === "docs") {
+    throw new Error("Documentation plans have no application checks.");
+  }
   const tests = plan.tests.filter((file) => /^test\/(?:unit|integration)\//.test(file));
-  if (tests.length === 0 && plan.mode === "full")
+  if (tests.length === 0 && plan.mode === "full") {
     throw new Error("Unexpected empty Unit/Integration selection.");
+  }
   const { createCheckCommandPlan } = await import("./check-command-plan.mjs");
   const commands = createCheckCommandPlan("ci:quality", [], npmEntry);
   return commands.flatMap((command) => {
-    if (command.label === "audit" && auditVerified) return [];
-    if (command.label !== "test" || plan.mode === "full") return [command];
-    if (!tests.length) return [];
+    if (command.label === "audit" && auditVerified) {
+      return [];
+    }
+    if (command.label !== "test" || plan.mode === "full") {
+      return [command];
+    }
+    if (!tests.length) {
+      return [];
+    }
     return [
       {
         label: "test (affected)",

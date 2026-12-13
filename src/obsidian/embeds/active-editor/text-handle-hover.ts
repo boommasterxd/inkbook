@@ -1,8 +1,12 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import {
+  TextHandleProjection,
+  isTextHandleContent,
+  textHandleDocument,
+} from "./text-handle-projection";
 import type { ActiveEditorHandleInteraction } from "./previews/handle-interaction";
 import type { ActiveEditorNavigation } from "./navigation/navigation";
-import { TextHandleProjection } from "./text-handle-projection";
 import type { TextEditingCoordinates } from "../../../rendering/scene/text-editing-geometry";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 /** Routes source-editor hover through the retained selection handle cursor geometry. */
 export class TextHandleHover {
@@ -47,8 +51,13 @@ export class TextHandleHover {
   private listen(add: boolean): void {
     const method = add ? "addEventListener" : "removeEventListener";
     for (const document of this.#documents) {
-      document[method]("pointermove", this.#move as EventListener, true);
-      document[method]("pointerout", this.#out as EventListener, true);
+      if (add) {
+        document.addEventListener("pointermove", this.#move, true);
+        document.addEventListener("pointerout", this.#out, true);
+      } else {
+        document.removeEventListener("pointermove", this.#move, true);
+        document.removeEventListener("pointerout", this.#out, true);
+      }
       document.defaultView?.[method]("blur", this.clear);
     }
   }
@@ -69,29 +78,39 @@ export class TextHandleHover {
       this.clear();
       return;
     }
-    const source = (event.target as Node | null)?.ownerDocument;
-    if (this.#projection && this.#projection.document !== source) this.clear();
+    const coordinates = this.options.coordinates?.();
+    const source = textHandleDocument(
+      event.target,
+      this.options.ownerWindow.document,
+      this.#document,
+      coordinates?.drawingDocument,
+    );
+    if (this.#projection && this.#projection.document !== source) {
+      this.clear();
+    }
     const projection = (this.#projection ??= new TextHandleProjection(
-      event,
+      source,
       this.options.ownerWindow,
       this.options.scheduler,
-      this.options.coordinates?.(),
+      coordinates,
     ));
     const pointer = this.options.navigation.pageSample(
       this.options.navigation.screenPointer(projection.event(event)),
     );
-    const content = Boolean(
-      (event.target as Element | null)?.closest?.(".cm-content,.inkbook-text-table-controls-layer"),
-    );
+    const content = isTextHandleContent(event.target);
     this.#write(this.options.handles.cursorAt(pointer, content));
   };
 
   readonly #out = (event: PointerEvent): void => {
-    if (event.relatedTarget === null) this.clear();
+    if (event.relatedTarget === null) {
+      this.clear();
+    }
   };
 
   #write(cursor: string | undefined): void {
-    if (this.#cursor === cursor) return;
+    if (this.#cursor === cursor) {
+      return;
+    }
     this.#cursor = cursor;
     for (const document of this.#documents) {
       const root = document.documentElement;

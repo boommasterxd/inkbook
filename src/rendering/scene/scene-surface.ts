@@ -62,7 +62,9 @@ export class SceneSurface {
   #interactiveAttributes: { title: string | null; language: string | null } | undefined;
 
   public setInteractive(active: boolean): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     if (active) {
       const entering = this.#interactiveAttributes === undefined;
       this.#interactiveAttributes ??= {
@@ -71,17 +73,30 @@ export class SceneSurface {
       };
       this.#frame.setAttribute("title", "Text");
       const language = this.#frame.ownerDocument.documentElement.getAttribute("lang");
-      if (language === null) this.drawingDocument.documentElement.removeAttribute("lang");
-      else this.drawingDocument.documentElement.setAttribute("lang", language);
-      if (entering) this.invalidateTheme();
-    } else this.restoreInteractiveAttributes();
+      if (language === null) {
+        this.drawingDocument.documentElement.removeAttribute("lang");
+      } else {
+        this.drawingDocument.documentElement.setAttribute("lang", language);
+      }
+      if (entering) {
+        this.invalidateTheme();
+      }
+    } else {
+      this.restoreInteractiveAttributes();
+    }
     for (const node of [this.host, this.#frame]) {
-      if (active) node.removeAttribute("aria-hidden");
-      else node.setAttribute("aria-hidden", "true");
+      if (active) {
+        node.removeAttribute("aria-hidden");
+      } else {
+        node.setAttribute("aria-hidden", "true");
+      }
       node.style.pointerEvents = active ? "auto" : "none";
     }
-    if (active) this.#frame.removeAttribute("inert");
-    else this.#frame.setAttribute("inert", "");
+    if (active) {
+      this.#frame.removeAttribute("inert");
+    } else {
+      this.#frame.setAttribute("inert", "");
+    }
     this.#frame.tabIndex = active ? 0 : -1;
   }
 
@@ -93,11 +108,8 @@ export class SceneSurface {
     this.#onInvalidate = onInvalidate;
     this.#container = container;
     this.#onFailure = options.onFailure;
-    const ownerDocument = container.ownerDocument;
-    this.host = ownerDocument.createElementNS(
-      "http://www.w3.org/1999/xhtml",
-      "div",
-    ) as HTMLDivElement;
+    const { ownerDocument } = container;
+    this.host = ownerDocument.createElement("div");
     this.host.setAttribute("class", "inkbook-scene");
     this.host.setAttribute("aria-hidden", "true");
     const { frame, style } = createSceneFrame(ownerDocument);
@@ -144,7 +156,9 @@ export class SceneSurface {
   }
 
   public attach(svg: SVGSVGElement, foreground: readonly SVGElement[] = []): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     if (svg.ownerDocument !== this.drawingDocument) {
       throw new Error("Scene nodes must be created in the drawing document.");
     }
@@ -156,13 +170,19 @@ export class SceneSurface {
 
   /** Zoom height is a layout signal; only this owned write can bypass a theme read. */
   public setZoomBlockSize(blockSize: number): void {
-    if (this.#released || !Number.isFinite(blockSize) || blockSize < 0) return;
+    if (this.#released || !Number.isFinite(blockSize) || blockSize < 0) {
+      return;
+    }
     const value = `${String(blockSize)}px`;
-    if (this.#container.style.blockSize === value) return;
+    if (this.#container.style.blockSize === value) {
+      return;
+    }
     const before = this.#container.getAttribute("style");
     this.#container.style.blockSize = value;
     const after = this.#container.getAttribute("style");
-    if (this.#themeObserver === undefined || before === after) return;
+    if (this.#themeObserver === undefined || before === after) {
+      return;
+    }
     const pending = this.#ownZoomStyle;
     this.#ownZoomStyle = {
       before: pending === undefined ? before : pending.before,
@@ -175,15 +195,19 @@ export class SceneSurface {
 
   /** All host style reads precede the central frame's scene writes. */
   public read(): void {
-    if (!this.#themeDirty || this.#released) return;
+    if (!this.#themeDirty || this.#released) {
+      return;
+    }
     this.#themeDirty = false;
     const style = this.host.ownerDocument.defaultView?.getComputedStyle(this.host);
     this.captureTheme(style);
   }
 
   public write(): void {
-    if (this.#released) return;
-    const body = this.drawingDocument.body;
+    if (this.#released) {
+      return;
+    }
+    const { body } = this.drawingDocument;
     if (this.#writtenWidth !== this.#width) {
       body.style.setProperty("width", this.#width);
       this.#writtenWidth = this.#width;
@@ -193,23 +217,30 @@ export class SceneSurface {
       this.#writtenHeight = this.#height;
     }
     for (const [property, value] of this.#tokens) {
-      if (this.#writtenTokens.get(property) === value) continue;
+      if (this.#writtenTokens.get(property) === value) {
+        continue;
+      }
       body.style.setProperty(property, value);
       this.#writtenTokens.set(property, value);
     }
-    if (this.#editorTheme) this.writeEditorTheme(this.#editorTheme);
+    if (this.#editorTheme) {
+      this.writeEditorTheme(this.#editorTheme);
+    }
     this.writeForeground();
   }
 
   /** One native editing document receives the existing cached host-token relay. */
   public attachEditorTheme(document: Document): () => void {
-    if (this.#released || this.#editorTheme)
+    if (this.#released || this.#editorTheme) {
       throw new Error("A scene already owns its editing theme document.");
+    }
     const target = { document, written: new Map<string, string>() };
     this.#editorTheme = target;
     this.writeEditorTheme(target);
     return () => {
-      if (this.#editorTheme === target) this.#editorTheme = undefined;
+      if (this.#editorTheme === target) {
+        this.#editorTheme = undefined;
+      }
     };
   }
 
@@ -218,25 +249,36 @@ export class SceneSurface {
     readonly written: Map<string, string>;
   }): void {
     for (const [property, value] of this.#tokens) {
-      if (target.written.get(property) === value) continue;
+      if (target.written.get(property) === value) {
+        continue;
+      }
       target.document.body.style.setProperty(property, value);
       target.written.set(property, value);
     }
     const language = this.drawingDocument.documentElement.getAttribute("lang");
     const root = target.document.documentElement;
-    if (root.getAttribute("lang") === language) return;
-    if (language === null) root.removeAttribute("lang");
-    else root.setAttribute("lang", language);
+    if (root.getAttribute("lang") === language) {
+      return;
+    }
+    if (language === null) {
+      root.removeAttribute("lang");
+    } else {
+      root.setAttribute("lang", language);
+    }
   }
 
   public invalidateTheme(): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     this.#themeDirty = true;
     this.#onInvalidate(true);
   }
 
   public reveal(): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     this.#foregroundRevealed = true;
     this.#foregroundHidden = false;
     this.write();
@@ -244,19 +286,25 @@ export class SceneSurface {
 
   /** Preparation is an immediate boundary switch, never inherited by retained paths. */
   private writeForeground(): void {
-    if (this.#foregroundHidden === this.#writtenForegroundHidden || this.#foreground.length === 0)
+    if (this.#foregroundHidden === this.#writtenForegroundHidden || this.#foreground.length === 0) {
       return;
+    }
     const opacity = this.#foregroundHidden ? "0" : null;
     for (const group of this.#foreground) {
       // Removing the boundary override preserves live ink's own opacity attribute.
-      if (opacity === null) group.style.removeProperty("opacity");
-      else group.style.setProperty("opacity", opacity);
+      if (opacity === null) {
+        group.style.removeProperty("opacity");
+      } else {
+        group.style.setProperty("opacity", opacity);
+      }
     }
     this.#writtenForegroundHidden = this.#foregroundHidden;
   }
 
   public release(): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     this.restoreInteractiveAttributes();
     this.#released = true;
     this.#resizeObserver?.disconnect();
@@ -274,21 +322,35 @@ export class SceneSurface {
 
   private restoreInteractiveAttributes(): void {
     const previous = this.#interactiveAttributes;
-    if (previous === undefined) return;
-    if (previous.title === null) this.#frame.removeAttribute("title");
-    else this.#frame.setAttribute("title", previous.title);
-    if (previous.language === null) this.drawingDocument.documentElement.removeAttribute("lang");
-    else this.drawingDocument.documentElement.setAttribute("lang", previous.language);
+    if (previous === undefined) {
+      return;
+    }
+    if (previous.title === null) {
+      this.#frame.removeAttribute("title");
+    } else {
+      this.#frame.setAttribute("title", previous.title);
+    }
+    if (previous.language === null) {
+      this.drawingDocument.documentElement.removeAttribute("lang");
+    } else {
+      this.drawingDocument.documentElement.setAttribute("lang", previous.language);
+    }
     this.#interactiveAttributes = undefined;
   }
 
   private resize(entries: readonly ResizeObserverEntry[]): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     const entry = entries.find(({ target }) => target === this.host);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     const width = `${String(entry.contentRect.width)}px`;
     const height = `${String(entry.contentRect.height)}px`;
-    if (width === this.#width && height === this.#height) return;
+    if (width === this.#width && height === this.#height) {
+      return;
+    }
     this.#width = width;
     this.#height = height;
     this.#onInvalidate();
@@ -308,19 +370,25 @@ export class SceneSurface {
           record.target === this.#container &&
           record.attributeName === "style",
       )
-    )
+    ) {
       return;
+    }
     this.invalidateTheme();
   }
 
   private readInitialSize(): void {
     const style = this.host.ownerDocument.defaultView?.getComputedStyle(this.host);
-    if (style === undefined) return;
+    if (style === undefined) {
+      return;
+    }
     const width = Number.parseFloat(style.width);
     const height = Number.parseFloat(style.height);
-    if (Number.isFinite(width) && style.width.endsWith("px")) this.#width = `${String(width)}px`;
-    if (Number.isFinite(height) && style.height.endsWith("px"))
+    if (Number.isFinite(width) && style.width.endsWith("px")) {
+      this.#width = `${String(width)}px`;
+    }
+    if (Number.isFinite(height) && style.height.endsWith("px")) {
       this.#height = `${String(height)}px`;
+    }
     this.captureTheme(style);
     this.#themeDirty = false;
   }
@@ -336,7 +404,9 @@ export class SceneSurface {
   }
 
   private handleLoad(): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     // The initial about:blank load keeps the attached SVG and cached document.
     if (this.#frame.contentDocument !== this.drawingDocument) {
       this.release();

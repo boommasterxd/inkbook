@@ -1,17 +1,18 @@
-import type { InkElementV1 } from "../../../domain/schema/public";
+import {
+  type ElementFragments,
+  buildElementFragments,
+  buildElementFragmentsSteps,
+  rebindElementFragments,
+} from "./element-fragments";
 import {
   canonicalStrokeMetadataFrame,
   serializeCanonicalElementMetadata,
   serializeCanonicalElementMetadataSteps,
 } from "../metadata/canonical-element-fragments";
-import {
-  buildElementFragments,
-  buildElementFragmentsSteps,
-  type ElementFragments,
-} from "./element-fragments";
-import type { StrokeShapeCache } from "./stroke-shape-cache";
-import type { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
 import type { ChunkedOutputAssemblyOptions } from "./chunked-output-assembler";
+import type { InkElementV1 } from "../../../domain/schema/public";
+import type { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
+import type { StrokeShapeCache } from "./stroke-shape-cache";
 import { consumeSerializationSteps } from "./serialization-model-preparation";
 
 const MAXIMUM_ELEMENTS = 20_000;
@@ -47,7 +48,9 @@ export class ElementFragmentCache {
       return 0;
     }
     const fragments = buildElementFragments(element, bottom, shapeCache, sampleCache);
-    if (fragments.bytes > maximumBytes) return null;
+    if (fragments.bytes > maximumBytes) {
+      return null;
+    }
     this.replace(element.id, fragments);
     return fragments.bytes;
   }
@@ -76,9 +79,13 @@ export class ElementFragmentCache {
       options.assembly,
     );
     options.assembly.signal?.throwIfAborted();
-    if (!options.isCurrent()) throw new Error("The fragment model changed during preparation.");
+    if (!options.isCurrent()) {
+      throw new Error("The fragment model changed during preparation.");
+    }
     const built = fragments.bytes <= (options.maximumBytes ?? Infinity);
-    if (built) this.retainIfSpace(options.element.id, fragments);
+    if (built) {
+      this.retainIfSpace(options.element.id, fragments);
+    }
     return { fragments, built };
   }
   /** Called only after successful validation by composition that owns immutable runtime samples. */
@@ -89,11 +96,18 @@ export class ElementFragmentCache {
   public adopt(element: InkElementV1, ownsRuntimeSamples = false): void {
     const steps = this.#adoptionSteps(element, ownsRuntimeSamples, Infinity);
     let step = steps.next();
-    while (!step.done) step = steps.next();
+    while (!step.done) {
+      step = steps.next();
+    }
     const fragments = step.value;
-    if (ownsRuntimeSamples) this.retainRuntimeOwnership(element);
-    if (fragments === undefined) this.remove(element.id);
-    else this.#entries.set(element.id, fragments);
+    if (ownsRuntimeSamples) {
+      this.retainRuntimeOwnership(element);
+    }
+    if (fragments === undefined) {
+      this.remove(element.id);
+    } else {
+      this.#entries.set(element.id, fragments);
+    }
   }
   /** Compare long owned samples off-model and preserve LRU order until the complete reset commits. */
   public *prepareResetSteps(
@@ -107,14 +121,20 @@ export class ElementFragmentCache {
       const element = elements.get(id);
       if (element !== undefined) {
         const fragments = yield* this.#adoptionSteps(element, ownsRuntimeSamples, samplesPerStep);
-        if (fragments !== undefined) next.replace(id, fragments);
+        if (fragments !== undefined) {
+          next.replace(id, fragments);
+        }
       }
-      if (++visited % samplesPerStep === 0) yield;
+      if (++visited % samplesPerStep === 0) {
+        yield;
+      }
     }
     if (ownsRuntimeSamples) {
       for (const element of elements.values()) {
         next.retainRuntimeOwnership(element);
-        if (++visited % samplesPerStep === 0) yield;
+        if (++visited % samplesPerStep === 0) {
+          yield;
+        }
       }
     }
     return next;
@@ -126,7 +146,9 @@ export class ElementFragmentCache {
   ): Generator<void, ElementFragments | undefined> {
     const cached = this.#entries.get(element.id);
     const ownedSource = cached !== undefined && this.#ownedRuntimeElements.has(cached.element);
-    if (cached === undefined) return undefined;
+    if (cached === undefined) {
+      return undefined;
+    }
     const matching =
       ownsRuntimeSamples &&
       ownedSource &&
@@ -139,19 +161,16 @@ export class ElementFragmentCache {
           (element.kind === "text"
             ? yield* serializeCanonicalElementMetadataSteps(element)
             : serializeCanonicalElementMetadata(element));
-    if (!matching) return undefined;
-    const descriptors = Object.getOwnPropertyDescriptors(cached);
-    return Object.defineProperties(
-      {},
-      {
-        ...descriptors,
-        element: { value: element, enumerable: true, configurable: true },
-      },
-    ) as ElementFragments;
+    if (!matching) {
+      return undefined;
+    }
+    return rebindElementFragments(cached, element);
   }
   public replace(id: string, fragments: ElementFragments): void {
     const previous = this.#entries.get(id);
-    if (previous !== undefined) this.#bytes -= previous.retainedBytes;
+    if (previous !== undefined) {
+      this.#bytes -= previous.retainedBytes;
+    }
     this.#entries.delete(id);
     this.#entries.set(id, fragments);
     this.#bytes += fragments.retainedBytes;
@@ -161,18 +180,24 @@ export class ElementFragmentCache {
     const previous = this.#entries.get(id);
     const nextBytes = this.#bytes - (previous?.retainedBytes ?? 0) + fragments.retainedBytes;
     const nextElements = this.#entries.size + (previous === undefined ? 1 : 0);
-    if (nextElements > MAXIMUM_ELEMENTS || nextBytes > MAXIMUM_BYTES) return;
+    if (nextElements > MAXIMUM_ELEMENTS || nextBytes > MAXIMUM_BYTES) {
+      return;
+    }
     this.replace(id, fragments);
   }
   public remove(id: string): void {
     const cached = this.#entries.get(id);
-    if (cached === undefined) return;
+    if (cached === undefined) {
+      return;
+    }
     this.#entries.delete(id);
     this.#bytes -= cached.retainedBytes;
   }
   public touch(id: string): void {
     const cached = this.#entries.get(id);
-    if (cached === undefined) return;
+    if (cached === undefined) {
+      return;
+    }
     this.#entries.delete(id);
     this.#entries.set(id, cached);
   }
@@ -184,7 +209,9 @@ export class ElementFragmentCache {
   #evict(): void {
     while (this.#entries.size > MAXIMUM_ELEMENTS || this.#bytes > MAXIMUM_BYTES) {
       const oldest = this.#entries.entries().next().value;
-      if (oldest === undefined) return;
+      if (oldest === undefined) {
+        return;
+      }
       this.remove(oldest[0]);
     }
   }
@@ -197,12 +224,22 @@ function* sameRuntimeStrokeMetadataSteps(
 ): Generator<void, boolean> {
   const before = canonicalStrokeMetadataFrame(source);
   const after = canonicalStrokeMetadataFrame(element);
-  if (before.prefix !== after.prefix || before.suffix !== after.suffix) return false;
-  if (source.points === element.points) return true;
-  if (source.points.length !== element.points.length) return false;
+  if (before.prefix !== after.prefix || before.suffix !== after.suffix) {
+    return false;
+  }
+  if (source.points === element.points) {
+    return true;
+  }
+  if (source.points.length !== element.points.length) {
+    return false;
+  }
   for (let index = 0; index < source.points.length; index += 1) {
-    if (!Object.is(source.points[index], element.points[index])) return false;
-    if ((index + 1) % (samplesPerStep * 3) === 0) yield;
+    if (!Object.is(source.points[index], element.points[index])) {
+      return false;
+    }
+    if ((index + 1) % (samplesPerStep * 3) === 0) {
+      yield;
+    }
   }
   return true;
 }

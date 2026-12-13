@@ -1,32 +1,32 @@
-import { styleChange } from "./controller-style-values";
-import { textToolbarIcon } from "./text-toolbar-icon";
 import { Localization, type Translator } from "../../../domain/localization";
-import { type InkElementV1 } from "../../../domain/schema/public";
-import { type StartupToolV1, type ToolDefaultsV1 } from "../../../domain/settings/types";
 import {
-  applySelectionStyleChange,
-  applyToolStyleChange,
-  summarizeActiveToolStyle,
-  summarizeSelectionStyle,
-  type OutlineSelectionStyleSummary,
-  type SelectionStyleSummary,
-} from "../../../editor/tools/public";
-import type { ToolbarStyleIconState } from "../../../rendering/ui/index";
-import type { ActiveShapeIconState } from "../../../rendering/ui/icon-ids";
-import type { StyleChoiceOption, StyleControl } from "../../menus/editor-menu-types";
-import { createStructuralStyleControls } from "../../menus/structural-style-controls";
-import { createTextStyleControls } from "../../menus/text-style-controls";
-import {
+  OUTLINE_WIDTH_STYLE_OPTIONS,
+  PEN_WIDTH_STYLE_OPTIONS,
   arrowNodeStyleOptions,
   colorStyleOptions,
   createToolStyleControls,
   fillColorStyleOptions,
   outlineStyleOptions,
-  OUTLINE_WIDTH_STYLE_OPTIONS,
-  PEN_WIDTH_STYLE_OPTIONS,
   serializeNullableStyleColor,
   serializeStyleColor,
 } from "../../menus/tool-style-controls";
+import {
+  type OutlineSelectionStyleSummary,
+  type SelectionStyleSummary,
+  applySelectionStyleChange,
+  applyToolStyleChange,
+  summarizeActiveToolStyle,
+  summarizeSelectionStyle,
+} from "../../../editor/tools/public";
+import { type StartupToolV1, type ToolDefaultsV1 } from "../../../domain/settings/types";
+import type { StyleChoiceOption, StyleControl } from "../../menus/editor-menu-types";
+import type { ActiveShapeIconState } from "../../../rendering/ui/icon-ids";
+import { type InkElementV1 } from "../../../domain/schema/public";
+import type { ToolbarStyleIconState } from "../../../rendering/ui/index";
+import { createStructuralStyleControls } from "../../menus/structural-style-controls";
+import { createTextStyleControls } from "../../menus/text-style-controls";
+import { styleChange } from "./controller-style-values";
+import { textToolbarIcon } from "./text-toolbar-icon";
 
 export interface ActiveEditorStyleContext {
   readonly defaults: ToolDefaultsV1;
@@ -99,7 +99,9 @@ export function createSelectionStyleReplacement(
 ): SelectionStyleReplacement | null {
   const steps = createSelectionStyleReplacementSteps(elements, controlId, value);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value === null ? null : { ...step.value, previous: elements };
 }
 
@@ -120,7 +122,9 @@ export function* createSelectionStyleReplacementSteps(
     changed ||= result.changed;
     yield;
   }
-  if (previous.length === 0) applySelectionStyleChange([], change);
+  if (previous.length === 0) {
+    applySelectionStyleChange([], change);
+  }
   return changed ? { previous, replacements } : null;
 }
 
@@ -134,8 +138,12 @@ export function updateSessionToolDefaults(
 }
 
 function selectionControls(summary: SelectionStyleSummary, t: Translator): readonly StyleControl[] {
-  if (summary === null) return [];
-  if (summary.kind === "text") return createTextStyleControls(summary, t);
+  if (summary === null) {
+    return [];
+  }
+  if (summary.kind === "text") {
+    return createTextStyleControls(summary, t);
+  }
   return summary.kind === "outline"
     ? outlineSelectionControls(summary, t)
     : strokeSelectionControls(summary, t);

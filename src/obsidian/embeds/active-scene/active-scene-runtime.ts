@@ -1,19 +1,19 @@
-import type { SvgSceneRenderer } from "../../../rendering/scene/index";
+import { type ActiveSceneScrollBinding, bindActiveSceneScrollOwner } from "./active-scene-scroll";
 import {
+  type BrowserScrollElement,
   browserScrollMetrics,
   createBrowserScrollDocumentPort,
   resolveScrollOwner,
-  type BrowserScrollElement,
 } from "../../scrolling/index";
 import type { ActiveEditorController } from "../active-editor/controller";
 import type { ActiveEditorLayout } from "../active-editor/layout/layout";
 import type { ActiveEditorZoomLayoutUpdate } from "../active-editor/navigation/navigation-types";
-import type { HostZoomScroll } from "../live-preview/live-preview-zoom-scroll";
-import { ActiveScenePreviewHandoff } from "./active-scene-handoff";
-import { createActiveSceneChromeElements } from "./active-scene-chrome";
-import { bindActiveSceneScrollOwner, type ActiveSceneScrollBinding } from "./active-scene-scroll";
 import type { ActiveInkbookSceneOptions } from "./active-scene-types";
+import { ActiveScenePreviewHandoff } from "./active-scene-handoff";
+import type { HostZoomScroll } from "../live-preview/live-preview-zoom-scroll";
+import type { SvgSceneRenderer } from "../../../rendering/scene/index";
 import { TransitionScrollStability } from "../presentation/transition-scroll-stability";
+import { createActiveSceneChromeElements } from "./active-scene-chrome";
 
 export function applyActiveSceneZoomLayout(
   layout: ActiveEditorLayout,
@@ -29,7 +29,9 @@ export function applyActiveSceneZoomLayout(
         (update.layout.containerBorderTop ?? update.layout.containerBounds.top) +
         update.layout.scrollTop,
     });
-  } else hostZoomScroll?.cancel();
+  } else {
+    hostZoomScroll?.cancel();
+  }
   return blockSize;
 }
 

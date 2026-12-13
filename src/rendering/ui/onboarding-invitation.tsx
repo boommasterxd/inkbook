@@ -1,18 +1,23 @@
-import { useEditorLocalization } from "./localization";
 import {
+  type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
-  type ReactNode,
-  type RefObject,
 } from "react";
-import { motion, useIsPresent, usePresence } from "motion/react";
-import { animateOwnedElement } from "../motion/element-motion";
 import { STANDARD_EASING, TRANSITION_DURATIONS } from "../motion/transitions";
-import { toolbarMotionContext, toolbarLayoutTransition } from "./toolbar-motion";
-import { useToolbarOwnerGestures } from "./toolbar-owner-gestures";
+import { motion, useIsPresent, usePresence } from "motion/react";
+import { toolbarLayoutTransition, toolbarMotionContext } from "./toolbar-motion";
 import { Handwriting } from "./handwriting";
+import { animateOwnedElement } from "../motion/element-motion";
+import { useEditorLocalization } from "./localization";
+import { useToolbarOwnerGestures } from "./toolbar-owner-gestures";
+
+const invitationVisible = { opacity: 1 };
+const invitationHidden = { opacity: 0 };
+const actionHovered = { opacity: 0.85 };
 
 export function OnboardingInvitation({
   onStart,
@@ -64,15 +69,16 @@ function InvitationSurface({
 }) {
   const { reduced, foreignWindow } = useContext(toolbarMotionContext);
   const present = useIsPresent();
-  if (foreignWindow)
+  if (foreignWindow) {
     return <NativeInvitationSurface label={label}>{children}</NativeInvitationSurface>;
+  }
   return (
     <motion.aside
       aria-label={label}
       className="inkbook-onboarding-invitation"
-      initial={reduced ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      initial={reduced ? false : invitationHidden}
+      animate={invitationVisible}
+      exit={invitationHidden}
       inert={!present}
       aria-hidden={!present ? true : undefined}
       transition={toolbarLayoutTransition(reduced)}
@@ -95,15 +101,19 @@ function NativeInvitationSurface({
   const first = useRef(true);
   useLayoutEffect(() => {
     const element = ref.current;
-    if (element === null) return;
+    if (element === null) {
+      return undefined;
+    }
     const from = first.current
       ? 0
       : Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity);
     first.current = false;
     if (reduced) {
       element.style.removeProperty("opacity");
-      if (!present) safeToRemove?.();
-      return;
+      if (!present) {
+        safeToRemove?.();
+      }
+      return undefined;
     }
     let current = true;
     const animation = animateOwnedElement(
@@ -113,9 +123,14 @@ function NativeInvitationSurface({
         duration: TRANSITION_DURATIONS.toolActiveState / 1000,
         ease: STANDARD_EASING,
         onComplete: () => {
-          if (!current) return;
-          if (!present) safeToRemove?.();
-          else element.style.removeProperty("opacity");
+          if (!current) {
+            return;
+          }
+          if (!present) {
+            safeToRemove?.();
+          } else {
+            element.style.removeProperty("opacity");
+          }
         },
       },
     );
@@ -150,10 +165,13 @@ function InvitationAction({
   const present = useIsPresent();
   const ref = useRef<HTMLButtonElement>(null);
   const { gesture, hovering } = useToolbarOwnerGestures(ref, !present);
+  const opacity = hovering ? 0.85 : 1;
+  const scale = gesture === "press" ? 0.96 : 1;
+  const animate = useMemo(() => ({ opacity, scale }), [opacity, scale]);
   useNativeInvitationFeedback(ref, foreignWindow === true, {
     reduced,
-    opacity: hovering ? 0.85 : 1,
-    scale: gesture === "press" ? 0.96 : 1,
+    opacity,
+    scale,
   });
   const Button = foreignWindow ? "button" : motion.button;
   return (
@@ -163,11 +181,8 @@ function InvitationAction({
       aria-label={label}
       onClick={onAction}
       ref={ref}
-      {...(foreignWindow
-        ? {}
-        : { animate: { opacity: hovering ? 0.85 : 1, scale: gesture === "press" ? 0.96 : 1 } })}
-      {...(present && foreignWindow !== true ? { whileHover: { opacity: 0.85 } } : {})}
-      {...(foreignWindow ? {} : { transition: toolbarLayoutTransition(reduced) })}
+      {...(foreignWindow ? {} : { animate, transition: toolbarLayoutTransition(reduced) })}
+      {...(present && foreignWindow !== true ? { whileHover: actionHovered } : {})}
     >
       {children}
     </Button>
@@ -186,12 +201,14 @@ function useNativeInvitationFeedback(
   const first = useRef(true);
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!enabled || element === null) return;
+    if (!enabled || element === null) {
+      return undefined;
+    }
     if (first.current || reduced) {
       first.current = false;
       element.style.opacity = String(opacity);
       element.style.scale = String(scale);
-      return;
+      return undefined;
     }
     const style = element.ownerDocument.defaultView!.getComputedStyle(element);
     const animation = animateOwnedElement(
@@ -222,7 +239,9 @@ function InvitationIcon({
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (ref.current !== null) renderIcon(ref.current, icon);
+    if (ref.current !== null) {
+      renderIcon(ref.current, icon);
+    }
   }, [icon, renderIcon]);
   return <span ref={ref} className="inkbook-onboarding-action-icon" aria-hidden="true" />;
 }

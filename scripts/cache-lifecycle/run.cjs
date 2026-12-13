@@ -7,14 +7,18 @@ const { createGhApi } = require("./github.cjs");
 
 /** @param {NodeJS.ProcessEnv} env @param {string[]} args */
 function main(env = process.env, args = process.argv.slice(2)) {
-  if (env.GITHUB_ACTIONS !== "true")
+  if (env.GITHUB_ACTIONS !== "true") {
     throw new Error("Lifecycle execution requires an explicit GitHub Actions context");
-  if (!args[0] || args.length > 2 || (args[1] && args[1] !== "--dry-run"))
+  }
+  if (!args[0] || args.length > 2 || (args[1] && args[1] !== "--dry-run")) {
     throw new Error("Usage: run.cjs POLICY.json [--dry-run]");
+  }
   const policy = JSON.parse(fs.readFileSync(args[0], "utf8"));
   const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH || "", "utf8"));
   const replacements = JSON.parse(env.CACHE_REPLACEMENTS || "[]");
-  if (!Array.isArray(replacements)) throw new Error("Replacement receipts must be an array");
+  if (!Array.isArray(replacements)) {
+    throw new Error("Replacement receipts must be an array");
+  }
   const checkoutSha = execFileSync("git", ["rev-parse", "HEAD"], {
     encoding: "utf8",
     timeout: 5000,
@@ -34,11 +38,12 @@ function main(env = process.env, args = process.argv.slice(2)) {
     dryRun: args[1] === "--dry-run",
   });
   console.log(JSON.stringify(result));
-  if (env.GITHUB_STEP_SUMMARY)
+  if (env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(
       env.GITHUB_STEP_SUMMARY,
       `### Cache lifecycle\n\n${result.dryRun ? "Planned" : "Deleted"}: ${result.deleted.length}; deferred: ${result.deferred}; remaining: ${result.remainingCount} (${result.remainingBytes} bytes).\n`,
     );
+  }
   return result;
 }
 

@@ -1,4 +1,4 @@
-import { transformMathPoint, type MathMatrix } from "./math-path-transform";
+import { type MathMatrix, transformMathPoint } from "./math-path-transform";
 
 const ARGUMENTS: Readonly<Record<string, number>> = {
   M: 2,
@@ -19,31 +19,41 @@ export function normalizeMathPath(source: string, matrix: MathMatrix): string {
   if (
     source.length > 100_000 ||
     source.replace(/[a-z]|[+-]?(?:\d*\.\d+|\d+\.?\d*)(?:e[+-]?\d+)?/giu, "").replace(/[\s,]/gu, "")
-  )
+  ) {
     throw new Error("Invalid math path.");
+  }
   const state = { x: 0, y: 0, startX: 0, startY: 0, controlX: 0, controlY: 0, previous: "" };
   const result: string[] = [];
   let cursor = 0;
   let command = "";
   while (cursor < tokens.length) {
-    if (/^[a-z]$/iu.test(tokens[cursor]!)) command = tokens[cursor++]!;
+    if (/^[a-z]$/iu.test(tokens[cursor]!)) {
+      command = tokens[cursor++]!;
+    }
     const upper = command.toUpperCase();
     const count = ARGUMENTS[upper];
-    if (count === undefined || cursor + count > tokens.length)
+    if (count === undefined || cursor + count > tokens.length) {
       throw new Error("Unsupported math path command.");
+    }
     const values = tokens.slice(cursor, cursor + count);
-    if (values.some((value) => !NUMBER.test(value)))
+    if (values.some((value) => !NUMBER.test(value))) {
       throw new Error("Incomplete math path command.");
+    }
     cursor += count;
     const output = normalizeCommand(command, values.map(Number), state);
     result.push(
       output.command + output.points.map(([x, y]) => transformMathPoint(matrix, x, y)).join(" "),
     );
-    if (upper === "Z") command = "";
-    else if (upper === "M") command = command === "M" ? "L" : "l";
+    if (upper === "Z") {
+      command = "";
+    } else if (upper === "M") {
+      command = command === "M" ? "L" : "l";
+    }
   }
   const output = result.join(" ");
-  if (output.length > 100_000) throw new Error("Math path exceeds the storage limit.");
+  if (output.length > 100_000) {
+    throw new Error("Math path exceeds the storage limit.");
+  }
   return output;
 }
 
@@ -69,16 +79,21 @@ function normalizeCommand(command: string, values: number[], state: PathState): 
     state.x = state.startX;
     state.y = state.startY;
   } else {
-    if (kind === "H" || kind === "V") output = "L";
+    if (kind === "H" || kind === "V") {
+      output = "L";
+    }
     if (kind === "S" || kind === "T") {
       points.unshift(reflectedControl(kind, state));
       output = kind === "S" ? "C" : "Q";
     }
     const end = points[points.length - 1]!;
-    if (output === "C" || output === "Q")
+    if (output === "C" || output === "Q") {
       [state.controlX, state.controlY] = points[points.length - 2]!;
+    }
     [state.x, state.y] = end;
-    if (kind === "M") [state.startX, state.startY] = end;
+    if (kind === "M") {
+      [state.startX, state.startY] = end;
+    }
   }
   state.previous = kind;
   return { command: output, points };
@@ -90,14 +105,19 @@ function commandPoints(
   relative: boolean,
   state: PathState,
 ): [number, number][] {
-  if (kind === "H") return [[values[0]! + (relative ? state.x : 0), state.y]];
-  if (kind === "V") return [[state.x, values[0]! + (relative ? state.y : 0)]];
+  if (kind === "H") {
+    return [[values[0]! + (relative ? state.x : 0), state.y]];
+  }
+  if (kind === "V") {
+    return [[state.x, values[0]! + (relative ? state.y : 0)]];
+  }
   const points: [number, number][] = [];
-  for (let index = 0; index < values.length; index += 2)
+  for (let index = 0; index < values.length; index += 2) {
     points.push([
       values[index]! + (relative ? state.x : 0),
       values[index + 1]! + (relative ? state.y : 0),
     ]);
+  }
   return points;
 }
 

@@ -1,20 +1,20 @@
-import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
-import type { TFile } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
-
-import { CANONICAL_THEME_STYLESHEET } from "../../../../../src/persistence/documents/svg-theme";
-import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
-import type { DocumentRuntimePort } from "../../../../../src/persistence/worker/runtime/public";
-import { legacyImageDocument } from "../../../../fixtures/persistence/legacy-image-svg";
-
 import {
+  TestTFile,
   createVaultSessionFactory,
   emptySnapshot,
   operation,
   rectangle,
-  TestTFile,
   versionZeroDocumentFromSnapshot,
 } from "./vault-session-fixtures";
+import { describe, expect, it, vi } from "vitest";
+import { CANONICAL_THEME_STYLESHEET } from "../../../../../src/persistence/documents/svg-theme";
+
+import type { DocumentRuntimePort } from "../../../../../src/persistence/worker/runtime/public";
+import type { TFile } from "obsidian";
+import { legacyImageDocument } from "../../../../fixtures/persistence/legacy-image-svg";
+import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
+
+import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
 
 function migrationHarness(options: {
   readonly createRuntime?: (sessionId: string, workerEpoch: number) => Promise<DocumentRuntimePort>;
@@ -22,12 +22,16 @@ function migrationHarness(options: {
   readonly legacyTheme?: boolean;
   readonly legacyImageVersion?: 3 | 4;
 }) {
-  const original =
-    options.legacyImageVersion !== undefined
-      ? legacyImageDocument(options.legacyImageVersion)
-      : options.legacyTheme
-        ? legacyThemeDocument()
-        : versionZeroDocumentFromSnapshot();
+  let original;
+  if (options.legacyImageVersion !== undefined) {
+    original = legacyImageDocument(options.legacyImageVersion);
+  } else {
+    if (options.legacyTheme) {
+      original = legacyThemeDocument();
+    } else {
+      original = versionZeroDocumentFromSnapshot();
+    }
+  }
   let content = original.svg;
   const file = new TestTFile("drawings/ink.svg", original.bytes.byteLength);
   const copies = new Map<string, { file: TFile; text: string }>();
@@ -70,9 +74,14 @@ function migrationHarness(options: {
 
 async function commitAndLock(harness: ReturnType<typeof migrationHarness>, operationId: number) {
   const model = harness.factory.getDocumentModel("session-1");
-  if (model === undefined) throw new Error("Expected an editable migrated model.");
-  if (operationId === 2) model.commitElement(rectangle());
-  else model.commitPage({ ...model.page, activeBufferLines: 4 });
+  if (model === undefined) {
+    throw new Error("Expected an editable migrated model.");
+  }
+  if (operationId === 2) {
+    model.commitElement(rectangle());
+  } else {
+    model.commitPage({ ...model.page, activeBufferLines: 4 });
+  }
   return harness.session.lockLatest({ ...operation(), operationId, workspaceToken: operationId });
 }
 
@@ -133,7 +142,9 @@ function documentBytes(svg: string): { readonly bytes: Uint8Array; readonly svg:
 
 function legacyThemeDocument(): { readonly bytes: Uint8Array; readonly svg: string } {
   const serialized = serializeInkbookDocument(emptySnapshot());
-  if (!serialized.ok) throw new Error(serialized.error.code);
+  if (!serialized.ok) {
+    throw new Error(serialized.error.code);
+  }
   const oldTheme = CANONICAL_THEME_STYLESHEET.replaceAll("#ABABAB40", "#DCDCDCFF")
     .replace("#66666640", "#383838FF")
     .replace(

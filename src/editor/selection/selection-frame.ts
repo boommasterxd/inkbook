@@ -1,23 +1,23 @@
-import { selectionCenterlineBounds } from "./centerline-bounds";
-import { isStoredStroke } from "../../domain/elements/stroke-replacement-proof";
-import { sameLocalSelectionShape } from "../../domain/store/records/prepared-stroke-center-cache";
 import {
-  canonicalPoint,
+  type Bounds,
   boundsCorners,
   calculateElementBoundsSteps,
+  canonicalPoint,
   normalizeRotation,
   rotatePointClockwise,
   unionBounds,
-  type Bounds,
 } from "../../domain/geometry/public";
 import type { BoxAnchorV1, InkElementV1, PointV1 } from "../../domain/schema/public";
-
 import type {
   SelectedElementGeometry,
   SelectionPreviewFrame,
   SelectionPreviewTransform,
 } from "./handle-types";
-import { rotateSelection, type TransformSliceScheduler } from "./transform/transforms";
+import { type TransformSliceScheduler, rotateSelection } from "./transform/transforms";
+import { isStoredStroke } from "../../domain/elements/stroke-replacement-proof";
+
+import { sameLocalSelectionShape } from "../../domain/store/records/prepared-stroke-center-cache";
+import { selectionCenterlineBounds } from "./centerline-bounds";
 
 export type OrientedSelectionFrame = SelectionPreviewFrame;
 
@@ -38,7 +38,9 @@ export class SelectionFrameSession {
   }
 
   public current(selected: readonly SelectedElementGeometry[]): OrientedSelectionFrame | null {
-    if (selected.length < 2) return this.#currentSingleStroke(selected);
+    if (selected.length < 2) {
+      return this.#currentSingleStroke(selected);
+    }
     this.#frame ??= createSelectionFrame(selected);
     return this.#frame;
   }
@@ -47,11 +49,17 @@ export class SelectionFrameSession {
     selected: readonly SelectedElementGeometry[],
     scheduler: TransformSliceScheduler,
   ): Promise<OrientedSelectionFrame | null> {
-    if (selected.length < 2) return this.#currentSingleStrokeTimeSliced(selected, scheduler);
-    if (this.#frame !== null) return this.#frame;
+    if (selected.length < 2) {
+      return this.#currentSingleStrokeTimeSliced(selected, scheduler);
+    }
+    if (this.#frame !== null) {
+      return this.#frame;
+    }
     const revision = this.#revision;
     const frame = await prepareFrame(createSelectionFrameSteps(selected), scheduler);
-    if (revision !== this.#revision || scheduler.isCancelled?.()) return null;
+    if (revision !== this.#revision || scheduler.isCancelled?.()) {
+      return null;
+    }
     this.#frame = frame;
     return frame;
   }
@@ -66,7 +74,9 @@ export class SelectionFrameSession {
     frame: OrientedSelectionFrame | null,
     transform: SelectionPreviewTransform | null,
   ): SelectionFrameHistoryEffect | undefined {
-    if (frame === null || transform === null) return undefined;
+    if (frame === null || transform === null) {
+      return undefined;
+    }
     const revision = this.#revision;
     const replacement = transformSelectionFrame(frame, transform);
     return this.#rebaseEffect(frame, replacement, revision);
@@ -76,9 +86,13 @@ export class SelectionFrameSession {
     frame: OrientedSelectionFrame | null,
     elements: readonly InkElementV1[],
   ): SelectionFrameHistoryEffect | undefined {
-    if (frame === null || elements.length < 2) return undefined;
+    if (frame === null || elements.length < 2) {
+      return undefined;
+    }
     const replacement = createSelectionFrameAtRotation(elements, frame.rotation);
-    if (replacement === null) return undefined;
+    if (replacement === null) {
+      return undefined;
+    }
     return this.#rebaseEffect(frame, replacement, this.#revision);
   }
 
@@ -92,15 +106,17 @@ export class SelectionFrameSession {
       frame === null ||
       elements.length < 2 ||
       (selectedIds !== undefined && selectedIds.size < 2)
-    )
+    ) {
       return undefined;
+    }
     const revision = this.#revision;
     const replacement = await prepareFrame(
       createSelectionFrameAtRotationSteps(elements, frame.rotation, selectedIds),
       scheduler,
     );
-    if (replacement === null || revision !== this.#revision || scheduler.isCancelled?.())
+    if (replacement === null || revision !== this.#revision || scheduler.isCancelled?.()) {
       return undefined;
+    }
     return this.#rebaseEffect(frame, replacement, revision);
   }
 
@@ -112,7 +128,9 @@ export class SelectionFrameSession {
     const session = new WeakRef(this);
     const replace = (next: OrientedSelectionFrame) => {
       const current = session.deref();
-      if (current !== undefined) current.#replaceAtRevision(revision, next);
+      if (current !== undefined) {
+        current.#replaceAtRevision(revision, next);
+      }
     };
     return {
       apply: () => replace(replacement),
@@ -121,7 +139,9 @@ export class SelectionFrameSession {
   }
 
   #replaceAtRevision(revision: number, frame: OrientedSelectionFrame): void {
-    if (revision !== this.#revision) return;
+    if (revision !== this.#revision) {
+      return;
+    }
     this.#frame = frame;
     this.#onChanged();
   }
@@ -129,15 +149,19 @@ export class SelectionFrameSession {
   #currentSingleStroke(
     selected: readonly SelectedElementGeometry[],
   ): OrientedSelectionFrame | null {
-    const item = selected[0];
+    const [item] = selected;
     if (item?.element.kind !== "stroke") {
       this.#singleStroke = null;
       return null;
     }
     const cached = this.#singleStroke;
-    if (cached !== null && sameSingleStrokeFrame(cached.element, item.element)) return cached.frame;
+    if (cached !== null && sameSingleStrokeFrame(cached.element, item.element)) {
+      return cached.frame;
+    }
     const frame = createSingleStrokeSelectionFrame(item);
-    if (isStoredStroke(item.element)) this.#singleStroke = { element: item.element, frame };
+    if (isStoredStroke(item.element)) {
+      this.#singleStroke = { element: item.element, frame };
+    }
     return frame;
   }
 
@@ -145,21 +169,33 @@ export class SelectionFrameSession {
     selected: readonly SelectedElementGeometry[],
     scheduler: TransformSliceScheduler,
   ): Promise<OrientedSelectionFrame | null> {
-    if (scheduler.isCancelled?.()) return null;
-    const item = selected[0];
-    if (item?.element.kind !== "stroke") return this.#currentSingleStroke(selected);
+    if (scheduler.isCancelled?.()) {
+      return null;
+    }
+    const [item] = selected;
+    if (item?.element.kind !== "stroke") {
+      return this.#currentSingleStroke(selected);
+    }
     const cached = this.#singleStroke;
-    if (cached !== null && sameSingleStrokeFrame(cached.element, item.element)) return cached.frame;
+    if (cached !== null && sameSingleStrokeFrame(cached.element, item.element)) {
+      return cached.frame;
+    }
     const revision = this.#revision;
     const frame = await prepareFrame(createSingleStrokeFrameSteps(item), scheduler);
-    if (frame === null || revision !== this.#revision || scheduler.isCancelled?.()) return null;
-    if (isStoredStroke(item.element)) this.#singleStroke = { element: item.element, frame };
+    if (frame === null || revision !== this.#revision || scheduler.isCancelled?.()) {
+      return null;
+    }
+    if (isStoredStroke(item.element)) {
+      this.#singleStroke = { element: item.element, frame };
+    }
     return frame;
   }
 }
 
 function sameSingleStrokeFrame(first: InkElementV1, second: InkElementV1): boolean {
-  if (first === second) return true;
+  if (first === second) {
+    return true;
+  }
   return (
     first.kind === "stroke" &&
     second.kind === "stroke" &&
@@ -181,16 +217,16 @@ export function createSingleStrokeSelectionFrame(
 function* createSingleStrokeFrameSteps(
   selected: SelectedElementGeometry,
 ): Generator<void, OrientedSelectionFrame> {
-  const element = selected.element;
+  const { element } = selected;
   const painted =
     element.rotation === 0
       ? selected.bounds
       : yield* calculateElementBoundsSteps({ ...element, rotation: 0 });
   const bounds = selectionCenterlineBounds({ ...element, rotation: 0 }, painted);
   return {
-    points: selectionFrameBoundsPoints(bounds).map((point) =>
+    points: mapFramePoints(selectionFrameBoundsPoints(bounds), (point) =>
       rotatePointClockwise(point, element.pivot, element.rotation),
-    ) as unknown as OrientedSelectionFrame["points"],
+    ),
     rotation: element.rotation,
   };
 }
@@ -231,7 +267,9 @@ function* createSelectionFrameAtRotationSteps(
     bounds = bounds === null ? current : unionBounds(bounds, current);
     yield;
   }
-  if (bounds === null) return null;
+  if (bounds === null) {
+    return null;
+  }
   return selectionFrameFromLocalBounds(bounds, rotation);
 }
 
@@ -240,9 +278,9 @@ export function selectionFrameFromLocalBounds(
   rotation: number,
 ): OrientedSelectionFrame {
   return {
-    points: selectionFrameBoundsPoints(bounds).map((point) =>
+    points: mapFramePoints(selectionFrameBoundsPoints(bounds), (point) =>
       rotatePointClockwise(point, { x: 0, y: 0 }, rotation),
-    ) as unknown as OrientedSelectionFrame["points"],
+    ),
     rotation,
   };
 }
@@ -252,10 +290,10 @@ export function translateSelectionFrame(
   delta: PointV1,
 ): OrientedSelectionFrame {
   return {
-    points: frame.points.map((point) => ({
+    points: mapFramePoints(frame.points, (point) => ({
       x: point.x + delta.x,
       y: point.y + delta.y,
-    })) as unknown as OrientedSelectionFrame["points"],
+    })),
     rotation: frame.rotation,
   };
 }
@@ -286,7 +324,9 @@ function* createSelectionFrameSteps(
     bounds = bounds === null ? current : unionBounds(bounds, current);
     yield;
   }
-  if (bounds === null) return null;
+  if (bounds === null) {
+    return null;
+  }
   return {
     points: selectionFrameBoundsPoints(bounds),
     rotation: 0,
@@ -297,7 +337,9 @@ function completeFrame(
   steps: Generator<void, OrientedSelectionFrame | null>,
 ): OrientedSelectionFrame | null {
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -307,21 +349,22 @@ async function prepareFrame(
 ): Promise<OrientedSelectionFrame | null> {
   while (!scheduler.isCancelled?.()) {
     if (scheduler.shouldYield()) {
+      // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
       await scheduler.yieldControl();
-      if (scheduler.isCancelled?.()) return null;
+      if (scheduler.isCancelled?.()) {
+        return null;
+      }
     }
     const step = steps.next();
-    if (step.done) return step.value;
+    if (step.done) {
+      return step.value;
+    }
   }
   return null;
 }
 
 export function selectionFramePoint(frame: OrientedSelectionFrame, position: BoxAnchorV1): PointV1 {
   const [topLeft, topRight, bottomRight, bottomLeft] = frame.points;
-  const midpoint = (start: PointV1, end: PointV1): PointV1 => ({
-    x: (start.x + end.x) / 2,
-    y: (start.y + end.y) / 2,
-  });
   const points: Readonly<Record<BoxAnchorV1, PointV1>> = {
     "bottom-center": midpoint(bottomRight, bottomLeft),
     "bottom-left": bottomLeft,
@@ -335,6 +378,10 @@ export function selectionFramePoint(frame: OrientedSelectionFrame, position: Box
   return points[position];
 }
 
+function midpoint(start: PointV1, end: PointV1): PointV1 {
+  return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+}
+
 export function selectionFrameBoundsPoints(bounds: Bounds): OrientedSelectionFrame["points"] {
   return boundsCorners(bounds);
 }
@@ -344,14 +391,19 @@ export function transformSelectionFrame(
   transform: SelectionPreviewTransform,
 ): OrientedSelectionFrame {
   return {
-    points: frame.points.map((point) =>
-      transformSelectionPoint(point, transform),
-    ) as unknown as OrientedSelectionFrame["points"],
+    points: mapFramePoints(frame.points, (point) => transformSelectionPoint(point, transform)),
     rotation:
       transform.kind === "rotate"
         ? normalizeRotation(frame.rotation + transform.degrees)
         : frame.rotation,
   };
+}
+
+function mapFramePoints(
+  [topLeft, topRight, bottomRight, bottomLeft]: OrientedSelectionFrame["points"],
+  transform: (point: PointV1) => PointV1,
+): OrientedSelectionFrame["points"] {
+  return [transform(topLeft), transform(topRight), transform(bottomRight), transform(bottomLeft)];
 }
 
 export function transformSelectionPoint(

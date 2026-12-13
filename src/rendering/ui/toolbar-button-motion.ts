@@ -1,88 +1,94 @@
-import { useAnimationControls, usePresence, usePresenceData } from "motion/react";
-import type { Variants } from "motion/react";
-import { useEffect } from "react";
-
 import { TOOLBAR_CONTEXT_STAGGER_MS, TRANSITION_DURATIONS } from "../motion/transitions";
-import type { ToolbarPresenceOrder } from "./toolbar-presence";
-import type { ToolbarAction } from "./toolbar-types";
-import { toolbarLayoutTransition, type ToolbarMotionState } from "./toolbar-motion";
+import { type ToolbarMotionState, toolbarLayoutTransition } from "./toolbar-motion";
+import { useAnimationControls, usePresence, usePresenceData } from "motion/react";
+import { useEffect, useMemo } from "react";
+
 import type { ChromeColors } from "./chrome-palette";
+import type { ToolbarAction } from "./toolbar-types";
+import type { Variants } from "motion/react";
+
+interface ToolbarButtonAnimation {
+  readonly context: boolean;
+  readonly enterOrder: number;
+  readonly action: ToolbarAction;
+  readonly disabled: boolean;
+  readonly pressed: boolean | undefined;
+}
 
 /** Retarget already-retained exits when the presentation changes after removal. */
 export function useToolbarButtonAnimation(
   lifecycle: ToolbarMotionState,
-  {
-    enterOrder,
-    action,
-    disabled,
-    pressed,
-  }: {
-    readonly enterOrder: number;
-    readonly action: ToolbarAction;
-    readonly disabled: boolean;
-    readonly pressed: boolean | undefined;
-  },
+  { context, enterOrder, action, disabled, pressed }: ToolbarButtonAnimation,
 ) {
   const [isPresent, safeToRemove] = usePresence();
   const controls = useAnimationControls();
-  const order = usePresenceData() as ToolbarPresenceOrder | undefined;
-  const exitOrder = Math.max(0, order?.exiting.indexOf(action) ?? 0);
-  const definition = lifecycle.locking
-    ? "locked"
-    : lifecycle.preparing
-      ? "preparing"
-      : isPresent
-        ? "visible"
-        : "exit";
+  const exitOrder = toolbarExitOrder(usePresenceData(), action);
+  const { colors, locking, preparing, reduced } = lifecycle;
+  const color = toolbarButtonForeground(action, colors, disabled, pressed);
+  const variants = useMemo(
+    () => toolbarButtonVariants({ context, enterOrder, exitOrder, reduced, disabled, color }),
+    [context, enterOrder, exitOrder, reduced, disabled, color],
+  );
+  const presentDefinition = isPresent ? "visible" : "exit";
+  const activeDefinition = preparing ? "preparing" : presentDefinition;
+  const definition = locking ? "locked" : activeDefinition;
   useEffect(() => {
     let current = true;
     const complete = (): void => {
-      if (current && !isPresent) safeToRemove?.();
+      if (current && !isPresent) {
+        safeToRemove?.();
+      }
     };
-    if (lifecycle.reduced || lifecycle.preparing) {
+    if (reduced || preparing) {
       controls.set(definition);
-      if (!lifecycle.preparing) complete();
-    } else void controls.start(definition).then(complete);
+      if (!preparing) {
+        complete();
+      }
+    } else {
+      void controls.start(definition, variants[definition].transition).then(complete);
+    }
     return () => {
       current = false;
       controls.stop();
     };
-  }, [
-    controls,
-    definition,
-    disabled,
-    enterOrder,
-    exitOrder,
-    isPresent,
-    lifecycle.preparing,
-    lifecycle.colors,
-    lifecycle.reduced,
-    pressed,
-    safeToRemove,
-  ]);
-  return { isPresent, controls, order };
+  }, [controls, definition, isPresent, preparing, reduced, safeToRemove, variants]);
+  return { isPresent, controls, variants };
 }
 
-export function toolbarButtonVariants(
-  context: boolean,
-  action: ToolbarAction,
-  enterOrder: number,
-  lifecycle: ToolbarMotionState,
-  disabled: boolean,
-  pressed: boolean | undefined,
-): Variants {
-  const color = toolbarButtonForeground(action, lifecycle.colors, disabled, pressed);
+function toolbarExitOrder(value: unknown, action: ToolbarAction): number {
+  if (value === null || typeof value !== "object" || !("exiting" in value)) {
+    return 0;
+  }
+  const { exiting } = value;
+  return Array.isArray(exiting) ? Math.max(0, exiting.indexOf(action)) : 0;
+}
+
+function toolbarButtonVariants({
+  context,
+  enterOrder,
+  exitOrder,
+  reduced,
+  disabled,
+  color,
+}: {
+  readonly context: boolean;
+  readonly enterOrder: number;
+  readonly exitOrder: number;
+  readonly reduced: boolean;
+  readonly disabled: boolean;
+  readonly color: string | undefined;
+}) {
   const foreground = color === undefined ? {} : { "--inkbook-toolbar-foreground": color };
   const shown = context
     ? { scale: 1, ...foreground }
     : { scale: 1, ...foreground, opacity: disabled ? 0.48 : 1, width: "44px", flexBasis: "44px" };
   const hidden = context ? { scale: 0 } : { scale: 0.96, opacity: 0 };
   const transition = (exiting: boolean, order = 0) => ({
-    ...toolbarLayoutTransition(lifecycle.reduced),
+    ...toolbarLayoutTransition(reduced),
     ...(context
       ? {
-          duration: lifecycle.reduced ? 0 : TRANSITION_DURATIONS.conditionalToolbarControl / 1000,
-          delay: lifecycle.reduced ? 0 : (order * TOOLBAR_CONTEXT_STAGGER_MS) / 1000,
+          duration: reduced ? 0 : TRANSITION_DURATIONS.conditionalToolbarControl / 1000,
+          delay: reduced ? 0 : (order * TOOLBAR_CONTEXT_STAGGER_MS) / 1000,
           ease: exiting ? ("easeIn" as const) : ("easeOut" as const),
         }
       : {}),
@@ -92,30 +98,27 @@ export function toolbarButtonVariants(
       ...shown,
       transition: {
         ...transition(false, enterOrder),
-        "--inkbook-toolbar-foreground": toolbarLayoutTransition(lifecycle.reduced),
+        "--inkbook-toolbar-foreground": toolbarLayoutTransition(reduced),
       },
     },
     preparing: { ...(context ? hidden : shown), transition: { duration: 0 } },
     locked: { ...(context ? hidden : shown), transition: transition(true) },
     removed: { ...hidden, transition: { duration: 0 } },
-    exit: (order: ToolbarPresenceOrder | undefined) => ({
-      ...hidden,
-      transition: transition(true, Math.max(0, order?.exiting.indexOf(action) ?? 0)),
-    }),
-  };
+    exit: { ...hidden, transition: transition(true, exitOrder) },
+  } satisfies Variants;
 }
 
-export function toolbarButtonForeground(
+function toolbarButtonForeground(
   action: ToolbarAction,
   colors: ChromeColors | undefined,
   disabled: boolean,
   pressed: boolean | undefined,
 ): string | undefined {
-  return disabled
-    ? colors?.faint
-    : action === "delete"
-      ? colors?.danger
-      : pressed === true
-        ? colors?.accent
-        : colors?.muted;
+  if (disabled) {
+    return colors?.faint;
+  }
+  if (action === "delete") {
+    return colors?.danger;
+  }
+  return pressed === true ? colors?.accent : colors?.muted;
 }

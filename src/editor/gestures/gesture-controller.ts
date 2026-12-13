@@ -50,7 +50,9 @@ export class GestureController {
   }
 
   public apply(reduction: InputReduction): void {
-    for (const effect of reduction.effects) this.#applyEffect(effect);
+    for (const effect of reduction.effects) {
+      this.#applyEffect(effect);
+    }
   }
 
   public cancelActivePreview(): void {
@@ -109,8 +111,11 @@ export class GestureController {
         this.#ports.scrollNote(effect.screenDeltaX, effect.screenDeltaY);
         return;
       case "pan-page":
-        if (effect.screenDeltaY === undefined) this.#ports.panPage(effect.screenDeltaX);
-        else this.#ports.panPage(effect.screenDeltaX, effect.screenDeltaY);
+        if (effect.screenDeltaY === undefined) {
+          this.#ports.panPage(effect.screenDeltaX);
+        } else {
+          this.#ports.panPage(effect.screenDeltaX, effect.screenDeltaY);
+        }
         return;
       case "revert-navigation":
         this.#ports.revertNavigation(effect.kind);
@@ -150,8 +155,11 @@ export class GestureController {
       return;
     }
     this.#preview = null;
-    if (effect.type === "commit-preview") preview.commit();
-    else preview.revert();
+    if (effect.type === "commit-preview") {
+      preview.commit();
+    } else {
+      preview.revert();
+    }
   }
 
   #requirePreview(kind: PreviewKind): GesturePreview {

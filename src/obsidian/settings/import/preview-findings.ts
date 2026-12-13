@@ -1,6 +1,6 @@
-import type { ObsidianInkWarningCode } from "../../../persistence/import/obsidian-ink/warnings";
 import type { ImportDiagnostic } from "../../import/diagnostics";
 import type { InkImportPreview } from "../../import/types";
+import type { ObsidianInkWarningCode } from "../../../persistence/import/obsidian-ink/warnings";
 
 export interface ImportPreviewFinding {
   readonly category: "difference" | "warning" | "skipped";
@@ -60,8 +60,15 @@ const APPEARANCE_DIFFERENCES = new Set([
   "Background spacing was mapped to the nearest Inkbook preset.",
 ]);
 
-function category(message: string): ImportPreviewFinding["category"] {
-  return APPEARANCE_DIFFERENCES.has(message) ? "difference" : "warning";
+function category(
+  message: string,
+  warningCode?: ObsidianInkWarningCode,
+): ImportPreviewFinding["category"] {
+  const isAppearanceDifference =
+    warningCode === undefined
+      ? APPEARANCE_DIFFERENCES.has(message)
+      : APPEARANCE_CODES.has(warningCode);
+  return isAppearanceDifference ? "difference" : "warning";
 }
 
 function groupFinding(
@@ -90,10 +97,18 @@ function groupFinding(
   }
   if (source === undefined) {
     group.global = true;
-    for (const path of finding.sources) group.sources.add(path);
-    for (const note of finding.notes) group.notes.add(note);
-  } else if (!group.contributions.has(source)) group.contributions.set(source, finding.notes);
-  for (const note of finding.notes) group.noteOrder.add(note);
+    for (const path of finding.sources) {
+      group.sources.add(path);
+    }
+    for (const note of finding.notes) {
+      group.notes.add(note);
+    }
+  } else if (!group.contributions.has(source)) {
+    group.contributions.set(source, finding.notes);
+  }
+  for (const note of finding.notes) {
+    group.noteOrder.add(note);
+  }
 }
 
 function scanFinding(message: string): ImportPreviewFinding {
@@ -148,12 +163,7 @@ export function prepareImportPreviewFindings(
       groupFinding(
         groups,
         {
-          category:
-            warningCode === undefined
-              ? category(message)
-              : APPEARANCE_CODES.has(warningCode)
-                ? "difference"
-                : "warning",
+          category: category(message, warningCode),
           ...(warningCode === undefined ? {} : { warningCode }),
           message,
           sources: [source.path],
@@ -168,7 +178,7 @@ export function prepareImportPreviewFindings(
     groupFinding(groups, { ...finding, category: "skipped" });
   }
   for (const [index, message] of preview.warnings.entries()) {
-    if (!sourceWarnings.has(message))
+    if (!sourceWarnings.has(message)) {
       groupFinding(
         groups,
         preview.truncated && index === preview.warnings.length - 1
@@ -181,6 +191,7 @@ export function prepareImportPreviewFindings(
             }
           : scanFinding(message),
       );
+    }
   }
   return new PreparedImportPreviewFindings(groups, selectedPaths);
 }
@@ -208,17 +219,22 @@ class PreparedImportPreviewFindings {
           this.#sources.set(source, affected);
         }
         affected.push(group);
-        if (selectedPaths === undefined || selectedPaths.has(source))
+        if (selectedPaths === undefined || selectedPaths.has(source)) {
           selectContribution(group, source, true);
+        }
       }
     }
   }
 
   public get findings(): readonly ImportPreviewFinding[] {
-    if (this.#findings !== undefined) return this.#findings;
+    if (this.#findings !== undefined) {
+      return this.#findings;
+    }
     const findings: ImportPreviewFinding[] = [];
     for (const group of this.groups.values()) {
-      if (!group.global && group.selectedSources.size === 0) continue;
+      if (!group.global && group.selectedSources.size === 0) {
+        continue;
+      }
       group.cached ??= snapshotGroup(group);
       findings.push(group.cached);
     }
@@ -228,7 +244,9 @@ class PreparedImportPreviewFindings {
 
   public setSelected(source: string, selected: boolean): void {
     for (const group of this.#sources.get(source) ?? []) {
-      if (group.selectedSources.has(source) === selected) continue;
+      if (group.selectedSources.has(source) === selected) {
+        continue;
+      }
       selectContribution(group, source, selected);
       group.cached = undefined;
       this.#findings = undefined;
@@ -236,25 +254,38 @@ class PreparedImportPreviewFindings {
   }
 
   public setAllSelected(selected: boolean): void {
-    for (const source of this.#sources.keys()) this.setSelected(source, selected);
+    for (const source of this.#sources.keys()) {
+      this.setSelected(source, selected);
+    }
   }
 }
 
 function selectContribution(group: FindingGroup, source: string, selected: boolean): void {
-  if (selected) group.selectedSources.add(source);
-  else group.selectedSources.delete(source);
+  if (selected) {
+    group.selectedSources.add(source);
+  } else {
+    group.selectedSources.delete(source);
+  }
   for (const note of group.contributions.get(source)!) {
     const count = (group.selectedNotes.get(note) ?? 0) + (selected ? 1 : -1);
-    if (count === 0) group.selectedNotes.delete(note);
-    else group.selectedNotes.set(note, count);
+    if (count === 0) {
+      group.selectedNotes.delete(note);
+    } else {
+      group.selectedNotes.set(note, count);
+    }
   }
 }
 
 function snapshotGroup(group: FindingGroup): ImportPreviewFinding {
   const sources = new Set<string>();
-  for (const source of group.contributions.keys())
-    if (group.selectedSources.has(source)) sources.add(source);
-  for (const source of group.sources) sources.add(source);
+  for (const source of group.contributions.keys()) {
+    if (group.selectedSources.has(source)) {
+      sources.add(source);
+    }
+  }
+  for (const source of group.sources) {
+    sources.add(source);
+  }
   return {
     category: group.category,
     message: group.message,

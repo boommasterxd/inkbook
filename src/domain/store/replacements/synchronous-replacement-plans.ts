@@ -1,6 +1,6 @@
-import type { InkElementV1 } from "../../schema/public";
-import { prepareReplacementPlan, type ReplacementPlan } from "./replacement-plan";
 import type { ReplacementCandidate, ReplacementPlannerPorts } from "./replacement-planner";
+import { type ReplacementPlan, prepareReplacementPlan } from "./replacement-plan";
+import type { InkElementV1 } from "../../schema/public";
 import type { StoreSliceScheduler } from "../types";
 
 interface OwnedReplacementPlan {
@@ -24,11 +24,17 @@ export class SynchronousReplacementPlans {
     replacements: readonly InkElementV1[],
     options: Pick<StoreSliceScheduler, "protectLocked"> = {},
   ): ReplacementPlan | null {
-    if (replacements.length === 0) return null;
+    if (replacements.length === 0) {
+      return null;
+    }
     const mutationVersion = this.#version();
     const plan = prepareReplacementPlan(replacements, { ...this.#ports(), ...options });
-    if (mutationVersion !== this.#version()) throw new RangeError("Replacement plan is stale.");
-    if (plan.elements.length === 0) return null;
+    if (mutationVersion !== this.#version()) {
+      throw new RangeError("Replacement plan is stale.");
+    }
+    if (plan.elements.length === 0) {
+      return null;
+    }
     const owned = {
       candidates: plan.candidates,
       consumed: false,
@@ -44,7 +50,9 @@ export class SynchronousReplacementPlans {
   ): readonly ReplacementCandidate[] | undefined {
     const plan = this.#plans.get(replacements);
     this.#plans.delete(replacements);
-    if (plan === undefined) return undefined;
+    if (plan === undefined) {
+      return undefined;
+    }
     if (plan.consumed || plan.mutationVersion !== this.#version()) {
       throw new RangeError("Replacement plan is stale.");
     }

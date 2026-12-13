@@ -1,14 +1,14 @@
-import { pressureCapsuleContainsPoint } from "../../../domain/geometry/pressure/pressure-capsule-selection";
-import type { Bounds } from "../../../domain/geometry/primitives";
-import { boundsIntersect } from "../../../domain/geometry/public";
-import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
 import {
-  iteratePreparedPressureOutline,
   type PressureOutlinePiece,
+  iteratePreparedPressureOutline,
 } from "../../../domain/geometry/pressure/pressure-outline";
-import { preparePressureWindowSteps } from "../../../domain/geometry/pressure/pressure-window";
-import type { StrokeCenter } from "../../../domain/geometry/stroke-path";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import type { PointV1 } from "../../../domain/schema/public";
+import type { PreparedPressureGeometryPort } from "../../../domain/geometry/pressure/prepared-pressure-geometry";
+import type { StrokeCenter } from "../../../domain/geometry/stroke-path";
+import { boundsIntersect } from "../../../domain/geometry/public";
+import { preparePressureWindowSteps } from "../../../domain/geometry/pressure/pressure-window";
+import { pressureCapsuleContainsPoint } from "../../../domain/geometry/pressure/pressure-capsule-selection";
 
 export interface PressurePaintQuery {
   readonly bounds?: Bounds;
@@ -30,14 +30,20 @@ export function* pressurePaintAdditionSteps(
   let windowIndex = 0;
   let intervalCount = 0;
   for (const piece of iteratePreparedPressureOutline(centers, width)) {
-    if (piece !== undefined) pending.push(piece);
+    if (piece !== undefined) {
+      pending.push(piece);
+    }
     if (pending.length === 64) {
       yield* windowAdditions(pending, windowIndex++, query);
       pending.length = 0;
     }
-    if (++intervalCount % 32 === 0) yield 32;
+    if (++intervalCount % 32 === 0) {
+      yield 32;
+    }
   }
-  if (pending.length > 0) yield* windowAdditions(pending, windowIndex, query);
+  if (pending.length > 0) {
+    yield* windowAdditions(pending, windowIndex, query);
+  }
 }
 
 function* windowAdditions(
@@ -45,7 +51,9 @@ function* windowAdditions(
   index: number,
   query: PressurePaintQuery,
 ): Generator<readonly PointV1[] | number | undefined> {
-  if (query.bounds !== undefined && !boundsIntersect(query.bounds, windowBounds(pieces))) return;
+  if (query.bounds !== undefined && !boundsIntersect(query.bounds, windowBounds(pieces))) {
+    return;
+  }
   const near = query.nearPoint;
   if (
     near !== undefined &&
@@ -56,8 +64,9 @@ function* windowAdditions(
         near.radius,
       ),
     )
-  )
+  ) {
     return;
+  }
   let window = query.prepared?.readWindow(index);
   if (window === undefined) {
     const steps = preparePressureWindowSteps(pieces);

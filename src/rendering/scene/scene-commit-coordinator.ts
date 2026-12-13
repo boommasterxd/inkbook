@@ -19,7 +19,9 @@ export class SceneCommitCoordinator {
   }
 
   public completeFrame(): void {
-    if (!this.#pending) return;
+    if (!this.#pending) {
+      return;
+    }
     this.#pending = false;
     this.notify?.();
   }

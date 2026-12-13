@@ -1,19 +1,23 @@
-import { useEditorLocalization } from "./localization";
-import type { Translator } from "../../domain/localization";
-import { motion } from "motion/react";
-import { useCallback, useContext, useRef } from "react";
-
-import { toolbarMotionContext, toolbarLayoutTransition } from "./toolbar-motion";
-import { toolbarButtonVariants, useToolbarButtonAnimation } from "./toolbar-button-motion";
-import { useToolbarOwnerGestures } from "./toolbar-owner-gestures";
-import { ToolbarActionIcon } from "./toolbar-action-icon";
+import type { ToolbarAction, ToolbarButtonDefinition, ToolbarState } from "./toolbar-types";
 import { ToolbarStyleIcon, type ToolbarStyleIconState } from "./style-icon";
-import { CHROME_TRANSPARENT } from "./chrome-palette";
 import {
   toolbarButtonFeedback,
   toolbarButtonFeedbackTransition,
 } from "../motion/toolbar-button-feedback";
-import type { ToolbarAction, ToolbarButtonDefinition, ToolbarState } from "./toolbar-types";
+import {
+  toolbarLayoutOnlyTransition,
+  toolbarLayoutTransition,
+  toolbarMotionContext,
+} from "./toolbar-motion";
+import { useCallback, useContext, useMemo, useRef } from "react";
+import { CHROME_TRANSPARENT } from "./chrome-palette";
+import type { MouseEvent } from "react";
+import { ToolbarActionIcon } from "./toolbar-action-icon";
+import type { Translator } from "../../domain/localization";
+import { motion } from "motion/react";
+import { useEditorLocalization } from "./localization";
+import { useToolbarButtonAnimation } from "./toolbar-button-motion";
+import { useToolbarOwnerGestures } from "./toolbar-owner-gestures";
 
 export interface ToolbarIconButtonProps {
   readonly contextButton: boolean;
@@ -30,46 +34,44 @@ export interface ToolbarIconButtonProps {
     ((action: ToolbarAction, element: HTMLButtonElement | null) => void) | undefined;
   readonly renderIcon: (element: HTMLElement, icon: string) => void;
   readonly styleIcon: ToolbarStyleIconState;
-  readonly tabIndex: number;
   readonly tool: boolean;
 }
 
 export function ToolbarIconButton(props: ToolbarIconButtonProps) {
   const { t } = useEditorLocalization();
   const lifecycle = useContext(toolbarMotionContext);
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const visualDisabled = props.disabled && !props.preview;
   const { action } = props.definition;
-  const { registerButton } = props;
+  const { onAction, registerButton } = props;
   const setButton = useCallback(
     (element: HTMLButtonElement | null) => {
-      buttonRef.current = element;
       registerButton?.(action, element);
     },
     [action, registerButton],
   );
-  const { isPresent, controls, order } = useToolbarButtonAnimation(lifecycle, {
+  const { isPresent, controls, variants } = useToolbarButtonAnimation(lifecycle, {
+    context: props.contextButton,
     enterOrder: props.enterOrder,
-    action: props.definition.action,
+    action,
     disabled: visualDisabled,
     pressed: props.pressed,
   });
   const disabled = props.disabled || props.preview === true || !isPresent || lifecycle.locking;
+  const handleClick = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      if (!disabled) {
+        onAction(action, event.currentTarget);
+      }
+    },
+    [action, disabled, onAction],
+  );
   return (
     <motion.button
       animate={controls}
-      custom={order}
       initial={props.contextButton ? "preparing" : false}
-      variants={toolbarButtonVariants(
-        props.contextButton,
-        props.definition.action,
-        props.enterOrder,
-        lifecycle,
-        visualDisabled,
-        props.pressed,
-      )}
+      variants={variants}
       layout="position"
-      transition={{ layout: toolbarLayoutTransition(lifecycle.reduced) }}
+      transition={toolbarLayoutOnlyTransition(lifecycle.reduced)}
       {...(!disabled && lifecycle.foreignWindow !== true ? { whileHover: "hover" } : {})}
       {...(!disabled ? { whileFocus: "focus" } : {})}
       aria-expanded={props.expanded}
@@ -88,11 +90,9 @@ export function ToolbarIconButton(props: ToolbarIconButtonProps) {
       data-inkbook-tool={props.tool ? "true" : undefined}
       data-presence={!isPresent ? "exiting" : undefined}
       disabled={disabled}
-      onClick={(event) => {
-        if (!disabled) props.onAction(props.definition.action, event.currentTarget);
-      }}
+      onClick={handleClick}
       ref={setButton}
-      tabIndex={disabled ? -1 : props.tabIndex}
+      tabIndex={-1}
       type="button"
     >
       <ToolbarButtonSurface
@@ -135,9 +135,24 @@ function previewDescription(
   preview: boolean | undefined,
   t: Translator,
 ): string | undefined {
-  if (!preview) return undefined;
+  if (!preview) {
+    return undefined;
+  }
   return t(action === "paste" ? "editor.ui.preview-paste" : "editor.ui.preview-selection");
 }
+
+const transparentSurface = {
+  "--inkbook-toolbar-background": CHROME_TRANSPARENT,
+  "--inkbook-toolbar-border": CHROME_TRANSPARENT,
+};
+const normalFeedbackTransition = {
+  type: "tween" as const,
+  ...toolbarButtonFeedbackTransition(false),
+};
+const reducedFeedbackTransition = {
+  type: "tween" as const,
+  ...toolbarButtonFeedbackTransition(true),
+};
 
 function ToolbarButtonSurface({
   active,
@@ -151,26 +166,28 @@ function ToolbarButtonSurface({
   const { colors, reduced } = useContext(toolbarMotionContext);
   const surfaceRef = useRef<HTMLSpanElement>(null);
   const { gesture: ownerGesture } = useToolbarOwnerGestures(surfaceRef, disabled);
-  const feedback = toolbarButtonFeedback(colors, active, danger);
+  const feedback = useMemo(
+    () => toolbarButtonFeedback(colors, active, danger),
+    [colors, active, danger],
+  );
+  const animate = useMemo(
+    () => ({
+      ...feedback.rest,
+      ...(ownerGesture === "hover" ? feedback.hover : {}),
+      ...(ownerGesture === "press" ? feedback.press : {}),
+    }),
+    [feedback, ownerGesture],
+  );
+  const variants = useMemo(() => ({ hover: feedback.hover, focus: feedback.focus }), [feedback]);
   return (
     <motion.span
       aria-hidden="true"
       className="inkbook-toolbar-button-surface"
       ref={surfaceRef}
-      initial={{
-        "--inkbook-toolbar-background": CHROME_TRANSPARENT,
-        "--inkbook-toolbar-border": CHROME_TRANSPARENT,
-      }}
-      animate={{
-        ...feedback.rest,
-        ...(ownerGesture === "hover" ? feedback.hover : {}),
-        ...(ownerGesture === "press" ? feedback.press : {}),
-      }}
-      variants={{
-        hover: feedback.hover,
-        focus: feedback.focus,
-      }}
-      transition={{ type: "tween", ...toolbarButtonFeedbackTransition(reduced) }}
+      initial={transparentSurface}
+      animate={animate}
+      variants={variants}
+      transition={reduced ? reducedFeedbackTransition : normalFeedbackTransition}
     />
   );
 }

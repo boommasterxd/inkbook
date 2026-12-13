@@ -1,5 +1,5 @@
+import type { DocumentRuntimeObserver, DocumentRuntimeRequest, UnlockRuntimeBatch } from "../types";
 import type { InkElementV1, SnapshotValidationDerivations } from "../../../../domain/schema/public";
-import type { DocumentRuntimeRequest, DocumentRuntimeObserver, UnlockRuntimeBatch } from "../types";
 import {
   MAX_UNLOCK_BATCH_ELEMENTS,
   MAX_UNLOCK_BATCH_POINT_BYTES,
@@ -28,6 +28,7 @@ export async function emitUnlockBatches(
       (current.length >= MAX_UNLOCK_BATCH_ELEMENTS ||
         currentBytes + elementBytes > MAX_UNLOCK_BATCH_POINT_BYTES)
     ) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- The consumer acknowledges each batch before the next may be published.
       await emitUnlockBatch(
         { batchIndex, derivations: currentDerivations, elements: current, identity },
         observer,

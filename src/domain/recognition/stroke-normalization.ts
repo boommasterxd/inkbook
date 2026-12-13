@@ -1,11 +1,11 @@
-import { includeBoundsPoint, pointDistance, pointSegmentDistance } from "../geometry/primitives";
-import type { PointV1 } from "../schema/types";
 import {
-  mergeRecognitionCorners,
-  retainRecognitionCorner,
   type PositionedRecognitionPath,
   type RecognitionCorner,
+  mergeRecognitionCorners,
+  retainRecognitionCorner,
 } from "./recognition-corners";
+import { includeBoundsPoint, pointDistance, pointSegmentDistance } from "../geometry/primitives";
+import type { PointV1 } from "../schema/types";
 
 interface StrokeMeasure {
   length: number;
@@ -23,8 +23,9 @@ export function* normalizeRecognitionStrokeSteps(
   samples: readonly number[],
   zoom: number,
 ): Generator<void, NormalizedRecognitionStroke | null> {
-  if (samples.length < 9 || samples.length % 3 !== 0 || !Number.isFinite(zoom) || zoom <= 0)
+  if (samples.length < 9 || samples.length % 3 !== 0 || !Number.isFinite(zoom) || zoom <= 0) {
     return null;
+  }
   const measure = yield* measureStrokeSteps(samples);
   if (
     measure === null ||
@@ -32,11 +33,16 @@ export function* normalizeRecognitionStrokeSteps(
     !Number.isFinite(measure.diagonal) ||
     measure.diagonal * zoom < 12 ||
     measure.length * zoom < 18
-  )
+  ) {
     return null;
+  }
   const path = yield* resampleStrokeSteps(samples, measure.length, zoom);
-  if (path === null || !(yield* preservesOriginalPathSteps(samples, path, measure.diagonal, zoom)))
+  if (
+    path === null ||
+    !(yield* preservesOriginalPathSteps(samples, path, measure.diagonal, zoom))
+  ) {
     return null;
+  }
   return { ...measure, points: path.points };
 }
 
@@ -46,8 +52,12 @@ function* measureStrokeSteps(samples: readonly number[]): Generator<void, Stroke
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (let index = 0; index < samples.length; index += 3) {
     const point = { x: samples[index]!, y: samples[index + 1]! };
-    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
-    if (previous !== null) length += pointDistance(previous, point);
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+      return null;
+    }
+    if (previous !== null) {
+      length += pointDistance(previous, point);
+    }
     includeBoundsPoint(bounds, point);
     previous = point;
     yield;
@@ -76,35 +86,33 @@ function* resampleStrokeSteps(
         ((previous.x - beforePrevious.x) * (point.x - previous.x) +
           (previous.y - beforePrevious.y) * (point.y - previous.y)) /
         (previousSegment * segment);
-      if (cosine < 0.75)
+      if (cosine < 0.75) {
         retainRecognitionCorner(corners, {
           point: previous,
           position: travelled,
           salience: (1 - cosine) * Math.min(previousSegment, segment),
         });
+      }
     }
-    while (
-      targetIndex < targets.length &&
-      targets[targetIndex]! <= travelled + segment &&
-      segment > 0
-    ) {
-      const t = (targets[targetIndex]! - travelled) / segment;
-      appendDistinct(
-        path,
-        {
-          x: previous.x + (point.x - previous.x) * t,
-          y: previous.y + (point.y - previous.y) * t,
-        },
-        targets[targetIndex]!,
-      );
-      targetIndex += 1;
-    }
-    travelled += segment;
+    const segmentEnd = travelled + segment;
     if (segment > 0) {
+      while (targetIndex < targets.length && targets[targetIndex]! <= segmentEnd) {
+        const t = (targets[targetIndex]! - travelled) / segment;
+        appendDistinct(
+          path,
+          {
+            x: previous.x + (point.x - previous.x) * t,
+            y: previous.y + (point.y - previous.y) * t,
+          },
+          targets[targetIndex]!,
+        );
+        targetIndex += 1;
+      }
       beforePrevious = previous;
       previous = point;
       previousSegment = segment;
     }
+    travelled = segmentEnd;
     yield;
   }
   appendDistinct(path, previous, travelled);
@@ -126,11 +134,15 @@ function* preservesOriginalPathSteps(
   let segment = 0;
   for (let index = 0; index < samples.length; index += 3) {
     const point = { x: samples[index]!, y: samples[index + 1]! };
-    if (previous !== null) travelled += pointDistance(previous, point);
-    while (segment < path.points.length - 2 && path.positions[segment + 1]! < travelled)
+    if (previous !== null) {
+      travelled += pointDistance(previous, point);
+    }
+    while (segment < path.points.length - 2 && path.positions[segment + 1]! < travelled) {
       segment += 1;
-    if (pointSegmentDistance(point, path.points[segment]!, path.points[segment + 1]!) > tolerance)
+    }
+    if (pointSegmentDistance(point, path.points[segment]!, path.points[segment + 1]!) > tolerance) {
       return false;
+    }
     previous = point;
     yield;
   }
@@ -147,7 +159,9 @@ function samplePositions(length: number, zoom: number): number[] {
     const offset = (detailRange * index) / END_DETAIL_SEGMENTS;
     positions.push(offset, length - offset);
   }
-  return [...new Set(positions)].sort((a, b) => a - b);
+  const ordered = [...new Set(positions)];
+  ordered.sort((a, b) => a - b);
+  return ordered;
 }
 
 function appendDistinct(path: PositionedRecognitionPath, point: PointV1, position: number): void {

@@ -1,5 +1,5 @@
-import { constants } from "node:fs";
 import { lstat, open, realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 
 const commandPrefixes = {
@@ -9,7 +9,9 @@ const commandPrefixes = {
 
 async function commandTarget(variable) {
   const configured = process.env[variable];
-  if (!configured) return null;
+  if (!configured) {
+    return null;
+  }
   const temporary = process.env["RUNNER_TEMP"];
   if (!temporary || !path.isAbsolute(temporary) || !path.isAbsolute(configured)) {
     throw new Error(`Invalid runner file command configuration for ${variable}.`);
@@ -36,7 +38,9 @@ async function commandTarget(variable) {
 
 export async function appendRunnerCommand(variable, content) {
   const command = await commandTarget(variable);
-  if (!command) return;
+  if (!command) {
+    return;
+  }
   const before = await lstat(command.target);
   const owner = await stat(command.directory);
   if (!before.isFile() || before.nlink !== 1 || before.uid !== owner.uid) {

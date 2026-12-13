@@ -35,7 +35,9 @@ export class PenButtonSession {
   }
 
   public update(event: PenButtonEvent, phase: "down" | "move" | "up"): PenRole {
-    if (event.pointerType !== "pen" && event.pointerType !== "mouse") return "normal";
+    if (event.pointerType !== "pen" && event.pointerType !== "mouse") {
+      return "normal";
+    }
     const rawRole = this.#eventRole(event, phase);
     if (event.pointerType === "mouse" && rawRole !== "eraser") {
       if (this.#activePointerType === "mouse" && event.pointerId === this.#activePointerId) {
@@ -62,7 +64,9 @@ export class PenButtonSession {
       this.#releaseAt = undefined;
     } else if (hasPenContact(event)) {
       this.#releaseAt = undefined;
-      if (wasRawHeld) this.#activeRole = "normal";
+      if (wasRawHeld) {
+        this.#activeRole = "normal";
+      }
     } else if (this.#activeRole !== "normal") {
       this.#releaseAt ??= event.timeStamp + RELEASE_GRACE_MS;
     }
@@ -70,7 +74,9 @@ export class PenButtonSession {
   }
 
   public expire(now: number): void {
-    if (this.#releaseAt !== undefined && now >= this.#releaseAt) this.reset();
+    if (this.#releaseAt !== undefined && now >= this.#releaseAt) {
+      this.reset();
+    }
   }
 
   #eventRole(event: PenButtonEvent, phase: "down" | "move" | "up"): PenRole {
@@ -80,7 +86,9 @@ export class PenButtonSession {
         phase === "down" || (event.pointerType === "pen" && phase === "move") ? event.button : -1,
       buttons: event.buttons,
     });
-    if (event.pointerType !== "mouse" || phase !== "move") return rawRole;
+    if (event.pointerType !== "mouse" || phase !== "move") {
+      return rawRole;
+    }
     const retainedContact =
       this.#activePointerType === "mouse" &&
       event.pointerId === this.#activePointerId &&

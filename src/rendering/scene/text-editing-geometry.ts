@@ -1,7 +1,7 @@
+import { type AffineMatrix, multiplyAffineMatrices } from "../../domain/geometry/affine-matrix";
 import type { Bounds } from "../../domain/geometry/primitives";
-import type { TextElementV2 } from "../../domain/schema/types";
 import type { SceneCamera } from "./types";
-import { multiplyAffineMatrices, type AffineMatrix } from "../../domain/geometry/affine-matrix";
+import type { TextElementV2 } from "../../domain/schema/types";
 
 export interface TextEditingBounds {
   /** Page coordinates before the element's own rotation and scene camera. */
@@ -43,8 +43,9 @@ export interface TextEditingMatrix {
 export function inverseTextMatrix(matrix: TextEditingMatrix): TextEditingMatrix | undefined {
   const { a, b, c, d, e, f } = matrix;
   const determinant = a * d - b * c;
-  if (![a, b, c, d, e, f, determinant].every(Number.isFinite) || determinant === 0)
+  if (![a, b, c, d, e, f, determinant].every(Number.isFinite) || determinant === 0) {
     return undefined;
+  }
   return {
     a: d / determinant,
     b: -b / determinant,
@@ -60,7 +61,9 @@ export function textRectBounds(
   rect: TextClientRect,
   matrix: TextEditingMatrix,
 ): Bounds | undefined {
-  if (![rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite)) return undefined;
+  if (![rect.left, rect.top, rect.right, rect.bottom].every(Number.isFinite)) {
+    return undefined;
+  }
   const corners = [
     [rect.left, rect.top],
     [rect.right, rect.top],
@@ -69,7 +72,9 @@ export function textRectBounds(
   ] as const;
   const xs = corners.map(([x, y]) => matrix.a * x + matrix.c * y + matrix.e);
   const ys = corners.map(([x, y]) => matrix.b * x + matrix.d * y + matrix.f);
-  if (![...xs, ...ys].every(Number.isFinite)) return undefined;
+  if (![...xs, ...ys].every(Number.isFinite)) {
+    return undefined;
+  }
   return {
     minX: Math.min(...xs),
     minY: Math.min(...ys),
@@ -102,7 +107,9 @@ export function textElementMatrix(element: TextElementV2, camera: SceneCamera): 
 export function textBasisRebaseMatrix(source: TextElementV2, target: TextElementV2): AffineMatrix {
   const camera = { x: 0, zoom: 1 };
   const inverse = inverseTextMatrix(textElementMatrix(source, camera));
-  if (!inverse || source.width <= 0 || source.height <= 0) return [1, 0, 0, 1, 0, 0];
+  if (!inverse || source.width <= 0 || source.height <= 0) {
+    return [1, 0, 0, 1, 0, 0];
+  }
   const x = target.width / source.width;
   const y = target.height / source.height;
   return multiplyAffineMatrices(
@@ -123,7 +130,9 @@ export function textPreviewMatrix(
   preview?: AffineMatrix,
 ): TextEditingMatrix {
   const own = textElementMatrix(element, { x: 0, zoom: 1 });
-  if (preview === undefined) return own;
+  if (preview === undefined) {
+    return own;
+  }
   const [a, b, c, d, e, f] = multiplyAffineMatrices(preview, affineArray(own));
   return { a, b, c, d, e, f };
 }

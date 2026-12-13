@@ -26,7 +26,9 @@ export const LEGACY_VAULT_SETTINGS_KEYS = VAULT_SETTINGS_KEYS.filter(
 
 /** Completes additive V4 preferences while retaining every explicitly persisted choice. */
 export function addLegacySettingsDefaults(input: unknown, fallback: InkbookSettingsV4): unknown {
-  if (!isRecord(input) || input.version !== 4) return input;
+  if (!isRecord(input) || input.version !== 4) {
+    return input;
+  }
   const keys = [
     ...LEGACY_VAULT_SETTINGS_KEYS,
     ...("copyTextFieldsAsText" in input ? ["copyTextFieldsAsText"] : []),
@@ -35,7 +37,9 @@ export function addLegacySettingsDefaults(input: unknown, fallback: InkbookSetti
     ...("holdToShape" in input ? ["holdToShape"] : []),
     ...("selectionHighlightsEnabled" in input ? ["selectionHighlightsEnabled"] : []),
   ];
-  if (!hasExactKeys(input, keys)) return input;
+  if (!hasExactKeys(input, keys)) {
+    return input;
+  }
   return {
     copyTextFieldsAsText: fallback.copyTextFieldsAsText,
     fontLibrary: [],
@@ -100,7 +104,9 @@ function addToolBehaviorDefaults(
   input: unknown,
   fallback: InkbookSettingsV4["toolDefaults"],
 ): unknown {
-  if (!isRecord(input)) return input;
+  if (!isRecord(input)) {
+    return input;
+  }
   return {
     text: structuredClone(fallback.text),
     line: structuredClone(fallback.line),

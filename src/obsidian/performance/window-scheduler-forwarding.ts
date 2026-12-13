@@ -25,12 +25,16 @@ export function createWindowSchedulerForwarding(
     },
     cancelFrame: (handle) => {
       const frame = frames.get(handle);
-      if (frame === undefined) return;
+      if (frame === undefined) {
+        return;
+      }
       frames.delete(handle);
       frame.scheduler.cancelFrame(frame.handle);
     },
     dispose: () => {
-      for (const frame of frames.values()) frame.scheduler.cancelFrame(frame.handle);
+      for (const frame of frames.values()) {
+        frame.scheduler.cancelFrame(frame.handle);
+      }
       frames.clear();
     },
   };

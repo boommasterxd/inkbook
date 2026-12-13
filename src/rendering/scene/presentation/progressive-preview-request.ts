@@ -1,7 +1,7 @@
 import type { InkElementV1, TextElementV2 } from "../../../domain/schema/public";
-import type { SvgPathPart } from "../../../domain/geometry/element-path";
 import type { PreviewBoundsTransform } from "../types";
 import type { ProgressivePreviewPath } from "../content/progressive-preview-path";
+import type { SvgPathPart } from "../../../domain/geometry/element-path";
 
 export interface ProgressivePreviewTransform {
   readonly textBasis?: TextElementV2;
@@ -47,7 +47,9 @@ export function hasPendingPreviewSnapshots(
   remainingConnected: number,
   replayCount: number,
 ): boolean {
-  if (replayCount > 0) return true;
+  if (replayCount > 0) {
+    return true;
+  }
   return request?.connected
     ? remainingConnected > 0
     : (request?.ids.some((id) => versions.get(id) !== request.version) ?? false);

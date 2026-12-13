@@ -38,12 +38,16 @@ export class ManualHost implements FrameSchedulerHost {
   public frame(timestamp = this.time): void {
     const callbacks = [...this.#frames.values()];
     this.#frames.clear();
-    for (const callback of callbacks) callback(timestamp);
+    for (const callback of callbacks) {
+      callback(timestamp);
+    }
   }
 
   public timer(delayMs = 50): void {
     const pending = [...this.#timers].find(([, timer]) => timer.delayMs === delayMs);
-    if (pending === undefined) throw new Error(`No ${delayMs} ms timer is pending.`);
+    if (pending === undefined) {
+      throw new Error(`No ${delayMs} ms timer is pending.`);
+    }
     this.#timers.delete(pending[0]);
     pending[1].callback();
   }

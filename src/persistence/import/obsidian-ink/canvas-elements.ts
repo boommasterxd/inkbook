@@ -1,10 +1,8 @@
-import type { ObsidianInkWarningCode } from "./warnings";
 import { FILE_SCHEMA_LIMITS, PAGE_MARGIN } from "../../../domain/schema/constants";
-import type { InkElementV1, PointV1, StrokeElementV1 } from "../../../domain/schema/types";
-import { outlineStyle, sourceColor, strokeStyle } from "./source-style";
-import { sourceStrokeCurveSteps } from "./source-stroke-curve";
-import { sampleSourceStrokeCurveSteps } from "./stroke-geometry";
+import type { ImportedShape, ImportedStroke } from "./target-elements";
 import {
+  ObsidianInkImportError,
+  type SourceRecord,
   array,
   finite,
   invalid,
@@ -16,9 +14,12 @@ import {
   text,
   unit,
   unsupported,
-  ObsidianInkImportError,
-  type SourceRecord,
 } from "./source-values";
+import { outlineStyle, sourceColor, strokeStyle } from "./source-style";
+import type { ObsidianInkWarningCode } from "./warnings";
+import type { PointV1 } from "../../../domain/schema/types";
+import { sampleSourceStrokeCurveSteps } from "./stroke-geometry";
+import { sourceStrokeCurveSteps } from "./source-stroke-curve";
 
 export interface CanvasContext {
   readonly version: number;
@@ -33,10 +34,11 @@ export function* canvasStrokeSteps(
   value: SourceRecord,
   index: number,
   context: CanvasContext,
-): Generator<void, StrokeElementV1> {
+): Generator<void, ImportedStroke> {
   rejectGeometryOverrides(value.extra);
-  if (value.kind !== undefined && value.kind !== "stroke")
+  if (value.kind !== undefined && value.kind !== "stroke") {
     unsupported("Unsupported canvas element.");
+  }
   const styleValue =
     context.version === 3 ? context.styles[finite(value.style, "Style index")] : value.style;
   const style = record(styleValue, "Stroke style");
@@ -79,7 +81,9 @@ export function* canvasStrokeSteps(
 }
 
 function rejectGeometryOverrides(value: unknown): void {
-  if (value === undefined) return;
+  if (value === undefined) {
+    return;
+  }
   const extra = record(value, "Compact stroke extra metadata");
   const reserved = new Set([
     "id",
@@ -108,8 +112,9 @@ function* canvasPointsSteps(
   remaining: number,
 ): Generator<void, number[]> {
   const count = version === 3 ? input.length / 3 : input.length;
-  if (!Number.isInteger(count) || count < 1)
+  if (!Number.isInteger(count) || count < 1) {
     invalid("A stroke must contain complete point triples.");
+  }
   if (count > FILE_SCHEMA_LIMITS.pointsPerStroke || count > remaining) {
     throw new ObsidianInkImportError(
       "capacity-exceeded",
@@ -124,15 +129,18 @@ function* canvasPointsSteps(
     if (version === 3) {
       const base = index * 3;
       const values = [input[base], input[base + 1], input[base + 2]];
-      if (!values.every(Number.isSafeInteger))
+      if (!values.every(Number.isSafeInteger)) {
         invalid("Compact stroke deltas must be safe integers.");
+      }
       x += finite(values[0], "Delta x");
       y += finite(values[1], "Delta y");
       pressure += finite(values[2], "Delta pressure");
       result.push(x / 100, y / 100, unit(pressure / 1000, 1));
     } else {
       const sample = array(input[index], "Stroke point");
-      if (sample.length !== 2 && sample.length !== 3) invalid("Invalid stroke point tuple.");
+      if (sample.length !== 2 && sample.length !== 3) {
+        invalid("Invalid stroke point tuple.");
+      }
       result.push(finite(sample[0], "Point x"), finite(sample[1], "Point y"), unit(sample[2], 1));
     }
     const offset = result.length - 3;
@@ -148,11 +156,16 @@ function* canvasPointsSteps(
 }
 
 function canvasOffset(value: unknown, version: number): PointV1 {
-  if (value === undefined) return { x: 0, y: 0 };
-  if (version !== 3) return point(value);
+  if (value === undefined) {
+    return { x: 0, y: 0 };
+  }
+  if (version !== 3) {
+    return point(value);
+  }
   const tuple = array(value, "Compact stroke offset");
-  if (tuple.length !== 2 || !tuple.every(Number.isSafeInteger))
+  if (tuple.length !== 2 || !tuple.every(Number.isSafeInteger)) {
     invalid("Invalid compact stroke offset.");
+  }
   return { x: finite(tuple[0], "Offset x") / 100, y: finite(tuple[1], "Offset y") / 100 };
 }
 
@@ -160,8 +173,10 @@ export function canvasShape(
   value: SourceRecord,
   index: number,
   context: CanvasContext,
-): InkElementV1 {
-  if (value.kind !== "shape") unsupported("Unsupported canvas shape discriminator.");
+): ImportedShape {
+  if (value.kind !== "shape") {
+    unsupported("Unsupported canvas shape discriminator.");
+  }
   const style = record(value.style, "Shape style");
   const outline = outlineStyle(style, context.warnings);
   const offset = value.offset === undefined ? { x: 0, y: 0 } : point(value.offset);
@@ -176,21 +191,29 @@ export function canvasShape(
   if (kind === "line" || kind === "arrow") {
     const start = translated(point(value.start), translation);
     const end = translated(point(value.end), translation);
-    return {
+    const linear = {
       ...base,
       rotation: 0,
-      kind,
       start,
       end,
       bend: null,
       startConnection: null,
       endConnection: null,
-      startNode: kind === "arrow" && value.arrowheadStart === true ? "arrow" : "none",
-      endNode: kind === "arrow" && value.arrowheadEnd !== false ? "arrow" : "none",
       style: outline,
-    } as InkElementV1;
+    };
+    if (kind === "line") {
+      return { ...linear, kind, startNode: "none", endNode: "none" };
+    }
+    return {
+      ...linear,
+      kind,
+      startNode: value.arrowheadStart === true ? "arrow" : "none",
+      endNode: value.arrowheadEnd !== false ? "arrow" : "none",
+    };
   }
-  if (kind !== "rect" && kind !== "ellipse") unsupported(`Unsupported canvas shape type: ${kind}.`);
+  if (kind !== "rect" && kind !== "ellipse") {
+    unsupported(`Unsupported canvas shape type: ${kind}.`);
+  }
   const box = shapeBox(value, kind, translation);
   if (optionalNumber(value.cornerRadius, 0, "Corner radius") !== 0) {
     context.warnings.add("squareCorners");

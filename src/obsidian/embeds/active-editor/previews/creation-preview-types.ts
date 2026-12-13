@@ -1,12 +1,12 @@
-import type { PointV1, StrokeElementV1, StrokeStyleV1 } from "../../../../domain/schema/public";
 import type { HoldToShapeSettingsV1, ToolDefaultsV1 } from "../../../../domain/settings/types";
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
-import type { GesturePreviewStart } from "../../../../editor/gestures/public";
 import type { LiveStrokeBuilder, LiveStrokeCommit } from "../../../../editor/tools/live-stroke";
-import type { LivePathState } from "../../../../rendering/scene/index";
+import type { PointV1, StrokeElementV1, StrokeStyleV1 } from "../../../../domain/schema/public";
 import type { ActiveEditorHistory } from "../history";
-import type { EditableDocumentModel } from "../../document-session/document-model-port";
 import type { CreationSnapPorts } from "./creation-snapping";
+import type { EditableDocumentModel } from "../../document-session/document-model-port";
+import type { GesturePreviewStart } from "../../../../editor/gestures/public";
+import type { LivePathState } from "../../../../rendering/scene/index";
+import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
 
 export interface CreationPreviewRenderer {
   clearLiveStroke(): void;

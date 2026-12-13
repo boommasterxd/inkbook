@@ -6,16 +6,20 @@ import type {
   StrokeElementV1,
 } from "../schema/types";
 
-import { translatedStroke } from "./stroke-position";
-import { tableWidth } from "./creation";
 import { addPoints, canonicalPoint } from "./primitives";
+import { tableWidth } from "./creation";
+import { translatedStroke } from "./stroke-position";
 
 export function translateElementGeometry(
   element: InkElementV1,
   translation: Readonly<PointV1>,
 ): InkElementV1 {
-  if (translation.x === 0 && translation.y === 0) return element;
-  if (element.kind === "stroke") return translateStroke(element, translation);
+  if (translation.x === 0 && translation.y === 0) {
+    return element;
+  }
+  if (element.kind === "stroke") {
+    return translateStroke(element, translation);
+  }
   if (
     element.kind === "line" ||
     element.kind === "arrow" ||

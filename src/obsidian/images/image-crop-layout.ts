@@ -1,10 +1,10 @@
+import { type Bounds, rotatePointClockwise } from "../../domain/geometry/primitives";
+import type { ImageCropV3, ImageElementV3, PointV1 } from "../../domain/schema/public";
+import type { EditorChromeViewport } from "../embeds/active-editor/layout/editor-chrome-viewport";
+import type { SceneCamera } from "../../rendering/scene/types";
 import { applyImageCrop } from "../../domain/images/image-crop";
 import { calculateElementBounds } from "../../domain/geometry/bounds";
-import { rotatePointClockwise, type Bounds } from "../../domain/geometry/primitives";
-import type { ImageCropV3, ImageElementV3, PointV1 } from "../../domain/schema/public";
-import type { SceneCamera } from "../../rendering/scene/types";
 import { measureElementBox } from "../embeds/active-editor/layout/element-content-box";
-import type { EditorChromeViewport } from "../embeds/active-editor/layout/editor-chrome-viewport";
 
 const TARGET_SIZE = 44;
 const CHROME_GAP = 8;
@@ -45,7 +45,9 @@ export class ImageCropLayout {
   #measurePanel(): void {
     const width = this.panel.offsetWidth;
     const height = this.panel.offsetHeight;
-    if (width > 0 && height > 0) this.#panelSize = { width, height };
+    if (width > 0 && height > 0) {
+      this.#panelSize = { width, height };
+    }
   }
 
   #measureViewport(): void {

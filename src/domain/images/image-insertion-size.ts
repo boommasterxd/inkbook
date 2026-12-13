@@ -1,5 +1,5 @@
-import { canonicalizeGeometryNumber } from "../schema/canonical";
 import type { ImageElementV3, ImageResourceV3, PageV1 } from "../schema/types";
+import { canonicalizeGeometryNumber } from "../schema/canonical";
 
 export type ImageInsertionPlacement = "default" | "page-width-locked";
 
@@ -10,7 +10,9 @@ export function initialImageX(
   centerX: number,
   placement: ImageInsertionPlacement = "default",
 ): number {
-  if (placement === "page-width-locked") return page.margin;
+  if (placement === "page-width-locked") {
+    return page.margin;
+  }
   return canonicalizeGeometryNumber(
     Math.max(page.margin, Math.min(centerX - width / 2, page.margin + page.innerWidth - width)),
   );

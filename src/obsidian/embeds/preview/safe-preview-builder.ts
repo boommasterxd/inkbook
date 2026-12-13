@@ -1,10 +1,11 @@
-import { createImageReferenceScope } from "./preview-image-references";
-import { parseOpeningTag } from "../../../persistence/documents/svg-tag";
+import type { PreviewTextAlternative } from "./preview-text-alternative";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { configurePreviewSvg } from "./safe-preview-svg";
-import { findStaticSvgTokenSteps } from "../../../persistence/export/static-svg-scanner";
+import { createImageReferenceScope } from "./preview-image-references";
 import { decodeMetadataTextSteps } from "../../../persistence/documents/safe-svg-metadata";
-import type { PreviewTextAlternative } from "./preview-text-alternative";
+import { findStaticSvgTokenSteps } from "../../../persistence/export/static-svg-scanner";
+import { isSvgRoot } from "../embed-dom";
+import { parseOpeningTag } from "../../../persistence/documents/svg-tag";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
@@ -27,11 +28,18 @@ export async function createPreviewSvgAsync(
   let initial = true;
   while (true) {
     const pending = options.checkpoint(initial);
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     initial = false;
-    if (options.isCancelled()) return undefined;
+    if (options.isCancelled()) {
+      return undefined;
+    }
     const step = steps.next();
-    if (step.done) return step.value;
+    if (step.done) {
+      return step.value;
+    }
   }
 }
 
@@ -42,8 +50,28 @@ function* findToken(
   exhausted: () => boolean,
 ): Generator<void, number> {
   const offset = yield* findStaticSvgTokenSteps(input, token, start, exhausted);
-  if (offset < 0) throw new Error("The validated Inkbook preview has incomplete markup.");
+  if (offset < 0) {
+    throw new Error("The validated Inkbook preview has incomplete markup.");
+  }
   return offset;
+}
+
+function* skipNonGraphicMarkup(
+  markup: string,
+  safeSvg: string,
+  cursor: number,
+  exhausted: () => boolean,
+  root: SVGSVGElement | undefined,
+): Generator<void, number> {
+  const closing = markup.startsWith("<metadata") ? "</metadata>" : "</style>";
+  const endContent = yield* findToken(safeSvg, closing, cursor, exhausted);
+  if (root !== undefined && parseOpeningTag(markup, 0)?.attributes.get("id") === "inkbook-fonts") {
+    const style = root.ownerDocument.createElementNS(SVG_NAMESPACE, "style");
+    style.setAttribute("id", "inkbook-fonts");
+    style.textContent = safeSvg.slice(cursor, endContent);
+    root.append(style);
+  }
+  return endContent + closing.length;
 }
 
 function appendElement(
@@ -77,18 +105,24 @@ export function appendParsedPreviewElement(
     tag.attributes.get("opacity") === "1"
   ) {
     // Neutral pressure groups retain their nesting without another DOM node.
-    if (!tag.selfClosing) parents.push(parent);
+    if (!tag.selfClosing) {
+      parents.push(parent);
+    }
     return parent;
   }
   const element = ownerDocument.createElementNS(SVG_NAMESPACE, tag.name);
   for (const [name, value] of tag.attributes) {
-    if (name === "xml:space")
+    if (name === "xml:space") {
       element.setAttributeNS("http://www.w3.org/XML/1998/namespace", name, value);
-    else element.setAttribute(name, value);
+    } else {
+      element.setAttribute(name, value);
+    }
   }
   configureElement?.(element);
   parent?.append(element);
-  if (!tag.selfClosing) parents.push(element);
+  if (!tag.selfClosing) {
+    parents.push(element);
+  }
   return element;
 }
 
@@ -110,7 +144,9 @@ function* buildPreviewSteps(
     const start = yield* findToken(safeSvg, "<", cursor, exhausted);
     if (start > cursor && parents[parents.length - 1]?.localName === "tspan") {
       const decoded = yield* decodeMetadataTextSteps(safeSvg.slice(cursor, start));
-      if (decoded === null) throw new Error("The validated Inkbook preview has invalid text.");
+      if (decoded === null) {
+        throw new Error("The validated Inkbook preview has invalid text.");
+      }
       parents[parents.length - 1]!.textContent = decoded.text;
       options.textAlternative?.append(parents, decoded.text);
     }
@@ -118,29 +154,32 @@ function* buildPreviewSteps(
     const markup = safeSvg.slice(start, end + 1);
     cursor = end + 1;
     if (markup.startsWith("<metadata") || markup.startsWith("<style")) {
-      const closing = markup.startsWith("<metadata") ? "</metadata>" : "</style>";
-      const endContent = yield* findToken(safeSvg, closing, cursor, exhausted);
-      if (parseOpeningTag(markup, 0)?.attributes.get("id") === "inkbook-fonts") {
-        const style = ownerDocument.createElementNS(SVG_NAMESPACE, "style");
-        style.setAttribute("id", "inkbook-fonts");
-        style.textContent = safeSvg.slice(cursor, endContent);
-        root?.append(style);
-      }
-      cursor = endContent + closing.length;
+      cursor = yield* skipNonGraphicMarkup(markup, safeSvg, cursor, exhausted, root);
       continue;
     }
     if (markup.startsWith("</")) {
       parents.pop();
-      if (parents.length === 0) break;
+      if (parents.length === 0) {
+        break;
+      }
       continue;
     }
     const element = appendElement(ownerDocument, markup, parents, configure);
-    root ??= element as SVGSVGElement;
-    if (exhausted()) yield;
+    root ??= requirePreviewRoot(element);
+    if (exhausted()) {
+      yield;
+    }
   }
   if (root?.localName !== "svg" || parents.length !== 0) {
     throw new Error("The validated Inkbook preview did not produce a complete SVG root.");
   }
   configurePreviewSvg(root);
   return root;
+}
+
+function requirePreviewRoot(element: Element): SVGSVGElement {
+  if (!isSvgRoot(element)) {
+    throw new Error("The validated Inkbook preview has an invalid SVG root.");
+  }
+  return element;
 }

@@ -81,7 +81,9 @@ class RetainedHistory<Command extends RetainedPayload> {
   public register(command: Command): void {
     validateLimit(command.payloadBytes, "payloadBytes");
     const discarded = this.#commands.splice(this.#cursor);
-    for (const item of discarded) this.#retainedBytes -= item.payloadBytes;
+    for (const item of discarded) {
+      this.#retainedBytes -= item.payloadBytes;
+    }
     this.#commands.push(command);
     this.#cursor += 1;
     this.#retainedBytes += command.payloadBytes;
@@ -89,12 +91,16 @@ class RetainedHistory<Command extends RetainedPayload> {
   }
 
   public markUndone(): void {
-    if (!this.canUndo) throw new Error("History cannot move before its oldest command.");
+    if (!this.canUndo) {
+      throw new Error("History cannot move before its oldest command.");
+    }
     this.#cursor -= 1;
   }
 
   public markRedone(): void {
-    if (!this.canRedo) throw new Error("History cannot move beyond its newest command.");
+    if (!this.canRedo) {
+      throw new Error("History cannot move beyond its newest command.");
+    }
     this.#cursor += 1;
   }
 
@@ -107,7 +113,9 @@ class RetainedHistory<Command extends RetainedPayload> {
   #enforceLimits(): void {
     while (this.#commands.length > this.#maxCommands || this.#retainedBytes > this.#maxBytes) {
       const discarded = this.#commands.shift();
-      if (discarded === undefined) return;
+      if (discarded === undefined) {
+        return;
+      }
       this.#retainedBytes -= discarded.payloadBytes;
       this.#cursor = Math.max(0, this.#cursor - 1);
     }
@@ -195,15 +203,21 @@ export class AppliedCommandHistory extends HistoryView<RetainedAppliedHistoryCom
 
   async #traverse(direction: "redo" | "undo"): Promise<boolean> {
     const command = this.#candidate(direction);
-    if (command === undefined || !(await command[direction]())) return false;
+    if (command === undefined || !(await command[direction]())) {
+      return false;
+    }
     this.#mark(direction);
     return true;
   }
 
   #traverseSync(direction: "redo" | "undo"): boolean {
-    if (this.isTraversing) return false;
+    if (this.isTraversing) {
+      return false;
+    }
     const command = this.#candidate(direction);
-    if (command?.kind !== "sync" || !command[direction]()) return false;
+    if (command?.kind !== "sync" || !command[direction]()) {
+      return false;
+    }
     this.#mark(direction);
     return true;
   }
@@ -213,8 +227,11 @@ export class AppliedCommandHistory extends HistoryView<RetainedAppliedHistoryCom
   }
 
   #mark(direction: "redo" | "undo"): void {
-    if (direction === "undo") this.retained.markUndone();
-    else this.retained.markRedone();
+    if (direction === "undo") {
+      this.retained.markUndone();
+    } else {
+      this.retained.markRedone();
+    }
   }
 
   #assertIdle(action: string): void {
@@ -232,14 +249,18 @@ export class CommandHistory<State> extends HistoryView<HistoryCommand<State>> {
   public execute(state: State, command: HistoryCommand<State>): HistoryTransition<State> {
     validateLimit(command.payloadBytes, "payloadBytes");
     const nextState = command.apply(state);
-    if (Object.is(nextState, state)) return { state, changed: false };
+    if (Object.is(nextState, state)) {
+      return { state, changed: false };
+    }
     this.retained.register(command);
     return { state: nextState, changed: true };
   }
 
   public undo(state: State): HistoryTransition<State> {
     const command = this.retained.undoCandidate;
-    if (command === undefined) return { state, changed: false };
+    if (command === undefined) {
+      return { state, changed: false };
+    }
     const previousState = command.revert(state);
     this.retained.markUndone();
     return { state: previousState, changed: true };
@@ -247,7 +268,9 @@ export class CommandHistory<State> extends HistoryView<HistoryCommand<State>> {
 
   public redo(state: State): HistoryTransition<State> {
     const command = this.retained.redoCandidate;
-    if (command === undefined) return { state, changed: false };
+    if (command === undefined) {
+      return { state, changed: false };
+    }
     const nextState = command.apply(state);
     this.retained.markRedone();
     return { state: nextState, changed: true };

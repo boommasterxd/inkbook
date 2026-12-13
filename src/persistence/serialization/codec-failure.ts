@@ -1,5 +1,5 @@
-import type { ValidationError } from "../../domain/schema/public";
 import type { DocumentCodecError, DocumentCodecErrorCode, DocumentCodecResult } from "./types";
+import type { ValidationError } from "../../domain/schema/public";
 
 export function invalidSnapshot(error: ValidationError): DocumentCodecResult<never> {
   return {

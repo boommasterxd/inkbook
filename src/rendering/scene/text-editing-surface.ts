@@ -1,13 +1,13 @@
-import type { MountedTextPresentation } from "./content/mounted-text";
-import { TextEditingViewport, type TextEditingViewportContext } from "./text-editing-viewport";
+import type { SceneCamera, SceneViewport } from "./types";
 import type {
   TextClientRect,
   TextEditingBounds,
   TextEditingCoordinates,
 } from "./text-editing-geometry";
-import { TextEditingInputDocument } from "./text-editing-input-document";
-import type { SceneCamera, SceneViewport } from "./types";
+import { TextEditingViewport, type TextEditingViewportContext } from "./text-editing-viewport";
 import type { Bounds } from "../../domain/geometry/primitives";
+import type { MountedTextPresentation } from "./content/mounted-text";
+import { TextEditingInputDocument } from "./text-editing-input-document";
 import type { TextElementV2 } from "../../domain/schema/public";
 import { createTextEditingVisibility } from "./text-editing-visibility";
 export type { TextEditingBounds } from "./text-editing-geometry";
@@ -64,11 +64,7 @@ export function createTextEditingSurface(
   let presented = text.element;
   let nativeBasis = text.element;
   const writeBounds = (next: TextEditingBounds) => {
-    for (const name of ["x", "y", "width", "height"] as const) {
-      if (appliedBounds.get(name) === next[name]) continue;
-      node.setAttribute(name, String(next[name]));
-      appliedBounds.set(name, next[name]);
-    }
+    writeTextBounds(node, appliedBounds, next);
     visibility.updateHeight(next.height, nativeBasis);
   };
   const viewport = new TextEditingViewport({
@@ -82,7 +78,9 @@ export function createTextEditingSurface(
     onBoundsChanged: writeBounds,
   });
   const updateBounds = (next: TextEditingBounds, basis = text.element) => {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
     nativeBasis = basis;
     viewport.updateBounds(next);
     visibility.updateHeight(appliedBounds.get("height") ?? next.height, nativeBasis);
@@ -102,8 +100,7 @@ export function createTextEditingSurface(
     updateBounds,
     updateViewport: (next, camera) => viewport.update(next, camera),
     syncGeometry: () => {
-      if (disposed) return;
-      if (geometryActive && presented !== text.element) {
+      if (!disposed && geometryActive && presented !== text.element) {
         presented = text.element;
         callbacks.onGeometryChanged?.(presented);
         visibility.updateHeight(appliedBounds.get("height") ?? presented.height, nativeBasis);
@@ -112,19 +109,27 @@ export function createTextEditingSurface(
     pageBoundsForClientRect: (rect) => viewport.pageBounds(rect),
     setContentHeight: (height) => viewport.setContentHeight(height),
     setReady: () => {
-      if (input.valid) visibility.setReady();
+      if (input.valid) {
+        visibility.setReady();
+      }
     },
     setVisibility: (visible) => {
-      if (input.valid) visibility.setVisibility(visible);
+      if (input.valid) {
+        visibility.setVisibility(visible);
+      }
     },
     setSuspended: (next) => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       geometryActive = next;
       presented = text.element;
       visibility.setSuspended(next);
     },
     dispose: () => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       disposed = true;
       viewport.release();
       appliedBounds.clear();
@@ -136,22 +141,39 @@ export function createTextEditingSurface(
   };
 }
 
+function writeTextBounds(
+  node: SVGForeignObjectElement,
+  applied: Map<keyof TextEditingBounds, number>,
+  bounds: TextEditingBounds,
+): void {
+  for (const name of ["x", "y", "width", "height"] as const) {
+    if (applied.get(name) !== bounds[name]) {
+      node.setAttribute(name, String(bounds[name]));
+      applied.set(name, bounds[name]);
+    }
+  }
+}
+
 /** The same native input listeners survive geometry publication and end with the surface. */
 function bindTextEditingInput(
   container: HTMLElement,
   node: SVGForeignObjectElement,
   callbacks: TextEditingCallbacks,
 ): () => void {
-  const ownerDocument = container.ownerDocument;
+  const { ownerDocument } = container;
   const pointer = (event: PointerEvent) => {
     if (callbacks.onPointerDown?.(event) === true) {
       event.preventDefault();
       event.stopPropagation();
       return;
     }
-    if (callbacks.ownsPointerTarget?.(event.target)) return;
-    if (!container.contains(event.target as Node) && !node.contains(event.target as Node))
+    if (callbacks.ownsPointerTarget?.(event.target)) {
+      return;
+    }
+    const path = event.composedPath();
+    if (!path.includes(container) && !path.includes(node)) {
       callbacks.onOutsidePointerDown?.(event);
+    }
   };
   const key = (event: KeyboardEvent) => callbacks.onKeyDown?.(event);
   ownerDocument.addEventListener("pointerdown", pointer, true);

@@ -1,12 +1,16 @@
-import type { Editor } from "obsidian";
-
-import { ObsidianEditorMutationAdapter, type InsertedEmbedMutation } from "../vault";
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
 import type {
   CreatedVaultFile,
   CreatedVaultFileRead,
   TrackedCreatedVaultFile,
 } from "../vault/file-adapter";
+
+import {
+  type EditorMutationPort,
+  type InsertedEmbedMutation,
+  ObsidianEditorMutationAdapter,
+} from "../vault";
+import type { Editor } from "obsidian";
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
 
 interface PreparedInkbookDocument {
   readonly content: string;
@@ -64,7 +68,9 @@ interface EmptyLineInsertionDependencies {
   readonly trash: InsertionTrashPort;
 }
 
-const BACKTICK_FENCE_OPEN = /^ {0,3}(`{3,})[^`]*$/u;
+const BACKTICK_FENCE_OPEN = /^ {0,3}(?<fence>`{3,})[^`]*$/u;
+type InsertionLines = Pick<EditorMutationPort, "getLine" | "lineCount">;
+type InsertionEditor = EditorMutationPort & Pick<Editor, "getCursor">;
 class InsertionActionError extends Error {
   readonly feedbackCode: EmptyLineInsertionFailureCode;
 
@@ -87,21 +93,25 @@ function notifyFailure(
   }
 }
 
-function isInsideFrontmatter(editor: Editor, targetLine: number): boolean {
-  if (targetLine === 0 || editor.getLine(0).trim() !== "---") return false;
+function isInsideFrontmatter(editor: InsertionLines, targetLine: number): boolean {
+  if (targetLine === 0 || editor.getLine(0).trim() !== "---") {
+    return false;
+  }
   for (let line = 1; line < targetLine; line += 1) {
     const text = editor.getLine(line).trim();
-    if (text === "---" || text === "...") return false;
+    if (text === "---" || text === "...") {
+      return false;
+    }
   }
   return true;
 }
 
-function isInsideBacktickCodeBlock(editor: Editor, targetLine: number): boolean {
+function isInsideBacktickCodeBlock(editor: InsertionLines, targetLine: number): boolean {
   let openingLength: number | undefined;
   for (let line = 0; line < targetLine; line += 1) {
     const text = editor.getLine(line);
     if (openingLength === undefined) {
-      openingLength = BACKTICK_FENCE_OPEN.exec(text)?.[1]?.length;
+      openingLength = BACKTICK_FENCE_OPEN.exec(text)?.groups?.["fence"]?.length;
       continue;
     }
     const candidate = text.trimStart();
@@ -114,9 +124,13 @@ function isInsideBacktickCodeBlock(editor: Editor, targetLine: number): boolean 
   return openingLength !== undefined;
 }
 
-export function isEmptyInsertionLine(editor: Editor, line: number): boolean {
-  if (!Number.isSafeInteger(line) || line < 0 || line >= editor.lineCount()) return false;
-  if (editor.getLine(line) !== "") return false;
+export function isEmptyInsertionLine(editor: InsertionLines, line: number): boolean {
+  if (!Number.isSafeInteger(line) || line < 0 || line >= editor.lineCount()) {
+    return false;
+  }
+  if (editor.getLine(line) !== "") {
+    return false;
+  }
   return !isInsideFrontmatter(editor, line) && !isInsideBacktickCodeBlock(editor, line);
 }
 
@@ -124,14 +138,14 @@ class EmptyLineInsertionHandle implements CompletedEmptyLineInsertion {
   readonly embedMarkdown: string;
   readonly filePath: string;
   readonly line: number;
-  readonly #editor: Editor;
+  readonly #editor: EditorMutationPort;
   readonly #notifications: EmptyLineInsertionNotifications;
   readonly #trash: InsertionTrashPort;
   readonly #mutation: InsertedEmbedMutation;
   #settled = false;
 
   constructor(
-    editor: Editor,
+    editor: EditorMutationPort,
     notifications: EmptyLineInsertionNotifications,
     trash: InsertionTrashPort,
     filePath: string,
@@ -148,7 +162,9 @@ class EmptyLineInsertionHandle implements CompletedEmptyLineInsertion {
   }
 
   async undo(): Promise<boolean> {
-    if (this.#settled) return false;
+    if (this.#settled) {
+      return false;
+    }
     let removed: boolean;
     try {
       removed = new ObsidianEditorMutationAdapter(this.#editor).replaceIfUnchanged(
@@ -185,20 +201,22 @@ export class EmptyLineInsertionController {
     this.#dependencies = dependencies;
   }
 
-  canInsert(editor: Editor, sourcePath: string): boolean {
+  canInsert(editor: InsertionLines & Pick<Editor, "getCursor">, sourcePath: string): boolean {
     return this.canInsertAtLine(editor, sourcePath, editor.getCursor().line);
   }
 
-  canInsertAtLine(editor: Editor, sourcePath: string, line: number): boolean {
+  canInsertAtLine(editor: InsertionLines, sourcePath: string, line: number): boolean {
     return !this.#busy && sourcePath.length > 0 && isEmptyInsertionLine(editor, line);
   }
 
-  request(editor: Editor, sourcePath: string): boolean {
+  request(editor: InsertionEditor, sourcePath: string): boolean {
     return this.requestAtLine(editor, sourcePath, editor.getCursor().line);
   }
 
-  requestAtLine(editor: Editor, sourcePath: string, line: number): boolean {
-    if (!this.canInsertAtLine(editor, sourcePath, line)) return false;
+  requestAtLine(editor: EditorMutationPort, sourcePath: string, line: number): boolean {
+    if (!this.canInsertAtLine(editor, sourcePath, line)) {
+      return false;
+    }
     this.#busy = true;
     void this.#insert(editor, sourcePath, line)
       .then((insertion) => {
@@ -218,7 +236,7 @@ export class EmptyLineInsertionController {
   }
 
   async #insert(
-    editor: Editor,
+    editor: EditorMutationPort,
     sourcePath: string,
     line: number,
   ): Promise<CompletedEmptyLineInsertion> {
@@ -234,7 +252,7 @@ export class EmptyLineInsertionController {
         },
       );
       const verified = await this.#dependencies.documents.verifyCreated(readBack.content);
-      if (readBack.content !== prepared.content || verified !== true) {
+      if (readBack.content !== prepared.content || !verified) {
         throw new Error("The created Inkbook document did not pass worker verification.");
       }
       const embedMarkdown = this.#dependencies.links.generateEmbed(prepared.path, sourcePath);
@@ -256,7 +274,9 @@ export class EmptyLineInsertionController {
         inserted,
       );
     } catch (error: unknown) {
-      if (created === undefined) throw error;
+      if (created === undefined) {
+        throw error;
+      }
       try {
         await this.#dependencies.trash.trashCreated(created);
       } catch {

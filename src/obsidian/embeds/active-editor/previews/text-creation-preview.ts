@@ -1,9 +1,9 @@
-import { canonicalizeGeometryNumber } from "../../../../domain/schema/public";
-import type { PointV1 } from "../../../../domain/schema/public";
-import type { TextDefaultsV2 } from "../../../../domain/settings/types";
-import { TEXT_LINE_HEIGHT } from "../../../../domain/text/text-layout-style";
 import type { GesturePreview, GesturePreviewStart } from "../../../../editor/gestures/public";
+import type { PointV1 } from "../../../../domain/schema/public";
 import type { SvgSceneRenderer } from "../../../../rendering/scene/index";
+import { TEXT_LINE_HEIGHT } from "../../../../domain/text/text-layout-style";
+import type { TextDefaultsV2 } from "../../../../domain/settings/types";
+import { canonicalizeGeometryNumber } from "../../../../domain/schema/public";
 import { creationLivePath } from "./creation-path";
 
 export interface TextCreationBox extends PointV1 {

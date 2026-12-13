@@ -1,16 +1,16 @@
-import type { Bounds } from "../../../domain/geometry/primitives";
 import {
-  MAX_PREPARED_SCENE_PATH_IDS,
   MAX_PREPARED_SCENE_PATH_BYTES,
-  preparedScenePathBytes,
+  MAX_PREPARED_SCENE_PATH_IDS,
   type PreparedScenePathEntry,
+  preparedScenePathBytes,
 } from "../../../domain/geometry/prepared-scene-paths";
-import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
-import type { ScenePathCache } from "./path-cache";
-import type { ProgressivePreviewPath } from "./progressive-preview-path";
-import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
 import type { SceneElementRecord, SceneStorePort } from "../types";
 import { intersects, sameBounds } from "../visibility/visibility-bounds";
+import type { Bounds } from "../../../domain/geometry/primitives";
+import type { ProgressivePreviewPath } from "./progressive-preview-path";
+import type { ScenePathCache } from "./path-cache";
+import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
+import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
 import { localPressureGeometry } from "./stroke-position";
 
 interface PendingPath {
@@ -85,7 +85,9 @@ export class NavigationPathPreparation {
             minY: direction.y > 0 ? envelope.maxY : envelope.minY - reserveY,
             maxY: direction.y > 0 ? envelope.maxY + reserveY : envelope.minY,
           };
-    if (sameBounds(this.#target, target)) return;
+    if (sameBounds(this.#target, target)) {
+      return;
+    }
     this.resetQuery();
     const pending = this.#pending;
     const record = pending === undefined ? undefined : this.store.get(pending.record.id);
@@ -107,10 +109,14 @@ export class NavigationPathPreparation {
 
   /** A full transport batch suspends acquisition until its contours have been adopted. */
   public prepare(deadline: number, now: () => number): boolean {
-    if (this.#remote?.started === true) return this.adoptRemote(deadline, now);
+    if (this.#remote?.started === true) {
+      return this.adoptRemote(deadline, now);
+    }
     while (!this.#complete && now() < deadline) {
       if (this.#pending !== undefined) {
-        if (!this.preparePending(deadline, now)) return true;
+        if (!this.preparePending(deadline, now)) {
+          return true;
+        }
         continue;
       }
       this.#cursor ??= this.store.beginQuery!(this.#target!);
@@ -119,7 +125,9 @@ export class NavigationPathPreparation {
         this.cancel();
         return false;
       }
-      for (const id of step.ids) this.admit(id);
+      for (const id of step.ids) {
+        this.admit(id);
+      }
       if (step.done || (this.#remote?.versions.size ?? 0) >= MAX_PREPARED_SCENE_PATH_IDS) {
         this.#queryComplete = step.done;
         if (step.done) {
@@ -132,7 +140,9 @@ export class NavigationPathPreparation {
           return false;
         }
         // The last admitted contour still completes under the shared deadline.
-        if (this.#pending !== undefined) return !this.preparePending(deadline, now);
+        if (this.#pending !== undefined) {
+          return !this.preparePending(deadline, now);
+        }
       }
     }
     return !this.#complete;
@@ -140,7 +150,9 @@ export class NavigationPathPreparation {
 
   /** Finished contours can help the exact viewport without admitting more reserve work. */
   public adoptReady(deadline: number, now: () => number): boolean {
-    if (this.#remote?.started !== true) return false;
+    if (this.#remote?.started !== true) {
+      return false;
+    }
     this.adoptRemote(deadline, now);
     return (this.#remote?.ready.length ?? 0) > 0;
   }
@@ -182,34 +194,48 @@ export class NavigationPathPreparation {
 
   private retainRemote(target: Bounds, envelope: Bounds): void {
     const remote = this.#remote;
-    if (remote === undefined) return;
+    if (remote === undefined) {
+      return;
+    }
     let shrunk = false;
     for (const [id, version] of remote.versions) {
       const record = this.store.get(id);
       if (
         record?.geometryVersion === version &&
         (intersects(target, record.bounds) || intersects(envelope, record.bounds))
-      )
+      ) {
         continue;
+      }
       remote.versions.delete(id);
       shrunk = true;
     }
     for (let index = remote.ready.length - 1; index >= 0; index -= 1) {
-      if (!remote.versions.has(remote.ready[index]!.id)) remote.ready.splice(index, 1);
+      if (!remote.versions.has(remote.ready[index]!.id)) {
+        remote.ready.splice(index, 1);
+      }
     }
-    if (remote.versions.size === 0) this.discardRemote();
-    else if (shrunk) remote.retarget?.([...remote.versions.keys()]);
+    if (remote.versions.size === 0) {
+      this.discardRemote();
+    } else if (shrunk) {
+      remote.retarget?.([...remote.versions.keys()]);
+    }
   }
 
   private admit(id: string): void {
     const record = this.store.get(id);
-    if (record?.element.kind !== "stroke" || intersects(this.#visible!, record.bounds)) return;
-    if (this.cache.has(id, record.geometryVersion)) return;
+    if (record?.element.kind !== "stroke" || intersects(this.#visible!, record.bounds)) {
+      return;
+    }
+    if (this.cache.has(id, record.geometryVersion)) {
+      return;
+    }
     const pressure = this.store.pressureGeometry?.(id, record.geometryVersion);
-    if (this.cache.read(record.element, pressure, record.geometryVersion)) return;
-    if (this.store.prepareScenePaths === undefined || this.#remoteUnavailable)
+    if (this.cache.read(record.element, pressure, record.geometryVersion)) {
+      return;
+    }
+    if (this.store.prepareScenePaths === undefined || this.#remoteUnavailable) {
       this.#pending = { record, path: this.cache.startPreparation(record.element, pressure) };
-    else {
+    } else {
       this.#remote ??= {
         retarget: undefined,
         controller: new AbortController(),
@@ -234,16 +260,19 @@ export class NavigationPathPreparation {
           speculative: true,
           navigationReserve: true,
           maxBytes: MAX_PREPARED_SCENE_PATH_BYTES,
-          onProgress: (paths) => this.receiveRemote(remote, paths),
+          onProgress: (progress) => this.receiveRemote(remote, progress),
           setRetarget: (handler) => {
             remote.retarget = handler;
             handler?.([...remote.versions.keys()]);
           },
         },
       );
-      if (this.#remote !== remote) return;
-      if (paths === undefined) this.failRemote(remote);
-      else {
+      if (this.#remote !== remote) {
+        return;
+      }
+      if (paths === undefined) {
+        this.failRemote(remote);
+      } else {
         this.receiveRemote(remote, paths);
         remote.terminal = true;
         this.onReady();
@@ -254,9 +283,13 @@ export class NavigationPathPreparation {
   }
 
   private receiveRemote(remote: RemotePreparation, paths: readonly PreparedScenePathEntry[]): void {
-    if (this.#remote !== remote || remote.controller.signal.aborted) return;
+    if (this.#remote !== remote || remote.controller.signal.aborted) {
+      return;
+    }
     for (const path of paths) {
-      if (!remote.versions.has(path.id) || remote.received.has(path.id)) continue;
+      if (!remote.versions.has(path.id) || remote.received.has(path.id)) {
+        continue;
+      }
       remote.bytes += preparedScenePathBytes(path.id, path.parts);
       if (remote.bytes > MAX_PREPARED_SCENE_PATH_BYTES) {
         this.failRemote(remote);
@@ -265,7 +298,9 @@ export class NavigationPathPreparation {
       remote.received.add(path.id);
       remote.ready.push(path);
     }
-    if (remote.ready.length > 0) this.onReady();
+    if (remote.ready.length > 0) {
+      this.onReady();
+    }
   }
 
   private adoptRemote(deadline: number, now: () => number): boolean {
@@ -273,10 +308,14 @@ export class NavigationPathPreparation {
     while (remote.ready.length > 0 && now() < deadline) {
       const path = remote.ready.shift()!;
       const record = this.store.get(path.id);
-      if (record === undefined || record.geometryVersion !== remote.versions.get(path.id)) continue;
+      if (record === undefined || record.geometryVersion !== remote.versions.get(path.id)) {
+        continue;
+      }
       this.publish(record, path.parts);
     }
-    if (remote.ready.length > 0) return true;
+    if (remote.ready.length > 0) {
+      return true;
+    }
     if (remote.terminal) {
       this.#remote = undefined;
       this.#complete = this.#queryComplete;
@@ -286,14 +325,18 @@ export class NavigationPathPreparation {
   }
 
   private failRemote(remote: RemotePreparation): void {
-    if (this.#remote !== remote) return;
+    if (this.#remote !== remote) {
+      return;
+    }
     this.#remoteUnavailable = true;
     if (remote.ready.length > 0) {
       remote.controller.abort();
       remote.terminal = true;
       this.resetQuery();
       this.#complete = false;
-    } else this.pause();
+    } else {
+      this.pause();
+    }
     this.onReady();
   }
 
@@ -313,11 +356,15 @@ export class NavigationPathPreparation {
       return true;
     }
     while (now() < deadline) {
-      if (!pending.path.step(deadline, now)) continue;
+      if (!pending.path.step(deadline, now)) {
+        continue;
+      }
       const parts = pending.path.parts!;
       this.publish(pending.record, parts);
       this.#pending = undefined;
-      if (this.#queryComplete) this.#complete = true;
+      if (this.#queryComplete) {
+        this.#complete = true;
+      }
       return true;
     }
     return false;

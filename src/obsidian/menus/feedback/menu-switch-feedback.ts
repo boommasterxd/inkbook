@@ -9,11 +9,16 @@ export function registerMenuSwitchFeedback(
   const releases: (() => void)[] = [];
   const finishes: (() => void)[] = [];
   const refreshes: (() => void)[] = [];
+  const HtmlElement = root.ownerDocument.defaultView?.HTMLElement ?? HTMLElement;
   for (const input of root.querySelectorAll<HTMLInputElement>(".inkbook-menu-switch input")) {
-    if (input.closest("[data-inkbook-feedback-owner]") !== root) continue;
-    const track = input.nextElementSibling as HTMLElement | null;
-    const thumb = track?.firstElementChild as HTMLElement | null;
-    if (track === null || thumb === null) continue;
+    if (input.closest("[data-inkbook-feedback-owner]") !== root) {
+      continue;
+    }
+    const track = input.nextElementSibling;
+    const thumb = track?.firstElementChild;
+    if (!(track instanceof HtmlElement) || !(thumb instanceof HtmlElement)) {
+      continue;
+    }
     let stopTrack: (() => void) | undefined;
     let stopThumb: (() => void) | undefined;
     const restore = (): void => {

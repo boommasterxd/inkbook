@@ -1,5 +1,5 @@
-import { parseTextInlineSteps } from "./markdown-inline";
 import type { TextInlineToken, TextMarkSpan, TextSourceRange } from "./text-types";
+import { parseTextInlineSteps } from "./markdown-inline";
 
 /** The normal parser leaves empty delimiters literal; a local typing probe resolves their scopes. */
 export function* emptyCaretMarkSpansSteps(
@@ -14,13 +14,16 @@ export function* emptyCaretMarkSpansSteps(
     block === undefined ||
     before !== source[caret] ||
     (before !== "*" && before !== "_" && before !== "~")
-  )
+  ) {
     return [];
+  }
   const position = caret - block.start;
   const probe = source.slice(block.start, caret) + "x" + source.slice(caret, block.end);
   const parsed = yield* parseTextInlineSteps(probe);
   const emptyContent = yield* caretContentBoundsSteps(parsed.tokens, position, probe.length);
-  if (emptyContent === undefined) return [];
+  if (emptyContent === undefined) {
+    return [];
+  }
   const spans: TextMarkSpan[] = [];
   for (const span of parsed.spans) {
     if (
@@ -52,9 +55,13 @@ function* caretContentBoundsSteps(
   let start = 0;
   let end = length;
   for (const token of tokens) {
-    if (token.end <= position) start = Math.max(start, token.end);
-    else if (token.start >= position + 1) end = Math.min(end, token.start);
-    else if (token.start !== position || token.end !== position + 1) return undefined;
+    if (token.end <= position) {
+      start = Math.max(start, token.end);
+    } else if (token.start >= position + 1) {
+      end = Math.min(end, token.start);
+    } else if (token.start !== position || token.end !== position + 1) {
+      return undefined;
+    }
     yield;
   }
   return { start, end };

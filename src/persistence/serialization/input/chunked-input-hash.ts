@@ -1,14 +1,28 @@
-import { ChunkedSha256 } from "../chunked-output-sha256";
 import {
+  MAX_NATIVE_HASH_BYTES,
   assembleAndHashPreparedUtf8Output,
   hashExactUtf8Output,
-  MAX_NATIVE_HASH_BYTES,
 } from "../output/chunked-output-assembler";
+import { combineInputBytes, inputFailure } from "./chunked-input-utils";
 import type { ChunkedInkbookInputOptions } from "./chunked-input-types";
-import { combineInputBytes } from "./chunked-input-utils";
-import { SafeStaticProof } from "./safe-static-proof";
-import type { DocumentHashPort } from "../sha256";
 import type { ChunkedInputCheckpoint } from "./chunked-input-types";
+import { ChunkedSha256 } from "../chunked-output-sha256";
+import type { DocumentCodecResult } from "../types";
+import type { DocumentHashPort } from "../sha256";
+import { SafeStaticProof } from "./safe-static-proof";
+
+export function verifyInputHash(
+  hash: string | undefined,
+  proof: SafeStaticProof | undefined,
+  bytes: number,
+): DocumentCodecResult<string> {
+  if (hash === undefined) {
+    return inputFailure("invalid-svg", "Document bytes do not fill the owned export input.");
+  }
+  return proof === undefined || proof.matches(hash, bytes)
+    ? { ok: true, value: hash }
+    : inputFailure("invalid-svg", "Document bytes no longer match the owned safe SVG proof.");
+}
 
 export function copyAndHashInputBytes(
   input: Uint8Array,
@@ -77,7 +91,9 @@ export class ChunkedInputHash {
       chunkBytes,
     );
     this.#signal?.throwIfAborted();
-    if (!proof.matches(assembly.hash, assembly.totalBytes)) return undefined;
+    if (!proof.matches(assembly.hash, assembly.totalBytes)) {
+      return undefined;
+    }
     this.#output = assembly.output;
     this.#confirmedHash = assembly.hash;
     return this.#output;
@@ -88,8 +104,12 @@ export class ChunkedInputHash {
   }
 
   public beginWrite(): boolean {
-    if (this.#output === undefined) return true;
-    if (this.#writing) return false;
+    if (this.#output === undefined) {
+      return true;
+    }
+    if (this.#writing) {
+      return false;
+    }
     this.#writing = true;
     return true;
   }
@@ -106,19 +126,25 @@ export class ChunkedInputHash {
 
   public copy(chunk: Uint8Array): Uint8Array | undefined {
     let owned: Uint8Array;
-    if (this.#output === undefined) owned = new Uint8Array(chunk);
-    else {
-      if (chunk.byteLength > this.#output.byteLength - this.#bytes) return undefined;
+    if (this.#output === undefined) {
+      owned = new Uint8Array(chunk);
+    } else {
+      if (chunk.byteLength > this.#output.byteLength - this.#bytes) {
+        return undefined;
+      }
       if (this.#confirmedHash === undefined) {
         this.#output.set(chunk, this.#bytes);
         owned = this.#output.subarray(this.#bytes, this.#bytes + chunk.byteLength);
       } else {
-        if (chunk.buffer !== this.#output.buffer || chunk.byteOffset !== this.#bytes)
+        if (chunk.buffer !== this.#output.buffer || chunk.byteOffset !== this.#bytes) {
           return undefined;
+        }
         owned = chunk;
       }
     }
-    if (this.#hasher !== undefined) this.#chunks.push(owned);
+    if (this.#hasher !== undefined) {
+      this.#chunks.push(owned);
+    }
     this.#bytes += owned.byteLength;
     return owned;
   }
@@ -131,13 +157,17 @@ export class ChunkedInputHash {
 
   public complete(): string | Promise<string> | undefined {
     if (this.#output !== undefined) {
-      if (this.#bytes !== this.#output.byteLength) return undefined;
+      if (this.#bytes !== this.#output.byteLength) {
+        return undefined;
+      }
       return (
         this.#confirmedHash ??
         hashExactUtf8Output(this.#output, this.#signal, undefined, this.#checkpoint)
       );
     }
-    if (this.#hasher === undefined) return this.#incremental.digestHex();
+    if (this.#hasher === undefined) {
+      return this.#incremental.digestHex();
+    }
     return this.#hasher.hash(combineInputBytes(this.#chunks, this.#bytes));
   }
 

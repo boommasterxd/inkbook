@@ -1,28 +1,31 @@
-import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
-import type { TFile } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
 
 import type {
   AppliedElementMutation,
   ElementMutation,
 } from "../../../../../src/domain/store/public";
-import { ActiveEditorClipboardController } from "../../../../../src/obsidian/embeds/active-editor/controller-clipboard";
-import { ActiveEditorHistory } from "../../../../../src/obsidian/embeds/active-editor/history";
-import type { EditableDocumentModel } from "../../../../../src/obsidian/embeds/document-session/vault-document-session";
-import type { PastePlan } from "../../../../../src/persistence/clipboard/public";
-import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
-import { immediateWorkScheduler } from "../../../../fixtures/obsidian/immediate-work-scheduler";
-import { rasterImage, rasterResource } from "../../../../fixtures/persistence/image-svg";
-import { ClipboardItemFixture } from "../active-editor/active-editor-clipboard-fixtures";
-
 import {
-  emptySnapshot,
+  TestTFile,
   createVaultSessionFactory,
+  emptySnapshot,
   operation,
   persistenceHarness,
   rectangle,
-  TestTFile,
 } from "./vault-session-fixtures";
+import { describe, expect, it, vi } from "vitest";
+
+import { rasterImage, rasterResource } from "../../../../fixtures/persistence/image-svg";
+import { ActiveEditorClipboardController } from "../../../../../src/obsidian/embeds/active-editor/controller-clipboard";
+import { ActiveEditorHistory } from "../../../../../src/obsidian/embeds/active-editor/history";
+import { ClipboardItemFixture } from "../active-editor/active-editor-clipboard-fixtures";
+import type { EditableDocumentModel } from "../../../../../src/obsidian/embeds/document-session/vault-document-session";
+import type { ObsidianFileVault } from "../../../../../src/obsidian/vault/file-adapter";
+import type { PastePlan } from "../../../../../src/persistence/clipboard/public";
+import type { TFile } from "obsidian";
+import { immediateWorkScheduler } from "../../../../fixtures/obsidian/immediate-work-scheduler";
+import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
+
+import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
 
 async function applyElementMutation(
   model: EditableDocumentModel,
@@ -32,7 +35,7 @@ async function applyElementMutation(
   return prepared.token === null ? null : model.commitPreparedElementMutation(prepared.token);
 }
 
-function sessionHarness(file: TFile, readBinary: unknown) {
+function sessionHarness(file: TFile, readBinary: ObsidianFileVault["readBinary"]) {
   const factory = createVaultSessionFactory({ getFileByPath: () => file, readBinary });
   const session = factory.create({ documentId: file.path, sessionId: "session-1" });
   return { factory, session };
@@ -42,7 +45,9 @@ describe("vault-backed document session", () => {
   it("does not adopt a fully valid file that changed after the visible preview", async () => {
     const snapshot = emptySnapshot();
     const serialized = serializeInkbookDocument(snapshot);
-    if (!serialized.ok) throw new Error("The test SVG could not be serialized.");
+    if (!serialized.ok) {
+      throw new Error("The test SVG could not be serialized.");
+    }
     const bytes = new TextEncoder().encode(serialized.value.svg);
     const file = new TestTFile("drawings/ink.svg", bytes.byteLength);
     const { factory, session } = sessionHarness(file, async () => bytes.buffer.slice(0));
@@ -92,11 +97,15 @@ describe("vault-backed document persistence", () => {
     const { factory, session } = persistenceHarness();
     await session.unlock(operation());
     const model = factory.getDocumentModel("session-1");
-    if (model === undefined) throw new Error("Expected an editable document model.");
+    if (model === undefined) {
+      throw new Error("Expected an editable document model.");
+    }
     const source = rectangle();
     model.commitElement(source);
     const record = model.store.get(source.id);
-    if (record === undefined) throw new Error("Expected the committed source element.");
+    if (record === undefined) {
+      throw new Error("Expected the committed source element.");
+    }
 
     const cut = await applyElementMutation(model, {
       bands: { image: [], content: [], highlight: [] },
@@ -105,7 +114,9 @@ describe("vault-backed document persistence", () => {
     expect(cut).not.toBeNull();
     expect(model.store.size).toBe(0);
     expect(model.revision).toBe(9);
-    if (cut === null) throw new Error("Expected an applied cut mutation.");
+    if (cut === null) {
+      throw new Error("Expected an applied cut mutation.");
+    }
     expect(await applyElementMutation(model, cut.reverse)).not.toBeNull();
     expect(model.store.size).toBe(1);
     expect(model.revision).toBe(10);
@@ -129,7 +140,9 @@ describe("vault-backed document persistence", () => {
     expect(paste).not.toBeNull();
     expect(model.store.size).toBe(2);
     expect(model.revision).toBe(11);
-    if (paste === null) throw new Error("Expected an applied paste mutation.");
+    if (paste === null) {
+      throw new Error("Expected an applied paste mutation.");
+    }
     expect(await applyElementMutation(model, paste.reverse)).not.toBeNull();
     expect(model.store.size).toBe(1);
     expect(model.revision).toBe(12);
@@ -151,37 +164,19 @@ it("copies a cropped image between drawings and saves its original raster bytes 
     imageResources: [resource],
   });
   const target = persistenceHarness();
-  let clipboardItems: ClipboardItemFixture[] = [];
-  const ownerWindow = {
-    Blob,
-    ClipboardItem: ClipboardItemFixture,
-    navigator: {
-      clipboard: {
-        read: async () => clipboardItems,
-        write: async (items: ClipboardItemFixture[]) => {
-          clipboardItems = items;
-        },
-      },
-    },
-  } as unknown as Window;
-  const createController = (model: EditableDocumentModel, selection: ReadonlySet<string>) =>
-    new ActiveEditorClipboardController({
-      currentSelection: () => selection,
-      history: new ActiveEditorHistory(model),
-      isPresentationAttached: () => true,
-      model,
-      onPendingChanged: () => undefined,
-      onResult: () => undefined,
-      onSelectionChanged: () => undefined,
-      ownerWindow,
-      workScheduler: immediateWorkScheduler(),
-    });
+  let clipboardItems: ClipboardItems = [];
+  vi.stubGlobal("ClipboardItem", ClipboardItemFixture);
+  const { clipboard } = window.navigator;
+  const read = vi.spyOn(clipboard, "read").mockImplementation(async () => clipboardItems);
+  const write = vi.spyOn(clipboard, "write").mockImplementation(async (items) => {
+    clipboardItems = items;
+  });
   try {
     expect((await source.session.unlock(operation())).status).toBe("active");
     expect((await target.session.unlock(operation())).status).toBe("active");
     const selection = new Set([image.id]);
-    const copy = createController(source.session.documentModel!, selection);
-    const paste = createController(target.session.documentModel!, new Set());
+    const copy = createClipboardController(source.session.documentModel!, selection);
+    const paste = createClipboardController(target.session.documentModel!, new Set());
     try {
       await expect(copy.copy(selection)).resolves.toEqual({ action: "copy", kind: "copied" });
       await expect(
@@ -189,8 +184,10 @@ it("copies a cropped image between drawings and saves its original raster bytes 
       ).resolves.toEqual({ action: "paste", kind: "committed" });
       expect((await target.session.lockLatest(operation())).status).toBe("confirmed");
       const saved = await parseInkbookDocumentForTest(target.content());
-      if (!saved.ok) throw new Error(saved.error.message);
-      const snapshot = saved.value.snapshot;
+      if (!saved.ok) {
+        throw new Error(saved.error.message);
+      }
+      const { snapshot } = saved.value;
       expect(snapshot.imageResources).toEqual([resource]);
       expect(snapshot.elements).toMatchObject([{ kind: "image", assetId: resource.id, crop }]);
       expect(snapshot.elements[0]?.id).not.toBe(image.id);
@@ -201,8 +198,25 @@ it("copies a cropped image between drawings and saves its original raster bytes 
   } finally {
     source.session.dispose();
     target.session.dispose();
+    read.mockRestore();
+    write.mockRestore();
+    vi.unstubAllGlobals();
   }
 });
+
+function createClipboardController(model: EditableDocumentModel, selection: ReadonlySet<string>) {
+  return new ActiveEditorClipboardController({
+    currentSelection: () => selection,
+    history: new ActiveEditorHistory(model),
+    isPresentationAttached: () => true,
+    model,
+    onPendingChanged: () => undefined,
+    onResult: () => undefined,
+    onSelectionChanged: () => undefined,
+    ownerWindow: window,
+    workScheduler: immediateWorkScheduler(),
+  });
+}
 
 describe("vault-backed document save verification", () => {
   it("saves the latest commit and reopens the confirmed revision in a new session", async () => {
@@ -214,14 +228,20 @@ describe("vault-backed document save verification", () => {
     const encoded = await model?.encodeClipboard(new Set([rectangle().id]));
     expect(encoded?.customText).toContain("inkbook-elements");
     expect(process).not.toHaveBeenCalled();
-    if (encoded === null || encoded === undefined) throw new Error("Clipboard encoding failed.");
+    if (encoded === null || encoded === undefined) {
+      throw new Error("Clipboard encoding failed.");
+    }
     const paste = await model?.planClipboardPaste(
       { customText: encoded.customText },
       { kind: "toolbar", visibleCanvasCenter: { x: 500, y: 500 } },
     );
     expect(paste).not.toBeNull();
-    if (paste === null || paste === undefined) throw new Error("Clipboard paste planning failed.");
-    if (model === undefined) throw new Error("Expected an editable document model.");
+    if (paste === null || paste === undefined) {
+      throw new Error("Clipboard paste planning failed.");
+    }
+    if (model === undefined) {
+      throw new Error("Expected an editable document model.");
+    }
     expect(
       await applyElementMutation(model, {
         bands: {
@@ -238,7 +258,9 @@ describe("vault-backed document save verification", () => {
 
     expect(process).toHaveBeenCalledOnce();
     const parsed = await parseInkbookDocumentForTest(content());
-    if (!parsed.ok) throw new Error(parsed.error.message);
+    if (!parsed.ok) {
+      throw new Error(parsed.error.message);
+    }
     expect(parsed.value.snapshot.revision).toBe(9);
     expect(parsed.value.snapshot.elements).toEqual([rectangle(), ...paste.elements]);
     expect(session.getSnapshot()).toMatchObject({ confirmedRevision: 9, dirty: false });
@@ -249,7 +271,9 @@ describe("vault-backed document save verification", () => {
     try {
       await expect(reopened.unlock(nextOperation)).resolves.toMatchObject({ status: "active" });
       const loaded = reopened.documentModel;
-      if (loaded === undefined) throw new Error("Expected a reopened document model.");
+      if (loaded === undefined) {
+        throw new Error("Expected a reopened document model.");
+      }
       expect(loaded.revision).toBe(9);
       expect(
         loaded.store.materializeSnapshot({ page: loaded.page, revision: loaded.revision }),
@@ -264,8 +288,9 @@ it("keeps a failed input preparation dirty and persists the edit on a successful
   const { content, process, session } = persistenceHarness();
   await expect(session.unlock(operation())).resolves.toMatchObject({ status: "active" });
   const model = session.documentModel;
-  if (model?.registerExportPreparation === undefined)
+  if (model?.registerExportPreparation === undefined) {
     throw new Error("Expected a document with pending input support.");
+  }
   const original = content();
   let releasePreparation!: () => void;
   const pending = new Promise<void>((resolve) => {
@@ -274,7 +299,9 @@ it("keeps a failed input preparation dirty and persists the edit on a successful
   let preparationFailed = true;
   const unregister = model.registerExportPreparation(async () => {
     await pending;
-    if (preparationFailed) throw new Error("Input preparation failed.");
+    if (preparationFailed) {
+      throw new Error("Input preparation failed.");
+    }
     model.commitElement(rectangle());
   });
 

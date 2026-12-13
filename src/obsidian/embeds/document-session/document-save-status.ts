@@ -1,5 +1,5 @@
-import type { DocumentSaveStatus } from "../../../editor/session/session-port";
 import type { AutosaveCoordinator } from "../../../persistence/saving/autosave/public";
+import type { DocumentSaveStatus } from "../../../editor/session/session-port";
 
 /** Coarse presentation state derived only from the owning autosave coordinator. */
 export class DocumentSaveStatusSource {
@@ -10,17 +10,25 @@ export class DocumentSaveStatusSource {
   public readonly current = (): DocumentSaveStatus => this.#status;
 
   public readonly subscribe = (listener: () => void): (() => void) => {
-    if (this.#disposed) return () => undefined;
+    if (this.#disposed) {
+      return () => undefined;
+    }
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   };
 
   public update(autosave: Pick<AutosaveCoordinator, "dirty" | "status">): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const status = documentSaveStatus(autosave);
-    if (status === this.#status) return;
+    if (status === this.#status) {
+      return;
+    }
     this.#status = status;
-    for (const listener of this.#listeners) listener();
+    for (const listener of this.#listeners) {
+      listener();
+    }
   }
 
   public dispose(): void {
@@ -40,7 +48,10 @@ function documentSaveStatus(
       return "failed";
     case "saving":
       return "saving";
-    default:
-      return autosave.dirty ? "pending" : "saved";
+    case "clean":
+    case "debouncing":
+    case "waiting-for-gesture":
+      break;
   }
+  return autosave.dirty ? "pending" : "saved";
 }

@@ -1,27 +1,27 @@
 import {
+  DocumentWorkerRuntime,
+  GestureAwareSliceScheduler,
+  createDocumentRuntime,
+} from "../../../persistence/worker/runtime/public";
+import {
   FRAME_WORK_SHARE,
-  SchedulerDisposedError,
   type FrameCancellation,
+  SchedulerDisposedError,
   type WorkPriority,
   type WorkScheduler,
 } from "../../../domain/scheduling/work-scheduler";
+import type { FileManager, Vault } from "obsidian";
 import {
-  createDocumentRuntime,
-  DocumentWorkerRuntime,
-  GestureAwareSliceScheduler,
-} from "../../../persistence/worker/runtime/public";
-import type { DocumentRuntimeFactories } from "../document-session/document-model-port";
-import {
+  type WindowTimeoutHandle,
   clearWindowTimeout,
   isWindowTimeoutHandle,
-  type WindowTimeoutHandle,
 } from "./workspace-runtime-lifecycle";
-import { createWindowSchedulerForwarding } from "../../performance/window-scheduler-forwarding";
-import type { FileManager, Vault } from "obsidian";
-import type { WorkerRuntimeFailure } from "../../../persistence/worker/runtime/bridge/worker-bridge-contracts";
+import type { DocumentRuntimeFactories } from "../document-session/document-model-port";
 import { VaultDocumentSessionFactory } from "../document-session/vault-document-session-factory";
 import type { VaultDocumentSessionHooks } from "../document-session/vault-document-recovery";
+import type { WorkerRuntimeFailure } from "../../../persistence/worker/runtime/bridge/worker-bridge-contracts";
 import type { WorkspaceRefreshProfiles } from "./workspace-refresh-profiles";
+import { createWindowSchedulerForwarding } from "../../performance/window-scheduler-forwarding";
 import { prepareNativeTextInkBounds } from "../../text/native-text-ink-bounds";
 
 interface WorkspaceRuntimeWindowPorts {
@@ -96,7 +96,9 @@ export function createWorkspaceDocumentRuntimes(
     workScheduler,
     clock: (documentId) => ({
       clearTimeout: (handle) => {
-        if (isWindowTimeoutHandle(handle)) clearWindowTimeout(handle);
+        if (isWindowTimeoutHandle(handle)) {
+          clearWindowTimeout(handle);
+        }
       },
       setTimeout: (callback, milliseconds) => {
         const ownerWindow = windows.owningWindow(documentId);
@@ -131,7 +133,7 @@ export function createWorkspaceDocumentRuntimes(
       };
     },
     now: (documentId) => {
-      const performance = windows.owningWindow(documentId).performance;
+      const { performance } = windows.owningWindow(documentId);
       return Math.floor(performance.timeOrigin + performance.now());
     },
   };
@@ -189,11 +191,11 @@ function warnWorkerFailure(
   try {
     const ownerWindow = windows.fallbackWindow();
     const message = `Inkbook: Document Worker failure; session=${failure.sessionId}; epoch=${failure.workerEpoch}; phase=${failure.phase}; kind=${failure.kind}; request=${failure.request?.type ?? "none"}; error=${failure.errorName ?? "unknown"}.`;
-    if (windows.warn !== undefined) windows.warn(ownerWindow, message);
-    else
-      (
-        ownerWindow as (Window & { readonly console?: Pick<Console, "warn"> }) | undefined
-      )?.console?.warn(message);
+    if (windows.warn !== undefined) {
+      windows.warn(ownerWindow, message);
+    } else {
+      ownerWindow?.document?.defaultView?.console?.warn(message);
+    }
   } catch {
     // Console failures must not change executor recovery.
   }
@@ -201,7 +203,9 @@ function warnWorkerFailure(
 
 /** Only fixed platform error names cross the console boundary. */
 function workerErrorName(error: unknown): string {
-  if (!(error instanceof Error || error instanceof DOMException)) return "unknown";
+  if (!(error instanceof Error || error instanceof DOMException)) {
+    return "unknown";
+  }
   switch (error.name) {
     case "AbortError":
     case "DataCloneError":
@@ -254,32 +258,49 @@ function createDocumentScheduler(
           !(error instanceof SchedulerDisposedError) ||
           lifetime.signal.aborted ||
           signal?.aborted
-        )
+        ) {
           throw error;
+        }
         const replacement = refreshOwner();
-        if (replacement === original) throw error;
+        if (replacement === original) {
+          throw error;
+        }
         return continueWith(replacement, resume);
       },
     );
   };
+  function activeOwner(signal: FrameCancellation | undefined, priority: WorkPriority | undefined) {
+    if (lifetime.signal.aborted) {
+      return undefined;
+    }
+    const cancellation = documentWaitCancellation(lifetime.signal, signal);
+    return {
+      cancellation,
+      original: current(),
+      checkpoint: (scheduler: WorkScheduler) => scheduler.checkpoint(cancellation, priority),
+      nextFrame: (scheduler: WorkScheduler) => scheduler.nextFrame(cancellation, priority),
+    };
+  }
   return {
     ...forwarding,
     checkpoint: (signal, priority) => {
-      if (lifetime.signal.aborted) return Promise.reject(new SchedulerDisposedError());
-      signal = documentWaitCancellation(lifetime.signal, signal);
-      const original = current();
-      const resume = (scheduler: WorkScheduler) => scheduler.checkpoint(signal, priority);
+      const owner = activeOwner(signal, priority);
+      if (!owner) {
+        return Promise.reject(new SchedulerDisposedError());
+      }
+      const { original, cancellation, checkpoint: resume } = owner;
       const pending = resume(original);
       return pending === undefined
         ? undefined
-        : waitForOwner(original, pending, signal, priority, resume);
+        : waitForOwner(original, pending, cancellation, priority, resume);
     },
     nextFrame: (signal, priority) => {
-      if (lifetime.signal.aborted) return Promise.reject(new SchedulerDisposedError());
-      signal = documentWaitCancellation(lifetime.signal, signal);
-      const original = current();
-      const resume = (scheduler: WorkScheduler) => scheduler.nextFrame(signal, priority);
-      return waitForOwner(original, resume(original), signal, priority, resume);
+      const owner = activeOwner(signal, priority);
+      if (!owner) {
+        return Promise.reject(new SchedulerDisposedError());
+      }
+      const { original, cancellation, nextFrame: resume } = owner;
+      return waitForOwner(original, resume(original), cancellation, priority, resume);
     },
     dispose: () => {
       lifetime.abort(new SchedulerDisposedError());
@@ -292,7 +313,9 @@ function documentWaitCancellation(
   lifetime: FrameCancellation,
   caller?: FrameCancellation,
 ): FrameCancellation {
-  if (caller === undefined) return lifetime;
+  if (caller === undefined) {
+    return lifetime;
+  }
   return {
     get aborted() {
       return lifetime.aborted || caller.aborted;
@@ -317,10 +340,14 @@ function createFallbackWarning(windows: WorkspaceRuntimeWindowPorts): () => void
   return () => {
     const ownerWindow = windows.fallbackWindow();
     if (ownerWindow === undefined) {
-      if (warnedWithoutWindow) return;
+      if (warnedWithoutWindow) {
+        return;
+      }
       warnedWithoutWindow = true;
     } else {
-      if (warnedWindows.has(ownerWindow)) return;
+      if (warnedWindows.has(ownerWindow)) {
+        return;
+      }
       warnedWindows.add(ownerWindow);
     }
     if (windows.warn !== undefined) {

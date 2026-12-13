@@ -1,7 +1,7 @@
-import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
 import type { DocumentRuntimeFactories } from "./document-model-port";
-import type { SessionIdentity } from "../../../editor/session/session-port";
+import type { DocumentRuntimePort } from "../../../persistence/worker/runtime/public";
 import type { InteractiveWorkPriority } from "../../../editor/session/interactive-work-priority";
+import type { SessionIdentity } from "../../../editor/session/session-port";
 
 interface VaultExecutorReplacementOptions {
   readonly adopt: (executor: DocumentRuntimePort, workerEpoch: number) => void;
@@ -41,12 +41,18 @@ export function createVaultExecutorReplacement(
       }
     }
     assertLive(options, cancelled);
-    if (options.fallbackUsed()) throw new Error("The document fallback executor already failed.");
+    if (options.fallbackUsed()) {
+      throw new Error("The document fallback executor already failed.");
+    }
     return options.fallback(epoch);
   };
 }
 
 function assertLive(options: VaultExecutorReplacementOptions, cancelled: () => boolean): void {
-  if (options.disposed()) throw new Error("The document session has been disposed.");
-  if (cancelled()) throw new Error("The document operation has been cancelled.");
+  if (options.disposed()) {
+    throw new Error("The document session has been disposed.");
+  }
+  if (cancelled()) {
+    throw new Error("The document operation has been cancelled.");
+  }
 }

@@ -20,7 +20,9 @@ export function immediateWorkScheduler(shouldYield: () => boolean = () => false)
 
 /** Preserves a fixture window's visual-frame behavior while work continuation stays immediate. */
 export function nativeFrameWorkScheduler(ownerWindow: Window | null): WorkScheduler {
-  if (ownerWindow === null) throw new Error("The test presentation has no owning window.");
+  if (ownerWindow === null) {
+    throw new Error("The test presentation has no owning window.");
+  }
   return {
     ...immediateWorkScheduler(),
     requestFrame: (callback) => ownerWindow.requestAnimationFrame(callback),

@@ -1,12 +1,11 @@
 import {
-  createEnglishLocalization,
   type MessageKey,
   type Translator,
+  createEnglishLocalization,
 } from "../../../domain/localization";
-import type { SettingDefinition, SettingDefinitionGroup } from "obsidian";
-
 import { STARTUP_TOOLS, validateCustomVaultFolderPath } from "../../../domain/settings";
-import type { SettingsControlKey } from "../control-values";
+
+import type { SettingDefinition, SettingDefinitionGroup } from "obsidian";
 import {
   dropdown,
   resetAction,
@@ -14,8 +13,9 @@ import {
   settingsAction,
   toggle,
 } from "./definition-helpers";
+import type { SettingsControlKey } from "../control-values";
 
-const OPTION_KEYS = {
+const OPTION_KEYS: Readonly<Record<string, MessageKey>> = {
   select: "settings.options.select",
   eraser: "settings.options.eraser",
   draw: "settings.options.draw",
@@ -36,7 +36,7 @@ const OPTION_KEYS = {
   system: "settings.options.system",
   full: "settings.options.full",
   reduced: "settings.options.reduced",
-} as const satisfies Readonly<Record<string, MessageKey>>;
+};
 
 function createLabels(
   values: readonly string[],
@@ -44,7 +44,9 @@ function createLabels(
 ): Record<string, string> {
   return Object.fromEntries(
     values.map((value) => {
-      const key = OPTION_KEYS[value as keyof typeof OPTION_KEYS];
+      const key = Object.prototype.hasOwnProperty.call(OPTION_KEYS, value)
+        ? OPTION_KEYS[value]
+        : undefined;
       return [value, key === undefined ? sentenceCaseLabel(value) : t(key)];
     }),
   );

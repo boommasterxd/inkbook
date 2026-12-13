@@ -25,8 +25,12 @@ export class EncodedByteBudget {
   }
 
   public tryReserve(bytes: number): boolean {
-    if (!Number.isSafeInteger(bytes) || bytes < 0) return false;
-    if (this.#usedBytes + bytes > this.maximumBytes) return false;
+    if (!Number.isSafeInteger(bytes) || bytes < 0) {
+      return false;
+    }
+    if (this.#usedBytes + bytes > this.maximumBytes) {
+      return false;
+    }
     this.#usedBytes += bytes;
     return true;
   }

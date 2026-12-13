@@ -1,28 +1,28 @@
-import {
-  summarizeTextStyle,
-  effectiveTextStyles,
-  commonTextValue,
-  type TextSelectionStyleSummary,
-  type TextBackgroundValue,
-} from "./text-style-summary";
-type StyledElement = Exclude<InkElementV1, ImageElementV3>;
-
-export type { TextSelectionStyleSummary } from "./text-style-summary";
 import type {
   ArrowNodeV1,
   ColorV1,
+  ImageElementV3,
   InkElementV1,
   OutlineStyleV1,
   ShapeStyleV1,
   StrokeStyleV1,
-  ImageElementV3,
 } from "../../domain/schema/public";
-import type { StartupToolV1, ToolDefaultsV1 } from "../../domain/settings/types";
+type StyledElement = Exclude<InkElementV1, ImageElementV3>;
+
+export type { TextSelectionStyleSummary } from "./text-style-summary";
 import {
-  summarizeStructuralStyle,
   type MixedValue,
   type StructuralStyleSummary,
+  summarizeStructuralStyle,
 } from "../selection/structural-style";
+import type { StartupToolV1, ToolDefaultsV1 } from "../../domain/settings/types";
+import {
+  type TextBackgroundValue,
+  type TextSelectionStyleSummary,
+  commonTextValue,
+  effectiveTextStyles,
+  summarizeTextStyle,
+} from "./text-style-summary";
 
 export interface StrokeSelectionStyleSummary {
   readonly kind: "stroke";
@@ -90,10 +90,18 @@ export type ActiveToolStyleSummary =
 
 export function summarizeSelectionStyle(input: readonly InkElementV1[]): SelectionStyleSummary {
   const elements = input.filter((element) => element.kind !== "image");
-  if (elements.length === 0) return null;
-  if (elements.every((element) => element.kind === "text")) return summarizeTextStyle(elements);
-  if (elements.every(isStrokeStyled)) return summarizeStrokeSelection(elements);
-  if (!elements.every(isOutlineStyled)) return summarizeCommonSelection(elements);
+  if (elements.length === 0) {
+    return null;
+  }
+  if (elements.every((element) => element.kind === "text")) {
+    return summarizeTextStyle(elements);
+  }
+  if (elements.every(isStrokeStyled)) {
+    return summarizeStrokeSelection(elements);
+  }
+  if (!elements.every(isOutlineStyled)) {
+    return summarizeCommonSelection(elements);
+  }
 
   const styles = elements.map(({ style }) => style);
   const closedStyles = elements.every(isClosedShape) ? elements.map(({ style }) => style) : null;
@@ -132,9 +140,15 @@ export function summarizeActiveToolStyle(
   toolValues: ToolDefaultsV1,
   tool: StartupToolV1,
 ): ActiveToolStyleSummary {
-  if (tool === "text") return { kind: "text", values: structuredClone(toolValues.text) };
-  if (tool === "select") return { kind: "select", values: structuredClone(toolValues.select) };
-  if (tool === "eraser") return { kind: "eraser", radius: toolValues.eraser.radius };
+  if (tool === "text") {
+    return { kind: "text", values: structuredClone(toolValues.text) };
+  }
+  if (tool === "select") {
+    return { kind: "select", values: structuredClone(toolValues.select) };
+  }
+  if (tool === "eraser") {
+    return { kind: "eraser", radius: toolValues.eraser.radius };
+  }
   if (tool === "draw") {
     return { kind: "stroke", ...structuredClone(toolValues.pen) };
   }
@@ -154,12 +168,16 @@ export function summarizeActiveToolStyle(
     : null;
   const arrowNodes =
     tool === "arrow" ? { start: toolValues.arrow.startNode, end: toolValues.arrow.endNode } : null;
-  const structural =
-    tool === "coordinate-system"
-      ? { kind: tool, dimension: toolValues.coordinateSystem.dimension }
-      : tool === "table"
-        ? { kind: tool, columns: toolValues.table.columns }
-        : null;
+  let structural;
+  if (tool === "coordinate-system") {
+    structural = { kind: tool, dimension: toolValues.coordinateSystem.dimension };
+  } else {
+    if (tool === "table") {
+      structural = { kind: tool, columns: toolValues.table.columns };
+    } else {
+      structural = null;
+    }
+  }
   const snappingEnabled =
     tool === "line" || tool === "arrow" ? toolValues[tool].snappingEnabled : null;
   return {
@@ -176,10 +194,15 @@ function summarizeCommonSelection(elements: readonly StyledElement[]): Selection
   const backgrounds: TextBackgroundValue[] = [];
   const styles = elements.flatMap<{ readonly color: ColorV1; readonly opacity: number }>(
     (element) => {
-      if (element.kind === "text") return effectiveTextStyles(element, backgrounds);
-      if (isStrokeStyled(element)) return [element.style];
-      if (isClosedShape(element))
+      if (element.kind === "text") {
+        return effectiveTextStyles(element, backgrounds);
+      }
+      if (isStrokeStyled(element)) {
+        return [element.style];
+      }
+      if (isClosedShape(element)) {
         backgrounds.push({ color: element.style.fillColor, opacity: element.style.fillOpacity });
+      }
       return [{ color: element.style.outlineColor, opacity: element.style.outlineOpacity }];
     },
   );
@@ -198,11 +221,12 @@ function summarizeCommonSelection(elements: readonly StyledElement[]): Selection
     width: hasText
       ? null
       : common(
-          elements.map((element) =>
-            isStrokeStyled(element)
-              ? element.style.width
-              : (element.style as OutlineStyleV1).outlineWidth,
-          ),
+          elements.flatMap((element) => {
+            if (element.kind === "text") {
+              return [];
+            }
+            return [isStrokeStyled(element) ? element.style.width : element.style.outlineWidth];
+          }),
         ),
     ...(hasText ? { fill } : {}),
   };
@@ -237,7 +261,7 @@ function common<T>(
   values: readonly T[],
   equals: (left: T, right: T) => boolean = Object.is,
 ): MixedValue<T> {
-  const first = values[0] as T;
+  const first = values[0]!;
   return values.every((value) => equals(value, first)) ? first : "mixed";
 }
 

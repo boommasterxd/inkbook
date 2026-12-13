@@ -12,7 +12,9 @@ export function useToolbarOwnerGestures(
   useLayoutEffect(() => {
     const element = elementRef.current?.closest<HTMLButtonElement>("button") ?? null;
     const ownerWindow = element?.ownerDocument.defaultView;
-    if (element === null || ownerWindow === undefined || ownerWindow === null) return;
+    if (element === null || ownerWindow === undefined || ownerWindow === null) {
+      return undefined;
+    }
     return bindOwnerGestures(element, disabled, setState, ownerWindow !== window);
   }, [disabled, elementRef]);
   return state;

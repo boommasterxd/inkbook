@@ -1,8 +1,8 @@
 import type { ConnectedSelectionPreviewSession } from "../../../../editor/selection/public";
+import type { ElementSceneStore } from "../scene-store";
+import type { ElementStore } from "../../../../domain/store/public";
 import type { InkElementV1 } from "../../../../domain/schema/public";
 import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
-import type { ElementStore } from "../../../../domain/store/public";
-import type { ElementSceneStore } from "../scene-store";
 
 /** Owns cycle preparation and its lifetime for a single linear gesture. */
 export class ConnectionPreviewPreparation {
@@ -22,14 +22,15 @@ export class ConnectionPreviewPreparation {
     element: InkElementV1 | undefined,
     onReady: () => void,
   ) {
-    const scheduler = ports.scheduler;
+    const { scheduler } = ports;
     this.#scheduler = scheduler;
     if (
       scheduler === undefined ||
       element === undefined ||
       (element.kind !== "line" && element.kind !== "arrow")
-    )
+    ) {
       return;
+    }
     this.#unsubscribe = ports.store.subscribe((delta) => {
       if (
         delta.changes.some(
@@ -45,7 +46,9 @@ export class ConnectionPreviewPreparation {
     this.#prepare = () => {
       void ports.sceneStore.prepareConnections(element.id, scheduler, this.#abort.signal).then(
         (ready) => {
-          if (ready && !this.#abort.signal.aborted) onReady();
+          if (ready && !this.#abort.signal.aborted) {
+            onReady();
+          }
         },
         () => {
           /* Failed preparation retains fail-closed snapping. */
@@ -57,10 +60,14 @@ export class ConnectionPreviewPreparation {
 
   public prepareConnected(session: ConnectedSelectionPreviewSession, onReady: () => void): void {
     this.#connected = session;
-    if (this.#scheduler === undefined) return;
+    if (this.#scheduler === undefined) {
+      return;
+    }
     void session.prepare(this.#scheduler, this.#abort.signal).then(
       (ready) => {
-        if (ready && !this.#abort.signal.aborted) onReady();
+        if (ready && !this.#abort.signal.aborted) {
+          onReady();
+        }
       },
       () => {
         /* Invalid or cancelled preparation publishes no dependent preview. */
@@ -69,7 +76,9 @@ export class ConnectionPreviewPreparation {
   }
 
   public ensure(): void {
-    if (!this.#dirty || this.#abort.signal.aborted) return;
+    if (!this.#dirty || this.#abort.signal.aborted) {
+      return;
+    }
     this.#dirty = false;
     this.#prepare();
   }

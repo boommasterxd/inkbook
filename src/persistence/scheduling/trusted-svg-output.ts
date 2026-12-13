@@ -1,16 +1,16 @@
-import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
-import { validateSafeSvgSteps, type SafeSvgValidation } from "../documents/safe-svg-validator";
-import type { SafeSvgVersionPolicy } from "../documents/svg-envelope-root";
-import { ChunkedSha256 } from "../serialization/chunked-output-sha256";
 import {
-  hashExactUtf8Output,
   MAX_NATIVE_HASH_BYTES,
+  hashExactUtf8Output,
 } from "../serialization/output/chunked-output-assembler";
+import { type SafeSvgValidation, validateSafeSvgSteps } from "../documents/safe-svg-validator";
+import { type Utf8AdoptionOptions, adoptUtf8Output } from "./utf8-adoption";
+import { ChunkedSha256 } from "../serialization/chunked-output-sha256";
+import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
 import { SafeStaticProof } from "../serialization/input/safe-static-proof";
-import { isNativeArrayBuffer } from "../serialization/transfer-array";
+import type { SafeSvgVersionPolicy } from "../documents/svg-envelope-root";
 
-import { adoptUtf8Output, type Utf8AdoptionOptions } from "./utf8-adoption";
 import { createMainThreadCheckpoint } from "./main-thread-checkpoint";
+import { isNativeArrayBuffer } from "../serialization/transfer-array";
 
 const HASH = /^[0-9a-f]{64}$/u;
 const DEFAULT_CHUNK_BYTES = 64 * 1024;
@@ -43,16 +43,19 @@ export async function hashConfirmedSvgContent(
   content: string,
   options: TrustedSvgInspectionOptions & { readonly expectedBytes?: number } = {},
 ): Promise<string | null> {
-  const expectedBytes = options.expectedBytes;
+  const { expectedBytes } = options;
   if (
     expectedBytes !== undefined &&
     (!Number.isSafeInteger(expectedBytes) ||
       expectedBytes < 0 ||
       expectedBytes > FILE_SCHEMA_LIMITS.totalInputBytes)
-  )
+  ) {
     return null;
+  }
   const { checkpoint, pending, chunkBytes } = prepareHash(options);
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   options.signal?.throwIfAborted();
   if (canHashNatively(content.length, expectedBytes)) {
     const encoded = await encodeConfirmedContent(
@@ -62,7 +65,9 @@ export async function hashConfirmedSvgContent(
       options.signal,
     );
     if (encoded !== null) {
-      if (expectedBytes !== undefined && encoded.byteLength !== expectedBytes) return null;
+      if (expectedBytes !== undefined && encoded.byteLength !== expectedBytes) {
+        return null;
+      }
       return hashExactUtf8Output(encoded, options.signal, undefined, checkpoint);
     }
   }
@@ -109,7 +114,9 @@ async function encodeConfirmedContent(
       fragment = fragment.slice(encoded.read);
       if (fragment.length > 0) {
         const capacity = Math.min(MAX_NATIVE_HASH_BYTES, output.byteLength * 2);
-        if (capacity <= output.byteLength) return null;
+        if (capacity <= output.byteLength) {
+          return null;
+        }
         const grown = new Uint8Array(capacity);
         grown.set(output.subarray(0, writtenBytes));
         output = grown;
@@ -117,7 +124,10 @@ async function encodeConfirmedContent(
     }
     offset = end;
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
   }
   signal?.throwIfAborted();
   return output.subarray(0, writtenBytes);
@@ -129,18 +139,22 @@ export async function inspectTrustedSvgOutput(
   options: TrustedSvgInspectionOptions = {},
 ): Promise<TrustedSvgOutput> {
   options.signal?.throwIfAborted();
-  const waitForBackground = options.waitForBackground;
+  const { waitForBackground } = options;
   const yieldCheckpoint = options.checkpoint ?? createMainThreadCheckpoint(options.workScheduler);
   const checkpoint = (): Promise<void> | undefined => {
     options.signal?.throwIfAborted();
     const ready = waitForBackground?.();
     const pending = ready === undefined ? yieldCheckpoint() : ready.then(yieldCheckpoint);
-    if (pending !== undefined) return pending.then(() => options.signal?.throwIfAborted());
+    if (pending !== undefined) {
+      return pending.then(() => options.signal?.throwIfAborted());
+    }
     options.signal?.throwIfAborted();
     return undefined;
   };
   const pending = checkpoint();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   options.signal?.throwIfAborted();
   const chunkBytes = options.chunkBytes ?? DEFAULT_CHUNK_BYTES;
   assertChunkBytes(chunkBytes);
@@ -154,7 +168,9 @@ export async function inspectTrustedSvgOutput(
     options.versionPolicy,
     options.workScheduler,
   );
-  if (safe === null) throw new TypeError("Worker output is not a safe Inkbook SVG document.");
+  if (safe === null) {
+    throw new TypeError("Worker output is not a safe Inkbook SVG document.");
+  }
   return trustedOutput(inspected, safe);
 }
 
@@ -170,7 +186,9 @@ async function inspectOutput(
   checkpoint: () => Promise<void> | undefined,
   signal?: AbortSignal,
 ): Promise<InspectedOutput> {
-  if (typeof output === "string") return inspectString(output, chunkBytes, checkpoint, signal);
+  if (typeof output === "string") {
+    return inspectString(output, chunkBytes, checkpoint, signal);
+  }
   return inspectBytes(output, chunkBytes, checkpoint, signal);
 }
 
@@ -196,7 +214,10 @@ async function inspectBytes(
     signal?.throwIfAborted();
     hasher.update(output.subarray(offset, Math.min(output.byteLength, offset + chunkBytes)));
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal?.throwIfAborted();
   }
   const content = await adoptUtf8Output(output, {
@@ -240,10 +261,15 @@ async function inspectStringSliced(
     signal?.throwIfAborted();
     const end = nextChunkEnd(output, offset, chunkBytes);
     hasher.update(encoder.encode(output.slice(offset, end)));
-    if (hasher.totalBytes > FILE_SCHEMA_LIMITS.totalInputBytes) throw oversizedOutput();
+    if (hasher.totalBytes > FILE_SCHEMA_LIMITS.totalInputBytes) {
+      throw oversizedOutput();
+    }
     offset = end;
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal?.throwIfAborted();
   }
   return { content: output, outputHash: hasher.digestHex(), totalBytes: hasher.totalBytes };
@@ -258,8 +284,9 @@ function nextChunkEnd(input: string, offset: number, chunkCodeUnits: number): nu
     trailing <= 0xdbff &&
     input.charCodeAt(end) >= 0xdc00 &&
     input.charCodeAt(end) <= 0xdfff
-  )
+  ) {
     end += end - offset === 1 ? 1 : -1;
+  }
   return end;
 }
 
@@ -281,7 +308,10 @@ async function validateSafeSvgIncrementally(
   while (!step.done) {
     signal?.throwIfAborted();
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal?.throwIfAborted();
     step = steps.next();
   }
@@ -311,7 +341,9 @@ function assertOwnedBytes(output: Uint8Array): void {
   ) {
     throw new TypeError("Worker output must exclusively own a full-span ArrayBuffer.");
   }
-  if (output.byteLength > FILE_SCHEMA_LIMITS.totalInputBytes) throw oversizedOutput();
+  if (output.byteLength > FILE_SCHEMA_LIMITS.totalInputBytes) {
+    throw oversizedOutput();
+  }
 }
 
 function assertExpectedHash(actual: string, expected?: string): void {

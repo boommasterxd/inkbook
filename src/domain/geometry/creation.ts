@@ -42,10 +42,12 @@ export interface LinearGeometry {
   pivot: PointV1;
 }
 
-export type CoordinateSystemGeometry = Pick<
-  CoordinateSystemElementV1,
-  "origin" | "axes" | "dimension" | "pivot"
->;
+export type CoordinateSystemGeometry = {
+  [Dimension in CoordinateSystemElementV1["dimension"]]: Pick<
+    Extract<CoordinateSystemElementV1, { dimension: Dimension }>,
+    "origin" | "axes" | "dimension" | "pivot"
+  >;
+}[CoordinateSystemElementV1["dimension"]];
 
 export type TableGeometry = Pick<
   TableElementV1,
@@ -81,7 +83,9 @@ export function createCoordinateSystemGeometry(
   const yVector = { x: 0, y: end.y - start.y };
   const first = canonicalPoint(addPoints(origin, xVector));
   const second = canonicalPoint(addPoints(origin, yVector));
-  if (dimension === "2d") return { dimension, origin, axes: [first, second], pivot: origin };
+  if (dimension === "2d") {
+    return { dimension, origin, axes: [first, second], pivot: origin };
+  }
 
   const third = thirdAxisEndpoint(origin, first, second);
   return { dimension, origin, axes: [first, second, third], pivot: origin };
@@ -91,7 +95,9 @@ export function changeCoordinateSystemDimension(
   element: CoordinateSystemElementV1,
   dimension: "2d" | "3d",
 ): CoordinateSystemElementV1 {
-  if (element.dimension === dimension) return element;
+  if (element.dimension === dimension) {
+    return element;
+  }
   if (dimension === "2d") {
     return { ...element, dimension, axes: [element.axes[0], element.axes[1]] };
   }
@@ -128,7 +134,9 @@ export function createTableGeometry(start: PointV1, end: PointV1, columns = 3): 
 
 export function changeTableColumns(table: TableElementV1, newColumns: number): TableElementV1 {
   assertColumnCount(newColumns);
-  if (newColumns === table.columns) return table;
+  if (newColumns === table.columns) {
+    return table;
+  }
   const oldWidth = table.columns * table.columnWidth;
   const newWidth = newColumns * table.columnWidth;
   const pivotShift = rotateVectorClockwise({ x: (newWidth - oldWidth) / 2, y: 0 }, table.rotation);
@@ -204,7 +212,9 @@ function changedTableColumnOffsets(
   table: TableElementV1,
   newColumns: number,
 ): number[] | undefined {
-  if (table.columnOffsets === undefined) return undefined;
+  if (table.columnOffsets === undefined) {
+    return undefined;
+  }
   const offsets = tableColumnOffsets(table)
     .filter((offset) => offset <= newColumns * table.columnWidth)
     .slice(0, Math.max(0, newColumns - 1));
@@ -232,13 +242,16 @@ function normalizedVertices(
   width: number,
   height: number,
 ): readonly PointV1[] {
-  if (kind === "star") return STAR_VERTICES;
-  if (kind === "triangle")
+  if (kind === "star") {
+    return STAR_VERTICES;
+  }
+  if (kind === "triangle") {
     return [
       { x: 0.5, y: 0 },
       { x: 1, y: 1 },
       { x: 0, y: 1 },
     ];
+  }
   if (kind === "diamond") {
     return [
       { x: 0.5, y: 0 },

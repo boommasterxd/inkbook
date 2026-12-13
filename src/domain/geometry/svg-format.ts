@@ -1,5 +1,5 @@
-import { canonicalizeGeometryNumber as canonicalGeometryNumber } from "../schema/canonical";
 import type { PointV1 } from "../schema/types";
+import { canonicalizeGeometryNumber as canonicalGeometryNumber } from "../schema/canonical";
 
 export { canonicalGeometryNumber };
 

@@ -1,18 +1,18 @@
-import type { GesturePreview } from "../../../../editor/gestures/public";
-import type { GesturePreviewStart } from "../../../../editor/gestures/public";
-import {
-  isValidPointerSample,
-  type InputState,
-  type PointerSample,
-} from "../../../../editor/input/index";
 import {
   ELEMENT_DRAG_THRESHOLD_PX,
   type PointerMoveAction,
 } from "../../../../editor/input/input-types";
 import {
+  type InputState,
+  type PointerSample,
+  isValidPointerSample,
+} from "../../../../editor/input/index";
+import {
   hasPenContact,
   usesPenContactLifecycle,
 } from "../../../../editor/input/pointer-validation";
+import type { GesturePreview } from "../../../../editor/gestures/public";
+import type { GesturePreviewStart } from "../../../../editor/gestures/public";
 import type { WorkPriority } from "../../../../domain/scheduling/work-scheduler";
 
 // A frame batch is bounded independently of the lifetime capacity of one stroke.
@@ -51,12 +51,16 @@ function updateGesturePreview(
   preview: GesturePreview,
   samples: readonly CoalescedCreationSample[],
 ): void {
-  if (samples.length === 0) return;
+  if (samples.length === 0) {
+    return;
+  }
   if (isCoalescedGesturePreview(preview)) {
     preview.updateSamples(samples);
     return;
   }
-  for (const sample of samples) preview.update(sample);
+  for (const sample of samples) {
+    preview.update(sample);
+  }
 }
 
 function isCoalescedGesturePreview(preview: GesturePreview): preview is CoalescedGesturePreview {
@@ -67,7 +71,16 @@ export interface CoalescedPointerInputOptions {
   readonly dispatchMove: (pointer: PointerSample) => void;
   readonly frameScheduler?: CoalescedFrameScheduler;
   readonly now: () => number;
-  readonly project: (event: PointerEvent) => PointerSample;
+  readonly project: (event: CoalescedPointerSampleEvent) => PointerSample;
+}
+
+export type CoalescedPointerSampleEvent = Pick<
+  PointerEvent,
+  "buttons" | "clientX" | "clientY" | "pointerId" | "pointerType" | "pressure" | "timeStamp"
+>;
+
+export interface CoalescedPointerEvent extends CoalescedPointerSampleEvent {
+  getCoalescedEvents?(): readonly CoalescedPointerSampleEvent[];
 }
 
 export class CoalescedPointerInput {
@@ -75,7 +88,7 @@ export class CoalescedPointerInput {
   readonly #frameScheduler: CoalescedFrameScheduler | undefined;
   readonly #now: () => number;
   #pending: readonly CoalescedCreationSample[] | undefined;
-  readonly #project: (event: PointerEvent) => PointerSample;
+  readonly #project: CoalescedPointerInputOptions["project"];
 
   public constructor(options: CoalescedPointerInputOptions) {
     this.#dispatchMove = options.dispatchMove;
@@ -89,25 +102,33 @@ export class CoalescedPointerInput {
    * The synchronous observer borrows projected samples after the latest-sample move dispatch.
    */
   public dispatch(
-    event: PointerEvent,
+    event: CoalescedPointerEvent,
     penContactOnly = false,
     observeSamples?: (samples: readonly CoalescedCreationSample[]) => void,
   ): boolean {
     const source = coalescedEvents(event);
-    if (source === null) return false;
+    if (source === null) {
+      return false;
+    }
     const expected = this.#projectSample(event);
-    if (expected === null) return false;
+    if (expected === null) {
+      return false;
+    }
     const pending = this.#validatedSamples(
       source.length === 0 ? [event] : source,
       expected,
       event,
       penContactOnly,
     );
-    if (pending === null) return false;
+    if (pending === null) {
+      return false;
+    }
     this.#pending = pending;
     const pointer = this.#pending[this.#pending.length - 1];
     try {
-      if (pointer !== undefined) this.#dispatchMove(pointer);
+      if (pointer !== undefined) {
+        this.#dispatchMove(pointer);
+      }
       observeSamples?.(pending);
     } finally {
       this.#pending = undefined;
@@ -118,15 +139,16 @@ export class CoalescedPointerInput {
   /** Borrows only the validated batch during its single synchronous move dispatch. */
   public moveAction(pointer: PointerSample, state: InputState): PointerMoveAction {
     const action: PointerMoveAction = { type: "pointer-move", ...pointer };
-    const interaction = state.interaction;
+    const { interaction } = state;
     if (
       (interaction?.phase !== "select-pending" &&
         interaction?.phase !== "element-move" &&
         interaction?.phase !== "secondary-pending") ||
       interaction.previewStarted ||
       interaction.pointerId !== pointer.pointerId
-    )
+    ) {
       return action;
+    }
     let maximum = 0;
     let secondaryAxisPoint: PointerMoveAction["secondaryAxisPoint"];
     for (const sample of this.#pending ?? []) {
@@ -174,19 +196,24 @@ export class CoalescedPointerInput {
         if (observesRawSamples(preview)) {
           preview.observeInputSamples(incoming);
         }
-        if (frame !== null) frame.update(incoming);
-        else if (latestOnly) {
+        if (frame !== null) {
+          frame.update(incoming);
+        } else if (latestOnly) {
           const latest = incoming[incoming.length - 1];
-          if (latest !== undefined) preview.update(project(latest));
-        } else updateGesturePreview(preview, incoming.map(project));
+          if (latest !== undefined) {
+            preview.update(project(latest));
+          }
+        } else {
+          updateGesturePreview(preview, incoming.map(project));
+        }
       },
     };
   }
 
   #validatedSamples(
-    source: readonly PointerEvent[],
+    source: readonly CoalescedPointerSampleEvent[],
     expected: PointerSample,
-    dispatchedEvent: PointerEvent,
+    dispatchedEvent: CoalescedPointerSampleEvent,
     penContactOnly: boolean,
   ): readonly CoalescedCreationSample[] | null {
     const dispatchedTime = dispatchedEvent.timeStamp;
@@ -195,7 +222,9 @@ export class CoalescedPointerInput {
     try {
       for (let index = 0; index < source.length; index += 1) {
         const event = source[index];
-        if (event === undefined) return null;
+        if (event === undefined) {
+          return null;
+        }
         if (
           event.pointerId !== expected.pointerId ||
           !Number.isFinite(event.timeStamp) ||
@@ -225,7 +254,9 @@ export class CoalescedPointerInput {
         (!penContactOnly || hasPenContact(dispatchedEvent)) &&
         !sameCreationSample(samples[samples.length - 1], dispatched)
       ) {
-        if (samples.length === MAX_COALESCED_SAMPLES) samples.pop();
+        if (samples.length === MAX_COALESCED_SAMPLES) {
+          samples.pop();
+        }
         samples.push(dispatched);
       }
     } catch {
@@ -234,7 +265,7 @@ export class CoalescedPointerInput {
     return samples;
   }
 
-  #projectSample(event: PointerEvent): PointerSample | null {
+  #projectSample(event: CoalescedPointerSampleEvent): PointerSample | null {
     try {
       const pointer = this.#project(event);
       return isValidPointerSample(pointer) ? pointer : null;
@@ -262,7 +293,9 @@ class CoalescedPreviewFrame {
   }
 
   public update(samples: readonly CoalescedCreationSample[]): void {
-    if (samples.length === 0) return;
+    if (samples.length === 0) {
+      return;
+    }
     this.#pending =
       this.#preview.frameSampleMode === "latest"
         ? [samples[samples.length - 1]!]
@@ -271,15 +304,21 @@ class CoalescedPreviewFrame {
       this.flush();
       return;
     }
-    if (this.#frameHandle !== undefined) return;
+    if (this.#frameHandle !== undefined) {
+      return;
+    }
     let completedSynchronously = false;
     let handle = 0;
     handle = this.#scheduler.requestFrame(() => {
       completedSynchronously = true;
-      if (this.#frameHandle === handle) this.#frameHandle = undefined;
+      if (this.#frameHandle === handle) {
+        this.#frameHandle = undefined;
+      }
       this.#publish();
     }, "input");
-    if (!completedSynchronously) this.#frameHandle = handle;
+    if (!completedSynchronously) {
+      this.#frameHandle = handle;
+    }
   }
 
   public flush(): void {
@@ -293,14 +332,18 @@ class CoalescedPreviewFrame {
   }
 
   #cancelFrame(): void {
-    if (this.#frameHandle === undefined) return;
+    if (this.#frameHandle === undefined) {
+      return;
+    }
     this.#scheduler?.cancelFrame(this.#frameHandle);
     this.#frameHandle = undefined;
   }
 
   #publish(): void {
     const samples = this.#pending;
-    if (samples.length === 0) return;
+    if (samples.length === 0) {
+      return;
+    }
     this.#pending = [];
     this.#preview.updateSamples(samples.map(this.#project));
   }
@@ -319,7 +362,9 @@ function mergeFrameSamples(
   incoming: readonly CoalescedCreationSample[],
 ): readonly CoalescedCreationSample[] {
   const merged = [...current, ...incoming];
-  if (merged.length <= MAX_COALESCED_SAMPLES) return merged;
+  if (merged.length <= MAX_COALESCED_SAMPLES) {
+    return merged;
+  }
   const compacted: CoalescedCreationSample[] = [];
   const lastIndex = merged.length - 1;
   for (let index = 0; index < MAX_COALESCED_SAMPLES; index += 1) {
@@ -344,13 +389,15 @@ function sameCreationSample(
   );
 }
 
-function coalescedEvents(event: PointerEvent): readonly PointerEvent[] | null {
-  if (typeof event.getCoalescedEvents !== "function") return [];
+function coalescedEvents(
+  event: CoalescedPointerEvent,
+): readonly CoalescedPointerSampleEvent[] | null {
+  if (typeof event.getCoalescedEvents !== "function") {
+    return [];
+  }
   try {
-    const samples: unknown = event.getCoalescedEvents();
-    return Array.isArray(samples) && samples.length <= MAX_COALESCED_SAMPLES
-      ? (samples as PointerEvent[])
-      : null;
+    const samples = event.getCoalescedEvents();
+    return Array.isArray(samples) && samples.length <= MAX_COALESCED_SAMPLES ? samples : null;
   } catch {
     return null;
   }

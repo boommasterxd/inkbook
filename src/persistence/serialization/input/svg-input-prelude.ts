@@ -1,6 +1,6 @@
 import {
-  validateEditableSafeSvgPreludeSteps,
   type SafeSvgPrelude,
+  validateEditableSafeSvgPreludeSteps,
 } from "../../documents/safe-svg-validator";
 import type { DocumentCodecResult } from "../types";
 import { inputFailure } from "./chunked-input-utils";
@@ -67,14 +67,17 @@ export class SvgInputPrelude {
     if (
       this.#characters > ORDINARY_PREFIX_CHARACTERS &&
       (resourceStart < 0 || resourceStart > ORDINARY_PREFIX_CHARACTERS)
-    )
+    ) {
       return prefixFailure();
+    }
     return input.length > capacity ? prefixFailure() : { ok: true, value: null };
   }
 
   #retain(fragment: string): void {
     this.#characters += fragment.length;
-    if (fragment.length === 0) return;
+    if (fragment.length === 0) {
+      return;
+    }
     this.#parts.push(fragment);
     if (this.#parts.length === PREFIX_PARTS_PER_BLOCK) {
       this.#blocks.push(this.#parts.join(""));
@@ -84,10 +87,11 @@ export class SvgInputPrelude {
 
   #readOpening(fragment: string): void {
     const opening = fragment.lastIndexOf("<");
-    if (opening >= 0)
+    if (opening >= 0) {
       this.#openingPrefix = fragment.slice(opening, opening + METADATA_START.length);
-    else if (this.#openingPrefix.length < METADATA_START.length)
+    } else if (this.#openingPrefix.length < METADATA_START.length) {
       this.#openingPrefix += fragment.slice(0, METADATA_START.length - this.#openingPrefix.length);
+    }
   }
 
   #findResources(fragment: string, offset: number): void {
@@ -95,11 +99,15 @@ export class SvgInputPrelude {
     const base = offset - this.#resourceCarry.length;
     if (this.#fontStart < 0) {
       const start = probe.indexOf(FONT_START);
-      if (start >= 0) this.#fontStart = base + start;
+      if (start >= 0) {
+        this.#fontStart = base + start;
+      }
     }
     if (this.#imageStart < 0) {
       const start = probe.indexOf(IMAGE_START);
-      if (start >= 0) this.#imageStart = base + start;
+      if (start >= 0) {
+        this.#imageStart = base + start;
+      }
     }
     this.#resourceCarry = probe.slice(-RESOURCE_CARRY);
   }

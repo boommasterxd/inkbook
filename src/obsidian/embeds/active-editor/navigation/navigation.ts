@@ -1,6 +1,19 @@
-import type { InputPoint, InputState, PointerSample } from "../../../../editor/input/index";
-import type { Bounds } from "../../../../domain/geometry/public";
-import { reduceInput } from "../../../../editor/input/index";
+import type {
+  ActiveEditorNavigationOptions,
+  ActiveEditorViewState,
+  ActiveEditorWheelInput,
+} from "./navigation-types";
+import type { ActiveEditorResizeAnchor, ActiveEditorResizeUpdate } from "../layout/layout-resize";
+import { type BrowserScrollElement, browserScrollMetrics } from "../../../scrolling/index";
+import { type ElementBoxMeasurement, measureElementOrigin } from "../layout/element-content-box";
+import type { InputPoint, PointerSample } from "../../../../editor/input/index";
+import {
+  type NavigationLayoutRead,
+  localScreenPointAnchor,
+  navigationResizeAnchor,
+  readNavigationLayout,
+  visibleCenterPoint,
+} from "./navigation-layout";
 import {
   accumulateZoomInput,
   calculateFitZoom,
@@ -8,38 +21,30 @@ import {
   clampCameraX,
   renderedContainerHeight,
   zoomFactorForSteps,
+  zoomFrameHasPending,
 } from "../../../../editor/zoom/index";
-import { browserScrollMetrics, type BrowserScrollElement } from "../../../scrolling/index";
-import { pointerSampleFromEvent } from "../controller-helpers";
-import { measureElementOrigin, type ElementBoxMeasurement } from "../layout/element-content-box";
 import {
-  localScreenPointAnchor,
-  projectNavigationCursorLayout,
-  readNavigationLayout,
-  visibleCenterPoint,
-  type NavigationLayoutRead,
-  navigationResizeAnchor,
-} from "./navigation-layout";
-import type { ActiveEditorResizeAnchor, ActiveEditorResizeUpdate } from "../layout/layout-resize";
-import type {
-  ActiveEditorNavigationOptions,
-  ActiveEditorViewState,
-  ActiveEditorWheelInput,
-} from "./navigation-types";
+  applyNavigationFrameLayout,
+  resolveNavigationFrame,
+  restoreNavigationLayout,
+} from "./navigation-frame";
 import {
   horizontalPanWheel,
   isZoomWheel,
   positiveOr,
-  validViewState,
   validResizeUpdate,
+  validViewState,
 } from "./navigation-helpers";
-import { applyNavigationFrameLayout, resolveNavigationFrame } from "./navigation-frame";
-import { NavigationActivity } from "./navigation-activity";
 import { ActiveEditorPanMomentum } from "./navigation-momentum";
-import { NavigationFeedback } from "./navigation-feedback";
-import { validPinchSample } from "./navigation-pinch";
-import { NavigationPendingInput } from "./navigation-pending";
+import type { Bounds } from "../../../../domain/geometry/public";
+import type { CoalescedPointerSampleEvent } from "../input/coalesced-input";
+import { NavigationActivity } from "./navigation-activity";
 import { NavigationBoundsReveal } from "./navigation-bounds-reveal";
+import { NavigationFeedback } from "./navigation-feedback";
+import { NavigationPendingInput } from "./navigation-pending";
+import { pointerSampleFromEvent } from "../controller-helpers";
+import { reduceInput } from "../../../../editor/input/index";
+import { validPinchSample } from "./navigation-pinch";
 export type {
   ActiveEditorNavigationOptions,
   ActiveEditorViewState,
@@ -48,15 +53,9 @@ export type {
 } from "./navigation-types";
 export class ActiveEditorNavigation {
   readonly #activity: NavigationActivity;
-  readonly #activePageHeight: () => number;
   readonly #applyCamera: NonNullable<ActiveEditorNavigationOptions["applyCamera"]>;
-  readonly #applyZoomLayout: ActiveEditorNavigationOptions["applyZoomLayout"];
-  readonly #container: HTMLElement;
   #ownerWindow: Window;
   #scrollOwner: BrowserScrollElement;
-  readonly #getInput: () => InputState;
-  readonly #workScheduler: ActiveEditorNavigationOptions["workScheduler"];
-  readonly #setInput: (input: InputState) => void;
   readonly #feedback: NavigationFeedback;
   #cameraX = 0;
   #frame: number | undefined;
@@ -65,30 +64,24 @@ export class ActiveEditorNavigation {
   readonly #pending = new NavigationPendingInput();
   readonly #boundsReveal = new NavigationBoundsReveal();
   readonly #panMomentum: ActiveEditorPanMomentum;
-  readonly #onCancelPinch: ActiveEditorNavigationOptions["onCancelPinch"];
   #zoom: number;
-  public constructor(options: ActiveEditorNavigationOptions) {
-    this.#activePageHeight = options.activePageHeight;
+  public constructor(private readonly options: ActiveEditorNavigationOptions) {
     this.#applyCamera = options.applyCamera ?? ((camera) => options.renderer.setCamera(camera));
-    this.#applyZoomLayout = options.applyZoomLayout;
-    this.#container = options.container;
     this.#scrollOwner = options.scrollOwner;
-    this.#getInput = options.getInput;
-    this.#onCancelPinch = options.onCancelPinch;
-    this.#setInput = options.setInput;
     this.#feedback = new NavigationFeedback({
       applyCamera: this.#applyCamera,
       getInput: options.getInput,
       setInput: options.setInput,
     });
     const ownerWindow = options.container.ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("The active editor requires an owning window.");
+    if (ownerWindow === null) {
+      throw new Error("The active editor requires an owning window.");
+    }
     this.#ownerWindow = ownerWindow;
-    this.#workScheduler = options.workScheduler;
     this.#activity = new NavigationActivity(ownerWindow, options.onNavigationActive);
     this.#panMomentum = new ActiveEditorPanMomentum(
       () => this.#scheduleFrame(),
-      () => this.#ownerWindow.performance?.now() ?? this.#workScheduler.now(),
+      () => this.#ownerWindow.performance?.now() ?? this.options.workScheduler.now(),
     );
     this.#zoom = positiveOr(options.getInput().zoom, 1);
   }
@@ -101,7 +94,7 @@ export class ActiveEditorNavigation {
   public begin(): void {
     const layout =
       this.#gestureLayout === undefined
-        ? readNavigationLayout(this.#container, this.#scrollOwner)
+        ? readNavigationLayout(this.options.container, this.#scrollOwner)
         : undefined;
     this.#gestureLayout ??= layout;
     this.#origin ??= {
@@ -124,25 +117,23 @@ export class ActiveEditorNavigation {
   });
   public beginGestureGeometry(): boolean {
     this.cancelPanMomentum();
-    const layout = readNavigationLayout(this.#container, this.#scrollOwner);
+    const layout = readNavigationLayout(this.options.container, this.#scrollOwner);
     this.#gestureLayout = layout;
     return layout !== undefined;
   }
   public pagePoint(event: Pick<MouseEvent, "clientX" | "clientY">): InputPoint {
-    const bounds = measureElementOrigin(this.#container);
+    const bounds = measureElementOrigin(this.options.container);
     return {
       x: (event.clientX - bounds.left) / this.#zoom - this.#cameraX,
       y: (event.clientY - bounds.top) / this.#zoom,
     };
   }
   public localScreenPoint(event: Pick<MouseEvent, "clientX" | "clientY">): InputPoint {
-    const bounds = this.#gestureLayout?.containerBounds ?? measureElementOrigin(this.#container);
+    const bounds =
+      this.#gestureLayout?.containerBounds ?? measureElementOrigin(this.options.container);
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   }
-  public pointer(event: PointerEvent): PointerSample {
-    return pointerSampleFromEvent(this.pagePoint(event), event);
-  }
-  public screenPointer(event: PointerEvent): PointerSample {
+  public screenPointer(event: CoalescedPointerSampleEvent): PointerSample {
     return pointerSampleFromEvent(this.localScreenPoint(event), event);
   }
   public pageSample(sample: PointerSample): PointerSample {
@@ -152,7 +143,9 @@ export class ActiveEditorNavigation {
     return { x: point.x / this.#zoom - this.#cameraX, y: point.y / this.#zoom };
   }
   public pan(screenDeltaX: number): void {
-    if (!Number.isFinite(screenDeltaX)) return;
+    if (!Number.isFinite(screenDeltaX)) {
+      return;
+    }
     this.cancelPanMomentum();
     this.begin();
     this.#pending.frame = accumulateZoomInput(this.#pending.frame, { panX: screenDeltaX });
@@ -162,19 +155,21 @@ export class ActiveEditorNavigation {
     this.#panMomentum.recordTouch(screenDeltaX, timestamp);
   }
   public releaseTouchPan(timestamp: number): void {
-    this.#panMomentum.releaseTouch(timestamp, this.#zoom > this.#getInput().fitZoom);
+    this.#panMomentum.releaseTouch(timestamp, this.#zoom > this.options.getInput().fitZoom);
   }
   public cancelNavigation(): void {
     const activePinch = this.#pending.pinch.active;
     this.#cancelPendingFrame();
     this.finish();
-    if (activePinch) this.#onCancelPinch?.();
+    if (activePinch) {
+      this.options.onCancelPinch?.();
+    }
   }
   public cancelPanMomentum(): void {
     this.#boundsReveal.cancel();
     this.#panMomentum.cancel();
     if (this.#frame !== undefined && !this.#hasPendingFrame()) {
-      this.#workScheduler.cancelFrame(this.#frame);
+      this.options.workScheduler.cancelFrame(this.#frame);
       this.#frame = undefined;
       this.#activity.settle();
     }
@@ -191,15 +186,17 @@ export class ActiveEditorNavigation {
     this.#cameraX = origin.cameraX;
     const changedZoom = this.#zoom !== origin.zoom;
     this.#zoom = origin.zoom;
-    const layout = readNavigationLayout(this.#container, this.#scrollOwner);
-    this.#applyZoomLayout({
-      blockSize: renderedContainerHeight(this.#activePageHeight(), this.#zoom),
+    const layout = readNavigationLayout(this.options.container, this.#scrollOwner);
+    this.options.applyZoomLayout({
+      blockSize: renderedContainerHeight(this.options.activePageHeight(), this.#zoom),
       ...(layout === undefined ? {} : { layout }),
       scrollTop: origin.scrollTop,
       zoom: this.#zoom,
     });
     if (changedZoom) {
-      this.#setInput(reduceInput(this.#getInput(), { type: "configure", zoom: this.#zoom }).state);
+      this.options.setInput(
+        reduceInput(this.options.getInput(), { type: "configure", zoom: this.#zoom }).state,
+      );
     }
     browserScrollMetrics.setScrollTop(this.#scrollOwner, origin.scrollTop);
     this.#applyCamera({ x: this.#cameraX, zoom: this.#zoom });
@@ -207,72 +204,72 @@ export class ActiveEditorNavigation {
     this.#gestureLayout = undefined;
   }
   public scroll(screenDeltaY: number): void {
-    if (!Number.isFinite(screenDeltaY)) return;
+    if (!Number.isFinite(screenDeltaY)) {
+      return;
+    }
     this.cancelPanMomentum();
     this.begin();
     this.#pending.frame = accumulateZoomInput(this.#pending.frame, { panY: screenDeltaY });
     this.#scheduleFrame();
   }
   public setZoom(zoom: number): void {
-    if (!Number.isFinite(zoom) || zoom <= 0) return;
+    if (!Number.isFinite(zoom) || zoom <= 0) {
+      return;
+    }
     this.#feedback.reset();
     this.cancelNavigation();
     this.#zoom = zoom;
     this.#cameraX = 0;
-    this.#setInput(reduceInput(this.#getInput(), { type: "configure", fitZoom: zoom, zoom }).state);
+    this.options.setInput(
+      reduceInput(this.options.getInput(), { type: "configure", fitZoom: zoom, zoom }).state,
+    );
     this.#applyCamera({ x: this.#cameraX, zoom: this.#zoom });
   }
   public restoreViewState(state: ActiveEditorViewState): boolean {
-    if (!validViewState(state)) return false;
+    if (!validViewState(state)) {
+      return false;
+    }
     this.#feedback.reset();
     this.cancelPanMomentum();
-    const layout = readNavigationLayout(this.#container, this.#scrollOwner);
-    if (layout === undefined) return false;
+    const layout = readNavigationLayout(this.options.container, this.#scrollOwner);
+    if (layout === undefined) {
+      return false;
+    }
     const fitZoom = calculateFitZoom(layout.containerWidth);
-    if (fitZoom === undefined) return false;
+    if (fitZoom === undefined) {
+      return false;
+    }
     this.cancelNavigation();
     this.#zoom = Math.max(fitZoom, Math.min(calculateZoomLimits(fitZoom).maxZoom, state.zoom));
     this.#cameraX = clampCameraX(state.cameraX, layout.containerWidth, this.#zoom);
-    const requestedSize = renderedContainerHeight(
-      Math.max(0, this.#activePageHeight()),
-      this.#zoom,
-    );
-    const blockSize =
-      this.#applyZoomLayout({
-        blockSize: requestedSize,
-        layout,
-        scrollTop: layout.scrollTop,
-        zoom: this.#zoom,
-      }) ?? requestedSize;
     this.#feedback.apply(
       { x: this.#cameraX, zoom: this.#zoom },
-      projectNavigationCursorLayout(layout, {
-        blockSize,
-        scrollTop: browserScrollMetrics.getScrollTop(this.#scrollOwner),
-      }),
+      restoreNavigationLayout(layout, this.#scrollOwner, this.#zoom, this.options),
       fitZoom,
     );
     return true;
   }
-  public readResizeAnchor(
-    measurement?: ElementBoxMeasurement,
-  ): ActiveEditorResizeAnchor | undefined {
-    const layout = readNavigationLayout(this.#container, this.#scrollOwner, measurement);
-    if (layout === undefined) return undefined;
+  public readResizeAnchor(box?: ElementBoxMeasurement): ActiveEditorResizeAnchor | undefined {
+    const layout = readNavigationLayout(this.options.container, this.#scrollOwner, box);
+    if (layout === undefined) {
+      return undefined;
+    }
     return {
       ...navigationResizeAnchor(layout),
       oldCameraX: this.#cameraX,
     };
   }
   public applyResize(update: ActiveEditorResizeUpdate): boolean {
-    if (!validResizeUpdate(update)) return false;
+    if (!validResizeUpdate(update)) {
+      return false;
+    }
     this.cancelPanMomentum();
     this.#feedback.reset();
     this.cancelNavigation();
     this.#cameraX = update.cameraX;
     this.#zoom = update.zoom;
-    this.#setInput(
-      reduceInput(this.#getInput(), {
+    this.options.setInput(
+      reduceInput(this.options.getInput(), {
         type: "configure",
         fitZoom: update.fitZoom,
         zoom: update.zoom,
@@ -285,9 +282,13 @@ export class ActiveEditorNavigation {
     return true;
   }
   public transferScrollOwner(scrollOwner: BrowserScrollElement): boolean {
-    if (scrollOwner === this.#scrollOwner) return false;
+    if (scrollOwner === this.#scrollOwner) {
+      return false;
+    }
     const ownerWindow = scrollOwner.ownerDocument.defaultView;
-    if (ownerWindow === null) return false;
+    if (ownerWindow === null) {
+      return false;
+    }
     this.cancelNavigation();
     this.#activity.transfer(ownerWindow);
     this.#origin = undefined;
@@ -312,15 +313,21 @@ export class ActiveEditorNavigation {
     return true;
   }
   public beginPinchScreen(anchor: InputPoint): void {
-    if (!validPinchSample(anchor)) return;
+    if (!validPinchSample(anchor)) {
+      return;
+    }
     this.#cancelPendingFrame();
     this.begin();
     const layout = this.#gestureLayout;
-    if (layout === undefined) return;
+    if (layout === undefined) {
+      return;
+    }
     this.#pending.pinch.begin(anchor, this.getViewState(), layout);
   }
   public updatePinchScreen(anchor: InputPoint, factor: number): void {
-    if (!this.#pending.pinch.active || !validPinchSample(anchor, factor)) return;
+    if (!this.#pending.pinch.active || !validPinchSample(anchor, factor)) {
+      return;
+    }
     this.#pending.anchorSource = undefined;
     this.#pending.pinch.update(anchor, factor);
     this.#scheduleFrame();
@@ -330,7 +337,9 @@ export class ActiveEditorNavigation {
   }
 
   public updateWheel(event: ActiveEditorWheelInput, physicallyHeldModifier = false): boolean {
-    if (!Number.isFinite(event.deltaY) || !Number.isFinite(event.deltaX ?? 0)) return false;
+    if (!Number.isFinite(event.deltaY) || !Number.isFinite(event.deltaX ?? 0)) {
+      return false;
+    }
     this.#boundsReveal.cancel();
     const zoomWheel = isZoomWheel(event);
     if (zoomWheel && event.deltaY !== 0) {
@@ -340,8 +349,10 @@ export class ActiveEditorNavigation {
       return true;
     }
     const horizontal = zoomWheel ? undefined : horizontalPanWheel(event, {});
-    if (horizontal === undefined || this.#zoom <= this.#getInput().fitZoom) {
-      if (event.deltaY !== 0 || (event.deltaX ?? 0) !== 0) this.#activity.pulse();
+    if (horizontal === undefined || this.#zoom <= this.options.getInput().fitZoom) {
+      if (event.deltaY !== 0 || (event.deltaX ?? 0) !== 0) {
+        this.#activity.pulse();
+      }
       this.cancelPanMomentum();
       return zoomWheel;
     }
@@ -356,34 +367,32 @@ export class ActiveEditorNavigation {
 
   #scheduleFrame(): void {
     this.#activity.hold();
-    if (this.#frame !== undefined) return;
+    if (this.#frame !== undefined) {
+      return;
+    }
     const callback = (timestamp: number): void => {
       this.#frame = undefined;
       this.#applyFrame(timestamp);
-      if (this.#hasPendingFrame()) this.#scheduleFrame();
-      else this.#activity.settle();
+      if (this.#hasPendingFrame()) {
+        this.#scheduleFrame();
+      } else {
+        this.#activity.settle();
+      }
     };
-    this.#frame = this.#workScheduler.requestFrame(callback, "input");
+    this.#frame = this.options.workScheduler.requestFrame(callback, "input");
   }
 
   #applyFrame(timestamp: number): void {
     const momentumDelta = this.#panMomentum.advance(timestamp);
     if (momentumDelta !== 0) {
-      this.#pending.frame = accumulateZoomInput(this.#pending.frame, {
-        panX: momentumDelta,
-      });
+      this.#pending.frame = accumulateZoomInput(this.#pending.frame, { panX: momentumDelta });
     }
     let frame = this.#pending.consumeFrame();
     const pinch = this.#pending.pinch.take();
-    if (
-      !this.#boundsReveal.active &&
-      frame.factor === 1 &&
-      frame.panX === 0 &&
-      frame.panY === 0 &&
-      pinch === undefined
-    )
+    if (!this.#boundsReveal.active && !zoomFrameHasPending(frame) && pinch === undefined) {
       return;
-    const layout = readNavigationLayout(this.#container, this.#scrollOwner);
+    }
+    const layout = readNavigationLayout(this.options.container, this.#scrollOwner);
     if (layout === undefined) {
       this.cancelPanMomentum();
       return;
@@ -401,7 +410,7 @@ export class ActiveEditorNavigation {
           ? frame
           : { ...frame, anchor: (this.#pending.latestAnchor = this.#pending.anchorSource(layout)) },
       layout,
-      pageHeight: this.#activePageHeight,
+      pageHeight: this.options.activePageHeight,
       scrollOwner: this.#scrollOwner,
       zoom: this.#zoom,
       ...(pinch === undefined ? {} : { pinch }),
@@ -411,7 +420,7 @@ export class ActiveEditorNavigation {
       return;
     }
     const appliedLayout = applyNavigationFrameLayout(resolved, layout, {
-      applyZoomLayout: this.#applyZoomLayout,
+      applyZoomLayout: this.options.applyZoomLayout,
       scrollOwner: this.#scrollOwner,
       previousZoom: this.#zoom,
       panY: frame.panY,
@@ -426,12 +435,10 @@ export class ActiveEditorNavigation {
     }
   }
   public screenPoint(point: InputPoint): InputPoint {
-    const bounds = this.#gestureLayout?.containerBounds ?? measureElementOrigin(this.#container);
+    const bounds =
+      this.#gestureLayout?.containerBounds ?? measureElementOrigin(this.options.container);
     const local = this.localPointFromPage(point);
-    return {
-      x: bounds.left + local.x,
-      y: bounds.top + local.y,
-    };
+    return { x: bounds.left + local.x, y: bounds.top + local.y };
   }
   public localPointFromPage(point: InputPoint): InputPoint {
     return {
@@ -440,8 +447,10 @@ export class ActiveEditorNavigation {
     };
   }
   public visibleCenter(): InputPoint {
-    const layout = readNavigationLayout(this.#container, this.#scrollOwner);
-    if (layout === undefined) return { x: 0, y: 0 };
+    const layout = readNavigationLayout(this.options.container, this.#scrollOwner);
+    if (layout === undefined) {
+      return { x: 0, y: 0 };
+    }
     return visibleCenterPoint(layout, this.#cameraX, this.#zoom);
   }
 
@@ -451,20 +460,26 @@ export class ActiveEditorNavigation {
     reserveBottom?: (minimumBottom: number) => void,
     animate = false,
   ): void {
-    if (!animate || !this.#boundsReveal.active) this.cancelNavigation();
+    if (!animate || !this.#boundsReveal.active) {
+      this.cancelNavigation();
+    }
     const plan = this.#boundsReveal.request({
       bounds,
       viewportBottom,
       reserveBottom,
       animate,
-      container: this.#container,
+      container: this.options.container,
       scrollOwner: this.#scrollOwner,
       ownerWindow: this.#ownerWindow,
       camera: { x: this.#cameraX, zoom: this.#zoom },
-      pageHeight: this.#activePageHeight,
+      pageHeight: this.options.activePageHeight,
     });
-    if (plan) this.#pending.frame = accumulateZoomInput(this.#pending.frame, plan);
-    if (this.#hasPendingFrame()) this.#scheduleFrame();
+    if (plan) {
+      this.#pending.frame = accumulateZoomInput(this.#pending.frame, plan);
+    }
+    if (this.#hasPendingFrame()) {
+      this.#scheduleFrame();
+    }
   }
 
   #hasPendingFrame(): boolean {
@@ -474,7 +489,9 @@ export class ActiveEditorNavigation {
   #cancelPendingFrame(): void {
     this.#boundsReveal.cancel();
     this.#activity.reset();
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.options.workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#panMomentum.cancel();
     this.#pending.clear();

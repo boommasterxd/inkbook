@@ -1,6 +1,6 @@
-import type { PointV1 } from "../../schema/types";
+import { type PressureAdditions, recordPressureAddition } from "./pressure-additions";
 import { PRESSURE_PREPARATION_CHECK_INTERVAL } from "./pressure-union";
-import { recordPressureAddition, type PressureAdditions } from "./pressure-additions";
+import type { PointV1 } from "../../schema/types";
 import { iteratePressureCollinearPruning } from "./pressure-collinear-pruning";
 
 /** Each checkpoint groups a bounded number of vertex inspections or local removals. */
@@ -17,7 +17,9 @@ export function* iteratePressureContourQuantization(
     bounds.maxX = Math.max(bounds.maxX, point.x);
     bounds.minY = Math.min(bounds.minY, point.y);
     bounds.maxY = Math.max(bounds.maxY, point.y);
-    if (++inspected % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
+    if (++inspected % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) {
+      yield;
+    }
   }
   for (let index = 0; index < points.length; index += 1) {
     const before = points[(index + points.length - 1) % points.length]!;
@@ -45,15 +47,19 @@ export function* iteratePressureContourQuantization(
         next.x > bounds.maxX ||
         next.y < bounds.minY ||
         next.y > bounds.maxY
-      )
+      ) {
         continue;
+      }
       if (
         outsideCross(incomingX * (next.y - beforeY), incomingY * (next.x - beforeX)) ||
         outsideCross(outgoingX * (next.y - currentY), outgoingY * (next.x - currentX))
-      )
+      ) {
         continue;
+      }
       const displacement = Math.hypot(next.x - currentX, next.y - currentY);
-      if (displacement > Math.SQRT2 * grid || displacement >= distance) continue;
+      if (displacement > Math.SQRT2 * grid || displacement >= distance) {
+        continue;
+      }
       best = next;
       distance = displacement;
     }
@@ -62,7 +68,9 @@ export function* iteratePressureContourQuantization(
       recordPressureAddition(additions, current, best, after);
       points[index] = best;
     }
-    if ((index + 1) % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
+    if ((index + 1) % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) {
+      yield;
+    }
   }
   yield* iteratePressureCollinearPruning(points);
   return [...points, points[0]!];

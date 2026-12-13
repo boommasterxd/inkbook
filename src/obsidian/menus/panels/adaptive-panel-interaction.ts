@@ -1,15 +1,16 @@
 import { Component, Platform } from "obsidian";
-import { cycleModalFocus, registerFocusNavigation } from "../../runtime/focus-navigation";
-
-import { registerMenuPointerDismissal } from "../menu-pointer-dismissal";
-import { containsOwnedMenuTarget } from "../owned-menu-target";
 import {
+  type ExternalPanelFocusTarget,
   isExternalPanelFocus,
   trapPhoneSheetFocus,
-  type ExternalPanelFocusTarget,
 } from "./phone-sheet-focus";
-import type { PhoneSheetSwipeController } from "./phone-sheet-swipe";
+
+import { cycleModalFocus, registerFocusNavigation } from "../../runtime/focus-navigation";
 import type { AdaptivePanelPlacement } from "./adaptive-panel-placement";
+import type { PhoneSheetSwipeController } from "./phone-sheet-swipe";
+import { containsOwnedMenuTarget } from "../owned-menu-target";
+import { isMenuNode } from "../menu-dom";
+import { registerMenuPointerDismissal } from "../menu-pointer-dismissal";
 
 interface PanelInteractionOptions {
   readonly owner: Component;
@@ -38,14 +39,19 @@ export function registerPanelInteraction(options: PanelInteractionOptions): void
     ),
   );
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || !options.topmost()) return;
+    if (event.defaultPrevented || !options.topmost()) {
+      return;
+    }
     if (event.key === "Escape") {
+      const { target } = event;
       if (
+        isMenuNode(ownerDocument, target) &&
         ownedPanelPopups(surface).some(
-          ({ anchor, popup }) => event.target === anchor || popup.contains(event.target as Node),
+          ({ anchor, popup }) => target === anchor || popup.contains(target),
         )
-      )
+      ) {
         return;
+      }
       event.preventDefault();
       event.stopPropagation();
       options.backOrClose();
@@ -54,20 +60,28 @@ export function registerPanelInteraction(options: PanelInteractionOptions): void
     if (
       event.key === "Tab" &&
       !isExternalPanelFocus(surface, event.target, options.externalFocusTarget)
-    )
+    ) {
       cycleModalFocus(event, options.focusable());
+    }
   };
   const onOutsidePointer = (event: PointerEvent): void => {
-    if (!options.topmost()) return;
-    const target = event.target;
-    if (target === null || !("nodeType" in target)) return;
-    if (
-      containsOwnedMenuTarget(surface, target as Node) ||
-      (!options.dismissOnAnchorPointer && options.anchor.contains(target as Node))
-    )
+    if (!options.topmost()) {
       return;
+    }
+    const { target } = event;
+    if (!isMenuNode(ownerDocument, target)) {
+      return;
+    }
+    if (
+      containsOwnedMenuTarget(surface, target) ||
+      (!options.dismissOnAnchorPointer && options.anchor.contains(target))
+    ) {
+      return;
+    }
     if (event.pointerType === "touch") {
-      if (event.cancelable) event.preventDefault();
+      if (event.cancelable) {
+        event.preventDefault();
+      }
       event.stopPropagation();
     }
     options.close();
@@ -84,7 +98,9 @@ export function registerPanelInteraction(options: PanelInteractionOptions): void
   }
   owner.registerDomEvent(ownerDocument, "keydown", onKeyDown, true);
   registerMenuPointerDismissal(owner, ownerDocument, onOutsidePointer);
-  if (swipe === undefined) return;
+  if (swipe === undefined) {
+    return;
+  }
   owner.registerDomEvent(surface, "pointerdown", swipe.handlePointerDown);
   owner.registerDomEvent(surface, "pointermove", swipe.handlePointerMove);
   owner.registerDomEvent(surface, "pointerup", swipe.handlePointerUp);
@@ -97,12 +113,16 @@ export function registerPanelInteraction(options: PanelInteractionOptions): void
 /** Keyboard entry and cycling use the same currently available panel controls. */
 export function panelFocusableElements(surface: HTMLElement): HTMLElement[] {
   const popups = ownedPanelPopups(surface);
-  return focusableElements(surface).flatMap((element) => [
-    element,
-    ...popups
-      .filter(({ anchor }) => anchor === element)
-      .flatMap(({ popup }) => focusableElements(popup)),
-  ]);
+  const elements: HTMLElement[] = [];
+  for (const element of focusableElements(surface)) {
+    elements.push(element);
+    for (const { anchor, popup } of popups) {
+      if (anchor === element) {
+        elements.push(...focusableElements(popup));
+      }
+    }
+  }
+  return elements;
 }
 
 function ownedPanelPopups(surface: HTMLElement): { anchor: HTMLElement; popup: HTMLElement }[] {
@@ -118,8 +138,9 @@ function ownedPanelPopups(surface: HTMLElement): { anchor: HTMLElement; popup: H
       !surface.contains(popup) &&
       popup.closest("[hidden], [inert]") === null &&
       containsOwnedMenuTarget(surface, popup)
-    )
+    ) {
       result.push({ anchor, popup });
+    }
   }
   return result;
 }
@@ -149,19 +170,23 @@ interface PanelViewportOptions {
 export function registerPanelViewport(options: PanelViewportOptions): void {
   const { owner, ownerWindow, ownerDocument, surface, placement } = options;
   const reveal = (): void => options.reposition(true);
-  if (Platform.isPhone && options.contentScroll !== undefined)
+  if (Platform.isPhone && options.contentScroll !== undefined) {
     owner.registerDomEvent(options.contentScroll, "focusin", reveal);
+  }
   owner.register(placement.observeKeyboard(reveal));
   const onScroll = (event: Event): void => {
-    const target = event.target;
-    if (target !== null && "nodeType" in target && containsOwnedMenuTarget(surface, target as Node))
+    const { target } = event;
+    if (isMenuNode(ownerDocument, target) && containsOwnedMenuTarget(surface, target)) {
       return;
+    }
     options.reposition();
   };
   owner.registerDomEvent(ownerWindow, "resize", reveal);
   owner.registerDomEvent(ownerDocument, "scroll", onScroll, true);
   const viewport = ownerWindow.visualViewport;
-  if (viewport === undefined || viewport === null) return;
+  if (viewport === undefined || viewport === null) {
+    return;
+  }
   viewport.addEventListener("resize", reveal);
   viewport.addEventListener("scroll", reveal);
   owner.register(() => {

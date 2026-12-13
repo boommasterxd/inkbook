@@ -20,7 +20,9 @@ export function invalidFont(): never {
 }
 
 export function assertFontRange(offset: number, length: number, maximum: number): void {
-  if (offset < 0 || length <= 0 || offset > maximum - length) invalidFont();
+  if (offset < 0 || length <= 0 || offset > maximum - length) {
+    invalidFont();
+  }
 }
 
 export function fontTag(view: DataView, offset: number): string {
@@ -29,8 +31,14 @@ export function fontTag(view: DataView, offset: number): string {
 
 export function assertFontTables(tags: ReadonlySet<string>): void {
   for (const tag of ["cmap", "head", "hhea", "hmtx", "maxp", "name"]) {
-    if (!tags.has(tag)) invalidFont();
+    if (!tags.has(tag)) {
+      invalidFont();
+    }
   }
-  if (!tags.has("glyf") && !tags.has("CFF ") && !tags.has("CFF2")) invalidFont();
-  if (tags.has("glyf") && !tags.has("loca")) invalidFont();
+  if (!tags.has("glyf") && !tags.has("CFF ") && !tags.has("CFF2")) {
+    invalidFont();
+  }
+  if (tags.has("glyf") && !tags.has("loca")) {
+    invalidFont();
+  }
 }

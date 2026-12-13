@@ -1,10 +1,20 @@
 import type {
+  ColorV1,
   TextElementV2,
-  TextStyleV2,
-  TextRangeStyleV2,
   TextLayoutRunV2,
+  TextRangeStyleV2,
+  TextStyleV2,
   TextTableLayoutV2,
 } from "../../../domain/schema/public";
+
+function canonicalBackgroundColor(color: ColorV1 | null): ColorV1 | null {
+  if (color === null) {
+    return null;
+  }
+  return color.type === "theme-text"
+    ? { type: "theme-text" }
+    : { type: "rgba", value: color.value };
+}
 
 export function canonicalTextStyle(style: TextStyleV2): TextStyleV2 {
   return {
@@ -25,7 +35,9 @@ export function canonicalTextStyle(style: TextStyleV2): TextStyleV2 {
 export function canonicalTextElement(element: TextElementV2): TextElementV2 {
   const steps = canonicalTextElementSteps(element);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -47,6 +59,9 @@ export function* canonicalTextElementSteps(
   signal?: AbortSignal,
 ): Generator<void, TextElementV2> {
   signal?.throwIfAborted();
+  const ranges: TextElementV2["ranges"][number][] = [];
+  const paragraphs: TextElementV2["paragraphs"][number][] = [];
+  const layout = canonicalTextLayoutHeader(element.layout);
   const canonical: TextElementV2 = {
     ...canonicalTextIdentity(element),
     x: element.x,
@@ -55,19 +70,14 @@ export function* canonicalTextElementSteps(
     height: element.height,
     source: element.source,
     style: canonicalTextStyle(element.style),
-    ranges: [],
-    paragraphs: [],
-    backgroundColor:
-      element.backgroundColor === null
-        ? null
-        : element.backgroundColor.type === "theme-text"
-          ? { type: "theme-text" }
-          : { type: "rgba", value: element.backgroundColor.value },
+    ranges,
+    paragraphs,
+    backgroundColor: canonicalBackgroundColor(element.backgroundColor),
     backgroundOpacity: element.backgroundOpacity,
-    layout: canonicalTextLayoutHeader(element.layout),
+    layout,
   };
   for (const range of element.ranges) {
-    canonical.ranges.push({
+    ranges.push({
       start: range.start,
       end: range.end,
       style: canonicalPartialStyle(range.style),
@@ -76,18 +86,18 @@ export function* canonicalTextElementSteps(
     signal?.throwIfAborted();
   }
   for (const paragraph of element.paragraphs) {
-    canonical.paragraphs.push({ start: paragraph.start, alignment: paragraph.alignment });
+    paragraphs.push({ start: paragraph.start, alignment: paragraph.alignment });
     yield;
     signal?.throwIfAborted();
   }
   for (const line of element.layout.lines) {
-    const runs: typeof line.runs = [];
+    const runs: TextLayoutRunV2[] = [];
     for (const run of line.runs) {
       runs.push(canonicalTextRun(run));
       yield;
       signal?.throwIfAborted();
     }
-    canonical.layout.lines.push({
+    layout.lines.push({
       x: line.x,
       y: line.y,
       width: line.width,
@@ -99,7 +109,7 @@ export function* canonicalTextElementSteps(
     signal?.throwIfAborted();
   }
   for (const math of element.layout.math ?? []) {
-    const paths: typeof math.paths = [];
+    const paths: (typeof math.paths)[number][] = [];
     for (const path of math.paths) {
       paths.push({
         d: path.d,
@@ -108,7 +118,7 @@ export function* canonicalTextElementSteps(
       yield;
       signal?.throwIfAborted();
     }
-    canonical.layout.math!.push({
+    layout.math!.push({
       start: math.start,
       end: math.end,
       display: math.display,
@@ -121,8 +131,9 @@ export function* canonicalTextElementSteps(
     yield;
     signal?.throwIfAborted();
   }
-  for (const table of element.layout.tables ?? [])
-    canonical.layout.tables!.push(yield* canonicalTextTableSteps(table, signal));
+  for (const table of element.layout.tables ?? []) {
+    layout.tables!.push(yield* canonicalTextTableSteps(table, signal));
+  }
   return canonical;
 }
 
@@ -149,7 +160,14 @@ function* canonicalTextTableSteps(
   };
 }
 
-function canonicalTextLayoutHeader(layout: TextElementV2["layout"]): TextElementV2["layout"] {
+type TextLayout = TextElementV2["layout"];
+type MutableLayout = Omit<TextLayout, "lines" | "math" | "tables"> & {
+  lines: TextLayout["lines"][number][];
+  math?: NonNullable<TextLayout["math"]>[number][];
+  tables?: TextTableLayoutV2[];
+};
+
+function canonicalTextLayoutHeader(layout: TextLayout): MutableLayout {
   return {
     version: 1,
     ...(layout.padding === undefined ? {} : { padding: layout.padding }),
@@ -189,19 +207,18 @@ function canonicalPartialStyle(style: TextRangeStyleV2): TextRangeStyleV2 {
     "backgroundColor",
     "backgroundOpacity",
   ] as const) {
-    if (style[key] !== undefined) Object.assign(result, { [key]: style[key] });
+    if (style[key] !== undefined) {
+      Object.assign(result, { [key]: style[key] });
+    }
   }
-  if (style.color !== undefined)
+  if (style.color !== undefined) {
     result.color =
       style.color.type === "theme-text"
         ? { type: "theme-text" }
         : { type: "rgba", value: style.color.value };
-  if (style.backgroundColor !== undefined)
-    result.backgroundColor =
-      style.backgroundColor === null
-        ? null
-        : style.backgroundColor.type === "theme-text"
-          ? { type: "theme-text" }
-          : { type: "rgba", value: style.backgroundColor.value };
+  }
+  if (style.backgroundColor !== undefined) {
+    result.backgroundColor = canonicalBackgroundColor(style.backgroundColor);
+  }
   return result;
 }

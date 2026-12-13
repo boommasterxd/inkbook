@@ -1,20 +1,21 @@
-import { pressureChainContour } from "./pressure-chain-contour";
-import type { PointV1 } from "../../schema/types";
-import type { PressureBoundaryArc, PressureCapsule, PressureDisk } from "./pressure-joins";
-import { pressureShapeBoundary } from "./pressure-joins";
-export { pressureShapeBoundary } from "./pressure-joins";
 import {
+  type PressureArcAngleCache,
+  type PressureBoundarySegment,
   intersectPressureBoundaries,
   pressureBoundaryParameter,
   pressureBoundaryPoint,
-  type PressureArcAngleCache,
-  type PressureBoundarySegment,
 } from "./pressure-boundary-intersections";
-import { pressureCapsuleContains } from "./pressure-capsule-containment";
-import { pressureArcBounds } from "./pressure-arc-bounds";
-import { pressureLineBounds } from "./pressure-line-bounds";
+import type { PressureBoundaryArc, PressureCapsule, PressureDisk } from "./pressure-joins";
+import type { PointV1 } from "../../schema/types";
 import { PressureBoundaryScalarCache } from "./pressure-boundary-scalars";
+export { pressureShapeBoundary } from "./pressure-joins";
 import { boundsContainPoint } from "../primitives";
+import { pressureArcBounds } from "./pressure-arc-bounds";
+import { pressureCapsuleContains } from "./pressure-capsule-containment";
+import { pressureChainContour } from "./pressure-chain-contour";
+import { pressureLineBounds } from "./pressure-line-bounds";
+import { pressureShapeBoundary } from "./pressure-joins";
+import { stitchPressureContours } from "./pressure-contour-stitching";
 
 export const MAX_PRESSURE_UNION_SHAPES = 64;
 /** Bounded geometry/cancellation intervals; consumers still use the shared time budget. */
@@ -67,18 +68,6 @@ interface BoundaryClip {
   earlier: boolean;
   readonly context: UnionContext;
 }
-interface Edge {
-  readonly boundary: PressureBoundarySegment;
-  readonly start: number;
-  readonly end: number;
-  used: boolean;
-}
-interface Node {
-  readonly point: PointV1;
-  readonly outgoing: number[];
-  incoming: number;
-}
-
 const PARAMETER_ERROR = 64 * Number.EPSILON;
 
 /** Exact convex-capsule union in a fixed-capacity window, with a lossless fallback. */
@@ -86,7 +75,9 @@ export function* iteratePressureUnion(
   shapes: readonly Shape[],
 ): Generator<void, PressureUnionResult> {
   const fast = pressureUnionFastPath(shapes);
-  if (fast !== undefined) return fast;
+  if (fast !== undefined) {
+    return fast;
+  }
   const work = emptyUnionWork();
   const context: UnionContext = {
     work,
@@ -104,22 +95,25 @@ export function* iteratePressureUnion(
 
 /** Classify regular geometry without entering exact clipping or allocating its scratch state. */
 export function pressureUnionFastPath(shapes: readonly Shape[]): PressureUnionResult | undefined {
-  if (shapes.length > MAX_PRESSURE_UNION_SHAPES)
+  if (shapes.length > MAX_PRESSURE_UNION_SHAPES) {
     throw new RangeError("Pressure union capacity exceeded");
+  }
   const chain = pressureChainContour(shapes);
-  if (chain !== undefined)
+  if (chain !== undefined) {
     return { contours: [chain], usedFallback: false, work: emptyUnionWork() };
+  }
   const single = shapes.length === 1 ? shapes[0] : undefined;
   if (
     single !== undefined &&
     (single.kind === "capsule" ||
       2 * single.radius > endpointTolerance([{ bounds: shapeBounds(single) }]))
-  )
+  ) {
     return {
       contours: [mergeContour(pressureShapeBoundary(single))],
       usedFallback: false,
       work: emptyUnionWork(),
     };
+  }
   return undefined;
 }
 
@@ -164,16 +158,26 @@ function* prepareUnion(
         context,
         source.boundaryBounds[boundaryIndex]!,
       );
-      if (intervals === undefined) return fallback(sources, work);
+      if (intervals === undefined) {
+        return fallback(sources, work);
+      }
       for (const interval of intervals) {
         visible.push(boundarySlice(boundary, interval, context.arcAngles));
         work.visibleFragments += 1;
-        if (visible.length > shapes.length * 16) return fallback(sources, work);
+        if (visible.length > shapes.length * 16) {
+          return fallback(sources, work);
+        }
       }
     }
   }
-  const contours = yield* stitch(visible, endpointTolerance(sources));
-  if (contours === undefined) return fallback(sources, work);
+  const contours = yield* stitchPressureContours(
+    visible,
+    endpointTolerance(sources),
+    PRESSURE_PREPARATION_CHECK_INTERVAL,
+  );
+  if (contours === undefined) {
+    return fallback(sources, work);
+  }
   const merged = contours.map(mergeContour);
   const commands = merged.reduce(
     (count, contour) =>
@@ -208,13 +212,17 @@ function* clipBoundary(
   const cuts: number[] = [];
   const clip: BoundaryClip = { boundary, source: sources[owner]!, earlier: false, context };
   for (let other = 0; other < sources.length && intervals.length > 0; other += 1) {
-    if (other === owner || !overlaps(extent, sources[other]!.bounds)) continue;
+    if (other === owner || !overlaps(extent, sources[other]!.bounds)) {
+      continue;
+    }
     const source = sources[other]!;
     cuts.length = 0;
     for (let index = 0; index < source.boundaries.length; index += 1) {
       const edge = source.boundaries[index]!;
       const edgeBounds = source.boundaryBounds[index]!;
-      if (!overlaps(extent, edgeBounds)) continue;
+      if (!overlaps(extent, edgeBounds)) {
+        continue;
+      }
       work.intersectionTests += 1;
       for (const intersection of intersectPressureBoundaries(
         boundary,
@@ -222,17 +230,24 @@ function* clipBoundary(
         arcAngles,
         context.scalarCache,
         { first: extent, second: edgeBounds },
-      ))
+      )) {
         cuts.push(intersection.first);
+      }
     }
-    if (cuts.length > 1) cuts.sort((a, b) => a - b);
+    if (cuts.length > 1) {
+      cuts.sort((a, b) => a - b);
+    }
     next.length = 0;
     clip.source = source;
     clip.earlier = other < owner;
     for (const interval of intervals) {
       retainCutIntervals(next, interval, cuts, clip);
-      if (operationCount(work) > context.maximumOperations) return undefined;
-      if (++context.inspectedIntervals % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
+      if (operationCount(work) > context.maximumOperations) {
+        return undefined;
+      }
+      if (++context.inspectedIntervals % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) {
+        yield;
+      }
     }
     work.peakIntervals = Math.max(work.peakIntervals, next.length);
     const previous = intervals;
@@ -249,9 +264,11 @@ function retainCutIntervals(
   cuts: readonly number[],
   clip: BoundaryClip,
 ): void {
-  let first = interval.first;
+  let { first } = interval;
   for (const cut of cuts) {
-    if (cut <= first + PARAMETER_ERROR || cut >= interval.last - PARAMETER_ERROR) continue;
+    if (cut <= first + PARAMETER_ERROR || cut >= interval.last - PARAMETER_ERROR) {
+      continue;
+    }
     retainInterval(output, first, cut, clip);
     first = cut;
   }
@@ -266,13 +283,19 @@ function retainInterval(output: Interval[], first: number, last: number, clip: B
   const { boundary, source, earlier, context } = clip;
   const { work } = context;
   work.intervalTests += 1;
-  if (last - first <= PARAMETER_ERROR) return;
+  if (last - first <= PARAMETER_ERROR) {
+    return;
+  }
   const point = pressureBoundaryPoint(boundary, (first + last) / 2, context.arcAngles);
-  if (covered(boundary, point, source, earlier, context)) return;
+  if (covered(boundary, point, source, earlier, context)) {
+    return;
+  }
   const previous = output[output.length - 1];
-  if (previous !== undefined && Math.abs(previous.last - first) <= PARAMETER_ERROR)
+  if (previous !== undefined && Math.abs(previous.last - first) <= PARAMETER_ERROR) {
     previous.last = last;
-  else output.push({ first, last });
+  } else {
+    output.push({ first, last });
+  }
 }
 
 function covered(
@@ -285,13 +308,18 @@ function covered(
   const { work, arcAngles } = context;
   for (let index = 0; index < source.boundaries.length; index += 1) {
     const edge = source.boundaries[index]!;
-    if (!boundsContainPoint(source.boundaryBounds[index]!, point)) continue;
-    work.boundaryTests += 1;
-    if (pressureBoundaryParameter(edge, point, arcAngles, context.scalarCache) === undefined)
+    if (!boundsContainPoint(source.boundaryBounds[index]!, point)) {
       continue;
+    }
+    work.boundaryTests += 1;
+    if (pressureBoundaryParameter(edge, point, arcAngles, context.scalarCache) === undefined) {
+      continue;
+    }
     const incoming = tangent(boundary, point);
     const adjacent = tangent(edge, point);
-    if (incoming.x * adjacent.x + incoming.y * adjacent.y < 0) return true;
+    if (incoming.x * adjacent.x + incoming.y * adjacent.y < 0) {
+      return true;
+    }
     return earlier;
   }
   work.containmentTests += 1;
@@ -299,7 +327,9 @@ function covered(
 }
 
 function contains(shape: Shape, point: PointV1): boolean {
-  if (shape.kind === "capsule") return pressureCapsuleContains(shape, point, false);
+  if (shape.kind === "capsule") {
+    return pressureCapsuleContains(shape, point, false);
+  }
   const distance = Math.hypot(point.x - shape.center.x, point.y - shape.center.y);
   return distance < shape.radius;
 }
@@ -309,10 +339,15 @@ function mergeContour(contour: readonly PressureBoundarySegment[]): PressureBoun
   for (const segment of contour) {
     const previous = result[result.length - 1];
     const merged = previous === undefined ? undefined : mergeNeighbors(previous, segment);
-    if (merged === undefined) result.push(segment);
-    else result[result.length - 1] = merged;
+    if (merged === undefined) {
+      result.push(segment);
+    } else {
+      result[result.length - 1] = merged;
+    }
   }
-  if (result.length < 2) return result;
+  if (result.length < 2) {
+    return result;
+  }
   const closing = mergeNeighbors(result[result.length - 1]!, result[0]!);
   if (closing !== undefined) {
     result[0] = closing;
@@ -325,14 +360,17 @@ function mergeNeighbors(
   first: PressureBoundarySegment,
   last: PressureBoundarySegment,
 ): PressureBoundarySegment | undefined {
-  if (first.kind !== "arc" || last.kind !== "arc") return undefined;
+  if (first.kind !== "arc" || last.kind !== "arc") {
+    return undefined;
+  }
   if (
     first.center.x !== last.center.x ||
     first.center.y !== last.center.y ||
     first.radius !== last.radius ||
     Math.sign(first.sweep) !== Math.sign(last.sweep)
-  )
+  ) {
     return undefined;
+  }
   const sweep = first.sweep + last.sweep;
   return Math.abs(sweep) <= 2 * Math.PI + PARAMETER_ERROR
     ? { ...first, end: last.end, sweep }
@@ -340,8 +378,9 @@ function mergeNeighbors(
 }
 
 function tangent(boundary: PressureBoundarySegment, point: PointV1): PointV1 {
-  if (boundary.kind === "line")
+  if (boundary.kind === "line") {
     return { x: boundary.end.x - boundary.start.x, y: boundary.end.y - boundary.start.y };
+  }
   const sign = Math.sign(boundary.sweep);
   return { x: (boundary.center.y - point.y) * sign, y: (point.x - boundary.center.x) * sign };
 }
@@ -356,92 +395,6 @@ function boundarySlice(
   return boundary.kind === "line"
     ? { kind: "line", start, end }
     : { ...boundary, start, end, sweep: boundary.sweep * (interval.last - interval.first) };
-}
-
-function* stitch(
-  boundaries: readonly PressureBoundarySegment[],
-  tolerance: number,
-): Generator<void, PressureBoundarySegment[][] | undefined> {
-  const nodes: Node[] = [];
-  const buckets = new Map<number, Map<number, number[]>>();
-  const edges: Edge[] = [];
-  for (let index = 0; index < boundaries.length; index += 1) {
-    const boundary = boundaries[index]!;
-    const start = nodeFor(boundary.start, nodes, buckets, tolerance);
-    const end = nodeFor(boundary.end, nodes, buckets, tolerance);
-    nodes[start]!.outgoing.push(index);
-    nodes[end]!.incoming += 1;
-    edges.push({
-      boundary: { ...boundary, start: nodes[start]!.point, end: nodes[end]!.point },
-      start,
-      end,
-      used: false,
-    });
-    if ((index + 1) % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
-  }
-  if (nodes.some((node) => node.incoming !== node.outgoing.length)) return undefined;
-  const contours: PressureBoundarySegment[][] = [];
-  for (const edge of edges) {
-    if (edge.used) continue;
-    const contour = yield* traceContour(edge, edges, nodes);
-    if (contour === undefined) return undefined;
-    contours.push(contour);
-    yield;
-  }
-  return contours;
-}
-
-function* traceContour(
-  first: Edge,
-  edges: Edge[],
-  nodes: readonly Node[],
-): Generator<void, PressureBoundarySegment[] | undefined> {
-  const contour: PressureBoundarySegment[] = [];
-  let current = first;
-  do {
-    if (current.used) return undefined;
-    current.used = true;
-    contour.push(current.boundary);
-    if (current.end === first.start) return contour;
-    const next = nodes[current.end]!.outgoing.find((index) => !edges[index]!.used);
-    if (next === undefined) return undefined;
-    current = edges[next]!;
-    if (contour.length % PRESSURE_PREPARATION_CHECK_INTERVAL === 0) yield;
-  } while (contour.length <= edges.length);
-  return undefined;
-}
-
-function nodeFor(
-  point: PointV1,
-  nodes: Node[],
-  buckets: Map<number, Map<number, number[]>>,
-  tolerance: number,
-): number {
-  const x = Math.floor(point.x / tolerance);
-  const y = Math.floor(point.y / tolerance);
-  for (let dx = -1; dx <= 1; dx += 1) {
-    const column = buckets.get(x + dx);
-    if (column === undefined) continue;
-    for (let dy = -1; dy <= 1; dy += 1) {
-      const candidates = column.get(y + dy);
-      if (candidates === undefined) continue;
-      for (const index of candidates) {
-        const candidate = nodes[index]!.point;
-        if (Math.hypot(point.x - candidate.x, point.y - candidate.y) <= tolerance) return index;
-      }
-    }
-  }
-  const index = nodes.length;
-  nodes.push({ point, outgoing: [], incoming: 0 });
-  let column = buckets.get(x);
-  if (column === undefined) {
-    column = new Map();
-    buckets.set(x, column);
-  }
-  const bucket = column.get(y);
-  if (bucket === undefined) column.set(y, [index]);
-  else bucket.push(index);
-  return index;
 }
 
 function shapeBounds(shape: Shape): Bounds {
@@ -466,7 +419,7 @@ function overlaps(first: Bounds, second: Bounds): boolean {
 
 function endpointTolerance(sources: readonly { readonly bounds: Bounds }[]): number {
   let magnitude = 1;
-  for (const { bounds } of sources)
+  for (const { bounds } of sources) {
     magnitude = Math.max(
       magnitude,
       Math.abs(bounds.minX),
@@ -474,5 +427,6 @@ function endpointTolerance(sources: readonly { readonly bounds: Bounds }[]): num
       Math.abs(bounds.maxX),
       Math.abs(bounds.maxY),
     );
+  }
   return Math.max(1e-10, 128 * Number.EPSILON * magnitude);
 }

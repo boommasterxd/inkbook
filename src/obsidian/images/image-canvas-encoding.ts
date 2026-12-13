@@ -1,8 +1,8 @@
+import { IMAGE_LIMITS } from "../../domain/images/image-limits";
+import { ImageImportError } from "./image-import-error";
 import type { ImageResourceV3 } from "../../domain/schema/public";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { IMAGE_LIMITS } from "../../domain/images/image-limits";
 import { createImageResource } from "../../persistence/images/image-resources";
-import { ImageImportError } from "./image-import-error";
 
 export interface ImageCanvasEncodingOptions {
   readonly scheduler: WorkScheduler;
@@ -21,7 +21,9 @@ export async function encodeImageCanvas(
   const candidate = await webpCandidate(canvas);
   options.signal.throwIfAborted();
   const pending = options.scheduler.checkpoint(options.signal, "background");
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   options.signal.throwIfAborted();
   const fallback =
     candidate?.type === "image/png" && fallbackMime === "image/png"
@@ -43,10 +45,12 @@ export async function encodeImageCanvas(
       options.signal.throwIfAborted();
     }
   }
-  if (fallback.size > IMAGE_LIMITS.resourceBytes)
+  if (fallback.size > IMAGE_LIMITS.resourceBytes) {
     throw new ImageImportError("encodedSize", "Encoded image exceeds 8 MiB.");
-  if (fallback.type !== "image/png" && fallback.type !== "image/jpeg")
+  }
+  if (fallback.type !== "image/png" && fallback.type !== "image/jpeg") {
     throw new Error("The native encoder returned an unsupported fallback format.");
+  }
   const bytes = new Uint8Array(await fallback.arrayBuffer());
   options.signal.throwIfAborted();
   return createImageResource(bytes, fallback.type, options.scheduler, options.signal);
@@ -64,7 +68,9 @@ function canvasBlob(canvas: HTMLCanvasElement, type: string, quality: number): P
 
 async function webpCandidate(canvas: HTMLCanvasElement): Promise<Blob | undefined> {
   // The existing 16,384-pixel axis stays valid even where native WebP stops at 16,383.
-  if (canvas.width > 16_383 || canvas.height > 16_383) return undefined;
+  if (canvas.width > 16_383 || canvas.height > 16_383) {
+    return undefined;
+  }
   try {
     return await canvasBlob(canvas, "image/webp", 1);
   } catch {

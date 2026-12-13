@@ -1,9 +1,9 @@
-import { setIcon } from "obsidian";
-import { loadNativeFontPreview } from "../../fonts/native-font-preview";
-import type { LibraryFontFace } from "../../fonts/vault-font-library";
-import { SettingsPanelMotion } from "../settings-panel-motion";
 import type { FontLibrarySettingsOptions } from "./font-library-options";
 import { FontSettingsPreview } from "./font-settings-preview";
+import type { LibraryFontFace } from "../../fonts/vault-font-library";
+import { SettingsPanelMotion } from "../settings-panel-motion";
+import { loadNativeFontPreview } from "../../fonts/native-font-preview";
+import { setIcon } from "obsidian";
 
 interface PreviewTarget {
   readonly face: LibraryFontFace;
@@ -33,22 +33,31 @@ export class FontLibraryPreview {
   ) {}
 
   public toggle(face: LibraryFontFace, row: HTMLElement, button: HTMLButtonElement): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const same =
       this.#pending?.face.id === face.id ||
       (this.#pending === undefined && this.#active?.face.id === face.id && !this.#active.closing);
     this.#setButton(this.#pending?.button, false);
     this.#pending = same ? undefined : { face, row, button };
     this.#setButton(this.#pending?.button, true);
-    if (this.#active) this.#close(this.#active);
-    else this.#start();
+    if (this.#active) {
+      this.#close(this.#active);
+    } else {
+      this.#start();
+    }
   }
 
   #start(): void {
-    if (this.#draining) return;
+    if (this.#draining) {
+      return;
+    }
     const target = this.#pending;
     this.#pending = undefined;
-    if (!target || this.#disposed || !target.row.isConnected) return;
+    if (!target || this.#disposed || !target.row.isConnected) {
+      return;
+    }
     this.#setButton(target.button, true);
     const panel = target.row.createDiv({ cls: "inkbook-font-library-preview" });
     panel.id = `inkbook-font-preview-${++nextPreview}`;
@@ -85,7 +94,9 @@ export class FontLibraryPreview {
         },
       },
       (update) => {
-        if (this.#active !== active || active.closing) return;
+        if (this.#active !== active || active.closing) {
+          return;
+        }
         update();
         panel.setAttribute("aria-busy", "false");
         motion.setExpanded(true);
@@ -94,19 +105,25 @@ export class FontLibraryPreview {
     const active: ActivePreview = { ...target, panel, motion, font, closing: false };
     this.#active = active;
     void font.show(target.face).catch(() => {
-      if (this.#active !== active || active.closing || this.#disposed) return;
+      if (this.#active !== active || active.closing || this.#disposed) {
+        return;
+      }
       this.#close(active);
       this.onError();
     });
   }
 
   #close(active: ActivePreview): void {
-    if (active.closing) return;
+    if (active.closing) {
+      return;
+    }
     active.closing = true;
     active.font.cancelPending();
     this.#setButton(active.button, false);
     active.motion.setExpanded(false, () => {
-      if (this.#active !== active) return;
+      if (this.#active !== active) {
+        return;
+      }
       this.#retire(active);
     });
   }
@@ -114,7 +131,7 @@ export class FontLibraryPreview {
   #retire(active: ActivePreview): void {
     this.#active = undefined;
     this.#draining = true;
-    const settled = active.font.settled;
+    const { settled } = active.font;
     this.#release(active);
     // FontFace.load cannot be aborted; its previous admission must finish first.
     void settled.then(() => {
@@ -124,7 +141,9 @@ export class FontLibraryPreview {
   }
 
   #setButton(button: HTMLButtonElement | undefined, expanded: boolean): void {
-    if (!button) return;
+    if (!button) {
+      return;
+    }
     button.setAttribute("aria-expanded", String(expanded));
     setIcon(button, expanded ? "eye-off" : "eye");
   }
@@ -141,7 +160,9 @@ export class FontLibraryPreview {
     this.#setButton(this.#pending?.button, false);
     this.#pending = undefined;
     const active = this.#active;
-    if (active) this.#retire(active);
+    if (active) {
+      this.#retire(active);
+    }
   }
 
   public dispose(): void {

@@ -6,9 +6,15 @@ type Matrix = readonly [number, number, number, number, number, number];
 export function selectionPreviewMatrix(
   transform: SelectionPreviewTransform | null,
 ): Matrix | undefined {
-  if (transform === null) return undefined;
-  if (transform.kind === "translate") return [1, 0, 0, 1, transform.delta.x, transform.delta.y];
-  if (transform.kind === "scale") return scaleFeedbackMatrix(transform);
+  if (transform === null) {
+    return undefined;
+  }
+  if (transform.kind === "translate") {
+    return [1, 0, 0, 1, transform.delta.x, transform.delta.y];
+  }
+  if (transform.kind === "scale") {
+    return scaleFeedbackMatrix(transform);
+  }
   const angle = (transform.degrees * Math.PI) / 180;
   const c = Math.cos(angle),
     s = Math.sin(angle),
@@ -22,8 +28,8 @@ function scaleFeedbackMatrix(
   const angle = (transform.rotation * Math.PI) / 180;
   const c = Math.cos(angle),
     s = Math.sin(angle);
-  const x = transform.factors.x,
-    y = transform.factors.y;
+  const { x } = transform.factors,
+    { y } = transform.factors;
   const a = c * c * x + s * s * y,
     b = c * s * (x - y),
     d = s * s * x + c * c * y;

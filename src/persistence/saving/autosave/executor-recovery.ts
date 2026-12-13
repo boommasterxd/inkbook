@@ -1,7 +1,7 @@
-import type { DocumentRuntimePort } from "../../worker/runtime/public";
 import type { AutosaveCoordinatorOptions } from "./types";
-import { isAutosaveSuspended } from "./status";
 import type { AutosaveStatus } from "./types";
+import type { DocumentRuntimePort } from "../../worker/runtime/public";
+import { isAutosaveSuspended } from "./status";
 import { nextSafeCounter } from "../../worker/identity";
 
 /** Coalesces concurrent failures without allocating parallel replacement executors. */
@@ -41,9 +41,13 @@ export class AutosaveExecutorRecovery {
     readonly adopt: () => void;
     readonly failed?: () => void;
   }): Promise<boolean> {
-    if (this.#pending !== undefined) return this.#pending;
+    if (this.#pending !== undefined) {
+      return this.#pending;
+    }
     const create = this.factories.createReplacement ?? this.takeFallback();
-    if (options.disposed()) return Promise.resolve(false);
+    if (options.disposed()) {
+      return Promise.resolve(false);
+    }
     if (create === undefined) {
       options.failed?.();
       return Promise.resolve(false);
@@ -52,7 +56,9 @@ export class AutosaveExecutorRecovery {
     const epoch = nextSafeCounter(this.#epoch, "workerEpoch");
     this.#pending = Promise.resolve()
       .then(() => {
-        if (options.disposed()) throw new Error("The autosave coordinator has been disposed.");
+        if (options.disposed()) {
+          throw new Error("The autosave coordinator has been disposed.");
+        }
         return create(epoch);
       })
       .then(
@@ -69,7 +75,9 @@ export class AutosaveExecutorRecovery {
         () => false,
       )
       .then((recovered) => {
-        if (!recovered && !options.disposed()) options.failed?.();
+        if (!recovered && !options.disposed()) {
+          options.failed?.();
+        }
         return recovered;
       })
       .finally(() => {
@@ -79,7 +87,9 @@ export class AutosaveExecutorRecovery {
   }
 
   private takeFallback(): ((epoch: number) => DocumentRuntimePort) | undefined {
-    if (this.#fallbackUsed) return undefined;
+    if (this.#fallbackUsed) {
+      return undefined;
+    }
     this.#fallbackUsed = true;
     return this.factories.createFallback;
   }

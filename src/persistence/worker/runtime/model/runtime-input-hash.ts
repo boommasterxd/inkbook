@@ -1,9 +1,9 @@
-import { FILE_SCHEMA_LIMITS } from "../../../../domain/schema/public";
 import { ChunkedSha256 } from "../../../serialization/chunked-output-sha256";
-import type { RuntimeSliceContext } from "../types";
-import { hashConfirmedSvgContent } from "../../../scheduling/trusted-svg-output";
+import { FILE_SCHEMA_LIMITS } from "../../../../domain/schema/public";
 import { MAX_NATIVE_HASH_BYTES } from "../../../serialization/output/chunked-output-assembler";
+import type { RuntimeSliceContext } from "../types";
 import { copyAndHashInputBytes } from "../../../serialization/input/chunked-input-hash";
+import { hashConfirmedSvgContent } from "../../../scheduling/trusted-svg-output";
 
 /** Preflight and preview proofs digest bounded private copies inside the executor. */
 export async function hashConfirmedRuntimeInput(
@@ -11,9 +11,12 @@ export async function hashConfirmedRuntimeInput(
   context?: RuntimeSliceContext,
   expectedBytes?: number,
 ): Promise<string | null> {
-  if (!validExpectedBytes(expectedBytes) || input.length > FILE_SCHEMA_LIMITS.totalInputBytes)
+  if (!validExpectedBytes(expectedBytes) || input.length > FILE_SCHEMA_LIMITS.totalInputBytes) {
     return null;
-  if (typeof input !== "string") return hashConfirmedRuntimeBytes(input, context, expectedBytes);
+  }
+  if (typeof input !== "string") {
+    return hashConfirmedRuntimeBytes(input, context, expectedBytes);
+  }
   const options = {
     ...(context === undefined ? {} : { checkpoint: context.checkpoint, signal: context.signal }),
     chunkBytes: inputChunkSize(context),
@@ -28,13 +31,16 @@ async function hashConfirmedRuntimeBytes(
   context: RuntimeSliceContext | undefined,
   expectedBytes: number | undefined,
 ): Promise<string | null> {
-  if (expectedBytes !== undefined && input.byteLength !== expectedBytes) return null;
+  if (expectedBytes !== undefined && input.byteLength !== expectedBytes) {
+    return null;
+  }
   if (
     input.byteLength > MAX_NATIVE_HASH_BYTES ||
     typeof crypto === "undefined" ||
     crypto.subtle === undefined
-  )
+  ) {
     return hashRuntimeInput(input, context, expectedBytes);
+  }
   const result = await copyAndHashInputBytes(input, context ?? {}, inputChunkSize(context));
   return result.hash;
 }
@@ -44,8 +50,12 @@ export async function hashRuntimeInput(
   context?: RuntimeSliceContext,
   expectedBytes?: number,
 ): Promise<string | null> {
-  if (!validExpectedBytes(expectedBytes)) return null;
-  if (input.length > FILE_SCHEMA_LIMITS.totalInputBytes) return null;
+  if (!validExpectedBytes(expectedBytes)) {
+    return null;
+  }
+  if (input.length > FILE_SCHEMA_LIMITS.totalInputBytes) {
+    return null;
+  }
   const hash = new ChunkedSha256();
   const encoder = new TextEncoder();
   const chunkSize = inputChunkSize(context);
@@ -54,16 +64,27 @@ export async function hashRuntimeInput(
     let end = Math.min(offset + chunkSize, input.length);
     if (typeof input === "string") {
       const trailing = input.charCodeAt(end - 1);
-      if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) end -= 1;
+      if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) {
+        end -= 1;
+      }
       hash.update(encoder.encode(input.slice(offset, end)));
-    } else hash.update(input.subarray(offset, end));
-    if (hash.totalBytes > FILE_SCHEMA_LIMITS.totalInputBytes) return null;
+    } else {
+      hash.update(input.subarray(offset, end));
+    }
+    if (hash.totalBytes > FILE_SCHEMA_LIMITS.totalInputBytes) {
+      return null;
+    }
     offset = end;
     const pending = context?.checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
   }
   context?.signal.throwIfAborted();
-  if (expectedBytes !== undefined && hash.totalBytes !== expectedBytes) return null;
+  if (expectedBytes !== undefined && hash.totalBytes !== expectedBytes) {
+    return null;
+  }
   return hash.digestHex();
 }
 

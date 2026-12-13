@@ -1,19 +1,21 @@
-import type { InkElementV1, PointV1 } from "../../../../domain/schema/public";
-import type { GesturePreview } from "../../../../editor/gestures/public";
-import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
-import {
-  createRectangleSelectionArea,
-  LassoSelectionSession,
-  selectBySelectionAreaCandidatesSteps,
-  type SelectionAreaCandidate,
-  type SelectionArea,
-} from "../../../../editor/selection/public";
-
 import type { CoalescedCreationSample, CoalescedFrameSampleMode } from "../input/coalesced-input";
-import { SelectionQueryWork } from "./selection-query-work";
-import type { SelectionPreviewOptions } from "./selection-preview-contracts";
+import {
+  LassoSelectionSession,
+  type SelectionArea,
+  type SelectionAreaCandidate,
+  createRectangleSelectionArea,
+  selectBySelectionAreaCandidatesSteps,
+} from "../../../../editor/selection/public";
+import type { GesturePreview } from "../../../../editor/gestures/public";
+import type { PointV1 } from "../../../../domain/schema/public";
 
-type LassoPreviewOptions = SelectionPreviewOptions & { readonly workScheduler: WorkScheduler };
+import type { SelectionPreviewOptions } from "./selection-preview-contracts";
+import { SelectionQueryWork } from "./selection-query-work";
+import type { WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
+
+type LassoPreviewOptions = Omit<SelectionPreviewOptions, "preparedHistory"> & {
+  readonly workScheduler: WorkScheduler;
+};
 
 export class LassoPreview implements GesturePreview {
   readonly #options: LassoPreviewOptions;
@@ -52,7 +54,9 @@ export class LassoPreview implements GesturePreview {
     if (area === null) {
       const next =
         this.#options.start.additive || previous.size === 0 ? previous : new Set<string>();
-      if (next !== previous) this.#options.setSelection(next);
+      if (next !== previous) {
+        this.#options.setSelection(next);
+      }
       return next !== previous;
     }
     this.#work = new SelectionQueryWork(
@@ -70,7 +74,9 @@ export class LassoPreview implements GesturePreview {
 
   public revert(): void {
     this.#work?.cancel();
-    if (this.#finished) return;
+    if (this.#finished) {
+      return;
+    }
     this.#finished = true;
     this.#options.renderer.setOverlayPath(null);
   }
@@ -81,7 +87,9 @@ export class LassoPreview implements GesturePreview {
 
   public updateSamples(samples: readonly CoalescedCreationSample[]): void {
     this.#assertActive();
-    if (samples.length === 0) return;
+    if (samples.length === 0) {
+      return;
+    }
     const previous = this.#current;
     this.#current = samples[samples.length - 1]!;
     const changed =
@@ -89,12 +97,16 @@ export class LassoPreview implements GesturePreview {
         ? this.#lasso.appendBatch(samples)
         : previous.x !== this.#current.x || previous.y !== this.#current.y;
     const cameraChanged = this.#cameraChanged();
-    if (!changed && !cameraChanged) return;
+    if (!changed && !cameraChanged) {
+      return;
+    }
     this.#render(cameraChanged);
   }
 
   #assertActive(): void {
-    if (this.#finished) throw new Error("A completed lasso preview cannot be updated.");
+    if (this.#finished) {
+      throw new Error("A completed lasso preview cannot be updated.");
+    }
   }
 
   #render(cameraChanged = this.#cameraChanged()): void {
@@ -105,7 +117,7 @@ export class LassoPreview implements GesturePreview {
     if (this.#selectionDefaults.area === "lasso") {
       if (cameraChanged || this.#projectedFirst !== points[0]) {
         this.#projectedSegments = [];
-        this.#projectedFirst = points[0];
+        [this.#projectedFirst] = points;
       }
       for (let index = this.#projectedSegments.length; index < points.length; index += 1) {
         const screen = this.#options.pageToScreen(points[index]!);
@@ -128,8 +140,9 @@ export class LassoPreview implements GesturePreview {
     const vertical = project({ x: 0, y: 1 });
     const next = [origin.x, origin.y, horizontal.x, horizontal.y, vertical.x, vertical.y];
     const previous = this.#cameraKey;
-    if (previous !== undefined && next.every((value, index) => value === previous[index]))
+    if (previous !== undefined && next.every((value, index) => value === previous[index])) {
       return false;
+    }
     this.#cameraKey = next;
     return true;
   }
@@ -151,23 +164,29 @@ function screenSelectionPath(
   points: readonly PointV1[],
   pageToScreen: (point: PointV1) => PointV1,
 ): string {
-  const firstPoint = points[0];
-  if (firstPoint === undefined) return "";
+  const [firstPoint] = points;
+  if (firstPoint === undefined) {
+    return "";
+  }
   const first = pageToScreen(firstPoint);
   const path = [`M ${String(first.x)} ${String(first.y)}`];
   for (let index = 1; index < points.length; index += 1) {
     const point = points[index];
-    if (point === undefined) continue;
+    if (point === undefined) {
+      continue;
+    }
     const screen = pageToScreen(point);
     path.push(`L ${String(screen.x)} ${String(screen.y)}`);
   }
-  if (points.length >= 3) path.push("Z");
+  if (points.length >= 3) {
+    path.push("Z");
+  }
   return path.join(" ");
 }
 
 /** Retains only one bounded spatial-query batch and releases it when work is abandoned. */
 function* selectionCandidates(
-  options: SelectionPreviewOptions,
+  options: LassoPreviewOptions,
   area: SelectionArea,
 ): Generator<SelectionAreaCandidate | undefined, boolean> {
   const query = options.sceneStore.beginQuery(area.bounds);
@@ -175,14 +194,16 @@ function* selectionCandidates(
     while (true) {
       const step = query.advance(64);
       yield undefined;
-      if (step.stale) return false;
+      if (step.stale) {
+        return false;
+      }
       for (const id of step.ids) {
         const record = options.store.get(id);
         if (record !== undefined) {
           yield {
             id,
             bounds: record.bounds,
-            element: record.element as InkElementV1,
+            element: record.element,
             preparedPressure: options.sceneStore.pressureGeometry(id, record.geometryVersion),
             ...(record.textPaintGeometry === undefined
               ? {}
@@ -190,7 +211,9 @@ function* selectionCandidates(
           };
         }
       }
-      if (step.done) return true;
+      if (step.done) {
+        return true;
+      }
     }
   } finally {
     query.cancel();

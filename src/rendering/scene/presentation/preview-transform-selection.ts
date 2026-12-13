@@ -1,7 +1,7 @@
-import { boundsIntersect } from "../../../domain/geometry/public";
 import type { MountedSceneElement } from "../content/mounted-element";
-import { previewPaintPadding } from "../content/element-presentation";
 import type { PreviewMembershipContext } from "../types";
+import { boundsIntersect } from "../../../domain/geometry/public";
+import { previewPaintPadding } from "../content/element-presentation";
 
 const SMALL_SELECTION_LIMIT = 256;
 
@@ -13,12 +13,19 @@ export class ViewportPreviewSelection {
   #membershipBytes = 0;
 
   public select(ids: readonly string[], mountedIds: Iterable<string>): readonly string[] {
-    if (this.#source !== ids) this.replaceMembership(ids);
+    if (this.#source !== ids) {
+      this.replaceMembership(ids);
+    }
     // Preserve small offscreen selections; larger gestures never mount the complete selection.
-    if (ids.length <= SMALL_SELECTION_LIMIT) this.#retained = ids;
-    else {
+    if (ids.length <= SMALL_SELECTION_LIMIT) {
+      this.#retained = ids;
+    } else {
       const selected: string[] = [];
-      for (const id of mountedIds) if (this.#members.has(id)) selected.push(id);
+      for (const id of mountedIds) {
+        if (this.#members.has(id)) {
+          selected.push(id);
+        }
+      }
       this.#retained = selected;
     }
     return this.#retained;
@@ -39,7 +46,9 @@ export class ViewportPreviewSelection {
     this.#members.clear();
     this.#membershipBytes = ids.length * 8;
     for (const id of ids) {
-      if (this.#members.has(id)) continue;
+      if (this.#members.has(id)) {
+        continue;
+      }
       this.#members.add(id);
       this.#membershipBytes += id.length * 2 + 32;
     }
@@ -68,7 +77,8 @@ export function* mountedPreviewIds(
         transformBounds(entry.bounds, previewPaintPadding(entry.displayedElement)),
         envelope,
       )
-    )
+    ) {
       yield id;
+    }
   }
 }

@@ -6,8 +6,12 @@ import type {
 import { exactStringEqual } from "../exact-string-equality";
 
 export function sameVaultBase(left: VerifiedPersistedOutput, right: VaultBase): boolean {
-  if (left.type === "unreadable") return false;
-  if (left.type === "missing" || right.type === "missing") return left.type === right.type;
+  if (left.type === "unreadable") {
+    return false;
+  }
+  if (left.type === "missing" || right.type === "missing") {
+    return left.type === right.type;
+  }
   return left.revision === right.revision && left.outputHash === right.outputHash;
 }
 

@@ -5,7 +5,9 @@ export function estimateTouchPanVelocity(
   start: number,
   count: number,
 ): number | undefined {
-  if (count < 2) return undefined;
+  if (count < 2) {
+    return undefined;
+  }
   const last = (start + count - 1) % times.length;
   const endpoint = times[last]!;
   const duration = endpoint - times[start]!;

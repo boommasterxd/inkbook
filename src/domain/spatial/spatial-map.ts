@@ -1,9 +1,13 @@
-import { createSpatialNode, copySpatialNode, type SpatialNode } from "./spatial-node";
+import { type SpatialNode, copySpatialNode, createSpatialNode } from "./spatial-node";
 
 interface SpatialValue<Value> {
   readonly value: Value;
   readonly ordinal: bigint;
   readonly owner: object;
+}
+
+function isObjectKey(key: unknown): key is object {
+  return (key !== null && typeof key === "object") || typeof key === "function";
 }
 
 /** Shared identity ordering retains object keys weakly; primitive keys compare directly. */
@@ -12,24 +16,43 @@ class SpatialKeyOrder<Key> {
   private nextIdentity = 0n;
 
   public compare(first: Key, second: Key): number {
-    if (first === second) return 0;
+    if (first === second) {
+      return 0;
+    }
     const firstType = typeof first;
     const secondType = typeof second;
-    if (firstType !== secondType) return firstType < secondType ? -1 : 1;
-    if (first === null || second === null) return first === null ? -1 : 1;
-    if (firstType === "object" || firstType === "function") {
+    if (firstType !== secondType) {
+      return firstType < secondType ? -1 : 1;
+    }
+    if (first === null || second === null) {
+      return first === null ? -1 : 1;
+    }
+    if (isObjectKey(first) && isObjectKey(second)) {
       return this.identity(first) < this.identity(second) ? -1 : 1;
     }
-    if (first! < second!) return -1;
-    if (first! > second!) return 1;
-    return Number.isNaN(first) ? (Number.isNaN(second) ? 0 : -1) : 1;
+    if (first! < second!) {
+      return -1;
+    }
+    if (first! > second!) {
+      return 1;
+    }
+    if (Number.isNaN(first)) {
+      if (Number.isNaN(second)) {
+        return 0;
+      } else {
+        return -1;
+      }
+    } else {
+      return 1;
+    }
   }
 
-  private identity(key: Key): bigint {
-    const object = key as object;
+  private identity(key: object): bigint {
     const objects = (this.objects ??= new WeakMap());
-    let identity = objects.get(object);
-    if (identity === undefined) objects.set(object, (identity = ++this.nextIdentity));
+    let identity = objects.get(key);
+    if (identity === undefined) {
+      objects.set(key, (identity = ++this.nextIdentity));
+    }
     return identity;
   }
 }
@@ -65,26 +88,35 @@ export class SpatialMap<Key, Value> {
 
   public getForUpdate(key: Key, forkValue: (value: Value) => Value): Value | undefined {
     const current = this.find(key);
-    if (current === undefined) return undefined;
-    if (current.owner === this.owner) return current.value;
+    if (current === undefined) {
+      return undefined;
+    }
+    if (current.owner === this.owner) {
+      return current.value;
+    }
     const value = forkValue(current.value);
     this.set(key, value);
     return value;
   }
 
   private find(key: Key): SpatialValue<Value> | undefined {
-    if (typeof key === "symbol") throw new TypeError("Spatial symbol keys are unsupported.");
+    if (typeof key === "symbol") {
+      throw new TypeError("Spatial symbol keys are unsupported.");
+    }
     let node = this.root;
     while (node !== undefined) {
       const comparison = this.order.compare(key, node.key);
-      if (comparison === 0) return node.value;
+      if (comparison === 0) {
+        return node.value;
+      }
       node = comparison < 0 ? node.left : node.right;
     }
     return undefined;
   }
 
   public set(key: Key, value: Value): this {
-    const storedKey = key === 0 ? (0 as Key) : key;
+    // Match native Map iteration, which exposes a negative-zero key as positive zero.
+    const storedKey = Object.is(key, -0) ? new Set<Key>().add(key).values().next().value! : key;
     const ordinal = this.find(key)?.ordinal ?? this.nextOrdinal++;
     const change = { added: false };
     this.root = setSpatialNode(
@@ -111,7 +143,9 @@ export class SpatialMap<Key, Value> {
 
   public delete(key: Key): boolean {
     const current = this.find(key);
-    if (current === undefined) return false;
+    if (current === undefined) {
+      return false;
+    }
     const change = { removed: false };
     this.root = deleteSpatialNode(this.root, key, this.order, change, this.owner);
     this.ordered = deleteSpatialNode(
@@ -162,11 +196,11 @@ function copySpatialEntry<Key, Value>(entry: readonly [Key, Value]): [Key, Value
   return [entry[0], entry[1]];
 }
 
-function spatialEntryKey<Key, Value>(entry: readonly [Key, Value]): Key {
+function spatialEntryKey<Key>(entry: readonly [Key, unknown]): Key {
   return entry[0];
 }
 
-function spatialEntryValue<Key, Value>(entry: readonly [Key, Value]): Value {
+function spatialEntryValue<Value>(entry: readonly [unknown, Value]): Value {
   return entry[1];
 }
 
@@ -214,14 +248,16 @@ function balance<Key, Value>(
   const difference = height(node.left) - height(node.right);
   if (difference > 1) {
     const left = node.left!;
-    if (height(left.left) < height(left.right))
+    if (height(left.left) < height(left.right)) {
       node.left = rotateLeft(ownSpatialNode(left, owner), owner);
+    }
     return rotateRight(node, owner);
   }
   if (difference < -1) {
     const right = node.right!;
-    if (height(right.right) < height(right.left))
+    if (height(right.right) < height(right.left)) {
       node.right = rotateRight(ownSpatialNode(right, owner), owner);
+    }
     return rotateLeft(node, owner);
   }
   return node;
@@ -234,7 +270,9 @@ function appendSpatialNode<Key, Value>(
   value: Value,
   owner: object,
 ): SpatialNode<Key, Value> {
-  if (node === undefined) return createSpatialNode(key, value, owner);
+  if (node === undefined) {
+    return createSpatialNode(key, value, owner);
+  }
   const editable = ownSpatialNode(node, owner);
   editable.right = appendSpatialNode(node.right, key, value, owner);
   return balance(editable, owner);
@@ -254,10 +292,13 @@ function setSpatialNode<Key, Value>(
   }
   const editable = ownSpatialNode(node, owner);
   const comparison = order.compare(key, node.key);
-  if (comparison === 0) editable.value = value;
-  else if (comparison < 0)
+  if (comparison === 0) {
+    editable.value = value;
+  } else if (comparison < 0) {
     editable.left = setSpatialNode(node.left, key, value, order, change, owner);
-  else editable.right = setSpatialNode(node.right, key, value, order, change, owner);
+  } else {
+    editable.right = setSpatialNode(node.right, key, value, order, change, owner);
+  }
   return balance(editable, owner);
 }
 
@@ -268,7 +309,9 @@ function deleteSpatialNode<Key, Value>(
   change: { removed: boolean },
   owner: object,
 ): SpatialNode<Key, Value> | undefined {
-  if (node === undefined) return undefined;
+  if (node === undefined) {
+    return undefined;
+  }
   const comparison = order.compare(key, node.key);
   const editable = ownSpatialNode(node, owner);
   if (comparison < 0) {
@@ -280,10 +323,16 @@ function deleteSpatialNode<Key, Value>(
     return change.removed ? balance(editable, owner) : node;
   }
   change.removed = true;
-  if (node.left === undefined) return node.right;
-  if (node.right === undefined) return node.left;
+  if (node.left === undefined) {
+    return node.right;
+  }
+  if (node.right === undefined) {
+    return node.left;
+  }
   let successor = node.right;
-  while (successor.left !== undefined) successor = successor.left;
+  while (successor.left !== undefined) {
+    successor = successor.left;
+  }
   editable.key = successor.key;
   editable.value = successor.value;
   editable.right = deleteSpatialNode(node.right, successor.key, order, { removed: false }, owner);

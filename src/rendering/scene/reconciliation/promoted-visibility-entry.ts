@@ -1,12 +1,12 @@
-import type { MountedSceneElement } from "../content/mounted-element";
 import type { MountSlice, MountYieldReason } from "./mount-slice";
+import { type PendingMutationRun, publicationRootCount } from "./visibility-publication";
 import type {
   PendingReconciliation,
   SceneVisibilityReconcilerOptions,
 } from "./reconciliation-state";
+import type { MountedSceneElement } from "../content/mounted-element";
 import type { SceneElementRecord } from "../types";
 import { firstMountedSuccessor } from "../visibility/visibility-order";
-import { publicationRootCount, type PendingMutationRun } from "./visibility-publication";
 import { invalidateDeltaSuccessor } from "./visibility-delta-reconciliation";
 
 interface PromotionOptions extends SceneVisibilityReconcilerOptions {
@@ -25,15 +25,27 @@ export function stagePromotedVisibility(
   slice: MountSlice,
   options: PromotionOptions,
 ): { readonly id?: string; readonly reason?: MountYieldReason } {
-  if (id === undefined || options.mounted.has(id)) return {};
+  if (id === undefined || options.mounted.has(id)) {
+    return {};
+  }
   const record = options.store.get(id);
-  if (record === undefined || !options.visibility.contains(id)) return {};
-  if (pending.progressive && !slice.canPublish) return { id, reason: "budget" };
+  if (record === undefined || !options.visibility.contains(id)) {
+    return {};
+  }
+  if (pending.progressive && !slice.canPublish) {
+    return { id, reason: "budget" };
+  }
   const entry = pending.entrants.get(id) ?? options.stage(record);
   slice.record();
-  if (entry === undefined) return options.waiting() ? { id } : { id, reason: "budget" };
-  if (!pending.progressive) return {};
-  if (!slice.claimPublicationNodes(publicationRootCount(entry))) return { id, reason: "budget" };
+  if (entry === undefined) {
+    return options.waiting() ? { id } : { id, reason: "budget" };
+  }
+  if (!pending.progressive) {
+    return {};
+  }
+  if (!slice.claimPublicationNodes(publicationRootCount(entry))) {
+    return { id, reason: "budget" };
+  }
   const successor =
     options.detachedCache === undefined
       ? firstMountedSuccessor(pending.visibility[entry.band], id, options.mounted)

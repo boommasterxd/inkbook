@@ -1,6 +1,6 @@
-import type { SpatialBounds } from "../../../../domain/spatial/index";
-import type { SelectedElementGeometry } from "../../../../editor/selection/public";
 import type { ElementSceneStore } from "../scene-store";
+import type { SelectedElementGeometry } from "../../../../editor/selection/public";
+import type { SpatialBounds } from "../../../../domain/spatial/index";
 
 /** Membership and record revision own editable geometry and the fixed selection outline. */
 export class SelectionGeometryCache {
@@ -31,29 +31,33 @@ export class SelectionGeometryCache {
       this.#selection === selection &&
       this.#size === selection.size &&
       this.#revision === revision
-    )
+    ) {
       return this.editable;
+    }
     const editable: SelectedElementGeometry[] = [];
     let sameEditableIds = true;
     this.lockedBounds = undefined;
     for (const id of selection) {
       const record = store.get(id);
-      if (record === undefined) continue;
+      if (record === undefined) {
+        continue;
+      }
       if (record.element.locked !== true) {
         editable.push({ bounds: record.bounds, element: record.element });
         sameEditableIds &&= this.editableIds.has(id);
-      } else this.#includeLocked(record.bounds);
+      } else {
+        this.#includeLocked(record.bounds);
+      }
     }
     this.#selection = selection;
     this.#size = selection.size;
     this.#revision = revision;
     this.editable = editable;
-    this.editableIds =
-      editable.length === selection.size
-        ? selection
-        : sameEditableIds && editable.length === this.editableIds.size
-          ? this.editableIds
-          : new Set(editable.map(({ element }) => element.id));
+    if (editable.length === selection.size) {
+      this.editableIds = selection;
+    } else if (!sameEditableIds || editable.length !== this.editableIds.size) {
+      this.editableIds = new Set(editable.map(({ element }) => element.id));
+    }
     return editable;
   }
 

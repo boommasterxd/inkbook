@@ -1,5 +1,5 @@
-import type { TextElementV2 } from "../schema/types";
 import { canonicalPoint, rotatePointClockwise } from "./primitives";
+import type { TextElementV2 } from "../schema/types";
 
 /** Layout coordinates stay field-local while the visible field origin stays fixed. */
 export function preserveTextReflowOrigin(

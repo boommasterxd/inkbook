@@ -1,23 +1,23 @@
-import type { Localization } from "../../../domain/localization";
-import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
 import {
-  EditorToolbarMenuSession,
-  openContextMenu,
   type ContextMenuSession,
   type EditorToolbarMenuHandlers,
   type EditorToolbarMenuId,
+  EditorToolbarMenuSession,
   type EditorToolbarMenuState,
   type FocusTargetPort,
   type MenuFactoryPort,
+  openContextMenu,
 } from "../../menus/index";
-import type { ArrangeAction } from "../../../domain/commands/arrange";
-import type { InputPoint } from "../../../editor/input/index";
-import type { SvgSceneRenderer } from "../../../rendering/scene/index";
 import type { ActiveEditorActions } from "./controller-actions";
-import type { Keymap } from "obsidian";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { ArrangeAction } from "../../../domain/commands/arrange";
 import { FontOptionPreviews } from "../../fonts/font-option-previews";
 import type { FontPreviewSource } from "../../fonts/font-preview-source";
+import type { InputPoint } from "../../../editor/input/index";
+import type { Keymap } from "obsidian";
+import type { Localization } from "../../../domain/localization";
+import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
+import type { SvgSceneRenderer } from "../../../rendering/scene/index";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { menuTranslator } from "../../menus/localized-menu-text";
 
 interface ActiveEditorMenuOptions {
@@ -224,13 +224,15 @@ export class ActiveEditorMenuController {
       return;
     }
     const options = this.#toolbarOptions;
-    if (anchor === undefined || options === undefined) return;
+    if (anchor === undefined || options === undefined) {
+      return;
+    }
     this.openToolbar({ ...options, anchor, id, onClosed: () => options.onOpenChange(null) });
     options.onOpenChange(id);
   }
 
   public openToolbar(options: {
-    readonly anchor: HTMLElement;
+    readonly anchor: HTMLButtonElement;
     readonly getState: () => EditorToolbarMenuState;
     readonly handlers: EditorToolbarMenuHandlers;
     readonly id: Exclude<EditorToolbarMenuId, "background">;
@@ -241,9 +243,11 @@ export class ActiveEditorMenuController {
     this.#session = undefined;
     this.closeToolbar("immediate");
     const ownerWindow = this.#options.ownerDocument.defaultView;
-    if (ownerWindow === null) return;
-    let session: EditorToolbarMenuSession;
-    session = new EditorToolbarMenuSession({
+    if (ownerWindow === null) {
+      return;
+    }
+    const opening: { session?: EditorToolbarMenuSession } = {};
+    const session = new EditorToolbarMenuSession({
       localization: this.#options.localization,
       anchor: options.anchor,
       canvasInputSurface: this.#options.inputSurface,
@@ -265,14 +269,16 @@ export class ActiveEditorMenuController {
               label: () => menuTranslator(this.#options)("fonts.add"),
               onActivate: () => {
                 this.closeToolbar("immediate");
-                this.#options.onOpenFonts?.(options.anchor as HTMLButtonElement);
+                this.#options.onOpenFonts?.(options.anchor);
               },
             },
           }),
       keymap: this.#options.keymap,
       createPhoneSheetHost: this.#options.createPhoneSheetHost,
       onClosed: () => {
-        if (this.#toolbarSession !== session) return;
+        if (this.#toolbarSession !== opening.session) {
+          return;
+        }
         this.#toolbarSession = undefined;
         this.#toolbarMenuId = undefined;
         options.onClosed();
@@ -282,6 +288,7 @@ export class ActiveEditorMenuController {
       workScheduler: this.#options.workScheduler,
       renderIcon: options.renderIcon,
     });
+    opening.session = session;
     this.#toolbarSession = session;
     this.#toolbarMenuId = options.id;
   }
@@ -325,8 +332,10 @@ export class ActiveEditorMenuController {
     restoreFocus: boolean,
     generation: number,
   ): void {
-    if (generation !== this.#openGeneration) return;
-    const actions = this.#options.actions;
+    if (generation !== this.#openGeneration) {
+      return;
+    }
+    const { actions } = this.#options;
     const textEditing = this.#textEditing;
     const textId = textEditing?.selectedId();
     const imageId = actions.selectedImageId;
@@ -334,8 +343,8 @@ export class ActiveEditorMenuController {
       invocationPoint: { x: position.x, y: position.y },
       kind: "context-menu" as const,
     };
-    let session: ContextMenuSession;
-    session = openActiveEditorMenu({
+    const opening: { session?: ContextMenuSession } = {};
+    const session = openActiveEditorMenu({
       selectionLock: actions.lockState,
       canSelectLocked: actions.isAvailable("select-locked"),
       canCut: actions.isAvailable("cut"),
@@ -347,7 +356,9 @@ export class ActiveEditorMenuController {
       onImportImages: actions.canImportImages ? () => actions.importImages(position) : undefined,
       onCropImage: actions.canCropImage
         ? () => {
-            if (actions.selectedImageId === imageId) actions.cropImage();
+            if (actions.selectedImageId === imageId) {
+              actions.cropImage();
+            }
           }
         : undefined,
       localization: this.#options.localization,
@@ -367,7 +378,9 @@ export class ActiveEditorMenuController {
       onDelete: () => actions.execute("delete"),
       onDeleteEmbed: () => actions.execute("delete-embed"),
       onClosed: () => {
-        if (this.#session === session) this.#session = undefined;
+        if (this.#session === opening.session) {
+          this.#session = undefined;
+        }
       },
       onEraseAll: () => actions.execute("erase-all"),
       onPaste: () => actions.execute("paste", pasteInvocation),
@@ -375,13 +388,16 @@ export class ActiveEditorMenuController {
         textId === undefined || textEditing === undefined || !actions.hasEditableSelection
           ? undefined
           : () => {
-              if (textEditing.selectedId() === textId) textEditing.onEdit(textId);
+              if (textEditing.selectedId() === textId) {
+                textEditing.onEdit(textId);
+              }
             },
       ownerDocument: this.#options.ownerDocument,
       position: this.#options.toScreenPoint(position),
       restoreFocus,
       ...(returnFocus === undefined ? {} : { returnFocus }),
     });
+    opening.session = session;
     this.#session = session;
   }
 }

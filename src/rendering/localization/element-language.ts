@@ -1,4 +1,4 @@
-import { createEnglishLocalization, type Localization } from "../../domain/localization";
+import { type Localization, createEnglishLocalization } from "../../domain/localization";
 
 /** Marks owned UI parts without changing the host document's language. */
 export function bindElementLanguage(
@@ -13,7 +13,10 @@ export function bindElementLanguage(
   const unsubscribe = localization.subscribe(update);
   return () => {
     unsubscribe();
-    if (previous === null) element.removeAttribute("lang");
-    else element.setAttribute("lang", previous);
+    if (previous === null) {
+      element.removeAttribute("lang");
+    } else {
+      element.setAttribute("lang", previous);
+    }
   };
 }

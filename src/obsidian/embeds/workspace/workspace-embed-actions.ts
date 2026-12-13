@@ -1,9 +1,9 @@
 import type { CopyEmbedOutcome, DeleteEmbedOutcome, OpenSvgOutcome } from "../../commands";
-import type { InkbookFeedbackCode } from "../../feedback";
 import type {
   PresentationEmbedReference,
   PresentationRemoval,
 } from "../presentation/presentation-port";
+import type { InkbookFeedbackCode } from "../../feedback";
 
 interface WorkspaceEmbedActionPort {
   copyEmbed(reference: PresentationEmbedReference): Promise<CopyEmbedOutcome>;
@@ -48,12 +48,16 @@ function reportDeleteFailure(
     showFeedback(feedback, "embed-delete-file-kept");
     return;
   }
-  const code =
-    outcome.reason === "metadata-unresolved"
-      ? "embed-delete-references-unavailable"
-      : outcome.reason === "editor-changed"
-        ? "embed-delete-note-changed"
-        : "embed-delete-failed";
+  let code: InkbookFeedbackCode;
+  if (outcome.reason === "metadata-unresolved") {
+    code = "embed-delete-references-unavailable";
+  } else {
+    if (outcome.reason === "editor-changed") {
+      code = "embed-delete-note-changed";
+    } else {
+      code = "embed-delete-failed";
+    }
+  }
   showFeedback(feedback, code);
 }
 
@@ -64,7 +68,9 @@ export async function copyWorkspaceEmbed(
 ): Promise<void> {
   try {
     const outcome = await actions.copyEmbed(reference);
-    if (outcome.kind !== "copied") reportCopyFailure(outcome, feedback);
+    if (outcome.kind !== "copied") {
+      reportCopyFailure(outcome, feedback);
+    }
   } catch {
     showFeedback(feedback, "embed-copy-failed");
   }
@@ -78,7 +84,7 @@ export async function deleteWorkspaceEmbed(options: {
   readonly scene?: MarkdownHistoryPort;
   readonly feedback: WorkspaceEmbedActionFeedbackPort;
 }): Promise<void> {
-  const feedback = options.feedback;
+  const { feedback } = options;
   try {
     const outcome = await options.actions.deleteEmbed(options.reference, options.removal);
     if (outcome.kind === "deleted" && options.isCurrent()) {
@@ -98,7 +104,9 @@ export async function openWorkspaceEmbedSvg(
 ): Promise<void> {
   try {
     const outcome = await actions.openSvg(reference);
-    if (outcome.kind !== "opened") showFeedback(feedback, "embed-open-failed");
+    if (outcome.kind !== "opened") {
+      showFeedback(feedback, "embed-open-failed");
+    }
   } catch {
     showFeedback(feedback, "embed-open-failed");
   }

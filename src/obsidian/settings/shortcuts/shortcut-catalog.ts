@@ -1,5 +1,5 @@
-import type { Translator } from "../../../domain/localization";
 import type { ConfigurableShortcutActionV1 } from "../../../domain/settings/index";
+import type { Translator } from "../../../domain/localization";
 
 export interface ShortcutReferenceEntry {
   readonly description: string;

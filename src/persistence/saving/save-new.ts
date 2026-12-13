@@ -1,4 +1,4 @@
-import { SaveError } from "./save-errors";
+import { type ConfirmedSave, confirmReadBack } from "./verified-read-back";
 import type {
   ExistingFilePort,
   MetadataGuardedFileRead,
@@ -6,8 +6,8 @@ import type {
   PersistedOutputVerifier,
 } from "./save-ports";
 import type { PreparedSave, SaveRevisionSource } from "./save-existing";
-import { confirmReadBack, type ConfirmedSave } from "./verified-read-back";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
+import { SaveError } from "./save-errors";
 import { validatePreparedOutput } from "./validated-prepared-output";
 
 export async function saveNewFile(
@@ -20,7 +20,9 @@ export async function saveNewFile(
     throw new SaveError("stale-editor-revision");
   }
   const pending = revisionSource.waitForBackground?.();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   validatePreparedOutput(prepared);
   if (revisionSource.currentRevision() !== prepared.revision) {
     throw new SaveError("stale-editor-revision");
@@ -30,7 +32,8 @@ export async function saveNewFile(
     const create =
       verifier.verifyRead === undefined
         ? vault.createAndReadBack.bind(vault)
-        : (vault.createAndReadBackForVerification ?? vault.createAndReadBack).bind(vault);
+        : (vault.createAndReadBackForVerification?.bind(vault) ??
+          vault.createAndReadBack.bind(vault));
     readBack = await create(prepared.path, prepared.output, FILE_SCHEMA_LIMITS.totalInputBytes);
   } catch {
     throw new SaveError("vault-write-failed");

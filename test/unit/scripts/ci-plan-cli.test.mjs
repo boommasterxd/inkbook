@@ -1,10 +1,10 @@
-import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { promisify } from "node:util";
 import { afterEach, expect, it } from "vitest";
-
 import { cleanupRepositories, commit, createRepository } from "./ci-selection-fixtures.mjs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import path from "node:path";
+
+import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 const scripts = [
@@ -12,6 +12,7 @@ const scripts = [
   "ci-plan",
   "ci-runner-output",
   "ci-documentation",
+  "compare-strings",
   "ci-execution-plan",
   "ci-selection",
   "ci-selection-git",

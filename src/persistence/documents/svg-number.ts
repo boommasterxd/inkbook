@@ -14,7 +14,9 @@ export function parseCanonicalSvgDecimal(
   value: string | undefined,
   maximum: number,
 ): number | null {
-  if (value === undefined || !CANONICAL_SVG_DECIMAL.test(value)) return null;
+  if (value === undefined || !CANONICAL_SVG_DECIMAL.test(value)) {
+    return null;
+  }
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed <= maximum && parsed.toString() === value
     ? parsed
@@ -22,7 +24,9 @@ export function parseCanonicalSvgDecimal(
 }
 
 export function parseCanonicalSvgOpacity(value: string | undefined): number | null {
-  if (value === undefined || !CANONICAL_SVG_OPACITY.test(value)) return null;
+  if (value === undefined || !CANONICAL_SVG_OPACITY.test(value)) {
+    return null;
+  }
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed.toString() === value ? parsed : null;
 }

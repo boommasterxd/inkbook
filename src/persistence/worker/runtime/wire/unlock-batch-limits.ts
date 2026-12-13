@@ -1,5 +1,5 @@
-import type { InkElementV1 } from "../../../../domain/schema/public";
 import { isNativeArrayBuffer, isNativeFloat64Array } from "../../../serialization/transfer-array";
+import type { InkElementV1 } from "../../../../domain/schema/public";
 
 import type { PackedElements } from "./element-wire-codec";
 

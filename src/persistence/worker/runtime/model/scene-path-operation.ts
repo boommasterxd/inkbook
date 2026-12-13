@@ -1,6 +1,6 @@
-import type { PurposeOperationIdentity } from "../../protocol";
 import type { PrepareScenePathsRuntimeRequest, RuntimeSliceContext } from "../types";
 import { assertScenePathIds, assertScenePathRequest } from "./scene-path-limits";
+import type { PurposeOperationIdentity } from "../../protocol";
 
 /** Retargeting only removes IDs from one admitted operation. */
 export class ScenePathOperation {
@@ -24,9 +24,14 @@ export class ScenePathOperation {
   public retarget(ids: readonly string[]): void {
     assertScenePathIds(ids);
     const next = new Set(ids);
-    for (const id of this.#retained) if (!next.has(id)) this.#retained.delete(id);
-    if (this.#current !== undefined && !this.has(this.#current.id))
+    for (const id of this.#retained) {
+      if (!next.has(id)) {
+        this.#retained.delete(id);
+      }
+    }
+    if (this.#current !== undefined && !this.has(this.#current.id)) {
       this.#current.controller.abort();
+    }
   }
 
   public has(id: string): boolean {

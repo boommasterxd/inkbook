@@ -1,33 +1,34 @@
 import {
-  beginClipboardWriteDuringActivation,
+  ClipboardAdoptionGuard,
+  captureClipboardDocumentBasis,
+  clipboardDocumentBasisCurrent,
+} from "./clipboard-adoption-guard";
+import {
   type ClipboardWritePayload,
   type ClipboardWritePort,
   type PasteInvocation,
   type PasteRepeatState,
   type VersionedSelectionRecord,
+  beginClipboardWriteDuringActivation,
 } from "../../../persistence/clipboard/public";
-
-import type { EditableDocumentModel } from "../document-session/vault-document-session";
 import {
-  ClipboardAdoptionGuard,
-  captureClipboardDocumentBasis,
-  clipboardDocumentBasisCurrent,
-} from "./clipboard-adoption-guard";
-import { registerAppliedDocumentMutation } from "./document-history";
-import {
-  readClipboardCandidates,
-  readSynchronousClipboardCandidates,
-  hasInkbookClipboardCandidate,
-  ordinaryClipboardSource,
   type SynchronousClipboardData,
   type TextClipboardCandidates,
+  hasInkbookClipboardCandidate,
+  ordinaryClipboardSource,
+  readClipboardCandidates,
+  readSynchronousClipboardCandidates,
 } from "./clipboard-reader";
+import { commitDocumentRemoval, registerAppliedDocumentMutation } from "./document-history";
+import { currentSelectionRecords, selectionRecords } from "./clipboard-selection-records";
 import type { ActiveEditorHistory } from "./history";
+import type { EditableDocumentModel } from "../document-session/vault-document-session";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { capturePastePlan } from "../../../persistence/clipboard/paste-plan-snapshot";
+import { commitClipboardPaste } from "./clipboard-paste-commit";
 import { copyTextSelection } from "./clipboard-text-copy";
 import { editableSelection } from "./controller-elements";
-import { commitClipboardPaste } from "./clipboard-paste-commit";
+import { sameSelection } from "../../../editor/selection/selection-model";
 
 export type ClipboardControllerResult =
   | { readonly action: "copy" | "cut"; readonly kind: "copied" }
@@ -77,42 +78,6 @@ function hasClipboardItemConstructor(ownerWindow: Window): ownerWindow is Clipbo
     "ClipboardItem" in ownerWindow &&
     typeof ownerWindow.ClipboardItem === "function"
   );
-}
-
-function sameSelection(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
-  if (left.size !== right.size) return false;
-  for (const id of left) if (!right.has(id)) return false;
-  return true;
-}
-
-function selectionRecords(
-  model: EditableDocumentModel,
-  selection: ReadonlySet<string>,
-): readonly VersionedSelectionRecord[] | null {
-  const records: VersionedSelectionRecord[] = [];
-  for (const id of selection) {
-    const record = model.store.get(id);
-    if (record === undefined) return null;
-    records.push({
-      geometryVersion: record.geometryVersion,
-      id,
-      paintVersion: record.paintVersion,
-    });
-  }
-  return records;
-}
-
-function currentSelectionRecords(
-  model: EditableDocumentModel,
-  expected: readonly VersionedSelectionRecord[],
-): boolean {
-  return expected.every((item) => {
-    const current = model.store.get(item.id);
-    return (
-      current?.geometryVersion === item.geometryVersion &&
-      current.paintVersion === item.paintVersion
-    );
-  });
 }
 
 function clipboardItem(
@@ -194,7 +159,9 @@ export class ActiveEditorClipboardController {
 
   copyText(selection: ReadonlySet<string>): Promise<ClipboardControllerResult> {
     return this.#runExclusive("copy", async (operation) => {
-      if (selection.size === 0) return this.#reportUnavailable("copy", "empty-selection");
+      if (selection.size === 0) {
+        return this.#reportUnavailable("copy", "empty-selection");
+      }
       const snapshot = new Set(selection);
       const version = this.#model.store.mutationVersion;
       const isCurrent = () =>
@@ -215,9 +182,12 @@ export class ActiveEditorClipboardController {
         store: this.#model.store,
         timers: this.#ownerWindow,
       });
-      if (result.kind === "unavailable") return this.#reportUnavailable("copy", result.reason);
-      if (!isCurrent() || !sameSelection(snapshot, this.#currentSelection()))
+      if (result.kind === "unavailable") {
+        return this.#reportUnavailable("copy", result.reason);
+      }
+      if (!isCurrent() || !sameSelection(snapshot, this.#currentSelection())) {
         return this.#reportUnavailable("copy", "stale-operation");
+      }
       this.#sessionPlainText = result.source;
       this.#onPasteAvailabilityChanged?.(true);
       return this.#report({ action: "copy", kind: "copied" });
@@ -277,7 +247,9 @@ export class ActiveEditorClipboardController {
     ) {
       return this.#reportUnavailable("paste", "stale-operation");
     }
-    if (plan === null) return this.#pasteText(candidates, invocation, operationGeneration);
+    if (plan === null) {
+      return this.#pasteText(candidates, invocation, operationGeneration);
+    }
     const applied = await this.#commitPaste(plan, this.#model.revision, operationGeneration);
     if (applied === null) {
       return this.#reportUnavailable("paste", "stale-operation");
@@ -295,14 +267,18 @@ export class ActiveEditorClipboardController {
     operationGeneration: number,
   ): Promise<ClipboardControllerResult> {
     const source = ordinaryClipboardSource(candidates);
-    if (source === null || this.#onPasteText === undefined)
+    if (source === null || this.#onPasteText === undefined) {
       return this.#reportUnavailable("paste", "invalid-payload");
-    if (!this.#isPresentationAttached() || !this.#isOperationCurrent(operationGeneration))
+    }
+    if (!this.#isPresentationAttached() || !this.#isOperationCurrent(operationGeneration)) {
       return this.#reportUnavailable("paste", "stale-operation");
-    if (!(await this.#onPasteText(source, invocation)))
+    }
+    if (!(await this.#onPasteText(source, invocation))) {
       return this.#reportUnavailable("paste", "paste-failed");
-    if (!this.#isPresentationAttached() || !this.#isOperationCurrent(operationGeneration))
+    }
+    if (!this.#isPresentationAttached() || !this.#isOperationCurrent(operationGeneration)) {
       return this.#reportUnavailable("paste", "stale-operation");
+    }
     this.#repeatState = undefined;
     this.#onPasteCommitted?.("select", invocation);
     return this.#report({ action: "paste", kind: "committed" });
@@ -314,19 +290,25 @@ export class ActiveEditorClipboardController {
     operationGeneration: number,
   ): Promise<ClipboardControllerResult> {
     const action = cut ? "cut" : "copy";
-    if (selection.size === 0) return this.#reportUnavailable(action, "empty-selection");
+    if (selection.size === 0) {
+      return this.#reportUnavailable(action, "empty-selection");
+    }
     const selectionSnapshot = new Set(selection);
     const targets = cut
       ? editableSelection(this.#model.store, selectionSnapshot)
       : selectionSnapshot;
-    if (targets.size === 0) return this.#reportUnavailable(action, "empty-selection");
+    if (targets.size === 0) {
+      return this.#reportUnavailable(action, "empty-selection");
+    }
     const expectedRevision = this.#model.revision;
     const storeVersion = this.#model.store.mutationVersion;
     const selectionCurrent = () =>
       sameSelection(selectionSnapshot, this.#currentSelection()) &&
       this.#model.store.mutationVersion === storeVersion;
     const selectedRecords = selectionRecords(this.#model, targets);
-    if (selectedRecords === null) return this.#reportUnavailable(action, "stale-operation");
+    if (selectedRecords === null) {
+      return this.#reportUnavailable(action, "stale-operation");
+    }
     const payloadReady = this.#encodedPayload(targets);
     const write = beginClipboardWriteDuringActivation(this.#writePort(), payloadReady);
     try {
@@ -336,7 +318,9 @@ export class ActiveEditorClipboardController {
     }
     const payload = await write.payloadReady;
     this.#observeSystemWrite(action, payload, write.systemWrite);
-    if (!cut) return this.#report({ action, kind: "copied" });
+    if (!cut) {
+      return this.#report({ action, kind: "copied" });
+    }
     if (
       !this.#isPresentationAttached() ||
       !this.#isOperationCurrent(operationGeneration) ||
@@ -361,9 +345,13 @@ export class ActiveEditorClipboardController {
     systemWrite: Promise<boolean>,
   ): void {
     void systemWrite.then((succeeded) => {
-      if (this.#sessionPayload !== payload) return;
+      if (this.#sessionPayload !== payload) {
+        return;
+      }
       this.#sessionPayloadFresherThanSystem = !succeeded;
-      if (!succeeded) this.#reportUnavailable(action, "system-write-failed");
+      if (!succeeded) {
+        this.#reportUnavailable(action, "system-write-failed");
+      }
     });
   }
 
@@ -374,20 +362,23 @@ export class ActiveEditorClipboardController {
     operationGeneration: number,
     selectionCurrent: () => boolean,
   ): Promise<boolean> {
-    if (!currentSelectionRecords(this.#model, selected)) return false;
+    if (!currentSelectionRecords(this.#model, selected)) {
+      return false;
+    }
     const cancelled = () =>
       this.#model.revision !== expectedRevision ||
       !this.#isPresentationAttached() ||
       !this.#isOperationCurrent(operationGeneration);
     const currentSelection = () =>
       selectionCurrent() && currentSelectionRecords(this.#model, selected);
-    if (cancelled() || !currentSelection()) return false;
+    if (cancelled() || !currentSelection()) {
+      return false;
+    }
     const prepared = await this.#model.prepareElementRemoval(selection, { isCancelled: cancelled });
-    if (prepared.token === null || cancelled() || !currentSelection()) return false;
-    const applied = this.#model.commitPreparedElementMutation(prepared.token);
-    if (applied === null) return false;
-    registerAppliedDocumentMutation(this.#history, this.#model, applied);
-    return true;
+    if (prepared.token === null || cancelled() || !currentSelection()) {
+      return false;
+    }
+    return commitDocumentRemoval(this.#history, this.#model, prepared.token);
   }
 
   async #commitPaste(
@@ -419,7 +410,9 @@ export class ActiveEditorClipboardController {
     action: ClipboardControllerResult["action"],
     operation: (generation: number) => Promise<ClipboardControllerResult>,
   ): Promise<ClipboardControllerResult> {
-    if (this.#pending) return Promise.resolve(this.#reportUnavailable(action, "busy"));
+    if (this.#pending) {
+      return Promise.resolve(this.#reportUnavailable(action, "busy"));
+    }
     this.#pending = true;
     const generation = this.#beginOperation();
     this.#onPendingChanged(true);
@@ -439,7 +432,9 @@ export class ActiveEditorClipboardController {
 
   async #encodedPayload(selection: ReadonlySet<string>): Promise<ClipboardWritePayload> {
     const payload = await this.#model.encodeClipboard(selection);
-    if (payload === null) throw new Error("Clipboard encoding failed.");
+    if (payload === null) {
+      throw new Error("Clipboard encoding failed.");
+    }
     return payload;
   }
 
@@ -473,7 +468,9 @@ export class ActiveEditorClipboardController {
         this.#sessionPayload = payload;
         this.#sessionPlainText = undefined;
         this.#sessionPayloadFresherThanSystem = true;
-        if (!wasAvailable) this.#onPasteAvailabilityChanged?.(true);
+        if (!wasAvailable) {
+          this.#onPasteAvailabilityChanged?.(true);
+        }
       },
       write: (items) => this.#ownerWindow.navigator.clipboard.write([...items]),
     };

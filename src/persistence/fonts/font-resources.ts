@@ -1,12 +1,12 @@
-import { encodeBinaryResource } from "../serialization/binary-resource";
-import { fontCssFamily } from "../../domain/text/font-family";
-import { matchFontFace } from "../../domain/text/font-face-matching";
-import type { FontResourceV2 } from "../../domain/schema/types";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import { SampleBase64Reader } from "../serialization/metadata/sample-base64";
 import { ChunkedSha256 } from "../serialization/chunked-output-sha256";
 import { FONT_LIMITS } from "./font-container";
+import type { FontResourceV2 } from "../../domain/schema/types";
+import { SampleBase64Reader } from "../serialization/metadata/sample-base64";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { encodeBinaryResource } from "../serialization/binary-resource";
+import { fontCssFamily } from "../../domain/text/font-family";
 import { inspectFont } from "./font-validation";
+import { matchFontFace } from "../../domain/text/font-face-matching";
 
 export interface FontFaceRequest {
   readonly family: string;
@@ -60,13 +60,16 @@ export function* decodeFontResourceSteps(
   signal?: AbortSignal,
 ): Generator<void, Uint8Array<ArrayBuffer>> {
   signal?.throwIfAborted();
-  if (resource.data.length > Math.ceil(FONT_LIMITS.fileBytes / 3) * 4)
+  if (resource.data.length > Math.ceil(FONT_LIMITS.fileBytes / 3) * 4) {
     throw new RangeError("Font exceeds limit.");
+  }
   const reader = new SampleBase64Reader(resource.data);
   const bytes = new Uint8Array(reader.byteLength);
   for (let offset = 0; offset < bytes.length; offset += 4096) {
     const end = Math.min(offset + 4096, bytes.length);
-    for (let index = offset; index < end; index += 1) bytes[index] = reader.read();
+    for (let index = offset; index < end; index += 1) {
+      bytes[index] = reader.read();
+    }
     yield;
     signal?.throwIfAborted();
   }
@@ -94,8 +97,9 @@ export function* validateFontResourceSteps(
     yield;
     signal?.throwIfAborted();
   }
-  if (hash.digestHex() !== resource.id || container.mimeType !== resource.mimeType)
+  if (hash.digestHex() !== resource.id || container.mimeType !== resource.mimeType) {
     throw new RangeError("Font identity does not match content.");
+  }
 }
 
 async function runFontSteps<T>(
@@ -106,7 +110,10 @@ async function runFontSteps<T>(
   let step = steps.next();
   while (!step.done) {
     const pending = scheduler.checkpoint(signal, "background");
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal?.throwIfAborted();
     step = steps.next();
   }
@@ -122,7 +129,9 @@ export function selectFontResources(
   const selected = new Map<string, FontResourceV2>();
   for (const request of requests) {
     const face = matchFontFace(resources, request, options?.allowFallback);
-    if (face === undefined) throw new RangeError("Required font face is unavailable.");
+    if (face === undefined) {
+      throw new RangeError("Required font face is unavailable.");
+    }
     selected.set(`${face.family}:${face.weight}:${face.style}`, face);
   }
   const result = [...selected.values()];
@@ -131,28 +140,38 @@ export function selectFontResources(
 }
 
 export function assertFontResourceSelection(resources: readonly FontResourceV2[]): void {
-  if (resources.length > FONT_LIMITS.documentFaces)
+  if (resources.length > FONT_LIMITS.documentFaces) {
     throw new RangeError("Too many document font faces.");
+  }
   let bytes = 0;
   const hashes = new Set<string>();
   for (const face of resources) {
-    if (hashes.has(face.id)) continue;
+    if (hashes.has(face.id)) {
+      continue;
+    }
     hashes.add(face.id);
     bytes += (face.data.length / 4) * 3;
   }
-  if (bytes > FONT_LIMITS.documentBytes) throw new RangeError("Document fonts exceed limit.");
+  if (bytes > FONT_LIMITS.documentBytes) {
+    throw new RangeError("Document fonts exceed limit.");
+  }
 }
 
 export function validateFontDescriptor(descriptor: FontDescriptor): void {
   fontCssFamily(descriptor.family);
-  if (!Number.isInteger(descriptor.weight) || descriptor.weight < 1 || descriptor.weight > 1000)
+  if (!Number.isInteger(descriptor.weight) || descriptor.weight < 1 || descriptor.weight > 1000) {
     throw new RangeError("Invalid font weight.");
-  if (descriptor.style !== "normal" && descriptor.style !== "italic")
+  }
+  if (descriptor.style !== "normal" && descriptor.style !== "italic") {
     throw new RangeError("Invalid font style.");
-  if (descriptor.license !== undefined && descriptor.license.length > 16384)
+  }
+  if (descriptor.license !== undefined && descriptor.license.length > 16384) {
     throw new RangeError("Font license exceeds limit.");
+  }
   const range = descriptor.weightRange;
-  if (range === undefined) return;
+  if (range === undefined) {
+    return;
+  }
   if (
     range.length !== 2 ||
     !Number.isInteger(range[0]) ||
@@ -161,6 +180,7 @@ export function validateFontDescriptor(descriptor: FontDescriptor): void {
     range[1] > 1000 ||
     range[0] > descriptor.weight ||
     range[1] < descriptor.weight
-  )
+  ) {
     throw new RangeError("Invalid variable font weight range.");
+  }
 }

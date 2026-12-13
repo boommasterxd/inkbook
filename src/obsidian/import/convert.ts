@@ -1,17 +1,17 @@
 import {
-  englishImportWarning,
-  type ObsidianInkWarningCode,
-} from "../../persistence/import/obsidian-ink/warnings";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import {
-  createDocumentRuntime,
+  type DocumentRuntimePort,
   DocumentWorkerRuntime,
   GestureAwareSliceScheduler,
-  type DocumentRuntimePort,
+  createDocumentRuntime,
 } from "../../persistence/worker/runtime/public";
+import {
+  type ObsidianInkWarningCode,
+  englishImportWarning,
+} from "../../persistence/import/obsidian-ink/warnings";
 import type { ImportInkRuntimeRequest } from "../../persistence/worker/runtime/types";
-import { adoptOwnedSvgOutput } from "../../persistence/scheduling/owned-svg-output";
 import type { InkImportPorts } from "./types";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { adoptOwnedSvgOutput } from "../../persistence/scheduling/owned-svg-output";
 
 interface ImportConversionOptions {
   readonly ownerWindow: Window;
@@ -57,10 +57,14 @@ export function createInkImportConverter(
           },
           signal,
         );
-        if (result !== undefined) return result;
+        if (result !== undefined) {
+          return result;
+        }
       } catch (error) {
         signal.throwIfAborted();
-        if (error instanceof ImportConversionError) throw error;
+        if (error instanceof ImportConversionError) {
+          throw error;
+        }
       } finally {
         runtime?.terminate();
         runtime = undefined;
@@ -84,7 +88,9 @@ export function createInkImportConverter(
         },
         signal,
       );
-      if (result === undefined) throw new Error("Ink import runtime failed.");
+      if (result === undefined) {
+        throw new Error("Ink import runtime failed.");
+      }
       return result;
     } finally {
       signal.removeEventListener("abort", abort);
@@ -110,11 +116,14 @@ async function convertAndVerify(
   const result = await runtime.execute(request);
   signal.throwIfAborted();
   if (result.type === "runtime-failure") {
-    if (result.code === "runtime-failure") return undefined;
+    if (result.code === "runtime-failure") {
+      return undefined;
+    }
     throw new ImportConversionError(result.code);
   }
-  if (result.type !== "import-ink-success")
+  if (result.type !== "import-ink-success") {
     throw new ImportConversionError("Ink import returned invalid output.");
+  }
   const output =
     typeof result.exported.output === "string"
       ? result.exported.output
@@ -139,8 +148,9 @@ async function convertAndVerify(
     verified.persisted.type !== "confirmed" ||
     verified.persisted.outputHash !== result.exported.outputHash ||
     verified.persisted.revision !== result.exported.modelRevision
-  )
+  ) {
     throw new ImportConversionError("Ink import output verification failed.");
+  }
   return {
     svg: output,
     warningCodes: [

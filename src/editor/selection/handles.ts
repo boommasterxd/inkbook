@@ -1,15 +1,15 @@
-import { selectionCenterlineBounds } from "./centerline-bounds";
 import {
+  type Bounds,
   quadraticPoint,
   rotatePointClockwise,
   tableColumnOffsets,
   tableWidth,
   unionBounds,
-  type Bounds,
 } from "../../domain/geometry/public";
 import type { BoxAnchorV1, InkElementV1, PointV1 } from "../../domain/schema/public";
+import { type OrientedSelectionFrame, selectionFramePoint } from "./selection-frame";
 import type { SelectedElementGeometry } from "./handle-types";
-import { selectionFramePoint, type OrientedSelectionFrame } from "./selection-frame";
+import { selectionCenterlineBounds } from "./centerline-bounds";
 
 const BOX_HANDLE_ORDER: readonly BoxAnchorV1[] = [
   "top-left",
@@ -83,8 +83,12 @@ export function layoutSelectionHandles(
   options: SelectionHandleLayoutOptions,
 ): readonly SelectionHandle[] {
   assertPositiveZoom(options.zoom);
-  if (selected.length === 0) return [];
-  if (selected.length > 1) return multiSelectionHandles(selected, options);
+  if (selected.length === 0) {
+    return [];
+  }
+  if (selected.length > 1) {
+    return multiSelectionHandles(selected, options);
+  }
   const item = selected[0]!;
   if ((item.element.kind === "stroke" || item.element.kind === "text") && options.frame != null) {
     const handles = orientedBoxHandles(options.frame, options.zoom, options.rotateOffsetPixels);
@@ -121,7 +125,9 @@ export function findSelectionHandle(
 }
 
 function handlePriority(handle: SelectionHandle | null): number {
-  if (handle?.kind === "coordinate-axis") return 2;
+  if (handle?.kind === "coordinate-axis") {
+    return 2;
+  }
   return handle?.kind === "scale" || handle?.kind === "rotate" || handle === null ? 0 : 1;
 }
 
@@ -133,7 +139,9 @@ function multiSelectionHandles(
     return orientedBoxHandles(options.frame, options.zoom, options.rotateOffsetPixels);
   }
   const bounds = selectionBounds(selected);
-  if (bounds === null) return [];
+  if (bounds === null) {
+    return [];
+  }
   return [...boxHandles(bounds), rotateHandle(bounds, options.zoom, options.rotateOffsetPixels)];
 }
 
@@ -142,7 +150,7 @@ function orientedBoxHandles(
   zoom: number,
   offsetPixels = ROTATE_HANDLE_OFFSET_PIXELS,
 ): SelectionHandle[] {
-  const points = frame.points;
+  const { points } = frame;
   const positioned: ReadonlyArray<readonly [BoxAnchorV1, PointV1]> = BOX_HANDLE_ORDER.map(
     (position) => [position, selectionFramePoint(frame, position)],
   );
@@ -201,7 +209,8 @@ function singleElementHandles(
   const points = boxHandles(bounds)
     .filter((handle) => element.kind !== "text" || visibleTextHandle(handle))
     .map((handle) => ({
-      ...handle,
+      kind: handle.kind,
+      position: handle.position,
       point: rotatePointClockwise(handle.point, element.pivot, element.rotation),
     }));
   const handles: SelectionHandle[] = [
@@ -277,16 +286,26 @@ function boxHandles(bounds: Bounds): Array<Extract<SelectionHandle, { kind: "sca
 }
 
 function boxPosition(bounds: Bounds, position: BoxAnchorV1): PointV1 {
-  const x = position.includes("left")
-    ? bounds.minX
-    : position.includes("right")
-      ? bounds.maxX
-      : (bounds.minX + bounds.maxX) / 2;
-  const y = position.startsWith("top")
-    ? bounds.minY
-    : position.startsWith("bottom")
-      ? bounds.maxY
-      : (bounds.minY + bounds.maxY) / 2;
+  let x;
+  if (position.includes("left")) {
+    x = bounds.minX;
+  } else {
+    if (position.includes("right")) {
+      x = bounds.maxX;
+    } else {
+      x = (bounds.minX + bounds.maxX) / 2;
+    }
+  }
+  let y;
+  if (position.startsWith("top")) {
+    y = bounds.minY;
+  } else {
+    if (position.startsWith("bottom")) {
+      y = bounds.maxY;
+    } else {
+      y = (bounds.minY + bounds.maxY) / 2;
+    }
+  }
   return { x, y };
 }
 
@@ -308,6 +327,7 @@ function rotateHandle(
 }
 
 function assertPositiveZoom(zoom: number): void {
-  if (!Number.isFinite(zoom) || zoom <= 0)
+  if (!Number.isFinite(zoom) || zoom <= 0) {
     throw new RangeError("Zoom must be positive and finite.");
+  }
 }

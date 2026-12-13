@@ -1,20 +1,20 @@
-import { Scope, setIcon, type Keymap } from "obsidian";
-import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
-import { ShortcutRecordingMotion } from "./shortcut-recording-motion";
-
 import {
   CONFIGURABLE_SHORTCUT_ACTIONS,
-  createBuiltInKeyboardShortcuts,
-  shortcutConflict,
   type ConfigurableShortcutActionV1,
   type KeyboardShortcutBindingV1,
+  createBuiltInKeyboardShortcuts,
+  shortcutConflict,
 } from "../../../domain/settings/index";
-import { captureShortcutBinding } from "../../../editor/input/index";
-import type { ObsidianHotkeyAccess } from "./obsidian-hotkey-conflicts";
+import { type Keymap, Scope, setIcon } from "obsidian";
 import { bindSettingsAction, createSettingsRow } from "../settings-row";
-import { configurableShortcutReference } from "./shortcut-catalog";
-import { renderShortcutBinding } from "./shortcut-key-display";
+
 import type { InkbookSettingsStore } from "../storage";
+import type { ObsidianHotkeyAccess } from "./obsidian-hotkey-conflicts";
+import { ShortcutRecordingMotion } from "./shortcut-recording-motion";
+import { captureShortcutBinding } from "../../../editor/input/index";
+import { configurableShortcutReference } from "./shortcut-catalog";
+import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
+import { renderShortcutBinding } from "./shortcut-key-display";
 
 export class ShortcutRecordingView {
   readonly #container: HTMLElement;
@@ -46,7 +46,9 @@ export class ShortcutRecordingView {
   public prepareRender(): void {
     this.#recordingAction = undefined;
     this.#removeRecordingCapture();
-    for (const cleanup of this.#hoverCleanup) cleanup();
+    for (const cleanup of this.#hoverCleanup) {
+      cleanup();
+    }
     this.#hoverCleanup = [];
     this.#recorders.clear();
     this.#pendingFeedback = [];
@@ -59,11 +61,15 @@ export class ShortcutRecordingView {
   }
 
   public renderActions(container: HTMLElement): void {
-    for (const action of CONFIGURABLE_SHORTCUT_ACTIONS) this.#renderAction(container, action);
+    for (const action of CONFIGURABLE_SHORTCUT_ACTIONS) {
+      this.#renderAction(container, action);
+    }
   }
 
   public activateActions(): void {
-    for (const root of this.#pendingFeedback) this.#bindFeedback(root);
+    for (const root of this.#pendingFeedback) {
+      this.#bindFeedback(root);
+    }
     this.#pendingFeedback = [];
   }
 
@@ -146,7 +152,9 @@ export class ShortcutRecordingView {
   #startRecording(action: ConfigurableShortcutActionV1): void {
     this.#stopRecording();
     const entry = this.#recorders.get(action);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     this.#recordingAction = action;
     entry.button.dataset.recording = "true";
     entry.button.setAttribute("aria-pressed", "true");
@@ -167,9 +175,13 @@ export class ShortcutRecordingView {
     const action = this.#recordingAction;
     this.#recordingAction = undefined;
     this.#removeRecordingCapture();
-    if (action === undefined) return;
+    if (action === undefined) {
+      return;
+    }
     const entry = this.#recorders.get(action);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     entry.button.dataset.recording = "false";
     entry.button.setAttribute("aria-pressed", "false");
     this.#recordingMotion().replace(entry.button, (content) => {
@@ -213,7 +225,9 @@ export class ShortcutRecordingView {
       return;
     }
     const capture = captureShortcutBinding(event);
-    if (capture.kind === "ignored") return;
+    if (capture.kind === "ignored") {
+      return;
+    }
     if (capture.kind === "reserved") {
       this.#showStatus(status, this.#store.localization.t("settings.shortcuts.reserved"), true);
       return;
@@ -229,7 +243,9 @@ export class ShortcutRecordingView {
       );
       return;
     }
-    if (this.#showHostConflict(capture.binding, status)) return;
+    if (this.#showHostConflict(capture.binding, status)) {
+      return;
+    }
     this.#stopRecording();
     this.#store.updateDeviceSettings((settings) => ({
       ...settings,
@@ -251,7 +267,9 @@ export class ShortcutRecordingView {
       );
       return;
     }
-    if (binding !== null && this.#showHostConflict(binding, status)) return;
+    if (binding !== null && this.#showHostConflict(binding, status)) {
+      return;
+    }
     this.#stopRecording();
     this.#store.updateDeviceSettings((settings) => ({
       ...settings,
@@ -302,7 +320,9 @@ export class ShortcutRecordingView {
 
   #showHostConflict(binding: KeyboardShortcutBindingV1, status: HTMLElement): boolean {
     const conflict = this.#hostHotkeys.findConflict(binding);
-    if (conflict === undefined) return false;
+    if (conflict === undefined) {
+      return false;
+    }
     this.#showStatus(
       status,
       this.#store.localization.t("settings.shortcuts.hostConflict", { command: conflict }),
@@ -316,9 +336,13 @@ export class ShortcutRecordingView {
   ): { readonly action: ConfigurableShortcutActionV1; readonly commandId: string } | undefined {
     for (const action of CONFIGURABLE_SHORTCUT_ACTIONS) {
       const binding = defaults[action];
-      if (binding === null) continue;
+      if (binding === null) {
+        continue;
+      }
       const commandId = this.#hostHotkeys.findConflict(binding);
-      if (commandId !== undefined) return { action, commandId };
+      if (commandId !== undefined) {
+        return { action, commandId };
+      }
     }
     return undefined;
   }
@@ -352,7 +376,9 @@ function iconButton(
   onClick: () => void,
 ): HTMLButtonElement {
   const ownerWindow = ownerDocument.defaultView;
-  if (ownerWindow === null) throw new Error("Shortcut controls require an owning window.");
+  if (ownerWindow === null) {
+    throw new Error("Shortcut controls require an owning window.");
+  }
   const button = ownerWindow.createEl("button");
   button.type = "button";
   button.className = "clickable-icon inkbook-shortcut-icon-button";

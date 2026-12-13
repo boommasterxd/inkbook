@@ -8,7 +8,7 @@ export function createWindowWorkScheduler(
   ownerWindow: Window,
   profile: () => { readonly sliceBudgetMs: number; readonly frameDurationMs: number },
 ): WorkScheduler {
-  const performance = ownerWindow.performance;
+  const { performance } = ownerWindow;
   const tasks = new HostTaskQueue({
     openChannel: (receive) => openWindowTaskChannel(ownerWindow, receive),
     setTimer: (callback, delay) => ownerWindow.setTimeout(callback, delay),
@@ -34,7 +34,9 @@ function openWindowTaskChannel(
   const messageChannelConstructor = (
     ownerWindow as Window & { MessageChannel?: typeof MessageChannel }
   ).MessageChannel;
-  if (messageChannelConstructor === undefined) return undefined;
+  if (messageChannelConstructor === undefined) {
+    return undefined;
+  }
   const channel = new messageChannelConstructor();
   return createHostTaskChannel(channel.port1, channel.port2, receive);
 }

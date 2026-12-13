@@ -1,14 +1,14 @@
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { nextSafeCounter } from "../../worker/identity";
 import type {
   PurposeOperationIdentity,
   VaultBase,
   VerifiedPersistedOutput,
 } from "../../worker/protocol";
 import type { DocumentRuntimePort } from "../../worker/runtime/public";
-
-import { verifyExactWorkerContent } from "./trusted-verification";
 import type { MetadataGuardedFileRead } from "../save-ports";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+
+import { nextSafeCounter } from "../../worker/identity";
+import { verifyExactWorkerContent } from "./trusted-verification";
 
 type VerificationPurpose = "preflight" | "read-back" | "verification";
 

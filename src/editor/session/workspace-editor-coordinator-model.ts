@@ -1,4 +1,17 @@
 import type {
+  ActivationCancellationReason,
+  ActivationOutcome,
+  ActivationTarget,
+  RecoveryResolution,
+  WorkspaceEditorCoordinatorSnapshot,
+} from "./workspace-editor-coordinator-types";
+import {
+  type AttachmentIdentity,
+  type SessionState,
+  createUnlockingState,
+  isAttachedSession,
+} from "./session-state";
+import type {
   DocumentSessionPort,
   DocumentSessionSnapshot,
   PersistedDocumentIdentity,
@@ -10,19 +23,6 @@ import type {
   SessionOperationIdentity,
   WorkspaceSessionNotifications,
 } from "./session-port";
-import {
-  createUnlockingState,
-  isAttachedSession,
-  type AttachmentIdentity,
-  type SessionState,
-} from "./session-state";
-import type {
-  ActivationCancellationReason,
-  ActivationOutcome,
-  ActivationTarget,
-  RecoveryResolution,
-  WorkspaceEditorCoordinatorSnapshot,
-} from "./workspace-editor-coordinator-types";
 
 export const NOOP_NOTIFICATIONS: WorkspaceSessionNotifications = {
   attachedRecoveryRequired: () => undefined,
@@ -154,7 +154,9 @@ export class SessionOperationTracker {
 }
 
 export function cancelRecoveryOperation(current: CurrentSession): void {
-  if (current.recoveryOperation === undefined) return;
+  if (current.recoveryOperation === undefined) {
+    return;
+  }
   current.port.cancelOperation(current.recoveryOperation);
   current.recoveryOperation = undefined;
 }
@@ -203,7 +205,7 @@ export function resolveActivatedRecord(
   current: CurrentSession,
   disposition: Extract<ActivationOutcome, { kind: "activated" }>["disposition"],
 ): void {
-  const phase = current.state.phase;
+  const { phase } = current.state;
   if (phase === "load-error") {
     record.resolve({
       kind: "load-error",

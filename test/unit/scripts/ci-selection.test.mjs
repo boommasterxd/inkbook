@@ -1,6 +1,5 @@
 import { afterEach, expect, it } from "vitest";
 
-import { createSelection } from "../../../scripts/ci-selection.mjs";
 import {
   cleanupRepositories,
   commit,
@@ -8,6 +7,7 @@ import {
   git,
   mergeBranch,
 } from "./ci-selection-fixtures.mjs";
+import { createSelection } from "../../../scripts/ci-selection.mjs";
 
 const value = "src/domain/value.ts";
 const unrelated = "src/domain/unrelated.ts";
@@ -46,7 +46,7 @@ it("selects transitive tests across the complete PR diff and retains both rename
   expect(await createSelection({ root, base, head })).toMatchObject({
     mode: "affected",
     tests: [consumer],
-    changes: ["docs/feature.md", previousDoc, renamedDoc, value].sort(),
+    changes: ["docs/feature.md", previousDoc, renamedDoc, value].toSorted(),
   });
 });
 
@@ -67,7 +67,9 @@ it.each([
 ])("falls back to the complete suite for %s", async (label, changes) => {
   const context = await repository();
   await commit(context.root, changes);
-  if (label === "missing Git history") context.base = "missing";
+  if (label === "missing Git history") {
+    context.base = "missing";
+  }
 
   expect(await createSelection(context)).toMatchObject({ mode: "full", tests: [consumer, other] });
 });

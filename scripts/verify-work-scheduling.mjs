@@ -1,28 +1,5 @@
-import {
-  ScriptKind,
-  ScriptTarget,
-  createSourceFile,
-  forEachChild,
-  isBinaryExpression,
-  isBindingElement,
-  isCallExpression,
-  isDoStatement,
-  isElementAccessExpression,
-  isForStatement,
-  isFunctionDeclaration,
-  isIdentifier,
-  isMethodDeclaration,
-  isNewExpression,
-  isNumericLiteral,
-  isObjectBindingPattern,
-  isParenthesizedExpression,
-  isPropertyAccessExpression,
-  isPropertyDeclaration,
-  isStringLiteralLike,
-  isVariableDeclaration,
-  isWhileStatement,
-  SyntaxKind,
-} from "typescript";
+import { Visitor, parseSync, visitorKeys } from "oxc-parser";
+import { checkRenderingSyntax } from "./verify-scene.mjs";
 
 const NATIVE_APIS = new Set([
   "MessageChannel",
@@ -31,8 +8,10 @@ const NATIVE_APIS = new Set([
   "cancelIdleCallback",
   "postTask",
   "queueMicrotask",
+  "setTimeout",
+  "setInterval",
 ]);
-const TIMER_APIS = new Set(["setTimeout", "setInterval"]);
+const CLOCK_LIMIT_OPERATORS = new Set(["+", "-", "<", "<=", ">", ">="]);
 
 // Only these boundary modules may initiate a native work handoff. Presentation
 // frames and semantic timers use the scheduler's explicit ports elsewhere.
@@ -106,222 +85,307 @@ const HOST_MICROTASK_SITES = new Map([
   ["src/obsidian/menus/editor-toolbar-menu.ts#afterMenuHandoff", 1],
 ]);
 
+const SEMANTIC_NATIVE_SITES = new Map([
+  ["setTimeout", SEMANTIC_TIMER_SITES],
+  ["requestAnimationFrame", RAW_FRAME_SITES],
+  ["queueMicrotask", HOST_MICROTASK_SITES],
+]);
+
 export function validateWorkScheduling(files, nativeAdapters = NATIVE_WORK_ADAPTERS) {
   const violations = [];
   for (const file of files) {
     const path = file.path.replaceAll("\\", "/");
-    if (!/^src\/.*\.tsx?$/u.test(path)) continue;
-    const source = createSourceFile(
-      path,
-      file.content,
-      ScriptTarget.Latest,
-      true,
-      scriptKind(path),
-    );
-    const aliases = collectNativeAliases(source);
-    const allowedSites = new Map();
-    forEachChild(source, function visit(node) {
-      const native = nativeCall(node, aliases);
-      const localBudget = privateBudget(node);
-      if (
-        (native !== undefined &&
-          !allowedNativeSite(path, node, native, allowedSites, nativeAdapters)) ||
-        localBudget
-      ) {
-        const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-        violations.push(
-          `${path}:${String(line + 1)}: ${native === undefined ? "local work deadline" : `native ${native}`} scheduling must use the shared work scheduler.`,
-        );
-      }
-      forEachChild(node, visit);
-    });
+    if (!/^src\/.*\.tsx?$/u.test(path)) {
+      continue;
+    }
+    const { errors, program } = parseSync(path, file.content);
+    if (errors.length > 0) {
+      throw new Error(`${path}: ${errors[0].message}`);
+    }
+    checkSchedule(program, path, file.content, nativeAdapters.has(path), violations);
   }
   return violations;
 }
 
+function checkSchedule(program, path, content, adapter, violations) {
+  const aliases = collectNativeAliases(program);
+  const seen = new Map();
+  const owners = [];
+  let lineBreaks;
+
+  function report(node, reason) {
+    lineBreaks ??= [...content.matchAll(/\r\n|[\r\n\u2028\u2029]/gu)].map(
+      (match) => match.index + match[0].length,
+    );
+    const line = lineAt(lineBreaks, node.start);
+    violations.push(`${path}:${line}: ${reason} scheduling must use the shared work scheduler.`);
+  }
+  function checkNativeCall(node) {
+    const native = nativeCall(node, aliases);
+    if (native !== undefined && !allowedNativeSite(path, owners.at(-1), native, seen, adapter)) {
+      report(node, `native ${native}`);
+    }
+  }
+  function checkBudget(node) {
+    if (privateBudget(node)) {
+      report(node, "local work deadline");
+    }
+  }
+  function enterOwner(key, computed) {
+    // Computed names include brackets in the declaration, so cannot match an approved site.
+    owners.push(computed ? undefined : content.slice(key.start, key.end));
+  }
+  function exitOwner() {
+    owners.pop();
+  }
+  function checkRendering(node) {
+    checkRenderingSyntax(path, node, content);
+  }
+
+  new Visitor({
+    AccessorProperty(node) {
+      enterOwner(node.key, node.computed);
+    },
+    "AccessorProperty:exit": exitOwner,
+    AssignmentExpression: checkBudget,
+    CallExpression(node) {
+      checkRendering(node);
+      checkNativeCall(node);
+    },
+    DoWhileStatement: checkBudget,
+    ForStatement: checkBudget,
+    FunctionDeclaration(node) {
+      if (node.id !== null) {
+        enterOwner(node.id, false);
+      }
+    },
+    "FunctionDeclaration:exit"(node) {
+      if (node.id !== null) {
+        exitOwner();
+      }
+    },
+    ImportExpression: checkRendering,
+    MemberExpression: checkRendering,
+    MethodDefinition(node) {
+      if (node.kind === "method") {
+        enterOwner(node.key, node.computed);
+      }
+    },
+    "MethodDefinition:exit"(node) {
+      if (node.kind === "method") {
+        exitOwner();
+      }
+    },
+    NewExpression: checkNativeCall,
+    Property(node) {
+      if (node.method) {
+        enterOwner(node.key, node.computed);
+      }
+    },
+    "Property:exit"(node) {
+      if (node.method) {
+        exitOwner();
+      }
+    },
+    PropertyDefinition(node) {
+      enterOwner(node.key, node.computed);
+    },
+    "PropertyDefinition:exit": exitOwner,
+    VariableDeclarator: checkBudget,
+    WhileStatement: checkBudget,
+  }).visit(program);
+}
+
+function lineAt(lineBreaks, offset) {
+  let low = 0;
+  let high = lineBreaks.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (lineBreaks[middle] <= offset) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low + 1;
+}
+
 function privateBudget(node) {
-  if (isVariableDeclaration(node) && isIdentifier(node.name)) {
-    return (
-      (node.initializer !== undefined &&
-        isPrivateBudgetName(node.name.text) &&
-        containsNowCall(node.initializer)) ||
-      (node.initializer !== undefined && containsNumericClockLimit(node.initializer))
-    );
+  if (node.type === "VariableDeclarator" && node.id.type === "Identifier") {
+    return node.init !== null && hasClockBudget(node.id.name, node.init);
   }
-  if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.EqualsToken) {
+  if (node.type === "AssignmentExpression" && node.operator === "=") {
     const left = unwrap(node.left);
-    const name = isIdentifier(left)
-      ? left.text
-      : isPropertyAccessExpression(left)
-        ? left.name.text
-        : undefined;
-    return (
-      (name !== undefined && isPrivateBudgetName(name) && containsNowCall(node.right)) ||
-      containsNumericClockLimit(node.right)
-    );
+    return hasClockBudget(left.type === "Identifier" ? left.name : dotName(left), node.right);
   }
-  if (isWhileStatement(node) || isDoStatement(node) || isForStatement(node)) {
-    return node.expression !== undefined && containsNumericClockLimit(node.expression);
+  if (["WhileStatement", "DoWhileStatement", "ForStatement"].includes(node.type)) {
+    return node.test !== null && containsNumericClockLimit(node.test);
   }
   return false;
 }
 
-function isPrivateBudgetName(name) {
-  return /(?:deadline|cutoff|sliceStarted|workEnd|budgetEnd|workUntil)$/iu.test(name);
+function hasClockBudget(name, value) {
+  return (
+    (name !== undefined &&
+      /(?:deadline|cutoff|sliceStarted|workEnd|budgetEnd|workUntil)$/iu.test(name) &&
+      containsNowCall(value)) ||
+    containsNumericClockLimit(value)
+  );
 }
 
 function containsNumericClockLimit(node) {
-  if (isBinaryExpression(node)) {
-    const arithmetic =
-      node.operatorToken.kind === SyntaxKind.PlusToken ||
-      node.operatorToken.kind === SyntaxKind.MinusToken;
-    const comparison = [
-      SyntaxKind.LessThanToken,
-      SyntaxKind.LessThanEqualsToken,
-      SyntaxKind.GreaterThanToken,
-      SyntaxKind.GreaterThanEqualsToken,
-    ].includes(node.operatorToken.kind);
-    if (
-      (arithmetic || comparison) &&
-      ((containsNowCall(node.left) && isNumericLiteral(unwrap(node.right))) ||
-        (containsNowCall(node.right) && isNumericLiteral(unwrap(node.left))))
-    )
-      return true;
-  }
-  let found = false;
-  forEachChild(node, (child) => {
-    if (!found && containsNumericClockLimit(child)) found = true;
-  });
-  return found;
+  return (
+    (node.type === "BinaryExpression" &&
+      CLOCK_LIMIT_OPERATORS.has(node.operator) &&
+      ((isNumericLiteral(unwrap(node.right)) && containsNowCall(node.left)) ||
+        (isNumericLiteral(unwrap(node.left)) && containsNowCall(node.right)))) ||
+    someChild(node, containsNumericClockLimit)
+  );
+}
+
+function isNumericLiteral(node) {
+  return node.type === "Literal" && typeof node.value === "number";
 }
 
 function containsNowCall(node) {
-  if (isCallExpression(node)) {
-    const callee = unwrap(node.expression);
-    if (isIdentifier(callee) && callee.text === "now") return true;
-    if (isPropertyAccessExpression(callee) && callee.name.text === "now") return true;
+  if (node.type === "CallExpression") {
+    const callee = unwrap(node.callee);
+    if ((callee.type === "Identifier" && callee.name === "now") || dotName(callee) === "now") {
+      return true;
+    }
   }
-  let found = false;
-  forEachChild(node, (child) => {
-    if (!found && containsNowCall(child)) found = true;
-  });
-  return found;
+  return someChild(node, containsNowCall);
 }
 
-function allowedNativeSite(path, node, api, seen, nativeAdapters) {
-  const adapter = nativeAdapters.has(path);
-  const sites = adapter
-    ? ADAPTER_NATIVE_SITES
-    : api === "setTimeout"
-      ? SEMANTIC_TIMER_SITES
-      : api === "requestAnimationFrame"
-        ? RAW_FRAME_SITES
-        : api === "queueMicrotask"
-          ? HOST_MICROTASK_SITES
-          : undefined;
-  if (sites === undefined) return false;
-  for (let parent = node.parent; parent !== undefined; parent = parent.parent) {
-    if (
-      !isMethodDeclaration(parent) &&
-      !isPropertyDeclaration(parent) &&
-      !isFunctionDeclaration(parent)
-    )
-      continue;
-    if (parent.name === undefined) continue;
-    const site = `${path}#${parent.name.getText()}${adapter ? `#${api}` : ""}`;
-    const limit = sites.get(site);
-    if (limit === undefined) return false;
-    const count = (seen.get(site) ?? 0) + 1;
-    seen.set(site, count);
-    return count <= limit;
+function someChild(node, predicate) {
+  for (const key of visitorKeys[node.type]) {
+    const child = node[key];
+    if (Array.isArray(child)) {
+      if (child.some((entry) => entry !== null && predicate(entry))) {
+        return true;
+      }
+    } else if (child != null && predicate(child)) {
+      return true;
+    }
   }
   return false;
 }
 
-function scriptKind(path) {
-  return path.endsWith(".tsx") ? ScriptKind.TSX : ScriptKind.TS;
+function allowedNativeSite(path, owner, api, seen, adapter) {
+  if (owner === undefined) {
+    return false;
+  }
+  const sites = adapter ? ADAPTER_NATIVE_SITES : SEMANTIC_NATIVE_SITES.get(api);
+  const site = `${path}#${owner}${adapter ? `#${api}` : ""}`;
+  const limit = sites?.get(site);
+  if (limit === undefined) {
+    return false;
+  }
+  const count = (seen.get(site) ?? 0) + 1;
+  seen.set(site, count);
+  return count <= limit;
 }
 
-function collectNativeAliases(source) {
+function collectNativeAliases(program) {
   const aliases = new Map();
-  forEachChild(source, function visit(node) {
-    if (isVariableDeclaration(node)) collectVariableAlias(node, aliases);
-    if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.EqualsToken) {
+  new Visitor({
+    AssignmentExpression(node) {
       const target = unwrap(node.left);
-      if (isIdentifier(target)) {
-        const api = nativeReference(node.right, aliases);
-        if (api !== undefined) aliases.set(target.text, api);
+      if (node.operator === "=" && target.type === "Identifier") {
+        addNativeAlias(target.name, node.right, aliases);
       }
-    }
-    forEachChild(node, visit);
-  });
+    },
+    VariableDeclarator(node) {
+      collectVariableAlias(node, aliases);
+    },
+  }).visit(program);
   return aliases;
 }
 
-function collectVariableAlias(node, aliases) {
-  if (node.initializer === undefined) return;
-  if (isIdentifier(node.name)) {
-    const api = nativeReference(node.initializer, aliases);
-    if (api !== undefined) aliases.set(node.name.text, api);
+function addNativeAlias(name, expression, aliases) {
+  const api = nativeReference(expression, aliases);
+  if (api !== undefined) {
+    aliases.set(name, api);
+  }
+}
+
+function collectVariableAlias({ id, init }, aliases) {
+  if (init === null) {
     return;
   }
-  if (!isObjectBindingPattern(node.name)) return;
-  for (const element of node.name.elements) {
-    if (!isBindingElement(element) || !isIdentifier(element.name)) continue;
-    const key = element.propertyName ?? element.name;
-    const api = propertyName(key);
-    if (api !== undefined && (NATIVE_APIS.has(api) || TIMER_APIS.has(api))) {
-      aliases.set(element.name.text, api);
+  if (id.type === "Identifier") {
+    addNativeAlias(id.name, init, aliases);
+    return;
+  }
+  if (id.type !== "ObjectPattern") {
+    return;
+  }
+  for (const property of id.properties) {
+    if (property.type !== "Property") {
+      continue;
+    }
+    const binding =
+      property.value.type === "AssignmentPattern" ? property.value.left : property.value;
+    const api = property.computed ? undefined : propertyName(property.key);
+    if (binding.type === "Identifier" && NATIVE_APIS.has(api)) {
+      aliases.set(binding.name, api);
     }
   }
 }
 
-function nativeCall(node, aliases) {
-  if (!isCallExpression(node) && !isNewExpression(node)) return undefined;
-  const expression = unwrap(node.expression);
-  const forwarded = node.arguments
-    ?.map((argument) => nativeReference(argument, aliases))
-    .find(Boolean);
-  const bindsNative = isPropertyAccessExpression(expression) && expression.name.text === "bind";
-  const api = forwarded ?? (bindsNative ? undefined : nativeReference(expression, aliases));
-  if (api === undefined) return undefined;
-  if (NATIVE_APIS.has(api)) return api;
-  if (TIMER_APIS.has(api)) return api;
-  return undefined;
+function nativeCall({ arguments: args, callee }, aliases) {
+  for (const argument of args) {
+    const forwarded = nativeReference(argument, aliases);
+    if (forwarded !== undefined) {
+      return forwarded;
+    }
+  }
+  const expression = unwrap(callee);
+  return dotName(expression) === "bind" ? undefined : nativeReference(expression, aliases);
 }
 
 function nativeReference(expression, aliases) {
   const value = unwrap(expression);
-  if (isIdentifier(value)) {
-    if (NATIVE_APIS.has(value.text) || TIMER_APIS.has(value.text)) return value.text;
-    return aliases.get(value.text);
+  if (value.type === "Identifier") {
+    return NATIVE_APIS.has(value.name) ? value.name : aliases.get(value.name);
   }
-  if (isPropertyAccessExpression(value)) {
-    if (["bind", "call", "apply"].includes(value.name.text)) {
-      return nativeReference(value.expression, aliases);
+  if (value.type === "MemberExpression") {
+    const name = propertyName(value.property);
+    if (!value.computed && ["bind", "call", "apply"].includes(name)) {
+      return nativeReference(value.object, aliases);
     }
-    const name = value.name.text;
-    return NATIVE_APIS.has(name) || TIMER_APIS.has(name) ? name : undefined;
+    return NATIVE_APIS.has(name) ? name : undefined;
   }
-  if (isElementAccessExpression(value)) {
-    const name = propertyName(value.argumentExpression);
-    return name !== undefined && (NATIVE_APIS.has(name) || TIMER_APIS.has(name)) ? name : undefined;
+  if (value.type === "CallExpression" && dotName(value.callee) === "bind") {
+    return nativeReference(value.callee.object, aliases);
   }
-  if (isCallExpression(value) && isPropertyAccessExpression(value.expression)) {
-    if (value.expression.name.text === "bind") {
-      return nativeReference(value.expression.expression, aliases);
-    }
+  return undefined;
+}
+
+function dotName(node) {
+  if (node.type === "MemberExpression" && !node.computed) {
+    return propertyName(node.property);
   }
   return undefined;
 }
 
 function propertyName(node) {
-  if (isIdentifier(node) || isStringLiteralLike(node)) return node.text;
+  if (node.type === "Identifier") {
+    return node.name;
+  }
+  if (node.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0].value.cooked ?? undefined;
+  }
   return undefined;
 }
 
 function unwrap(expression) {
   let value = expression;
-  while (isParenthesizedExpression(value)) value = value.expression;
+  while (value.type === "ParenthesizedExpression" || value.type === "ChainExpression") {
+    value = value.expression;
+  }
   return value;
 }

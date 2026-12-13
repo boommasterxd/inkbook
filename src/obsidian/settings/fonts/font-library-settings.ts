@@ -1,16 +1,17 @@
-import { SettingGroup, setIcon, setTooltip, type Setting } from "obsidian";
+import { type FontLibrarySettingsOptions, mutateFontLibraryDialog } from "./font-library-options";
+import { type Setting, SettingGroup, setIcon, setTooltip } from "obsidian";
+import { SettingsWriteFeedback, createSettingsWriteError } from "../settings-write-feedback";
+import { FontFamilyEditor } from "./font-family-editor";
+import { FontImportWizard } from "./font-import-wizard";
+import { FontLibraryPreview } from "./font-library-preview";
 import type { LibraryFontFace } from "../../fonts/vault-font-library";
+import { configureFontLibraryButton } from "./font-library-button";
+import { createSettingsLayoutMotion } from "../settings-layout-motion";
+import { focusedSettingsElement } from "../settings-focus";
+import { friendlyFontVariant } from "./font-import-view";
+import { refreshSettingsView } from "../settings-view-refresh";
 import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
 import { renderImportCompletion } from "../import/import-completion-illustration";
-import { createSettingsLayoutMotion } from "../settings-layout-motion";
-import { refreshSettingsView } from "../settings-view-refresh";
-import { createSettingsWriteError, SettingsWriteFeedback } from "../settings-write-feedback";
-import { FontLibraryPreview } from "./font-library-preview";
-import { FontImportWizard } from "./font-import-wizard";
-import { FontFamilyEditor } from "./font-family-editor";
-import { configureFontLibraryButton } from "./font-library-button";
-import { friendlyFontVariant } from "./font-import-view";
-import { mutateFontLibraryDialog, type FontLibrarySettingsOptions } from "./font-library-options";
 
 const PAGE_SIZE = 8;
 
@@ -72,7 +73,9 @@ export class FontLibraryContent {
   }
 
   #render(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     mutateFontLibraryDialog(this.#options, () => {
       this.#preview.clear();
       const { localization } = this.#options;
@@ -82,18 +85,21 @@ export class FontLibraryContent {
       const fonts = this.#options.library.list();
       refreshSettingsView(this.#controls, () => {
         this.#controls.replaceChildren();
-        if (fonts.length > 0)
+        if (fonts.length > 0) {
           new SettingGroup(this.#controls).addSetting((row) => {
             row.settingEl.dataset.inkbookSettingIdentity = "font-library-add";
             row.setName(t("fonts.add"));
             addFontImportButton(row, t("fonts.add"), () => this.#startImport());
           });
+        }
         const list = this.#controls.createDiv({ cls: "inkbook-font-library-list" });
         renderFontPage(list, this.#options, this.#state, fonts, {
           add: () => this.#startImport(),
           preview: (face, row, button) => {
             this.#error.set("");
-            if (!this.#success.hidden) this.#layout.mutate(() => this.#clearSuccess());
+            if (!this.#success.hidden) {
+              this.#layout.mutate(() => this.#clearSuccess());
+            }
             this.#preview.toggle(face, row, button);
           },
           remove: (face) => void this.#remove(face),
@@ -121,25 +127,35 @@ export class FontLibraryContent {
   }
 
   #changed = (): void => {
-    if (!this.#disposed) this.#preview.clear();
+    if (!this.#disposed) {
+      this.#preview.clear();
+    }
     this.#options.changed();
   };
 
   async #remove(face: LibraryFontFace): Promise<void> {
-    if (this.#disposed || this.#busy || this.#removal !== undefined) return;
-    const focused = this.#root.ownerDocument.activeElement;
+    if (this.#disposed || this.#busy || this.#removal !== undefined) {
+      return;
+    }
+    const focused = focusedSettingsElement(this.#root.ownerDocument);
     const lifetime = new AbortController();
     this.#removal = lifetime;
     const confirmed = await this.#options.confirmRemove(face, lifetime.signal);
     this.#removal = undefined;
-    if (this.#disposed || lifetime.signal.aborted) return;
-    if (confirmed) this.#run(() => this.#options.library.remove(face.id).then(this.#changed));
-    else if (focused !== null && focused.isConnected && "focus" in focused)
-      (focused as HTMLElement).focus();
+    if (this.#disposed || lifetime.signal.aborted) {
+      return;
+    }
+    if (confirmed) {
+      this.#run(() => this.#options.library.remove(face.id).then(this.#changed));
+    } else if (focused?.isConnected) {
+      focused.focus();
+    }
   }
 
   #run(action: () => Promise<void>): void {
-    if (this.#disposed || this.#busy) return;
+    if (this.#disposed || this.#busy) {
+      return;
+    }
     const { t } = this.#options.localization;
     const fromRetry = this.#root.ownerDocument.activeElement === this.#retry;
     this.#retryAction = () => this.#run(action);
@@ -169,14 +185,19 @@ export class FontLibraryContent {
         },
       )
       .finally(() => {
-        if (this.#disposed) return;
+        if (this.#disposed) {
+          return;
+        }
         mutateFontLibraryDialog(this.#options, () => {
           this.#status.textContent = "";
           this.#busy = false;
           this.#layout.mutate(() => this.#render());
           if (fromRetry) {
-            if (!this.#retry.hidden) this.#retry.focus();
-            else this.#controls.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
+            if (!this.#retry.hidden) {
+              this.#retry.focus();
+            } else {
+              this.#controls.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
+            }
           }
         });
       });
@@ -185,7 +206,9 @@ export class FontLibraryContent {
   #setBusy(busy: boolean): void {
     this.#busy = busy;
     this.#controls.setAttribute("aria-busy", String(busy));
-    if (!busy) return;
+    if (!busy) {
+      return;
+    }
     for (const control of this.#controls.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
       "button, select",
     )) {
@@ -196,7 +219,9 @@ export class FontLibraryContent {
   #retryLastAction = (): void => this.#retryAction?.();
 
   #startImport(family?: string, faceId?: string): void {
-    if (this.#busy || this.#wizard || this.#disposed) return;
+    if (this.#busy || this.#wizard || this.#disposed) {
+      return;
+    }
     mutateFontLibraryDialog(this.#options, () => {
       const draftName = this.#editor?.draftName;
       this.#editor?.dispose();
@@ -213,7 +238,9 @@ export class FontLibraryContent {
         back: () => this.#returnFromImport(family, draftName, faceId),
         imported: () => {
           this.#changed();
-          if (this.#disposed) return;
+          if (this.#disposed) {
+            return;
+          }
           this.#returnFromImport(family, draftName, faceId);
           this.#showSuccess();
         },
@@ -239,7 +266,9 @@ export class FontLibraryContent {
   }
 
   #startEdit(face: LibraryFontFace, draftName?: string): void {
-    if (this.#busy || this.#disposed) return;
+    if (this.#busy || this.#disposed) {
+      return;
+    }
     mutateFontLibraryDialog(this.#options, () => {
       this.#preview.clear();
       this.#clearSuccess();
@@ -257,7 +286,9 @@ export class FontLibraryContent {
           ...(draftName === undefined ? {} : { draftName }),
           back: () => this.#returnToLibrary(face.id),
           saved: () => {
-            if (!this.#disposed) this.#returnToLibrary(face.id);
+            if (!this.#disposed) {
+              this.#returnToLibrary(face.id);
+            }
           },
           addVariants: () => this.#startImport(face.family, face.id),
         });
@@ -273,8 +304,11 @@ export class FontLibraryContent {
       const face =
         faces.find((item) => item.id === faceId && item.family === family) ??
         faces.find((item) => item.family === family);
-      if (face === undefined) this.#returnToLibrary();
-      else this.#startEdit(face, draftName);
+      if (face === undefined) {
+        this.#returnToLibrary();
+      } else {
+        this.#startEdit(face, draftName);
+      }
     });
   }
 
@@ -295,9 +329,13 @@ export class FontLibraryContent {
   }
 
   #clearSuccess(): void {
-    if (this.#success.hidden && this.#success.childNodes.length === 0) return;
+    if (this.#success.hidden && this.#success.childNodes.length === 0) {
+      return;
+    }
     mutateFontLibraryDialog(this.#options, () => {
-      for (const dispose of this.#successDisposers.splice(0)) dispose();
+      for (const dispose of this.#successDisposers.splice(0)) {
+        dispose();
+      }
       this.#success.hidden = true;
       this.#success.replaceChildren();
     });
@@ -341,13 +379,14 @@ function renderFontPage(
   const pages = Math.max(1, Math.ceil(fonts.length / PAGE_SIZE));
   state.page = Math.min(state.page, pages - 1);
   const group = new SettingGroup(container);
-  if (fonts.length === 0)
+  if (fonts.length === 0) {
     group.addSetting((row) => {
       row.settingEl.classList.add("inkbook-font-library-empty-row");
       row.settingEl.dataset.inkbookSettingIdentity = "font-library-empty";
       row.setName(t("fonts.empty"));
       addFontImportButton(row, t("fonts.add"), actions.add);
     });
+  }
   for (const face of fonts.slice(state.page * PAGE_SIZE, (state.page + 1) * PAGE_SIZE)) {
     group.addSetting((row) => {
       row.settingEl.dataset.inkbookSettingIdentity = `font:${face.id}`;
@@ -382,7 +421,9 @@ function renderFontPage(
       });
     });
   }
-  if (fonts.length <= PAGE_SIZE) return;
+  if (fonts.length <= PAGE_SIZE) {
+    return;
+  }
   group.addSetting((row) => {
     row.settingEl.dataset.inkbookSettingIdentity = "font-library-pagination";
     row.controlEl.classList.add("inkbook-dialog-actions");

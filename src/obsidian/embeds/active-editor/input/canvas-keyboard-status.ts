@@ -16,8 +16,9 @@ export class CanvasKeyboardStatus {
     const labelId = surface.getAttribute("aria-labelledby");
     const label = labelId === null ? null : surface.ownerDocument.getElementById(labelId);
     const updateName = () => {
-      if (label !== null && surface.contains(label))
+      if (label !== null && surface.contains(label)) {
         label.textContent = localization.t("canvas.name");
+      }
     };
     updateName();
     this.#instructions = surface.createSpan({
@@ -53,8 +54,11 @@ export class CanvasKeyboardStatus {
     const ids = (this.#surface.getAttribute("aria-describedby") ?? "")
       .split(/\s+/)
       .filter((id) => id && id !== this.#instructions.id);
-    if (ids.length) this.#surface.setAttribute("aria-describedby", ids.join(" "));
-    else this.#surface.removeAttribute("aria-describedby");
+    if (ids.length) {
+      this.#surface.setAttribute("aria-describedby", ids.join(" "));
+    } else {
+      this.#surface.removeAttribute("aria-describedby");
+    }
     this.#status.remove();
     this.#instructions.remove();
   }

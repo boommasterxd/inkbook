@@ -1,20 +1,20 @@
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { SpatialQueryCursor } from "../../domain/spatial/query-cursor";
 import {
-  candidateFromAnchor,
+  HYSTERESIS_PIXELS,
+  SNAP_RADIUS,
+  type SnapCandidate,
+  SnapCandidateScratch,
+  type SnapLookupInput,
+  type SnapTargetReader,
+  type SpatialCandidateQuery,
   anchorInSnapSquare,
+  candidateFromAnchor,
   candidatePrecedes,
   findSnapCandidate,
   pageQueryBounds,
   retainCurrent,
-  SNAP_RADIUS,
-  HYSTERESIS_PIXELS,
-  SnapCandidateScratch,
-  type SnapCandidate,
-  type SnapLookupInput,
-  type SnapTargetReader,
-  type SpatialCandidateQuery,
 } from "./snap-candidate";
+import type { SpatialQueryCursor } from "../../domain/spatial/query-cursor";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 export type ScheduledSnapResult = SnapCandidate | null | "cancelled";
 
@@ -64,8 +64,11 @@ export class ScheduledSnapCandidate {
     const task = new SnapCandidateTask(input, this.#spatial, this.#targets);
     this.#value = null;
     if (task.run(scheduler)) {
-      if (task.result !== "cancelled") this.#value = task.result;
-      else this.#failed = true;
+      if (task.result !== "cancelled") {
+        this.#value = task.result;
+      } else {
+        this.#failed = true;
+      }
       return;
     }
     const controller = new AbortController();
@@ -76,7 +79,9 @@ export class ScheduledSnapCandidate {
       if (this.#controller === controller) {
         if (result !== "cancelled" && revision !== this.#spatial.readRevision?.()) {
           this.update(input, onReady);
-          if (!this.pending && !this.#failed) onReady();
+          if (!this.pending && !this.#failed) {
+            onReady();
+          }
           return this.settle();
         }
         this.#controller = undefined;
@@ -111,8 +116,11 @@ export class ScheduledSnapCandidate {
   ): Promise<ScheduledSnapResult> {
     try {
       do {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
         await scheduler.checkpoint(controller.signal, "input");
-        if (controller.signal.aborted) return "cancelled";
+        if (controller.signal.aborted) {
+          return "cancelled";
+        }
       } while (!task.run(scheduler));
       return task.result;
     } catch {
@@ -141,22 +149,31 @@ class SnapCandidateTask {
     this.#targets = targets;
     this.#radius = SNAP_RADIUS[input.pointerType];
     this.#bounds = pageQueryBounds(input.pointer, this.#radius, input.zoom);
-    if (!Number.isFinite(input.zoom) || input.zoom <= 0) return;
+    if (!Number.isFinite(input.zoom) || input.zoom <= 0) {
+      return;
+    }
     const retained = retainCurrent(input, targets, this.#radius + HYSTERESIS_PIXELS);
-    if (retained !== null) this.result = retained;
-    else this.#query = spatial.beginQuery!(this.#bounds);
+    if (retained !== null) {
+      this.result = retained;
+    } else {
+      this.#query = spatial.beginQuery!(this.#bounds);
+    }
   }
 
   public run(scheduler: WorkScheduler): boolean {
     while (this.#query !== undefined) {
-      if (scheduler.shouldYield()) return false;
+      if (scheduler.shouldYield()) {
+        return false;
+      }
       const step = this.#query.advance(1);
       if (step.stale) {
         this.result = "cancelled";
         this.cancel();
         return true;
       }
-      for (const id of step.ids) this.#consider(id);
+      for (const id of step.ids) {
+        this.#consider(id);
+      }
       if (step.done) {
         this.result = this.#best;
         this.cancel();
@@ -176,10 +193,13 @@ class SnapCandidateTask {
 
   #consider(id: string): void {
     const target = this.#targets.get(id, this.#bounds);
-    if (target === null) return;
+    if (target === null) {
+      return;
+    }
     for (const anchor of target.anchors) {
-      if (!anchorInSnapSquare(anchor, this.#input.pointer, this.#radius, this.#input.zoom))
+      if (!anchorInSnapSquare(anchor, this.#input.pointer, this.#radius, this.#input.zoom)) {
         continue;
+      }
       const candidate = candidateFromAnchor(
         id,
         target.rank,
@@ -190,8 +210,9 @@ class SnapCandidateTask {
       if (
         candidate.distancePixels <= this.#radius &&
         (this.#best === null || candidatePrecedes(candidate, this.#best))
-      )
+      ) {
         this.#best = candidate;
+      }
     }
   }
 }

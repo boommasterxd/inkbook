@@ -43,11 +43,16 @@ export function animateOwnedElements(
         delay: (options.delay ?? 0) * 1000,
         onComplete: () => {
           remaining -= 1;
-          if (remaining === 0) options.onComplete?.();
+          if (remaining === 0) {
+            options.onComplete?.();
+          }
         },
       }),
   );
-  for (const { element } of targets)
-    for (const animation of element.getAnimations()) void animation.finished.catch(() => undefined);
+  for (const { element } of targets) {
+    for (const animation of element.getAnimations()) {
+      void animation.finished.catch(() => undefined);
+    }
+  }
   return new GroupAnimationWithThen(animations);
 }

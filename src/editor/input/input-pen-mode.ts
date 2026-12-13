@@ -19,7 +19,7 @@ export function handlePenModeChange(
   state: InputState,
   action: PenModeChangeAction,
 ): InputReduction {
-  const interaction = state.interaction;
+  const { interaction } = state;
   if (!ownsPenGesture(interaction, action) || state.activeTool === "select") {
     return unchangedEffects(state);
   }

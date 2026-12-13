@@ -1,16 +1,16 @@
-import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
-import { buildElementPathParts } from "../../../domain/geometry/element-path";
-import type { InkElementV1 } from "../../../domain/schema/public";
 import { PRESENTATION_ATTRIBUTES, pathPresentation } from "../content/element-presentation";
-import { SVG_NAMESPACE } from "../constants";
 import { positionedTransform, strokeShapeBounds } from "../content/stroke-position";
-import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
-import { setTextMotionOrigin } from "../content/mounted-text";
-import { imageMotionSnapshot } from "../content/mounted-image";
-import type { SceneDom } from "../scene-dom";
-import type { MutableSceneInstrumentation } from "../types";
 import type { Bounds } from "../../../domain/geometry/primitives";
+import type { InkElementV1 } from "../../../domain/schema/public";
+import type { MutableSceneInstrumentation } from "../types";
+import { SVG_NAMESPACE } from "../constants";
+import type { SceneDom } from "../scene-dom";
+import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
+import { buildElementPathParts } from "../../../domain/geometry/element-path";
 import { calculateElementBounds } from "../../../domain/geometry/bounds";
+import { imageMotionSnapshot } from "../content/mounted-image";
+import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
+import { setTextMotionOrigin } from "../content/mounted-text";
 
 export interface MotionVisual {
   readonly releases?: readonly (() => void)[];
@@ -92,44 +92,61 @@ export function createMotionVisual(
     }
     const readCanonicalPath = typeof reader === "function" ? reader : reader?.path;
     const canonical = readCanonicalPath?.(element);
-    const { bounds, localBounds } = motionGeometryBounds(reader, element, canonical !== undefined);
+    const motionBounds = motionGeometryBounds(reader, element, canonical !== undefined);
     const parts = canonical ?? buildElementPathParts(element);
     const grouped = element.kind === "stroke" && element.style.pressureEnabled;
     const groupBytes = parts.reduce((total, part) => total + part.d.length * 2, 0);
     if (nodes.length + parts.length > remainingPaths || bytes + groupBytes > remainingBytes) {
       return { bytes, nodes, targets, releases };
     }
-    const group = grouped ? ownerDocument.createElementNS(SVG_NAMESPACE, "g") : null;
-    if (group !== null && element.kind === "stroke") {
-      const opacity = normalizeStrokePaint(element.style).opacity;
+    let group: SVGGElement | undefined;
+    if (grouped) {
+      group = ownerDocument.createElementNS(SVG_NAMESPACE, "g");
+      const { opacity } = normalizeStrokePaint(element.style);
       group.setAttribute("opacity", String(opacity));
-      setPathMotionOrigin(group, bounds);
+      setPathMotionOrigin(group, motionBounds.bounds);
       parent.append(group);
       targets.push({ node: group, opacity, renderedOpacity: opacity });
     }
-    for (const part of parts) {
-      const pathBytes = part.d.length * 2;
-      const node = appendMotionPath(
-        ownerDocument,
-        group ?? parent,
-        element,
-        part,
-        canonical !== undefined,
-      );
-      if (group === null) {
-        setPathMotionOrigin(node, localBounds);
-        targets.push({
-          node,
-          opacity: 1,
-          renderedOpacity: 1,
-          position: canonical === undefined ? "" : strokeCssPosition(element),
-        });
-      }
-      nodes.push(node);
-      bytes += pathBytes;
-    }
+    appendMotionPaths(element, parts, {
+      ownerDocument,
+      parent: group ?? parent,
+      localBounds: group === undefined ? motionBounds.localBounds : undefined,
+      canonical: canonical !== undefined,
+      nodes,
+      targets,
+    });
+    bytes += groupBytes;
   }
   return { bytes, nodes, targets, releases };
+}
+
+function appendMotionPaths(
+  element: InkElementV1,
+  parts: readonly SvgPathPart[],
+  context: {
+    readonly ownerDocument: Document;
+    readonly parent: SVGGElement;
+    readonly localBounds: Bounds | undefined;
+    readonly canonical: boolean;
+    readonly nodes: SVGElement[];
+    readonly targets: MotionVisualTarget[];
+  },
+): void {
+  for (const part of parts) {
+    const { ownerDocument, parent, localBounds, canonical, nodes, targets } = context;
+    const node = appendMotionPath(ownerDocument, parent, element, part, canonical);
+    if (localBounds !== undefined) {
+      setPathMotionOrigin(node, localBounds);
+      targets.push({
+        node,
+        opacity: 1,
+        renderedOpacity: 1,
+        position: canonical ? strokeCssPosition(element) : "",
+      });
+    }
+    nodes.push(node);
+  }
 }
 
 function motionGeometryBounds(
@@ -155,15 +172,21 @@ function appendTextVisual(
     readonly releases: (() => void)[];
   },
 ): number {
-  if (typeof context.reader !== "object") return 0;
+  if (typeof context.reader !== "object") {
+    return 0;
+  }
   const snapshot =
     element.kind === "image"
       ? context.reader.image?.(element, context.remainingBytes)
       : context.reader.text(element, context.remainingPaths, context.remainingBytes);
-  if (snapshot === undefined) return 0;
+  if (snapshot === undefined) {
+    return 0;
+  }
   parent.append(snapshot.root);
   context.nodes.push(...("nodes" in snapshot ? snapshot.nodes : [snapshot.root]));
-  if ("release" in snapshot) context.releases.push(snapshot.release);
+  if ("release" in snapshot) {
+    context.releases.push(snapshot.release);
+  }
   const position =
     element.kind === "text" || element.kind === "image"
       ? setTextMotionOrigin(snapshot.root, element)
@@ -182,13 +205,17 @@ function appendMotionPath(
   const node = ownerDocument.createElementNS(SVG_NAMESPACE, "path");
   node.setAttribute("d", part.d);
   const transform = canonical ? positionedTransform(element, null) : null;
-  if (transform !== null) node.setAttribute("transform", transform);
+  if (transform !== null) {
+    node.setAttribute("transform", transform);
+  }
   node.setAttribute("pointer-events", "none");
   node.setAttribute("aria-hidden", "true");
   const presentation = pathPresentation(element, part);
   for (const attribute of PRESENTATION_ATTRIBUTES) {
     const value = presentation[attribute];
-    if (value !== null) node.setAttribute(attribute, value);
+    if (value !== null) {
+      node.setAttribute(attribute, value);
+    }
   }
   parent.append(node);
   return node;
@@ -209,8 +236,12 @@ function strokeCssPosition(element: InkElementV1): string {
 }
 
 export function removeMotionVisual(visual: MotionVisual): void {
-  for (const target of visual.targets) target.node.remove();
-  for (const release of visual.releases ?? []) release();
+  for (const target of visual.targets) {
+    target.node.remove();
+  }
+  for (const release of visual.releases ?? []) {
+    release();
+  }
 }
 
 export function writeMotionVisual(visual: MotionVisual, opacity: number, scale: number): void {

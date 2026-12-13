@@ -23,16 +23,21 @@ export function retainRecognitionCorner(
   }
   let weakest = 0;
   for (let index = 1; index < corners.length; index += 1) {
-    if (strongerCorner(corners[weakest]!, corners[index]!)) weakest = index;
+    if (strongerCorner(corners[weakest]!, corners[index]!)) {
+      weakest = index;
+    }
   }
-  if (strongerCorner(candidate, corners[weakest]!)) corners[weakest] = candidate;
+  if (strongerCorner(candidate, corners[weakest]!)) {
+    corners[weakest] = candidate;
+  }
 }
 
 export function mergeRecognitionCorners(
   path: PositionedRecognitionPath,
   corners: readonly RecognitionCorner[],
 ): PositionedRecognitionPath {
-  const ordered = [...corners].sort((left, right) => left.position - right.position);
+  const ordered = [...corners];
+  ordered.sort((left, right) => left.position - right.position);
   const result: PositionedRecognitionPath = { points: [], positions: [] };
   let pathIndex = 0;
   let cornerIndex = 0;
@@ -41,7 +46,9 @@ export function mergeRecognitionCorners(
     const position = path.positions[pathIndex];
     if (corner !== undefined && (position === undefined || corner.position <= position)) {
       appendDistinct(result, corner.point, corner.position);
-      if (corner.position === position) pathIndex += 1;
+      if (corner.position === position) {
+        pathIndex += 1;
+      }
       cornerIndex += 1;
     } else {
       appendDistinct(result, path.points[pathIndex]!, position!);
@@ -63,8 +70,9 @@ function appendDistinct(path: PositionedRecognitionPath, point: PointV1, positio
   if (
     path.positions[path.positions.length - 1] === position ||
     (previous?.x === point.x && previous.y === point.y)
-  )
+  ) {
     return;
+  }
   path.points.push(point);
   path.positions.push(position);
 }

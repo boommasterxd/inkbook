@@ -1,8 +1,8 @@
-import { animateOwnedElement } from "../../runtime/element-motion";
-import { observeEffectiveMotion } from "../../runtime/effective-motion";
 import type { ImportViewContext } from "./import-findings";
-import { renderImportStep } from "./import-journey";
+import { animateOwnedElement } from "../../runtime/element-motion";
 import { createImportIllustration } from "./import-illustration";
+import { observeEffectiveMotion } from "../../runtime/effective-motion";
+import { renderImportStep } from "./import-journey";
 
 export type PendingImportOperation = "scan" | "import" | "undo" | "cleanup";
 
@@ -14,8 +14,9 @@ export function renderImportStatus(
   context: ImportViewContext,
 ): { stop: () => void } {
   const root = container.createDiv({ cls: "inkbook-import-progress" });
-  if (operation === "scan" || operation === "import")
+  if (operation === "scan" || operation === "import") {
     renderImportStep(root, operation === "scan" ? 1 : 3, context.localization);
+  }
   const graphic = scanIllustration(root);
   const heading = root.createEl("h3", { text: title });
   root.createEl("p", {
@@ -29,20 +30,26 @@ export function renderImportStatus(
         ? context.localization.t("import.scanSafety")
         : context.localization.t("import.operationSafety"),
   });
-  const ownerDocument = root.ownerDocument;
+  const { ownerDocument } = root;
   let reduced = false;
   let stopped = false;
   let disposed = false;
   let animations: ReturnType<typeof animateOwnedElement>[] = [];
   const finish = (): void => {
-    for (const animation of animations) animation.cancel();
+    for (const animation of animations) {
+      animation.cancel();
+    }
     animations = [];
-    for (const line of graphic.lines) line.style.removeProperty("stroke-dashoffset");
+    for (const line of graphic.lines) {
+      line.style.removeProperty("stroke-dashoffset");
+    }
     graphic.beam.style.removeProperty("transform");
   };
   const update = (): void => {
     finish();
-    if (disposed || stopped || reduced || ownerDocument.hidden) return;
+    if (disposed || stopped || reduced || ownerDocument.hidden) {
+      return;
+    }
     animations = graphic.lines.map((line, index) =>
       animateOwnedElement(
         line,
@@ -104,8 +111,9 @@ function scanIllustration(container: HTMLElement) {
     width: "52",
     height: "72",
     rx: "8",
-  }))
+  })) {
     paper.setAttribute(name, value);
+  }
   paper.classList.add("inkbook-import-scan-paper");
   graphic.append(paper);
   const lines = [
@@ -128,8 +136,9 @@ function scanIllustration(container: HTMLElement) {
     width: "64",
     height: "3",
     rx: "1.5",
-  }))
+  })) {
     beam.setAttribute(name, value);
+  }
   beam.classList.add("inkbook-import-scan-beam");
   graphic.append(beam);
   return { lines, beam };

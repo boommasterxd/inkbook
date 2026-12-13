@@ -1,20 +1,22 @@
-import { TFile } from "obsidian";
-import { vi } from "vitest";
-
 import type { BoxShapeElementV1, InkSnapshotV1 } from "../../../../../src/domain/schema/public";
+import {
+  type DocumentRuntimePort,
+  DocumentWorkerRuntime,
+} from "../../../../../src/persistence/worker/runtime/public";
+import { type TAbstractFile, TFile } from "obsidian";
+
+import type { DocumentRuntimeFactories } from "../../../../../src/obsidian/embeds/document-session/document-model-port";
+import { ManualHost } from "../../../../fixtures/scheduling/manual-frame-host";
+import type { ObsidianFileVault } from "../../../../../src/obsidian/vault/file-adapter";
 import { SharedFrameScheduler } from "../../../../../src/domain/scheduling/shared-frame-scheduler";
 import type { StoreSliceScheduler } from "../../../../../src/domain/store/public";
-import type { DocumentRuntimeFactories } from "../../../../../src/obsidian/embeds/document-session/document-model-port";
-import type { VaultDocumentSessionHooks } from "../../../../../src/obsidian/embeds/document-session/vault-document-recovery";
+import { TestTFile } from "../../../../fixtures/obsidian/owned-file";
 import { VaultDocumentSessionFactory } from "../../../../../src/obsidian/embeds/document-session/vault-document-session-factory";
+import type { VaultDocumentSessionHooks } from "../../../../../src/obsidian/embeds/document-session/vault-document-recovery";
 import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
-import {
-  DocumentWorkerRuntime,
-  type DocumentRuntimePort,
-} from "../../../../../src/persistence/worker/runtime/public";
-import { ManualHost } from "../../../../fixtures/scheduling/manual-frame-host";
+import { vi } from "vitest";
 
-export const TestTFile = TFile as unknown as new (path: string, size: number) => TFile;
+export { TestTFile };
 
 export function createTestDocumentRuntimes(
   executors: Pick<DocumentRuntimeFactories, "create" | "createFallback" | "createStoreScheduler">,
@@ -70,7 +72,9 @@ export function documentFromSnapshot(snapshot: InkSnapshotV1 = emptySnapshot()):
   readonly svg: string;
 } {
   const serialized = serializeInkbookDocument(snapshot);
-  if (!serialized.ok) throw new Error(serialized.error.message);
+  if (!serialized.ok) {
+    throw new Error(serialized.error.message);
+  }
   return { bytes: new TextEncoder().encode(serialized.value.svg), svg: serialized.value.svg };
 }
 
@@ -80,7 +84,7 @@ export function readOnlyDocumentVault(document: ReturnType<typeof documentFromSn
     file,
     vault: {
       getFileByPath: () => file,
-      readBinary: async () => document.bytes.buffer.slice(0),
+      readBinary: async () => new Uint8Array(document.bytes).buffer,
     },
   };
 }
@@ -131,7 +135,9 @@ export function recoveryCopyVaultHarness(options: {
     getFolderByPath: () => null,
     read: async (target: TFile) => {
       const copy = createdCopies.get(target.path);
-      if (copy === undefined) return readSource();
+      if (copy === undefined) {
+        return readSource();
+      }
       await copyRead;
       return options.readCopy?.(copy) ?? copy.text;
     },
@@ -154,7 +160,10 @@ export function recoveryCopyVaultHarness(options: {
 }
 
 export function createVaultSessionFactory(
-  vault: object,
+  vault: Pick<ObsidianFileVault, "getFileByPath" | "readBinary"> &
+    Partial<ObsidianFileVault> & {
+      readonly trash?: (target: TFile, system: boolean) => Promise<void>;
+    },
   create: (sessionId: string, workerEpoch: number) => Promise<DocumentRuntimePort> = async (
     sessionId,
     workerEpoch,
@@ -170,12 +179,29 @@ export function createVaultSessionFactory(
   hooks: VaultDocumentSessionHooks = {},
 ): VaultDocumentSessionFactory {
   const fileManager = {
-    trashFile: async (file: TFile) =>
-      (vault as { trash?: (target: TFile, system: boolean) => Promise<void> }).trash?.(file, false),
+    trashFile: async (file: TAbstractFile) => {
+      if (!(file instanceof TFile)) {
+        throw new Error("Expected a file from the document session's test vault.");
+      }
+      if (vault.trash === undefined) {
+        return false;
+      }
+      await vault.trash(file, false);
+      return true;
+    },
   };
   return new VaultDocumentSessionFactory(
-    vault as never,
-    fileManager as never,
+    {
+      cachedRead: unexpectedOperation,
+      create: unexpectedOperation,
+      getFolderByPath: () => null,
+      getRoot: unexpectedOperation,
+      on: unexpectedOperation,
+      process: unexpectedOperation,
+      read: unexpectedOperation,
+      ...vault,
+    },
+    fileManager,
     createTestDocumentRuntimes({
       create,
       createFallback: (sessionId, workerEpoch) =>
@@ -184,6 +210,10 @@ export function createVaultSessionFactory(
     }),
     hooks,
   );
+}
+
+function unexpectedOperation(): never {
+  throw new Error("Unconfigured operation on the document session's test vault.");
 }
 
 export function persistenceHarness(

@@ -58,6 +58,8 @@ export function assertShapeStyle(value: unknown, path: string): asserts value is
   assertOneOf(value.outlineWidth, OUTLINE_WIDTHS, `${path}.outlineWidth`);
   assertUnitInterval(value.outlineOpacity, `${path}.outlineOpacity`);
   assertOneOf(value.outlineStyle, OUTLINE_STYLES, `${path}.outlineStyle`);
-  if (value.fillColor !== null) assertColor(value.fillColor, `${path}.fillColor`);
+  if (value.fillColor !== null) {
+    assertColor(value.fillColor, `${path}.fillColor`);
+  }
   assertUnitInterval(value.fillOpacity, `${path}.fillOpacity`);
 }

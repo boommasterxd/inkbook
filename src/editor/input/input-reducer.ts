@@ -1,9 +1,7 @@
 import {
-  ELEMENT_DRAG_THRESHOLD_PX,
-  SELECTED_MOUSE_DRAG_THRESHOLD_PX,
-  TOUCH_AXIS_LOCK_THRESHOLD_PX,
   type ConfigureInputAction,
   type ContextMenuAction,
+  ELEMENT_DRAG_THRESHOLD_PX,
   type InputAction,
   type InputEffect,
   type InputInteraction,
@@ -12,6 +10,8 @@ import {
   type PinchInteraction,
   type PointerDownAction,
   type PointerMoveAction,
+  SELECTED_MOUSE_DRAG_THRESHOLD_PX,
+  TOUCH_AXIS_LOCK_THRESHOLD_PX,
   type TouchPendingInteraction,
 } from "./input-types";
 import {
@@ -32,9 +32,9 @@ import {
   isFinitePoint,
   isReservedContextPointer,
   isSecondaryNavigationPointer,
-  isUnsupportedToolPointer,
   isSingleTouch,
   isTouchInteraction,
+  isUnsupportedToolPointer,
   longPressEffect,
   movementEffect,
   penRole,
@@ -70,6 +70,8 @@ export function reduceInput(state: InputState, action: InputAction): InputReduct
       return handlePointerMove(state, action);
     case "pen-mode-change":
       return handlePenModeChange(state, action);
+    default:
+      throw new TypeError("Unsupported editor input action.");
   }
 }
 
@@ -164,7 +166,9 @@ function startSinglePointer(state: InputState, action: PointerDownAction): Input
   const inputState = selectionCleared ? { ...state, hasSelection: false } : state;
   const base = interactionBase(action, tool, state.activeTool, temporaryEraser);
   const capture: InputEffect[] = [{ type: "capture-pointer", pointerId: action.pointerId }];
-  if (selectionCleared) capture.push({ type: "clear-selection" });
+  if (selectionCleared) {
+    capture.push({ type: "clear-selection" });
+  }
   if (temporaryEraser) {
     capture.push({ type: "activate-temporary-eraser", previousTool: state.activeTool });
   }
@@ -224,9 +228,12 @@ function shouldClearSelectionAtPointerDown(
     (action.shift && tool === "select") ||
     action.target?.isSelected === true ||
     (action.pointerType === "touch" && action.target !== undefined)
-  )
+  ) {
     return false;
-  if (tool === "select") return false;
+  }
+  if (tool === "select") {
+    return false;
+  }
   if (action.pointerType === "touch") {
     return fingerDrawingEnabled(state);
   }
@@ -257,8 +264,9 @@ function scheduleLongPress(
   base: ReturnType<typeof interactionBase>,
   effects: InputEffect[],
 ): boolean {
-  if (base.pointerType !== "touch" && (base.pointerType !== "pen" || base.penRole !== "normal"))
+  if (base.pointerType !== "touch" && (base.pointerType !== "pen" || base.penRole !== "normal")) {
     return false;
+  }
   effects.push(longPressEffect(base.pointerId));
   return true;
 }
@@ -272,7 +280,7 @@ function handlePointerMove(state: InputState, action: PointerMoveAction): InputR
   ) {
     return unchangedEffects(state);
   }
-  const interaction = state.interaction;
+  const { interaction } = state;
   if (interaction === undefined) {
     return unchangedEffects(state);
   }

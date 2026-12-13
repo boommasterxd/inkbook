@@ -1,10 +1,10 @@
-import type { SceneViewport } from "../../../rendering/scene/types";
-import { browserScrollMetrics, type BrowserScrollElement } from "../../scrolling/index";
+import { type BrowserScrollElement, browserScrollMetrics } from "../../scrolling/index";
 import {
-  measureElementBox,
   type ElementBoxMeasurement,
   type ElementContentBox,
+  measureElementBox,
 } from "../active-editor/layout/element-content-box";
+import type { SceneViewport } from "../../../rendering/scene/types";
 
 interface SceneRect {
   readonly bottom: number;
@@ -78,7 +78,7 @@ function preparedContentHeight(
     root?.classList.contains("inkbook-active-preparing") === true ||
     root?.classList.contains("inkbook-active-transitioning") === true
   ) {
-    const blockSize = container.style.blockSize;
+    const { blockSize } = container.style;
     const target = blockSize.endsWith("px") ? Number.parseFloat(blockSize) : Number.NaN;
     if (Number.isFinite(target) && target > measurement.blockInsets) {
       return Math.max(target - measurement.blockInsets, measurement.contentBox.height);
@@ -90,7 +90,7 @@ function preparedContentHeight(
 export function readScrollOwnerViewport(scrollOwner: BrowserScrollElement): SceneRect {
   if (scrollOwner.ownerDocument.scrollingElement === scrollOwner) {
     const ownerWindow = scrollOwner.ownerDocument.defaultView;
-    const clientWidth = (scrollOwner as Partial<ScrollOwnerWithClientWidth>).clientWidth;
+    const { clientWidth } = scrollOwner as Partial<ScrollOwnerWithClientWidth>;
     const clientHeight = browserScrollMetrics.getClientHeight(scrollOwner);
     const height = positiveOrFallback(clientHeight, ownerWindow?.innerHeight ?? 0);
     const width = positiveOrFallback(clientWidth ?? 0, ownerWindow?.innerWidth ?? 0);
@@ -104,7 +104,7 @@ export function readScrollOwnerViewport(scrollOwner: BrowserScrollElement): Scen
     }
   }
   const bounds = scrollOwner.getBoundingClientRect();
-  const clientWidth = (scrollOwner as Partial<ScrollOwnerWithClientWidth>).clientWidth;
+  const { clientWidth } = scrollOwner as Partial<ScrollOwnerWithClientWidth>;
   const width = positiveOrFallback(clientWidth ?? 0, bounds.width);
   const height = positiveOrFallback(
     browserScrollMetrics.getClientHeight(scrollOwner),

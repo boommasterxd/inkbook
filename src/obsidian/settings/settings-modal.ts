@@ -1,13 +1,13 @@
-import { bindElementLanguage } from "../../rendering/localization/element-language";
-import type { App } from "obsidian";
-
-import { InkbookMotionModal } from "../dialogs/inkbook-motion-modal";
-import { menuDomWindow } from "../menus/menu-dom";
+import { type InkbookSettingsView, SettingsModalContent } from "./settings-modal-content";
 import type { PhoneSheetNavigation, PhoneSheetPage } from "../menus/panels/panel-page";
 
+import type { App } from "obsidian";
+import { InkbookMotionModal } from "../dialogs/inkbook-motion-modal";
 import type { InkbookSettingTab } from "./setting-tab";
-import { SettingsModalContent, type InkbookSettingsView } from "./settings-modal-content";
+
 import type { InkbookSettingsStore } from "./storage";
+import { bindElementLanguage } from "../../rendering/localization/element-language";
+import { menuDomWindow } from "../menus/menu-dom";
 
 export type { InkbookSettingsView } from "./settings-modal-content";
 
@@ -35,14 +35,17 @@ export class InkbookSettingsModalController {
   }
 
   public open(view: InkbookSettingsView, navigation?: PhoneSheetNavigation): void {
-    if (navigation === undefined || this.#navigation !== navigation) this.dispose();
+    if (navigation === undefined || this.#navigation !== navigation) {
+      this.dispose();
+    }
     if (navigation !== undefined) {
       this.#openPage(view, navigation);
       return;
     }
-    let modal: InkbookSettingsModal;
-    modal = new InkbookSettingsModal(this.#app, this.#settingTab, this.#store, view, () => {
-      if (this.#modal === modal) this.#modal = undefined;
+    const modal = new InkbookSettingsModal(this.#app, this.#settingTab, this.#store, view, () => {
+      if (this.#modal === modal) {
+        this.#modal = undefined;
+      }
     });
     this.#modal = modal;
     modal.open();
@@ -66,7 +69,9 @@ export class InkbookSettingsModalController {
           view,
           lifecycle,
           closeOwnerOnNoteOpen: () => {
-            if (this.#page === page) navigation.close("immediate");
+            if (this.#page === page) {
+              navigation.close("immediate");
+            }
           },
         });
         return fragment;

@@ -1,19 +1,19 @@
-import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { ExportSuccess } from "../../worker/protocol";
 import {
+  type DocumentIntegrityManifest,
   deriveDocumentIntegrityManifestFromContentDigest,
   sameDocumentIntegrityManifest,
-  type DocumentIntegrityManifest,
 } from "../../serialization/public";
-import { CanonicalMetadataCache } from "../../serialization/metadata/canonical-metadata-cache";
-import { createMainThreadCheckpoint } from "../../scheduling/main-thread-checkpoint";
-import { adoptOwnedSvgOutput } from "../../scheduling/owned-svg-output";
-import { snapshotTextResources } from "../../serialization/output/text-fonts";
-import { snapshotImageResources } from "../../serialization/output/image-markup";
-import { matchesCanonicalImageOutput } from "../../serialization/output/font-output-binding";
-
+import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
 import type { AutosaveCoordinatorOptions } from "./types";
+import { CanonicalMetadataCache } from "../../serialization/metadata/canonical-metadata-cache";
+import type { ExportSuccess } from "../../worker/protocol";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { adoptOwnedSvgOutput } from "../../scheduling/owned-svg-output";
+import { createMainThreadCheckpoint } from "../../scheduling/main-thread-checkpoint";
+import { matchesCanonicalImageOutput } from "../../serialization/output/font-output-binding";
+import { snapshotImageResources } from "../../serialization/output/image-markup";
+
+import { snapshotTextResources } from "../../serialization/output/text-fonts";
 
 export type ExportIntegrityDecision = "cancelled" | "fail" | "match" | "retry-full";
 
@@ -44,16 +44,24 @@ export class AutosaveExportIntegrity {
     try {
       const checkpoint = createMainThreadCheckpoint(this.workScheduler, this.waitForBackground);
       const ready = checkpoint();
-      if (ready !== undefined) await ready;
-      if (signal?.aborted || !isCurrent()) return "cancelled";
+      if (ready !== undefined) {
+        await ready;
+      }
+      if (signal?.aborted || !isCurrent()) {
+        return "cancelled";
+      }
       const value = snapshot();
       const assertCurrent = (): void => {
-        if (signal?.aborted || !isCurrent()) throw new Error("Obsolete export integrity check.");
+        if (signal?.aborted || !isCurrent()) {
+          throw new Error("Obsolete export integrity check.");
+        }
       };
       const currentCheckpoint = (): Promise<void> | undefined => {
         assertCurrent();
         const pending = checkpoint();
-        if (pending !== undefined) return pending.then(assertCurrent);
+        if (pending !== undefined) {
+          return pending.then(assertCurrent);
+        }
         assertCurrent();
         return undefined;
       };
@@ -62,24 +70,43 @@ export class AutosaveExportIntegrity {
         workerManifest,
         deriveDocumentIntegrityManifestFromContentDigest(value, digest),
       );
-      if (matches)
+      if (matches) {
         matches = await matchesCanonicalImageOutput(
           output,
           snapshotTextResources(value).fontResources ?? [],
           snapshotImageResources(value, true).imageResources ?? [],
           currentCheckpoint,
         );
+      }
     } catch {
       // An invalid authoritative snapshot is an integrity failure, never a writable state.
     }
-    if (signal?.aborted || !isCurrent()) return "cancelled";
+    if (signal?.aborted || !isCurrent()) {
+      return "cancelled";
+    }
     if (matches) {
       this.#retryUsed = false;
       return "match";
     }
-    if (this.#retryUsed) return "fail";
+    if (this.#retryUsed) {
+      return "fail";
+    }
     this.#retryUsed = true;
     return "retry-full";
+  }
+
+  public verifyExport(
+    result: ExportSuccess,
+    document: AutosaveCoordinatorOptions["documentSource"],
+    isCurrent: () => boolean,
+  ): Promise<ExportIntegrityDecision> {
+    return this.verify(
+      () => document.integritySnapshot?.() ?? document.snapshot(),
+      result.integrityManifest,
+      undefined,
+      isCurrent,
+      result.output,
+    );
   }
 }
 
@@ -92,7 +119,9 @@ export async function inspectIntegrityBoundExport(
     ...(waitForBackground ? { waitForBackground } : {}),
     ...(workScheduler ? { workScheduler } : {}),
   });
-  if (trusted.revision !== result.modelRevision) throw new TypeError("Export revision mismatch.");
+  if (trusted.revision !== result.modelRevision) {
+    throw new TypeError("Export revision mismatch.");
+  }
   if (trusted.snapshotHash !== result.integrityManifest.contentDigest) {
     throw new TypeError("Export snapshot digest mismatch.");
   }

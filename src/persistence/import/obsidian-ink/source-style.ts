@@ -1,4 +1,3 @@
-import type { ObsidianInkWarningCode } from "./warnings";
 import type {
   BackgroundV1,
   ColorV1,
@@ -7,14 +6,15 @@ import type {
 } from "../../../domain/schema/types";
 import { LINE_SPACINGS, PEN_WIDTHS } from "../../../domain/settings/types";
 import {
+  type SourceRecord,
   finite,
-  optionalNumber,
   invalid,
+  optionalNumber,
   text,
   unit,
   unsupported,
-  type SourceRecord,
 } from "./source-values";
+import type { ObsidianInkWarningCode } from "./warnings";
 
 const PALETTE: Readonly<Record<string, string>> = {
   red: "#E93147",
@@ -33,28 +33,45 @@ export function nearest<T extends number>(
   warnings: Set<ObsidianInkWarningCode>,
   label: "strokeWidth" | "outlineWidth" | "backgroundSpacing",
 ): T {
-  if (value <= 0) invalid(`${label} must be positive.`);
+  if (value <= 0) {
+    invalid(`${label} must be positive.`);
+  }
   let result = presets[0]!;
   for (const preset of presets) {
-    if (Math.abs(preset - value) < Math.abs(result - value)) result = preset;
+    if (Math.abs(preset - value) < Math.abs(result - value)) {
+      result = preset;
+    }
   }
-  if (result !== value) warnings.add(`${label}Preset`);
+  if (result !== value) {
+    warnings.add(`${label}Preset`);
+  }
   return result;
 }
 
 export function sourceColor(value: unknown, warnings: Set<ObsidianInkWarningCode>): ColorV1 {
   const color = text(value, "Color");
-  if (color === "currentColor" || color === "var(--text-normal)") return { type: "theme-text" };
-  const variable = /^var\(--color-([a-z]+)\)$/u.exec(color);
+  if (color === "currentColor" || color === "var(--text-normal)") {
+    return { type: "theme-text" };
+  }
+  const variable = /^var\(--color-(?<color>[a-z]+)\)$/u.exec(color);
   if (variable !== null && PALETTE[variable[1]!] !== undefined) {
     warnings.add("paletteFrozen");
     return sourceColor(PALETTE[variable[1]!]!, warnings);
   }
   const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu;
-  if (!hex.test(color)) return cssColor(color, warnings);
+  if (!hex.test(color)) {
+    return cssColor(color, warnings);
+  }
   let digits = color.slice(1).toUpperCase();
-  if (digits.length <= 4) digits = [...digits].map((digit) => digit + digit).join("");
-  if (digits.length === 6) digits += "FF";
+  if (digits.length <= 4) {
+    digits = digits
+      .split("")
+      .map((digit) => digit + digit)
+      .join("");
+  }
+  if (digits.length === 6) {
+    digits += "FF";
+  }
   return { type: "rgba", value: `#${digits}` };
 }
 
@@ -65,13 +82,20 @@ function cssColor(color: string, warnings: Set<ObsidianInkWarningCode>): ColorV1
     transparent: "#00000000",
   };
   const named = names[color.toLowerCase()];
-  if (named !== undefined) return sourceColor(named, warnings);
-  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(0?\.\d+|[01]))?\s*\)$/iu.exec(
-    color,
-  );
-  if (rgb === null) unsupported("The source contains an unsupported color expression.");
+  if (named !== undefined) {
+    return sourceColor(named, warnings);
+  }
+  const rgb =
+    /^rgba?\(\s*(?<red>\d+)\s*,\s*(?<green>\d+)\s*,\s*(?<blue>\d+)(?:\s*,\s*(?<alpha>0?\.\d+|[01]))?\s*\)$/iu.exec(
+      color,
+    );
+  if (rgb === null) {
+    unsupported("The source contains an unsupported color expression.");
+  }
   const channels = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
-  if (channels.some((channel) => channel > 255)) unsupported("Unsupported RGB color channel.");
+  if (channels.some((channel) => channel > 255)) {
+    unsupported("Unsupported RGB color channel.");
+  }
   channels.push(Math.round(unit(rgb[4] === undefined ? undefined : Number(rgb[4]), 1) * 255));
   return sourceColor(
     `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`,
@@ -102,8 +126,9 @@ export function outlineStyle(
   warnings: Set<ObsidianInkWarningCode>,
 ): OutlineStyleV1 {
   const dash = style.dash ?? "solid";
-  if (dash !== "solid" && dash !== "dashed" && dash !== "dotted")
+  if (dash !== "solid" && dash !== "dashed" && dash !== "dotted") {
     unsupported("Unsupported shape dash.");
+  }
   return {
     outlineColor: sourceColor(style.strokeColor, warnings),
     outlineWidth: nearest(
@@ -122,11 +147,17 @@ export function background(
   warnings: Set<ObsidianInkWarningCode>,
 ): BackgroundV1 {
   const ruled = source.writingBackgroundStyle ?? "lines";
-  if (ruled !== "lines" && ruled !== "none") unsupported("Unsupported writing background.");
+  if (ruled !== "lines" && ruled !== "none") {
+    unsupported("Unsupported writing background.");
+  }
   if (source.gridEnabled === true) {
     const type = source.gridStyle ?? "dots";
-    if (type !== "dots" && type !== "squares") unsupported("Unsupported writing grid.");
-    if (ruled === "lines") warnings.add("combinedBackground");
+    if (type !== "dots" && type !== "squares") {
+      unsupported("Unsupported writing grid.");
+    }
+    if (ruled === "lines") {
+      warnings.add("combinedBackground");
+    }
     return {
       type,
       spacing: nearest(
@@ -137,7 +168,9 @@ export function background(
       ),
     };
   }
-  if (ruled === "none") return { type: "none" };
+  if (ruled === "none") {
+    return { type: "none" };
+  }
   return {
     type: "lines",
     spacing: nearest(

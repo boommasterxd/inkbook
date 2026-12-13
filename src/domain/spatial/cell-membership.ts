@@ -1,5 +1,5 @@
-import { assertSpatialBounds, type SpatialBounds } from "./bounds";
 import type { CellColumns, CellRange, IndexedEntry } from "./index-state";
+import { type SpatialBounds, assertSpatialBounds } from "./bounds";
 import { SpatialMap } from "./spatial-map";
 import { SpatialSet } from "./spatial-set";
 
@@ -34,12 +34,16 @@ export function createCellRange(
 }
 
 export function cellMembershipCount(range: CellRange): number {
-  if (range.overflow) return 0;
+  if (range.overflow) {
+    return 0;
+  }
   return (range.maxCellX - range.minCellX + 1) * (range.maxCellY - range.minCellY + 1);
 }
 
 export function hasSameCellMembership<Id>(current: IndexedEntry<Id>, range: CellRange): boolean {
-  if (current.overflow || range.overflow) return current.overflow === range.overflow;
+  if (current.overflow || range.overflow) {
+    return current.overflow === range.overflow;
+  }
   const keys = current.cellKeys;
   return (
     keys.length === cellMembershipCount(range) * 2 &&
@@ -75,13 +79,22 @@ export function updateSpatialCells<Id>(
     const existingBucket = column.getForUpdate(cellY, (value) => value.fork());
     const bucket = existingBucket ?? new SpatialSet<number>();
     const wasEmpty = bucket.size === 0;
-    if (add) bucket.add(entry.slot);
-    else bucket.delete(entry.slot);
+    if (add) {
+      bucket.add(entry.slot);
+    } else {
+      bucket.delete(entry.slot);
+    }
     occupiedDelta += Number(wasEmpty) - Number(bucket.size === 0);
-    if (bucket.size === 0) column.delete(cellY);
-    else if (existingBucket === undefined) column.set(cellY, bucket);
-    if (column.size === 0) cells.delete(cellX);
-    else if (existingColumn === undefined) cells.set(cellX, column);
+    if (bucket.size === 0) {
+      column.delete(cellY);
+    } else if (existingBucket === undefined) {
+      column.set(cellY, bucket);
+    }
+    if (column.size === 0) {
+      cells.delete(cellX);
+    } else if (existingColumn === undefined) {
+      cells.set(cellX, column);
+    }
   }
   return occupiedDelta;
 }

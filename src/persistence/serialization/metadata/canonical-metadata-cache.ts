@@ -7,11 +7,12 @@ import {
   canonicalElementFragments,
   canonicalStrokeMetadataFrame,
 } from "./canonical-element-fragments";
+import { ChunkedSha256 } from "../chunked-output-sha256";
+import { bindSnapshotFontResourcesSteps } from "../../fonts/bound-font-resources";
+import { closeIterator } from "../../scheduling/close-iterator";
 import { encodeStrokeSampleBytesSteps } from "./stroke-sample-codec";
 import { metadataPrefix } from "./canonical-metadata";
-import { ChunkedSha256 } from "../chunked-output-sha256";
 import { metadataSliceEnd } from "../input/chunked-input-utils";
-import { bindSnapshotFontResourcesSteps } from "../../fonts/bound-font-resources";
 
 const encoder = new TextEncoder();
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
@@ -68,7 +69,10 @@ export class CanonicalMetadataCache {
       start = end;
       if (prefix.length > CHUNK_BYTES) {
         const pending = checkpoint();
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         signal?.throwIfAborted();
       }
     }
@@ -79,6 +83,7 @@ export class CanonicalMetadataCache {
     for (const element of snapshot.elements) {
       signal?.throwIfAborted();
       const resolved = this.#elementBytes(element, checkpoint, signal);
+      // oxlint-disable-next-line no-await-in-loop -- Charge each resolved element to the remaining metadata budget before encoding the next.
       const elementFragments = resolved instanceof Promise ? await resolved : resolved;
       if (!first) {
         fragments.push(COMMA_BYTES);
@@ -88,19 +93,26 @@ export class CanonicalMetadataCache {
       fragments.push(...elementFragments);
       const elementBytes = elementFragments.reduce((sum, fragment) => sum + fragment.byteLength, 0);
       length += elementBytes;
-      if (length > FILE_SCHEMA_LIMITS.metadataBytes) throw new RangeError("Metadata byte limit.");
+      if (length > FILE_SCHEMA_LIMITS.metadataBytes) {
+        throw new RangeError("Metadata byte limit.");
+      }
       pendingBytes += elementBytes;
       pendingElements += 1;
       if (pendingBytes >= CHUNK_BYTES || pendingElements >= CHECKPOINT_FRAGMENTS) {
         const pending = checkpoint();
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         pendingBytes = 0;
         pendingElements = 0;
       }
     }
     if (pendingElements > 0) {
       const pending = checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        await pending;
+      }
     }
     fragments.push(SUFFIX_BYTES);
     const output = await copyMetadataBytes(fragments, length, checkpoint, signal);
@@ -142,8 +154,9 @@ export class CanonicalMetadataCache {
             fragments: [yield* encodeFragments(canonicalElementFragments(element), signal)],
           };
     signal?.throwIfAborted();
-    if (!this.#released && this.ownsElement(element) && retainedBytes(encoded) <= MAX_CACHE_BYTES)
+    if (!this.#released && this.ownsElement(element) && retainedBytes(encoded) <= MAX_CACHE_BYTES) {
       this.#retain(element, encoded.fragments, encoded.samples);
+    }
     return encoded.fragments;
   }
 
@@ -159,8 +172,9 @@ export class CanonicalMetadataCache {
     if (
       fragments.reduce((sum, fragment) => sum + fragment.byteLength, 0) >
       FILE_SCHEMA_LIMITS.metadataBytes
-    )
+    ) {
       throw new RangeError("Metadata byte limit.");
+    }
     return { fragments, samples: { points: new WeakRef(element.points), bytes: samples } };
   }
 
@@ -213,7 +227,10 @@ async function copyMetadataBytes(
       pendingFragments += 1;
       if (pendingBytes === CHUNK_BYTES || pendingFragments >= CHECKPOINT_FRAGMENTS) {
         const pending = checkpoint();
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         pendingBytes = 0;
         pendingFragments = 0;
       }
@@ -221,7 +238,9 @@ async function copyMetadataBytes(
   }
   if (pendingFragments > 0) {
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      await pending;
+    }
   }
   return output;
 }
@@ -243,7 +262,9 @@ function* encodeFragments(
       const bytes = encoder.encode(fragment.slice(start, end));
       encoded.push(bytes);
       length += bytes.byteLength;
-      if (length > FILE_SCHEMA_LIMITS.metadataBytes) throw new RangeError("Metadata byte limit.");
+      if (length > FILE_SCHEMA_LIMITS.metadataBytes) {
+        throw new RangeError("Metadata byte limit.");
+      }
       start = end;
       yield;
     }
@@ -256,7 +277,9 @@ function* joinBytesSteps(
   length: number,
   signal?: AbortSignal,
 ): Generator<void, Uint8Array<ArrayBuffer>> {
-  if (fragments.length === 1) return fragments[0]!;
+  if (fragments.length === 1) {
+    return fragments[0]!;
+  }
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const fragment of fragments) {
@@ -278,10 +301,11 @@ async function digestBytes(
     try {
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       signal?.throwIfAborted();
-      if (digest.byteLength === 32)
+      if (digest.byteLength === 32) {
         return Array.from(new Uint8Array(digest), (byte) =>
           byte.toString(16).padStart(2, "0"),
         ).join("");
+      }
     } catch {
       signal?.throwIfAborted();
     }
@@ -291,7 +315,10 @@ async function digestBytes(
     signal?.throwIfAborted();
     hasher.update(bytes.subarray(start, start + CHUNK_BYTES));
     const pending = checkpoint();
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
   }
   return hasher.digestHex();
 }
@@ -306,12 +333,16 @@ function consumeMetadataSteps<T>(
     for (;;) {
       signal?.throwIfAborted();
       const step = steps.next();
-      if (step.done) return step.value;
+      if (step.done) {
+        return step.value;
+      }
       const pending = checkpoint();
-      if (pending !== undefined) return resumeMetadataSteps(steps, pending, checkpoint, signal);
+      if (pending !== undefined) {
+        return resumeMetadataSteps(steps, pending, checkpoint, signal);
+      }
     }
   } catch (error) {
-    steps.return(undefined as T);
+    closeIterator(steps);
     throw error;
   }
 }
@@ -328,13 +359,16 @@ async function resumeMetadataSteps<T>(
     let step = steps.next();
     while (!step.done) {
       const next = checkpoint();
-      if (next !== undefined) await next;
+      if (next !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Restore the scheduler budget before advancing the cursor.
+        await next;
+      }
       signal?.throwIfAborted();
       step = steps.next();
     }
     return step.value;
   } catch (error) {
-    steps.return(undefined as T);
+    closeIterator(steps);
     throw error;
   }
 }

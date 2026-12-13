@@ -1,12 +1,12 @@
-import type { PointV1 } from "../../../../domain/schema/public";
 import {
-  selectionOverlayGeometry,
-  type SelectedElementGeometry,
   type OrientedSelectionFrame,
+  type SelectedElementGeometry,
   type SelectionOutline,
   type SelectionOverlayGeometry,
   type SelectionPreviewTransform,
+  selectionOverlayGeometry,
 } from "../../../../editor/selection/public";
+import type { PointV1 } from "../../../../domain/schema/public";
 
 const HANDLE_DRAW_RADIUS_PIXELS = 5;
 
@@ -37,7 +37,9 @@ export function selectionOverlayPaths(
           options.frame ?? null,
         )
       : prepared;
-  if (geometry === null) return { handles: null, outline: null };
+  if (geometry === null) {
+    return { handles: null, outline: null };
+  }
 
   return {
     handles: geometry.handles
@@ -70,9 +72,13 @@ function outlinePath(
   project: (point: PointV1) => PointV1,
 ): string {
   const [first, ...remaining] = outline.points.map(project);
-  if (first === undefined) throw new RangeError("A selection polygon needs at least one point.");
+  if (first === undefined) {
+    throw new RangeError("A selection polygon needs at least one point.");
+  }
   const parts = [`M ${String(first.x)} ${String(first.y)}`];
-  for (const point of remaining) parts.push(`L ${String(point.x)} ${String(point.y)}`);
+  for (const point of remaining) {
+    parts.push(`L ${String(point.x)} ${String(point.y)}`);
+  }
   parts.push("Z");
   return parts.join(" ");
 }

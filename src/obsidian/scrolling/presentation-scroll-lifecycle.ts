@@ -1,5 +1,5 @@
-import type { FrameScheduler } from "./scroll-ports";
 import type { ScrollbarLease, ScrollbarLeaseRegistry } from "./scrollbar-lease";
+import type { FrameScheduler } from "./scroll-ports";
 
 interface PresentationMeasurementPort<ElementType, MeasurementType> {
   apply(measurement: MeasurementType): void;
@@ -30,9 +30,13 @@ export class PresentationScrollLifecycle<ElementType extends object, Measurement
   ) {}
 
   public mount(): boolean {
-    if (this.current !== null) return false;
+    if (this.current !== null) {
+      return false;
+    }
     const element = this.options.resolveOwner();
-    if (element === null) return false;
+    if (element === null) {
+      return false;
+    }
 
     this.current = { element, lease: this.options.leases.acquire(element) };
     this.scheduleMeasurement(this.current, this.generation);
@@ -40,7 +44,9 @@ export class PresentationScrollLifecycle<ElementType extends object, Measurement
   }
 
   public transferAfterLayoutChange(): void {
-    if (this.current === null) return;
+    if (this.current === null) {
+      return;
+    }
     this.cancelPendingTransfer();
     const generation = ++this.generation;
     this.frame = this.options.scheduler.request(() => this.beginTransfer(generation));
@@ -61,10 +67,14 @@ export class PresentationScrollLifecycle<ElementType extends object, Measurement
 
   private beginTransfer(generation: number): void {
     this.frame = null;
-    if (generation !== this.generation || this.current === null) return;
+    if (generation !== this.generation || this.current === null) {
+      return;
+    }
 
     const element = this.options.resolveOwner();
-    if (element === null || element === this.current.element) return;
+    if (element === null || element === this.current.element) {
+      return;
+    }
 
     this.pending = { element, lease: this.options.leases.acquire(element) };
     this.frame = this.options.scheduler.request(() => this.completeTransfer(generation));
@@ -72,7 +82,9 @@ export class PresentationScrollLifecycle<ElementType extends object, Measurement
 
   private completeTransfer(generation: number): void {
     this.frame = null;
-    if (generation !== this.generation || this.pending === null) return;
+    if (generation !== this.generation || this.pending === null) {
+      return;
+    }
 
     const measurement = this.options.measurement.read(this.pending.element);
     this.options.measurement.apply(measurement);
@@ -91,7 +103,9 @@ export class PresentationScrollLifecycle<ElementType extends object, Measurement
   private scheduleMeasurement(owned: OwnedLease<ElementType>, generation: number): void {
     this.frame = this.options.scheduler.request(() => {
       this.frame = null;
-      if (generation !== this.generation || this.current !== owned) return;
+      if (generation !== this.generation || this.current !== owned) {
+        return;
+      }
       const measurement = this.options.measurement.read(owned.element);
       this.options.measurement.apply(measurement);
     });
@@ -104,7 +118,9 @@ export class PresentationScrollLifecycle<ElementType extends object, Measurement
   }
 
   private cancelFrame(): void {
-    if (this.frame === null) return;
+    if (this.frame === null) {
+      return;
+    }
     this.options.scheduler.cancel(this.frame);
     this.frame = null;
   }

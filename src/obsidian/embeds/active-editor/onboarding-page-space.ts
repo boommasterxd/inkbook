@@ -1,9 +1,9 @@
+import { OnboardingBackground, type OnboardingBackgroundPort } from "./onboarding-background";
+import { STANDARD_EASING } from "../../../rendering/motion/transitions";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { animateOwnedElement } from "../../runtime/element-motion";
 import { effectiveTransitionDuration } from "../../runtime/effective-motion";
-import { STANDARD_EASING } from "../../../rendering/motion/transitions";
 import { observeMenuMotionPreference } from "../../menus/feedback/menu-motion";
-import { OnboardingBackground, type OnboardingBackgroundPort } from "./onboarding-background";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
 /** Presentation space only: the document, camera, and persisted page are untouched. */
 export class OnboardingPageSpace {
@@ -28,8 +28,12 @@ export class OnboardingPageSpace {
 
   public setMinimum(minimum: number, immediate = false, onSettled?: () => void): void {
     const paper = this.#paper;
-    if (paper === undefined) return;
-    if (this.#minimum === minimum && !immediate && onSettled === undefined) return;
+    if (paper === undefined) {
+      return;
+    }
+    if (this.#minimum === minimum && !immediate && onSettled === undefined) {
+      return;
+    }
     this.#minimum = minimum;
     this.#animation?.stop();
     this.#background.prepare(minimum, () => this.#applyMinimum(minimum, immediate, onSettled));
@@ -37,12 +41,15 @@ export class OnboardingPageSpace {
 
   #applyMinimum(minimum: number, immediate: boolean, onSettled?: () => void): void {
     const paper = this.#paper;
-    if (paper === undefined) return;
+    if (paper === undefined) {
+      return;
+    }
     const ownerWindow = paper.ownerDocument.defaultView;
-    if (minimum > 0 && this.#unobserve === undefined && ownerWindow !== null)
+    if (minimum > 0 && this.#unobserve === undefined && ownerWindow !== null) {
       this.#unobserve = observeMenuMotionPreference(this.#root, ownerWindow, () =>
         this.setMinimum(this.#minimum, true),
       );
+    }
     const duration =
       ownerWindow === null || immediate
         ? 0
@@ -50,7 +57,9 @@ export class OnboardingPageSpace {
     const target = minimum === 0 ? this.#restingMinimum(paper) : `${String(minimum)}px`;
     if (duration === 0 || ownerWindow === null) {
       paper.style.minBlockSize = minimum === 0 ? this.#original : target;
-      if (minimum === 0) this.#stopObserving();
+      if (minimum === 0) {
+        this.#stopObserving();
+      }
       this.#background.settle(minimum);
       onSettled?.();
       return;
@@ -82,7 +91,9 @@ export class OnboardingPageSpace {
     this.#animation?.stop();
     this.#background.dispose();
     this.#stopObserving();
-    if (this.#paper !== undefined) this.#paper.style.minBlockSize = this.#original;
+    if (this.#paper !== undefined) {
+      this.#paper.style.minBlockSize = this.#original;
+    }
   }
 
   #stopObserving(): void {

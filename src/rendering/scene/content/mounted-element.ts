@@ -1,37 +1,37 @@
-import { MountedTextPresentation, setTextMotionOrigin } from "./mounted-text";
-import { MountedImagePresentation } from "./mounted-image";
-import type { SceneImageResources } from "./image-resources";
+import { type AffineMatrix, multiplyAffineMatrices } from "../../../domain/geometry/affine-matrix";
 import {
+  type ElementFadePresentation,
+  setElementFadeNode,
+  setMountedElementFade,
+} from "../presentation/element-fade-style";
+import {
+  type MountedPath,
   createMountedPath,
   writeAttribute,
   writePresentation,
   writePreviewStrokeWidth,
   writeRaw,
-  type MountedPath,
 } from "./mounted-path";
-import { positionedTransform, strokeShapeBounds } from "./stroke-position";
-import { textBasisRebaseMatrix } from "../text-editing-geometry";
-import { multiplyAffineMatrices, type AffineMatrix } from "../../../domain/geometry/affine-matrix";
-import type { TextElementV2 } from "../../../domain/schema/public";
-import type { SvgPathPart } from "../../../domain/geometry/element-path";
-import { SVG_NAMESPACE } from "../constants";
-import {
-  isPressureStroke,
-  pressureRootOpacity,
-  pathPresentation,
-  PRESENTATION_ATTRIBUTES,
-} from "./element-presentation";
+import { MountedTextPresentation, setTextMotionOrigin } from "./mounted-text";
 import type { MutableSceneInstrumentation, SceneElementRecord } from "../types";
 import {
-  setMountedElementFade,
-  setElementFadeNode,
-  type ElementFadePresentation,
-} from "../presentation/element-fade-style";
+  PRESENTATION_ATTRIBUTES,
+  isPressureStroke,
+  pathPresentation,
+  pressureRootOpacity,
+} from "./element-presentation";
 import {
   clearMotionStyle,
-  writeMotionStyle,
   setPathMotionOrigin,
+  writeMotionStyle,
 } from "../presentation/motion-visual";
+import { positionedTransform, strokeShapeBounds } from "./stroke-position";
+import { MountedImagePresentation } from "./mounted-image";
+import { SVG_NAMESPACE } from "../constants";
+import type { SceneImageResources } from "./image-resources";
+import type { SvgPathPart } from "../../../domain/geometry/element-path";
+import type { TextElementV2 } from "../../../domain/schema/public";
+import { textBasisRebaseMatrix } from "../text-editing-geometry";
 
 export { setMountedElementFade } from "../presentation/element-fade-style";
 
@@ -76,7 +76,9 @@ export function retainTextScaleFeedback(
   basis?: TextElementV2,
   matrix?: AffineMatrix,
 ): void {
-  if (entry.text === undefined) return;
+  if (entry.text === undefined) {
+    return;
+  }
   entry.textScaleFeedback =
     basis === undefined || matrix === undefined ? undefined : { basis, matrix };
 }
@@ -139,21 +141,29 @@ export function appendElementToFragment(
   entry: MountedSceneElement,
   fragment: DocumentFragment,
 ): void {
-  if (entry.group !== null) fragment.append(entry.group);
-  else for (const path of entry.paths) fragment.append(path.node);
+  if (entry.group !== null) {
+    fragment.append(entry.group);
+  } else {
+    for (const path of entry.paths) {
+      fragment.append(path.node);
+    }
+  }
   entry.detachedPathCount = 0;
 }
 
 export function removeMountedElement(entry: MountedSceneElement): void {
   entry.image?.release();
   entry.text?.cancelPreparation();
-  if (entry.fadeActive) setMountedElementFade(entry, null);
+  if (entry.fadeActive) {
+    setMountedElementFade(entry, null);
+  }
   if (entry.group !== null) {
     entry.group.remove();
-  } else
+  } else {
     for (const path of entry.paths) {
       path.node.remove();
     }
+  }
 }
 
 /** Removes one top-level SVG node, retaining partial path ownership until reconciliation ends. */
@@ -161,14 +171,17 @@ export function removeMountedElementNode(entry: MountedSceneElement): boolean {
   if (entry.group !== null) {
     entry.image?.release();
     entry.text?.cancelPreparation();
-    if (entry.fadeActive) setMountedElementFade(entry, null);
+    if (entry.fadeActive) {
+      setMountedElementFade(entry, null);
+    }
     entry.group.remove();
     return true;
   }
   const index = entry.paths.length - entry.detachedPathCount - 1;
   const node = entry.paths[index]?.node;
-  if (node !== undefined && entry.fadeActive)
+  if (node !== undefined && entry.fadeActive) {
     setElementFadeNode(node, null, entry.fadePresentation ?? "opacity");
+  }
   node?.remove();
   entry.detachedPathCount += 1;
   return entry.detachedPathCount >= entry.paths.length;
@@ -199,9 +212,12 @@ export function updateMountedPaint(
   parts: readonly SvgPathPart[],
   instrumentation: MutableSceneInstrumentation,
 ): void {
-  if (entry.text !== undefined && record.element.kind === "text") entry.text.update(record.element);
-  if (entry.image !== undefined && record.element.kind === "image")
+  if (entry.text !== undefined && record.element.kind === "text") {
+    entry.text.update(record.element);
+  }
+  if (entry.image !== undefined && record.element.kind === "image") {
     entry.image.update(record.element);
+  }
   const opacity = pressureRootOpacity(record.element);
   const pressure = isPressureStroke(record.element);
   const previousPressure = isPressureStroke(entry.displayedElement);
@@ -217,7 +233,9 @@ export function updateMountedPaint(
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
     const path = entry.paths[index];
-    if (part === undefined || path === undefined) continue;
+    if (part === undefined || path === undefined) {
+      continue;
+    }
     const presentation = pathPresentation(record.element, part);
     for (const attribute of PRESENTATION_ATTRIBUTES) {
       writePresentation(path, attribute, presentation[attribute], instrumentation);
@@ -249,7 +267,9 @@ export function updatePreviewTransform(
   }
   entry.appliedPreviewTransform = transform;
   entry.appliedPreviewMatrix = matrix?.every(Number.isFinite) ? matrix : undefined;
-  if (entry.text !== undefined) entry.text.previewMatrix = entry.appliedPreviewMatrix;
+  if (entry.text !== undefined) {
+    entry.text.previewMatrix = entry.appliedPreviewMatrix;
+  }
   transform = positionedTransform(entry.displayedElement, transform);
   if (entry.group !== null) {
     if (entry.appliedTransform !== transform) {
@@ -257,8 +277,9 @@ export function updatePreviewTransform(
       entry.appliedTransform = transform;
     }
     if (entry.previewStrokeWidthScale !== strokeWidthScale) {
-      for (const path of entry.paths)
+      for (const path of entry.paths) {
         writePreviewStrokeWidth(path, strokeWidthScale, instrumentation);
+      }
     }
     entry.previewStrokeWidthScale = strokeWidthScale;
     entry.previewTransformVersion = version;
@@ -340,29 +361,45 @@ export function setMountedElementMotion(
   opacity: number | null,
   scale = 1,
 ): void {
-  if (opacity === null && !entry.motionActive) return;
+  if (opacity === null && !entry.motionActive) {
+    return;
+  }
   entry.motionActive = opacity !== null;
-  if (entry.text) entry.text.motionScale = opacity === null ? 1 : scale;
+  if (entry.text) {
+    entry.text.motionScale = opacity === null ? 1 : scale;
+  }
   const nodes = entry.group === null ? entry.paths.map((path) => path.node) : [entry.group];
   for (const node of nodes) {
     const element = entry.displayedElement;
-    if (element.kind !== "text" && element.kind !== "image")
+    if (element.kind !== "text" && element.kind !== "image") {
       setPathMotionOrigin(node, strokeShapeBounds(element, entry.bounds));
-    const textPosition =
-      entry.displayedElement.kind === "text" || entry.displayedElement.kind === "image"
-        ? setTextMotionOrigin(node, opacity === null ? null : entry.displayedElement)
-        : element.kind === "stroke" && element.offset !== undefined
-          ? `translate(${element.offset.x}px, ${element.offset.y}px) `
-          : "";
-    if (opacity === null) clearMotionStyle(node);
-    else writeMotionStyle(node, opacity * entry.groupOpacity, scale, textPosition);
+    }
+    let textPosition;
+    if (entry.displayedElement.kind === "text" || entry.displayedElement.kind === "image") {
+      textPosition = setTextMotionOrigin(node, opacity === null ? null : entry.displayedElement);
+    } else {
+      if (element.kind === "stroke" && element.offset !== undefined) {
+        textPosition = `translate(${element.offset.x}px, ${element.offset.y}px) `;
+      } else {
+        textPosition = "";
+      }
+    }
+    if (opacity === null) {
+      clearMotionStyle(node);
+    } else {
+      writeMotionStyle(node, opacity * entry.groupOpacity, scale, textPosition);
+    }
   }
 }
 
 export function firstPath(entry: MountedSceneElement): SVGElement {
-  if (entry.group !== null) return entry.group;
-  const path = entry.paths[0];
-  if (path === undefined) throw new Error("A mounted element must own at least one path.");
+  if (entry.group !== null) {
+    return entry.group;
+  }
+  const [path] = entry.paths;
+  if (path === undefined) {
+    throw new Error("A mounted element must own at least one path.");
+  }
   return path.node;
 }
 
@@ -381,8 +418,13 @@ function replacePathTopology(
     createMountedPath(options.ownerDocument, record, part, options.instrumentation),
   );
   const group = createPressureGroup(options.ownerDocument, record, paths, options.instrumentation);
-  if (group === null) for (const path of paths) fragment.append(path.node);
-  else fragment.append(group);
+  if (group === null) {
+    for (const path of paths) {
+      fragment.append(path.node);
+    }
+  } else {
+    fragment.append(group);
+  }
   const parent = reference.parentNode ?? options.parent;
   parent.insertBefore(fragment, reference);
   removeMountedElement(entry);
@@ -410,7 +452,9 @@ function createPressureGroup(
   paths: readonly MountedPath[],
   instrumentation: MutableSceneInstrumentation,
 ): SVGGElement | null {
-  if (!isPressureStroke(record.element)) return null;
+  if (!isPressureStroke(record.element)) {
+    return null;
+  }
   const group = paths.length === 1 ? null : ownerDocument.createElementNS(SVG_NAMESPACE, "g");
   writeRaw(
     group ?? paths[0]!.node,
@@ -419,7 +463,11 @@ function createPressureGroup(
     instrumentation,
     false,
   );
-  if (group !== null) for (const path of paths) group.append(path.node);
+  if (group !== null) {
+    for (const path of paths) {
+      group.append(path.node);
+    }
+  }
   return group;
 }
 

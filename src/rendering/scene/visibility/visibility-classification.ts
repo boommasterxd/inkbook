@@ -1,6 +1,6 @@
-import type { Bounds } from "../../../domain/geometry/primitives";
 import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
 import { intersects, sameBounds } from "./visibility-bounds";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import type { VisibilityCandidates } from "./visibility-candidates";
 
 /** Stages exact current records without exposing partial membership to scene publication. */
@@ -33,18 +33,26 @@ export class VisibilityClassification {
       this.#bounds = bounds;
     }
     while (this.#index < candidates.count) {
-      if (now() >= deadline) return false;
+      if (now() >= deadline) {
+        return false;
+      }
       const id = candidates.ids[this.#index++];
       this.instrumentation.visibilityCandidateVisits += 1;
       const record = id === undefined ? undefined : this.store.get(id);
-      if (record === undefined) continue;
+      if (record === undefined) {
+        continue;
+      }
       const currentFilter = this.#classified === this.#acquired.length;
       this.#acquired.push(record);
       // Acquisition and exact filtering are one admitted record step for a fresh target.
-      if (currentFilter) this.classify(record, bounds);
+      if (currentFilter) {
+        this.classify(record, bounds);
+      }
     }
     while (this.#classified < this.#acquired.length) {
-      if (now() >= deadline) return false;
+      if (now() >= deadline) {
+        return false;
+      }
       this.classify(this.#acquired[this.#classified]!, bounds);
     }
     return true;
@@ -56,7 +64,9 @@ export class VisibilityClassification {
 
   private classify(record: SceneElementRecord, bounds: Bounds): void {
     this.#classified += 1;
-    if (intersects(bounds, record.bounds)) this.records.push(record);
+    if (intersects(bounds, record.bounds)) {
+      this.records.push(record);
+    }
   }
 
   public release(): void {

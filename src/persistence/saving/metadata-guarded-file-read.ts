@@ -17,6 +17,6 @@ export class MetadataGuardedFileReadCandidate implements MetadataGuardedFileRead
   }
 
   public static isOwned(read: MetadataGuardedFileRead): read is MetadataGuardedFileReadCandidate {
-    return #owned in read;
+    return #owned in read && read.#owned;
   }
 }

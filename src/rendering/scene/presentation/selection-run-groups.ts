@@ -1,13 +1,13 @@
-import { SVG_NAMESPACE } from "../constants";
-import { RENDER_BANDS } from "../../../domain/commands/render-bands";
 import {
+  type MountedSceneElement,
   appendElementToFragment,
   createFragment,
   firstPath,
-  type MountedSceneElement,
 } from "../content/mounted-element";
-import type { SceneDom } from "../scene-dom";
 import type { MutableSceneInstrumentation } from "../types";
+import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import { SVG_NAMESPACE } from "../constants";
+import type { SceneDom } from "../scene-dom";
 import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
 import type { SelectionRankRun } from "./selection-run-plan";
 
@@ -16,8 +16,11 @@ export function writeRunTransform(
   transform: string | null,
   instrumentation: MutableSceneInstrumentation,
 ): void {
-  if (transform === null) node.removeAttribute("transform");
-  else node.setAttribute("transform", transform);
+  if (transform === null) {
+    node.removeAttribute("transform");
+  } else {
+    node.setAttribute("transform", transform);
+  }
   instrumentation.attributeWrites += 1;
 }
 
@@ -65,12 +68,15 @@ export class SelectionRunGroups {
 
   /** One descriptor per render band; member registration and all DOM work are deferred. */
   public begin(runs: readonly SelectionRankRun[]): void {
-    if (this.#runs.length > 0) throw new Error("Clean up the previous selection runs first.");
+    if (this.#runs.length > 0) {
+      throw new Error("Clean up the previous selection runs first.");
+    }
     if (
       runs.length > RENDER_BANDS.length ||
       new Set(runs.map((run) => run.band)).size !== runs.length
-    )
+    ) {
       throw new Error("Selection runs require at most one interval per band.");
+    }
     this.#runs = runs
       .filter((run) => run.entries.length > 0)
       .map((plan) => ({
@@ -83,8 +89,8 @@ export class SelectionRunGroups {
         frontierRank: -Infinity,
         transform: null,
         prefixTransform: null,
-      }))
-      .sort((left, right) => left.plan.firstRank - right.plan.firstRank);
+      }));
+    this.#runs.sort((left, right) => left.plan.firstRank - right.plan.firstRank);
   }
 
   public prepare(
@@ -93,13 +99,21 @@ export class SelectionRunGroups {
     publication: ScenePublicationBudget,
     onPrepareEntry: (entry: MountedSceneElement) => unknown,
   ): boolean {
-    if (this.#committing || this.#cleaning) return false;
+    if (this.#committing || this.#cleaning) {
+      return false;
+    }
     for (const run of this.#runs) {
-      if (!this.prepareContainers(run, deadline, now, publication)) return false;
+      if (!this.prepareContainers(run, deadline, now, publication)) {
+        return false;
+      }
       while (run.prepared < run.plan.entries.length) {
-        if (now() >= deadline) return false;
+        if (now() >= deadline) {
+          return false;
+        }
         const entry = run.plan.entries[run.prepared]!;
-        if (onPrepareEntry(entry) === false) return false;
+        if (onPrepareEntry(entry) === false) {
+          return false;
+        }
         this.move(entry, run.suffix!);
         this.#membership.set(entry.id, { run, entry });
         run.prepared += 1;
@@ -133,8 +147,10 @@ export class SelectionRunGroups {
   }
   public parentTransform(entry: MountedSceneElement): string | null {
     const member = this.#membership.get(entry.id);
-    if (member?.entry !== entry) return null;
-    const run = member.run;
+    if (member?.entry !== entry) {
+      return null;
+    }
+    const { run } = member;
     return firstPath(entry).parentNode === run.prefix ? run.prefixTransform : run.transform;
   }
   public owns(entry: MountedSceneElement): boolean {
@@ -145,13 +161,17 @@ export class SelectionRunGroups {
   }
 
   public beginCommit(): void {
-    if (!this.ready) throw new Error("Selection runs are not ready.");
+    if (!this.ready) {
+      throw new Error("Selection runs are not ready.");
+    }
     this.#committing = true;
     this.#commitRun = 0;
   }
 
   public get pendingCanonical(): MountedSceneElement | undefined {
-    if (!this.#committing) return undefined;
+    if (!this.#committing) {
+      return undefined;
+    }
     const run = this.#runs[this.#commitRun];
     return run?.plan.entries[run.canonical];
   }
@@ -162,23 +182,30 @@ export class SelectionRunGroups {
 
   /** The caller updates geometry and clears own transforms before this same unit. */
   public canonical(entry: MountedSceneElement): void {
-    if (entry !== this.pendingCanonical) throw new Error("Canonical order must remain monotonic.");
+    if (entry !== this.pendingCanonical) {
+      throw new Error("Canonical order must remain monotonic.");
+    }
     const run = this.#runs[this.#commitRun]!;
     this.move(entry, run.prefix!);
     run.frontierRank = entry.rank;
     run.canonical += 1;
-    if (run.canonical === run.plan.entries.length) this.#commitRun += 1;
+    if (run.canonical === run.plan.entries.length) {
+      this.#commitRun += 1;
+    }
   }
 
   /** Baked geometry and its bounded roots are one already-admitted publication unit. */
   /** Retained text descendants keep the old compensated source until their leases move. */
   /** Constant run-count work; the next prepare admits replacement empty prefixes. */
   public finishCommit(): void {
-    if (!this.#committing || this.pendingCanonical !== undefined)
+    if (!this.#committing || this.pendingCanonical !== undefined) {
       throw new Error("Canonical normalization is incomplete.");
+    }
     for (const run of this.#runs) {
       const empty = run.suffix!;
-      if (run.transform !== null) this.writeTransform(empty, null);
+      if (run.transform !== null) {
+        this.writeTransform(empty, null);
+      }
       this.options.paint?.(empty, false);
       this.options.dom.group(run.plan.band).insertBefore(empty, run.prefix!);
       this.options.instrumentation.domReorders += 1;
@@ -196,18 +223,33 @@ export class SelectionRunGroups {
 
   public parentFor(entry: MountedSceneElement): SVGGElement {
     const member = this.#membership.get(entry.id);
-    if (member?.entry !== entry) return this.options.dom.group(entry.band);
-    const run = member.run;
+    if (member?.entry !== entry) {
+      return this.options.dom.group(entry.band);
+    }
+    const { run } = member;
     const parent = firstPath(entry).parentNode;
-    if (
-      parent === run.prefix ||
-      parent === run.suffix ||
-      parent === this.options.dom.group("content") ||
-      parent === this.options.dom.group("image") ||
-      parent === this.options.dom.group("highlight")
-    )
-      return parent as SVGGElement;
-    if (run.prefix !== undefined && entry.rank <= run.frontierRank) return run.prefix;
+    if (parent === run.prefix) {
+      return run.prefix;
+    }
+    if (parent === run.suffix) {
+      return run.suffix;
+    }
+    const { dom } = this.options;
+    const content = dom.group("content");
+    const image = dom.group("image");
+    const highlight = dom.group("highlight");
+    if (parent === content) {
+      return content;
+    }
+    if (parent === image) {
+      return image;
+    }
+    if (parent === highlight) {
+      return highlight;
+    }
+    if (run.prefix !== undefined && entry.rank <= run.frontierRank) {
+      return run.prefix;
+    }
     return run.suffix ?? this.options.dom.group(entry.band);
   }
 
@@ -219,7 +261,9 @@ export class SelectionRunGroups {
     readonly before: SVGElement | null;
   } {
     const parent = this.parentFor(entry);
-    if (successor === undefined) return { parent, before: null };
+    if (successor === undefined) {
+      return { parent, before: null };
+    }
     const successorMember = this.#membership.get(successor.id);
     const successorRun = successorMember?.entry === successor ? successorMember.run : undefined;
     if (!this.owns(entry) && successorRun !== undefined) {
@@ -241,17 +285,25 @@ export class SelectionRunGroups {
   ): boolean {
     this.#cleaning = true;
     for (const run of this.#runs) {
-      if (run.transform !== null) throw new Error("Clear the run transform before cleanup.");
+      if (run.transform !== null) {
+        throw new Error("Clear the run transform before cleanup.");
+      }
       while (run.released < run.prepared) {
-        if (now() >= deadline) return false;
+        if (now() >= deadline) {
+          return false;
+        }
         const entry = run.plan.entries[run.released]!;
         this.restoreOwnedRoots(entry, run);
         onReleaseEntry(entry);
         this.#membership.delete(entry.id);
         run.released += 1;
       }
-      if (run.prefix !== undefined) this.options.paint?.(run.prefix, false);
-      if (run.suffix !== undefined) this.options.paint?.(run.suffix, false);
+      if (run.prefix !== undefined) {
+        this.options.paint?.(run.prefix, false);
+      }
+      if (run.suffix !== undefined) {
+        this.options.paint?.(run.suffix, false);
+      }
       run.prefix?.remove();
       run.suffix?.remove();
       run.prefix = undefined;
@@ -269,8 +321,9 @@ export class SelectionRunGroups {
    * retained UTF-16 transform characters 2 B. DOM and borrowed entry payloads excluded. */
   public memoryUsage(): number {
     let bytes = 128 + this.#membership.size * 72;
-    for (const run of this.#runs)
+    for (const run of this.#runs) {
       bytes += 128 + run.plan.entries.length * 8 + (run.transform?.length ?? 0) * 2;
+    }
     return bytes;
   }
 
@@ -296,7 +349,9 @@ export class SelectionRunGroups {
   ): boolean {
     const band = this.options.dom.group(run.plan.band);
     if (run.prefix === undefined) {
-      if (now() >= deadline || publication.remainingRoots < 1) return false;
+      if (now() >= deadline || publication.remainingRoots < 1) {
+        return false;
+      }
       run.prefix = this.createContainer(
         band,
         run.suffix ?? firstPath(run.plan.entries[0]!),
@@ -304,7 +359,9 @@ export class SelectionRunGroups {
       );
     }
     if (run.suffix === undefined) {
-      if (now() >= deadline || publication.remainingRoots < 1) return false;
+      if (now() >= deadline || publication.remainingRoots < 1) {
+        return false;
+      }
       run.suffix = this.createContainer(band, firstPath(run.plan.entries[0]!), publication);
     }
     return true;
@@ -334,13 +391,39 @@ export class SelectionRunGroups {
   private restoreOwnedRoots(entry: MountedSceneElement, run: OwnedRun): void {
     const band = this.options.dom.group(run.plan.band);
     const boundary = run.prefix ?? run.suffix;
-    if (boundary === undefined) return;
+    if (boundary === undefined) {
+      return;
+    }
     const restore = (node: SVGElement): void => {
-      if (node.parentNode !== run.prefix && node.parentNode !== run.suffix) return;
+      if (node.parentNode !== run.prefix && node.parentNode !== run.suffix) {
+        return;
+      }
       band.insertBefore(node, boundary);
       this.options.instrumentation.domFragmentRuns += 1;
     };
-    if (entry.group !== null) restore(entry.group);
-    else for (const path of entry.paths) restore(path.node);
+    if (entry.group !== null) {
+      restore(entry.group);
+    } else {
+      for (const path of entry.paths) {
+        restore(path.node);
+      }
+    }
+  }
+}
+
+export function writeSelectionRunReadiness(
+  svg: SVGSVGElement,
+  ready: boolean,
+  fallback: boolean,
+): void {
+  if (ready) {
+    svg.setAttribute("data-inkbook-run-ready", "true");
+  } else {
+    svg.removeAttribute("data-inkbook-run-ready");
+  }
+  if (fallback) {
+    svg.setAttribute("data-inkbook-run-fallback", "true");
+  } else {
+    svg.removeAttribute("data-inkbook-run-fallback");
   }
 }

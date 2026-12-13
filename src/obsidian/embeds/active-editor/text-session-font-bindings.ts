@@ -1,5 +1,5 @@
-import type { ChangeDesc } from "@codemirror/state";
 import type { TextElementV2, TextStyleV2 } from "../../../domain/schema/public";
+import type { ChangeDesc } from "@codemirror/state";
 import type { TextSourceRange } from "../../../domain/text/text-types";
 import { sameTextStyle } from "../../../domain/text/text-layout-style";
 
@@ -42,7 +42,7 @@ export function textBaseFontBinding(element: TextElementV2): TextFontBinding | u
 
 export function* textFontBindingsSteps(element: TextElementV2): Generator<void, TextFontBinding[]> {
   const bindings: TextFontBinding[] = [];
-  for (const line of element.layout.lines)
+  for (const line of element.layout.lines) {
     for (const run of line.runs) {
       if (run.fontResourceId !== undefined && run.start < run.end) {
         const style = { ...element.style, ...run.style };
@@ -57,6 +57,7 @@ export function* textFontBindingsSteps(element: TextElementV2): Generator<void, 
       }
       yield;
     }
+  }
   return bindings;
 }
 
@@ -125,8 +126,9 @@ export class TextFontBindingLookup {
       binding === undefined ||
       this.#start(binding) > range.start ||
       this.#end(binding) < range.end
-    )
+    ) {
       return undefined;
+    }
     return sameFontStyle(binding, style) ? binding.id : undefined;
   }
 
@@ -136,13 +138,16 @@ export class TextFontBindingLookup {
     for (let index = this.#first(start); index < this.bindings.length; index += 1) {
       const binding = this.bindings[index]!;
       const from = this.#start(binding);
-      if (from >= end) break;
+      if (from >= end) {
+        break;
+      }
       const to = this.#end(binding);
-      for (const position of [from, to])
+      for (const position of [from, to]) {
         if (position > previous && position < end) {
           result.push(position);
           previous = position;
         }
+      }
     }
     return result;
   }
@@ -152,8 +157,11 @@ export class TextFontBindingLookup {
     let high = this.bindings.length;
     while (low < high) {
       const middle = (low + high) >>> 1;
-      if (this.#end(this.bindings[middle]!) <= position) low = middle + 1;
-      else high = middle;
+      if (this.#end(this.bindings[middle]!) <= position) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
     }
     return low;
   }

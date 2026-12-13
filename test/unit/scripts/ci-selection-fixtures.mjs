@@ -1,8 +1,8 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { tmpdir } from "node:os";
 
 const execute = promisify(execFile);
 const directories = [];
@@ -18,10 +18,13 @@ export async function git(root, ...args) {
 }
 
 async function write(root, files) {
-  for (const [filename, content] of Object.entries(files)) {
-    await mkdir(path.dirname(path.join(root, filename)), { recursive: true });
-    await writeFile(path.join(root, filename), content);
-  }
+  await Promise.all(
+    Object.entries(files).map(async ([filename, content]) => {
+      const target = path.join(root, filename);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content);
+    }),
+  );
 }
 
 export async function commit(root, files = {}) {

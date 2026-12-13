@@ -1,14 +1,16 @@
+import type { InkElementV1, PageV1 } from "../../../../../src/domain/schema/public";
+
+import type { EditableDocumentModel } from "../../../../../src/obsidian/embeds/document-session/vault-document-session";
+import { type EncodedClipboard } from "../../../../../src/persistence/clipboard/types";
+import { type PastePlan } from "../../../../../src/persistence/clipboard/public";
+import type { PreparedElementMutation } from "../../../../../src/domain/store/public";
+import { createPreparedElementMutation } from "../../../../../src/domain/store/types";
+import { renderBandOf } from "../../../../../src/domain/commands/render-bands";
 import { vi } from "vitest";
 
-import { type PastePlan } from "../../../../../src/persistence/clipboard/public";
-import { type EncodedClipboard } from "../../../../../src/persistence/clipboard/types";
-import type { PreparedElementMutation } from "../../../../../src/domain/store/public";
-import type { InkElementV1, PageV1 } from "../../../../../src/domain/schema/public";
-import type { EditableDocumentModel } from "../../../../../src/obsidian/embeds/document-session/vault-document-session";
-import { renderBandOf } from "../../../../../src/domain/commands/render-bands";
-
-export class ClipboardItemFixture {
+export class ClipboardItemFixture implements ClipboardItem {
   public readonly types: string[];
+  public readonly presentationStyle = "unspecified";
 
   public constructor(public readonly formats: Record<string, Promise<Blob>>) {
     this.types = Object.keys(formats);
@@ -16,7 +18,9 @@ export class ClipboardItemFixture {
 
   public async getType(type: string): Promise<Blob> {
     const value = this.formats[type];
-    if (value === undefined) throw new DOMException("Type unavailable", "NotFoundError");
+    if (value === undefined) {
+      throw new DOMException("Type unavailable", "NotFoundError");
+    }
     return value;
   }
 }
@@ -125,8 +129,12 @@ export function createClipboardDocumentModel(options: {
           yieldControl: () => Promise.resolve(),
         };
         const mutation = await options.store.createRemovalMutationTimeSliced(ids, scheduler);
-        if (mutation === "cancelled") return { status: "cancelled", token: null };
-        if (mutation === null) return { status: "noop", token: null };
+        if (mutation === "cancelled") {
+          return { status: "cancelled", token: null };
+        }
+        if (mutation === null) {
+          return { status: "noop", token: null };
+        }
         return options.prepareElementMutation(mutation, cancellation);
       }),
   };
@@ -142,18 +150,16 @@ export function createDeferredPreparation(): {
   let resolve: (() => void) | undefined;
   const promise = new Promise<void>((complete) => {
     resolve = complete;
-  }).then(() => ({ status: "prepared" as const, token: createPreparedToken() }));
+  }).then(() => ({ status: "prepared" as const, token: createPreparedElementMutation() }));
   return {
     complete: () => {
-      if (resolve === undefined) throw new Error("Preparation is not pending.");
+      if (resolve === undefined) {
+        throw new Error("Preparation is not pending.");
+      }
       resolve();
     },
     promise,
   };
-}
-
-export function createPreparedToken(): PreparedElementMutation {
-  return Object.freeze({}) as PreparedElementMutation;
 }
 
 export function createPastePlan(element: InkElementV1): PastePlan {

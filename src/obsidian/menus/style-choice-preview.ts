@@ -3,6 +3,7 @@ import {
   coordinateSystemIconId,
   selectionAreaIconId,
 } from "../../rendering/ui/icon-ids";
+import { ARROW_NODES } from "../../domain/settings/types";
 import { createOutlineStylePreview } from "./style-outline-preview";
 import { menuDomWindow } from "./menu-dom";
 
@@ -45,23 +46,30 @@ export function createChoicePreview(
     return preview;
   }
   const iconId = choiceIconId(controlId, value);
-  if (iconId === null) return null;
+  if (iconId === null) {
+    return null;
+  }
   preview.classList.add("inkbook-menu-option-icon");
   options.renderIcon(preview, iconId);
   return preview;
 }
 
 function choiceIconId(controlId: string, value: string): string | null {
-  if (controlId === "text-alignment")
+  if (controlId === "text-alignment") {
     return value === "justify" ? "align-justify" : `align-${value}`;
-  if (controlId === "arrow-start-node")
-    return arrowNodeIconId(value as Parameters<typeof arrowNodeIconId>[0], "start");
-  if (controlId === "arrow-end-node")
-    return arrowNodeIconId(value as Parameters<typeof arrowNodeIconId>[0], "end");
-  if (controlId === "coordinate-dimension" && (value === "2d" || value === "3d"))
+  }
+  if (controlId === "arrow-start-node" || controlId === "arrow-end-node") {
+    const node = ARROW_NODES.find((candidate) => candidate === value);
+    return node === undefined
+      ? null
+      : arrowNodeIconId(node, controlId === "arrow-start-node" ? "start" : "end");
+  }
+  if (controlId === "coordinate-dimension" && (value === "2d" || value === "3d")) {
     return coordinateSystemIconId(value);
-  if (controlId === "selection-area" && (value === "rectangle" || value === "lasso"))
+  }
+  if (controlId === "selection-area" && (value === "rectangle" || value === "lasso")) {
     return selectionAreaIconId(value);
+  }
   return null;
 }
 

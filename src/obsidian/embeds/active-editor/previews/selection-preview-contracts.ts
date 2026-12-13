@@ -1,17 +1,17 @@
 import type { InkElementV1, PointV1 } from "../../../../domain/schema/public";
-import type { ToolDefaultsV1 } from "../../../../domain/settings/types";
-import type { ElementStore } from "../../../../domain/store/public";
-import type { GesturePreviewStart } from "../../../../editor/gestures/public";
+import type { PreviewBoundsTransform, PreviewStrokeWidth } from "../../../../rendering/scene/types";
 import type {
-  SelectionFrameSession,
   SelectedElementGeometry,
+  SelectionFrameSession,
 } from "../../../../editor/selection/public";
 import type { WorkPriority, WorkScheduler } from "../../../../domain/scheduling/work-scheduler";
-import type { PreviewBoundsTransform, PreviewStrokeWidth } from "../../../../rendering/scene/types";
-
 import type { ActiveEditorHistory } from "../history";
-import type { PreparedElementHistory } from "../prepared-element-history";
 import type { ElementSceneStore } from "../scene-store";
+import type { ElementStore } from "../../../../domain/store/public";
+
+import type { GesturePreviewStart } from "../../../../editor/gestures/public";
+import type { PreparedElementHistory } from "../prepared-element-history";
+import type { ToolDefaultsV1 } from "../../../../domain/settings/types";
 
 interface SelectionPreviewRenderer {
   beginPreviewCommit?(): {
@@ -75,7 +75,7 @@ export interface SelectionPreviewOptions {
   readonly pageToScreen: (point: PointV1) => PointV1;
   readonly pageToViewport?: (point: PointV1) => PointV1;
   readonly viewportToPage?: (point: PointV1) => PointV1;
-  readonly preparedHistory: PreparedElementHistory;
+  readonly preparedHistory: Pick<PreparedElementHistory, "commitMove">;
   readonly renderer: SelectionPreviewRenderer;
   readonly sceneStore: ElementSceneStore;
   readonly selectionEdgeDrag?: SelectionEdgeDragPort;

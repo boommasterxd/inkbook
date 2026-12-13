@@ -1,26 +1,26 @@
-import { EditorState, Prec, type Extension, type Transaction } from "@codemirror/state";
-import { standardKeymap } from "@codemirror/commands";
-import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
-import { MAX_TEXT_SOURCE_LENGTH } from "../../../domain/schema/public";
-import type { TextSourceRange } from "../../../domain/text/text-types";
-import { TEXT_TABLE_CELL_PADDING_EM } from "../../../domain/text/text-layout-style";
-import type { TextFieldEditorOptions } from "./text-field-editor-types";
-import { textFieldTheme, textStyleCss } from "./text-field-theme";
-import { isolateTextEditorEvents } from "./text-editor-events";
-import { TextEditorScroll } from "./text-editor-scroll";
-import { runTextEditorWork } from "./text-editor-work";
+import { EditorState, type Extension, Prec, type Transaction } from "@codemirror/state";
+import { EditorView, type ViewUpdate, keymap } from "@codemirror/view";
+import { TEXT_PREVIEW_VIEWPORT_EVENT, activateTextPreview } from "./text-preview-widget";
+import {
+  type TextTableCellPresentation,
+  textTableCellPreviewSteps,
+} from "./text-table-cell-preview";
 import {
   createTextPreviewField,
   setTextPreview,
   setTextViewport,
 } from "./text-preview-decorations";
-import { activateTextPreview, TEXT_PREVIEW_VIEWPORT_EVENT } from "./text-preview-widget";
-import { textFontSourceRange } from "./text-font-fragments";
+import { textFieldTheme, textStyleCss } from "./text-field-theme";
+import { MAX_TEXT_SOURCE_LENGTH } from "../../../domain/schema/public";
+import { TEXT_TABLE_CELL_PADDING_EM } from "../../../domain/text/text-layout-style";
 import type { TableCellDirection } from "./text-table-keyboard";
-import {
-  textTableCellPreviewSteps,
-  type TextTableCellPresentation,
-} from "./text-table-cell-preview";
+import { TextEditorScroll } from "./text-editor-scroll";
+import type { TextFieldEditorOptions } from "./text-field-editor-types";
+import type { TextSourceRange } from "../../../domain/text/text-types";
+import { isolateTextEditorEvents } from "./text-editor-events";
+import { runTextEditorWork } from "./text-editor-work";
+import { standardKeymap } from "@codemirror/commands";
+import { textFontSourceRange } from "./text-font-fragments";
 
 interface TextTableCellViewOptions {
   readonly host: HTMLElement;
@@ -56,7 +56,7 @@ export class TextTableCellView {
 
   public constructor(options: TextTableCellViewOptions) {
     this.#options = options;
-    const editor = options.editor;
+    const { editor } = options;
     const label = options.host.ownerDocument.createElement("span");
     label.id = `inkbook-table-cell-label-${crypto.randomUUID()}`;
     label.hidden = true;
@@ -90,7 +90,9 @@ export class TextTableCellView {
           }),
           EditorView.updateListener.of((update) => this.#updated(update)),
           EditorState.transactionFilter.of((transaction) => {
-            if (transaction.newDoc.length <= MAX_TEXT_SOURCE_LENGTH) return transaction;
+            if (transaction.newDoc.length <= MAX_TEXT_SOURCE_LENGTH) {
+              return transaction;
+            }
             options.editor.onError?.(new RangeError("Text source capacity exceeded."));
             return [];
           }),
@@ -103,8 +105,11 @@ export class TextTableCellView {
         } finally {
           this.#updating = false;
         }
-        if (!this.#internal)
-          for (const transaction of transactions) options.onTransaction(transaction);
+        if (!this.#internal) {
+          for (const transaction of transactions) {
+            options.onTransaction(transaction);
+          }
+        }
       },
     });
     options.host.append(label);
@@ -112,7 +117,9 @@ export class TextTableCellView {
       const { localization } = editor;
       label.textContent =
         localization?.t("editor.action.edit-table-cell") ?? editor.label ?? "Table cell";
-      if (localization !== undefined) label.lang = localization.language;
+      if (localization !== undefined) {
+        label.lang = localization.language;
+      }
     };
     refreshLabel();
     const unsubscribe = editor.localization?.subscribe(refreshLabel);
@@ -127,14 +134,16 @@ export class TextTableCellView {
 
   #inputBoundary(): Extension {
     const refresh = (): boolean => {
-      if (!this.#disposed && !this.#internal && !this.#updating) this.#options.onBeforeInput?.();
+      if (!this.#disposed && !this.#internal && !this.#updating) {
+        this.#options.onBeforeInput?.();
+      }
       return false;
     };
     return Prec.highest(EditorView.domEventHandlers({ beforeinput: refresh, keydown: refresh }));
   }
 
   #previewField(): Extension {
-    const editor = this.#options.editor;
+    const { editor } = this.#options;
     return createTextPreviewField({
       scheduler: editor.scheduler,
       render: editor.renderMath,
@@ -187,9 +196,13 @@ export class TextTableCellView {
 
   #navigateVertical(forward: boolean): boolean {
     const { main } = this.view.state.selection;
-    if (!main.empty) return false;
+    if (!main.empty) {
+      return false;
+    }
     const boundary = this.view.moveToLineBoundary(main, forward, true).head;
-    if (boundary !== (forward ? this.view.state.doc.length : 0)) return false;
+    if (boundary !== (forward ? this.view.state.doc.length : 0)) {
+      return false;
+    }
     return this.#options.onNavigate(forward ? "down" : "up");
   }
 
@@ -198,16 +211,21 @@ export class TextTableCellView {
     selection: { anchor: number; head: number },
     presentation: TextTableCellPresentation,
   ): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     if (this.#internal || this.#updating) {
       this.#queuedSync = [source, selection, presentation];
-      if (this.#syncFrame === undefined)
+      if (this.#syncFrame === undefined) {
         this.#syncFrame = this.#options.editor.scheduler.requestFrame(() => {
           this.#syncFrame = undefined;
           const pending = this.#queuedSync;
           this.#queuedSync = undefined;
-          if (pending) this.sync(...pending);
+          if (pending) {
+            this.sync(...pending);
+          }
         });
+      }
       return;
     }
     this.#queuedSync = undefined;
@@ -224,19 +242,21 @@ export class TextTableCellView {
     const changed = this.view.state.doc.toString() !== bounded;
     this.#internal = true;
     try {
-      if (changed || main.anchor !== anchor || main.head !== head)
+      if (changed || main.anchor !== anchor || main.head !== head) {
         this.view.dispatch({
           ...(changed
             ? { changes: { from: 0, to: this.view.state.doc.length, insert: bounded } }
             : {}),
           selection: { anchor, head },
         });
+      }
     } finally {
       this.#internal = false;
     }
     const css = `${textStyleCss({ ...presentation.style, opacity: 1 }, this.#options.editor.resolveFontResourceId?.(presentation.style, this.#originalRange({ start: 0, end: 0 })))};padding:${TEXT_TABLE_CELL_PADDING_EM}em;text-align:${presentation.alignment}`;
-    if (this.view.contentDOM.getAttribute("style") !== css)
+    if (this.view.contentDOM.getAttribute("style") !== css) {
       this.view.contentDOM.setAttribute("style", css);
+    }
     this.#preparePreview(bounded);
     this.#measureHeight();
   }
@@ -253,12 +273,13 @@ export class TextTableCellView {
       previous.styleCss === styleCss &&
       previous.presentation.alignment === presentation.alignment &&
       previous.presentation.width === presentation.width
-    )
+    ) {
       return;
+    }
     this.#prepared = { source, presentation, styleCss };
     this.#abort.abort();
     this.#abort = new AbortController();
-    const signal = this.#abort.signal;
+    const { signal } = this.#abort;
     try {
       const pending = runTextEditorWork(
         textTableCellPreviewSteps(source, this.#presentation),
@@ -282,7 +303,9 @@ export class TextTableCellView {
         },
       );
       void pending?.catch((error: unknown) => {
-        if (!signal.aborted) this.#options.editor.onError?.(error);
+        if (!signal.aborted) {
+          this.#options.editor.onError?.(error);
+        }
       });
     } catch (error) {
       this.#options.editor.onError?.(error);
@@ -295,25 +318,31 @@ export class TextTableCellView {
       this.#abort.abort();
       this.#prepared = undefined;
     }
-    if (update.geometryChanged || update.docChanged) this.#measureHeight();
+    if (update.geometryChanged || update.docChanged) {
+      this.#measureHeight();
+    }
   }
 
   #syncDomSelection(): void {
-    if (!this.view.hasFocus) return;
+    if (!this.view.hasFocus) {
+      return;
+    }
     const selection = this.view.dom.ownerDocument.getSelection();
     if (
       !selection?.anchorNode ||
       !selection.focusNode ||
       !this.view.contentDOM.contains(selection.anchorNode) ||
       !this.view.contentDOM.contains(selection.focusNode)
-    )
+    ) {
       return;
+    }
     const { main } = this.view.state.selection;
     if (
       this.view.posAtDOM(selection.anchorNode, selection.anchorOffset) === main.anchor &&
       this.view.posAtDOM(selection.focusNode, selection.focusOffset) === main.head
-    )
+    ) {
       return;
+    }
     // Chrome may reset a native range when preview marks reparent its existing text node.
     // CodeMirror can retain that node/offset in its cache; restore through public DOM APIs.
     const anchor = this.view.domAtPos(main.anchor);
@@ -327,15 +356,20 @@ export class TextTableCellView {
       this.#updating &&
       this.view.dom.ownerDocument.activeElement === this.view.contentDOM &&
       this.view.contentDOM.contains(this.view.dom.ownerDocument.getSelection()?.anchorNode ?? null)
-    )
+    ) {
       event.stopImmediatePropagation();
+    }
   };
 
   readonly #viewport = (): void => {
-    if (this.#disposed || this.#internal || this.#viewportFrame !== undefined) return;
+    if (this.#disposed || this.#internal || this.#viewportFrame !== undefined) {
+      return;
+    }
     this.#viewportFrame = this.#options.editor.scheduler.requestFrame(() => {
       this.#viewportFrame = undefined;
-      if (!this.#disposed) this.#publishViewport();
+      if (!this.#disposed) {
+        this.#publishViewport();
+      }
     });
   };
 
@@ -357,7 +391,9 @@ export class TextTableCellView {
       key: this,
       read: (view) => view.contentHeight,
       write: (height) => {
-        if (this.#disposed || height === this.#height) return;
+        if (this.#disposed || height === this.#height) {
+          return;
+        }
         this.#height = height;
         this.#options.onHeight(height);
       },
@@ -382,10 +418,15 @@ export class TextTableCellView {
       while (lower < upper) {
         const middle = Math.floor((lower + upper) / 2);
         const mapped = this.#options.originalPosition(this.#options.sourceOffset() + middle, 1);
-        if (mapped < boundary) lower = middle + 1;
-        else upper = middle;
+        if (mapped < boundary) {
+          lower = middle + 1;
+        } else {
+          upper = middle;
+        }
       }
-      if (lower > start && lower < end && result[result.length - 1] !== lower) result.push(lower);
+      if (lower > start && lower < end && result[result.length - 1] !== lower) {
+        result.push(lower);
+      }
     }
     return result;
   }
@@ -399,7 +440,9 @@ export class TextTableCellView {
   }
 
   public focus(point?: { x: number; y: number }): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const bounds = point && this.#options.host.getBoundingClientRect();
     const inside =
       point &&
@@ -411,18 +454,24 @@ export class TextTableCellView {
       point.y >= bounds.top &&
       point.y <= bounds.bottom;
     const position = inside ? this.view.posAtCoords(point) : undefined;
-    if (position !== undefined && position !== null)
+    if (position !== undefined && position !== null) {
       this.view.dispatch({ selection: { anchor: position } });
+    }
     this.view.focus();
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#abort.abort();
-    if (this.#viewportFrame !== undefined)
+    if (this.#viewportFrame !== undefined) {
       this.#options.editor.scheduler.cancelFrame(this.#viewportFrame);
-    if (this.#syncFrame !== undefined) this.#options.editor.scheduler.cancelFrame(this.#syncFrame);
+    }
+    if (this.#syncFrame !== undefined) {
+      this.#options.editor.scheduler.cancelFrame(this.#syncFrame);
+    }
     this.#queuedSync = undefined;
     this.view.dom.removeEventListener(TEXT_PREVIEW_VIEWPORT_EVENT, this.#viewport);
     this.view.dom.ownerDocument.removeEventListener("selectionchange", this.#selectionChange, true);

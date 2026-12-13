@@ -1,13 +1,9 @@
-import type { Extension } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
-import { editorInfoField } from "obsidian";
-
 import { EmbedPasteController, type EmbedPasteOutcome } from "./embed-paste";
-import { eventPathHasClass } from "./event-path";
+import { EditorView } from "@codemirror/view";
+import type { Extension } from "@codemirror/state";
 
-function isInsideInkbook(event: ClipboardEvent): boolean {
-  return eventPathHasClass(event, "inkbook-root");
-}
+import { editorInfoField } from "obsidian";
+import { eventPathHasClass } from "./event-path";
 
 export function createEmbedPasteExtension(
   controller: EmbedPasteController,
@@ -23,10 +19,12 @@ export function createEmbedPasteExtension(
       const request = {
         clipboardText,
         editor: info.editor,
-        insideInkWidget: isInsideInkbook(event),
+        insideInkWidget: eventPathHasClass(event, view.dom, "inkbook-root"),
         sourcePath: info.file.path,
       };
-      if (!controller.canHandle(request)) return false;
+      if (!controller.canHandle(request)) {
+        return false;
+      }
       event.preventDefault();
       void controller.paste(request).then(report);
       return true;

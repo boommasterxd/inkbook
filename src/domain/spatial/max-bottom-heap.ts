@@ -32,7 +32,7 @@ function isBottomHeadStale<Id>(
   heap: readonly BottomHeapEntry<Id>[],
   entries: Pick<ReadonlyMap<Id, CurrentBottomEntry>, "get">,
 ): boolean {
-  const head = heap[0];
+  const [head] = heap;
   return head !== undefined && isBottomEntryStale(head, entries.get(head.id));
 }
 
@@ -59,21 +59,16 @@ export function scanMaximumBottom<Id>(
       stalePops += 1;
       batchStalePops += Number(heapIndex !== 0);
     }
-    const head = currentHeap[0];
+    const [head] = currentHeap;
     cleanupPending ||= head !== undefined && isBottomEntryStale(head, entries.get(head.id));
-    if (head !== undefined) maximum = Math.max(maximum ?? -Infinity, head.bottom);
+    if (head !== undefined) {
+      maximum = Math.max(maximum ?? -Infinity, head.bottom);
+    }
   }
-  return {
-    cleanupPending,
-    maximum:
-      maximum === undefined
-        ? overflowMaximum
-        : overflowMaximum === undefined
-          ? maximum
-          : Math.max(maximum, overflowMaximum),
-    stalePops,
-    batchStalePops,
-  };
+  if (overflowMaximum !== undefined) {
+    maximum = maximum === undefined ? overflowMaximum : Math.max(maximum, overflowMaximum);
+  }
+  return { cleanupPending, maximum, stalePops, batchStalePops };
 }
 
 export function shouldRebuildExtent(
@@ -91,7 +86,9 @@ export function pushBottom<Id>(heap: BottomHeapEntry<Id>[], entry: BottomHeapEnt
   while (index > 0) {
     const parentIndex = Math.floor((index - 1) / 2);
     const parent = heap[parentIndex];
-    if (parent === undefined || parent.bottom >= entry.bottom) break;
+    if (parent === undefined || parent.bottom >= entry.bottom) {
+      break;
+    }
     heap[index] = parent;
     index = parentIndex;
   }
@@ -110,23 +107,31 @@ export function heapifyBottomAt<Id>(heap: BottomHeapEntry<Id>[], index: number):
 }
 
 export function popMaximumBottom<Id>(heap: BottomHeapEntry<Id>[]): BottomHeapEntry<Id> | undefined {
-  const maximum = heap[0];
+  const [maximum] = heap;
   const tail = heap.pop();
-  if (maximum === undefined || tail === undefined || heap.length === 0) return maximum;
+  if (maximum === undefined || tail === undefined || heap.length === 0) {
+    return maximum;
+  }
 
   let index = 0;
   while (true) {
     const leftIndex = index * 2 + 1;
-    if (leftIndex >= heap.length) break;
+    if (leftIndex >= heap.length) {
+      break;
+    }
 
     const rightIndex = leftIndex + 1;
     const left = heap[leftIndex];
     const right = heap[rightIndex];
-    if (left === undefined) break;
+    if (left === undefined) {
+      break;
+    }
 
     const childIndex = right !== undefined && right.bottom > left.bottom ? rightIndex : leftIndex;
     const child = heap[childIndex];
-    if (child === undefined || child.bottom <= tail.bottom) break;
+    if (child === undefined || child.bottom <= tail.bottom) {
+      break;
+    }
     heap[index] = child;
     index = childIndex;
   }
@@ -137,20 +142,28 @@ export function popMaximumBottom<Id>(heap: BottomHeapEntry<Id>[]): BottomHeapEnt
 
 function siftDown<Id>(heap: BottomHeapEntry<Id>[], start: number): number {
   const entry = heap[start];
-  if (entry === undefined) return 0;
+  if (entry === undefined) {
+    return 0;
+  }
   let index = start;
   let comparisons = 0;
   while (true) {
     const leftIndex = index * 2 + 1;
-    if (leftIndex >= heap.length) break;
+    if (leftIndex >= heap.length) {
+      break;
+    }
     const rightIndex = leftIndex + 1;
     const left = heap[leftIndex]!;
     const right = heap[rightIndex];
-    if (right !== undefined) comparisons += 1;
+    if (right !== undefined) {
+      comparisons += 1;
+    }
     const childIndex = right !== undefined && right.bottom > left.bottom ? rightIndex : leftIndex;
     const child = heap[childIndex]!;
     comparisons += 1;
-    if (child.bottom <= entry.bottom) break;
+    if (child.bottom <= entry.bottom) {
+      break;
+    }
     heap[index] = child;
     index = childIndex;
   }

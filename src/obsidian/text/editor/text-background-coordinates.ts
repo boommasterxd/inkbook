@@ -1,7 +1,7 @@
 import {
-  inverseTextMatrix,
   type TextClientRect,
   type TextEditingMatrix,
+  inverseTextMatrix,
 } from "../../../rendering/scene/text-editing-geometry";
 import type { PaintRectangle } from "../../../domain/geometry/rectangle-cutouts";
 
@@ -26,7 +26,9 @@ export function inlineTextRectangle(
   height: number,
 ): PaintRectangle | undefined {
   const inverse = inverseTextMatrix(matrix);
-  if (!inverse || !Number.isFinite(height) || height <= 0) return undefined;
+  if (!inverse || !Number.isFinite(height) || height <= 0) {
+    return undefined;
+  }
   const horizontal = Math.abs(matrix.a);
   const vertical = Math.abs(matrix.b);
   const width = Math.max(

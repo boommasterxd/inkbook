@@ -1,37 +1,37 @@
-import { selectionCenterlineBounds } from "../centerline-bounds";
-import { scaledTextContentSteps } from "../../../domain/geometry/text-scale";
 import {
+  type Bounds,
   canonicalPoint,
   defaultTableHeaderHeight,
   normalizeRotation,
   rotatePointClockwise,
   unionBounds,
-  type Bounds,
 } from "../../../domain/geometry/public";
 import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
-
-import { recoverCollapsedScaleSource } from "./scale-recovery";
-import { rotatedScaleTranslation } from "./scale-frame";
-import { activeScaleAxes } from "./handle-session-geometry";
-import type { SelectionHandleAction } from "../handle-types";
-import { oppositeBoxAnchor } from "../handles";
 import {
+  type OrientedSelectionFrame,
   createSelectionFrameAtRotation,
   selectionFrameElementAtRotation,
   selectionFramePoint,
   translateSelectionFrame,
-  type OrientedSelectionFrame,
 } from "../selection-frame";
-import { SelectionScalePreviewProjection } from "./scale-preview-projection";
-import { SelectionScalePreviewFramePlan } from "./scale-preview-frame";
 import {
+  type ScaleFactors,
+  type TransformSliceScheduler,
   moveSelection,
   moveSelectionTimeSliced,
   rotateSelection,
   scaleElement,
-  type ScaleFactors,
-  type TransformSliceScheduler,
 } from "./transforms";
+
+import type { SelectionHandleAction, SelectionPreviewTransform } from "../handle-types";
+import { SelectionScalePreviewFramePlan } from "./scale-preview-frame";
+import { SelectionScalePreviewProjection } from "./scale-preview-projection";
+import { activeScaleAxes } from "./handle-session-geometry";
+import { oppositeBoxAnchor } from "../handles";
+import { recoverCollapsedScaleSource } from "./scale-recovery";
+import { rotatedScaleTranslation } from "./scale-frame";
+import { scaledTextContentSteps } from "../../../domain/geometry/text-scale";
+import { selectionCenterlineBounds } from "../centerline-bounds";
 
 type ScaleAction = Extract<SelectionHandleAction, { kind: "scale" }>;
 
@@ -80,7 +80,7 @@ export class SelectionScaleGesture {
   }
 
   public factorsAt(pointer: PointV1, uniform: boolean): ScaleFactors {
-    const anchor = this.#action.anchor;
+    const { anchor } = this.#action;
     const start = rotatePointClockwise(this.#startPointer, anchor, -this.#action.rotation);
     const current = rotatePointClockwise(pointer, anchor, -this.#action.rotation);
     const axes = activeScaleAxes(this.#action.position);
@@ -88,10 +88,12 @@ export class SelectionScaleGesture {
     uniform =
       this.#minimumImageScale > 0 || uniformSelectionScale(this.#elements, axes, uniform, text);
     const span = { x: start.x - anchor.x, y: start.y - anchor.y };
-    if (Math.abs(span.x) < 1e-9 && this.#initialFactors.x === 0)
+    if (Math.abs(span.x) < 1e-9 && this.#initialFactors.x === 0) {
       span.x = this.#action.position.includes("left") ? -1 : 1;
-    if (Math.abs(span.y) < 1e-9 && this.#initialFactors.y === 0)
+    }
+    if (Math.abs(span.y) < 1e-9 && this.#initialFactors.y === 0) {
       span.y = this.#action.position.startsWith("top") ? -1 : 1;
+    }
     const factors = this.#previewFramePlan.factorsForPointer(
       { x: axes.x ? span.x : 0, y: axes.y ? span.y : 0 },
       { x: axes.x ? current.x - start.x : 0, y: axes.y ? current.y - start.y : 0 },
@@ -135,36 +137,47 @@ export class SelectionScaleGesture {
     scheduler: TransformSliceScheduler,
     layoutMode: "scale" | "reflow" = "scale",
   ): Promise<InkElementV1 | null> {
-    if (element.kind !== "text") return this.materializeOne(element, pointer, uniform, factors);
+    if (element.kind !== "text") {
+      return this.materializeOne(element, pointer, uniform, factors);
+    }
     const shell = { ...element, ranges: [], layout: { version: 1 as const, lines: [] } };
     const geometry = this.materializeOne(shell, pointer, uniform, factors);
-    if (geometry.kind !== "text") throw new Error("Text scaling must preserve the element kind.");
+    if (geometry.kind !== "text") {
+      throw new Error("Text scaling must preserve the element kind.");
+    }
     const factor = geometry.style.fontSize / element.style.fontSize;
-    if (factor === 1 && geometry.width === element.width && layoutMode === "scale")
+    if (factor === 1 && geometry.width === element.width && layoutMode === "scale") {
       return { ...geometry, ranges: element.ranges, layout: element.layout };
+    }
     const content = scaledTextContentSteps(element, factor, layoutMode, geometry.width);
     for (;;) {
-      if (scheduler.isCancelled?.()) return null;
+      if (scheduler.isCancelled?.()) {
+        return null;
+      }
       if (scheduler.shouldYield()) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
         await scheduler.yieldControl();
-        if (scheduler.isCancelled?.()) return null;
+        if (scheduler.isCancelled?.()) {
+          return null;
+        }
       }
       const step = content.next();
-      if (step.done)
+      if (step.done) {
         return {
           ...geometry,
           style: step.value.style,
           ranges: step.value.ranges,
           layout: step.value.layout,
         };
+      }
     }
   }
 
-  public previewFactors(
+  public previewTransformAt(
     pointer: PointV1,
     uniform: boolean,
     updateApproximateFrame: boolean,
-  ): ScaleFactors {
+  ): SelectionPreviewTransform {
     const factors = this.factorsAt(pointer, uniform);
     if (updateApproximateFrame) {
       const preview = this.#previewProjection.resolve(
@@ -174,11 +187,13 @@ export class SelectionScaleGesture {
       this.#previewDelta = preview.delta;
       this.#previewFrame = preview.frame;
     }
-    return factors;
-  }
-
-  public get previewDelta(): PointV1 {
-    return this.#previewDelta;
+    return {
+      anchor: this.#action.anchor,
+      delta: this.#previewDelta,
+      factors,
+      kind: "scale",
+      rotation: this.#elements.length === 1 ? this.#elements[0]!.rotation : this.#action.rotation,
+    };
   }
 
   public get previewFrame(): OrientedSelectionFrame | null {
@@ -187,7 +202,9 @@ export class SelectionScaleGesture {
 
   public stabilizeAnchor(elements: readonly InkElementV1[]): InkElementV1[] {
     const frame = createSelectionFrameAtRotation(elements, this.#action.rotation);
-    if (frame === null) return [...elements];
+    if (frame === null) {
+      return [...elements];
+    }
     const actual = selectionFramePoint(frame, oppositeBoxAnchor(this.#action.position));
     this.#previewDelta = canonicalPoint({
       x: this.#action.anchor.x - actual.x,
@@ -203,13 +220,20 @@ export class SelectionScaleGesture {
   ): Promise<InkElementV1[] | null> {
     let bounds: Bounds | null = null;
     for (const element of elements) {
-      if (scheduler.isCancelled?.() ?? false) return null;
+      if (scheduler.isCancelled?.() ?? false) {
+        return null;
+      }
       const local = selectionFrameElementAtRotation(element, this.#action.rotation);
       const current = selectionCenterlineBounds(local);
       bounds = bounds === null ? current : unionBounds(bounds, current);
-      if (scheduler.shouldYield()) await scheduler.yieldControl();
+      if (scheduler.shouldYield()) {
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
+        await scheduler.yieldControl();
+      }
     }
-    if (bounds === null || (scheduler.isCancelled?.() ?? false)) return null;
+    if (bounds === null || (scheduler.isCancelled?.() ?? false)) {
+      return null;
+    }
     const actualLocal = boundsPoint(bounds, oppositeBoxAnchor(this.#action.position));
     const actual = rotatePointClockwise(actualLocal, { x: 0, y: 0 }, this.#action.rotation);
     this.#previewDelta = canonicalPoint({
@@ -258,8 +282,9 @@ export class SelectionScaleGesture {
 function minimumImageScale(elements: readonly InkElementV1[]): number {
   let minimum = 0;
   for (const element of elements) {
-    if (element.kind === "image")
+    if (element.kind === "image") {
       minimum = Math.max(minimum, 0.001 / Math.min(element.width, element.height));
+    }
   }
   return minimum;
 }
@@ -276,10 +301,14 @@ function uniformSelectionScale(
 function minimumTextScale(elements: readonly InkElementV1[]): number {
   let minimum = Infinity;
   for (const element of elements) {
-    if (element.kind !== "text") continue;
+    if (element.kind !== "text") {
+      continue;
+    }
     minimum = Math.min(minimum, element.style.fontSize);
     for (const range of element.ranges) {
-      if (range.style.fontSize !== undefined) minimum = Math.min(minimum, range.style.fontSize);
+      if (range.style.fontSize !== undefined) {
+        minimum = Math.min(minimum, range.style.fontSize);
+      }
     }
   }
   return minimum === Infinity ? 0 : 0.001 / minimum;
@@ -295,7 +324,9 @@ function scaleElementInArbitraryFrame(
 }
 
 function flattenPointGeometryRotation(element: InkElementV1): InkElementV1 {
-  if (element.rotation === 0) return element;
+  if (element.rotation === 0) {
+    return element;
+  }
   const rotate = (point: PointV1): PointV1 =>
     canonicalPoint(rotatePointClockwise(point, element.pivot, element.rotation));
   if (element.kind === "stroke") {
@@ -324,7 +355,9 @@ function flattenPointGeometryRotation(element: InkElementV1): InkElementV1 {
       start: rotate(element.start),
     };
   }
-  if (element.kind !== "coordinate-system") return element;
+  if (element.kind !== "coordinate-system") {
+    return element;
+  }
   const axes = element.axes.map(rotate);
   const origin = rotate(element.origin);
   return element.dimension === "2d"
@@ -358,7 +391,9 @@ function scaleQuarterTurnElement(
 function quarterTurnLocalFactors(rotation: number, factors: ScaleFactors): ScaleFactors | null {
   const normalized = normalizeRotation(rotation);
   const quarterTurns = Math.round(normalized / 90);
-  if (Math.abs(normalized - quarterTurns * 90) > 0.001) return null;
+  if (Math.abs(normalized - quarterTurns * 90) > 0.001) {
+    return null;
+  }
   return quarterTurns % 2 === 0 ? factors : { x: factors.y, y: factors.x };
 }
 

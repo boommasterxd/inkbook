@@ -2,12 +2,12 @@ import {
   registerKeyboardPress,
   registerOwnedMotionPress,
 } from "../../rendering/motion/keyboard-press";
-import { observeEffectiveMotion } from "../runtime/effective-motion";
-import { hover } from "motion";
-
 import { STANDARD_EASING } from "../../rendering/motion/transitions";
 import { animateOwnedElement } from "../runtime/element-motion";
+
 import { effectiveTransitionDuration } from "../runtime/effective-motion";
+import { hover } from "motion";
+import { observeEffectiveMotion } from "../runtime/effective-motion";
 
 /** Owns pointer and keyboard feedback for one native action button. */
 export function mountFeedbackActionMotion(
@@ -23,15 +23,10 @@ export function mountFeedbackActionMotion(
   let focused = false;
   let animation: ReturnType<typeof animateOwnedElement> | undefined;
   const render = (): void => {
-    const active = !button.disabled;
-    const background =
-      active && pressing
-        ? "var(--interactive-hover)"
-        : active && (hovering || focused)
-          ? "var(--background-modifier-hover)"
-          : "transparent";
+    const activeHover = !button.disabled && (hovering || focused);
+    const background = actionBackground(!button.disabled && pressing, activeHover);
     const color =
-      active && (hovering || focused) && button.dataset.inkbookFeedbackTone !== "danger"
+      activeHover && button.dataset.inkbookFeedbackTone !== "danger"
         ? "var(--text-normal)"
         : normalColor;
     const duration = button.disabled
@@ -55,7 +50,9 @@ export function mountFeedbackActionMotion(
       },
       { duration: duration / 1000, ease: STANDARD_EASING },
     );
-    for (const native of button.getAnimations()) void native.finished.catch(() => undefined);
+    for (const native of button.getAnimations()) {
+      void native.finished.catch(() => undefined);
+    }
     void animation.finished.catch(() => undefined);
   };
   const setHover = (value: boolean): void => {
@@ -64,7 +61,9 @@ export function mountFeedbackActionMotion(
   };
   const setPress = (value: boolean): void => {
     const next = value && !button.disabled;
-    if (pressing === next) return;
+    if (pressing === next) {
+      return;
+    }
     pressing = next;
     render();
   };
@@ -82,7 +81,9 @@ export function mountFeedbackActionMotion(
     render();
   };
   const releasePreference = observeEffectiveMotion(button, undefined, (reduced) => {
-    if (reduced) render();
+    if (reduced) {
+      render();
+    }
   });
   button.addEventListener("focus", onFocus);
   button.addEventListener("blur", onBlur);
@@ -107,25 +108,38 @@ export function mountFeedbackActionMotion(
   };
 }
 
+function actionBackground(pressing: boolean, activeHover: boolean): string {
+  if (pressing) {
+    return "var(--interactive-hover)";
+  }
+  return activeHover ? "var(--background-modifier-hover)" : "transparent";
+}
+
 function mountMotionGestures(
   button: HTMLButtonElement,
   setHover: (value: boolean) => void,
   setPress: (value: boolean) => void,
 ): () => void {
   const stopHover = hover([button], () => {
-    if (button.disabled) return;
+    if (button.disabled) {
+      return undefined;
+    }
     setHover(true);
     return () => setHover(false);
   });
   const stopPress = registerOwnedMotionPress([button], () => {
-    if (button.disabled) return;
+    if (button.disabled) {
+      return undefined;
+    }
     setPress(true);
     return () => setPress(false);
   });
   const stopKeyboard = registerKeyboardPress(
     button,
     () => {
-      if (button.disabled) return undefined;
+      if (button.disabled) {
+        return undefined;
+      }
       setPress(true);
       return () => setPress(false);
     },
@@ -146,19 +160,27 @@ function mountPopoutGestures(
   setPress: (value: boolean) => void,
 ): () => void {
   const onEnter = (event: PointerEvent): void => {
-    if (event.pointerType !== "touch") setHover(true);
+    if (event.pointerType !== "touch") {
+      setHover(true);
+    }
   };
   const onLeave = (event: PointerEvent): void => {
-    if (event.pointerType !== "touch") setHover(false);
+    if (event.pointerType !== "touch") {
+      setHover(false);
+    }
   };
   const onDown = (event: PointerEvent): void => {
-    if (event.isPrimary && event.button === 0) setPress(true);
+    if (event.isPrimary && event.button === 0) {
+      setPress(true);
+    }
   };
   const onRelease = (): void => setPress(false);
   const stopKeyboard = registerKeyboardPress(
     button,
     () => {
-      if (button.disabled) return undefined;
+      if (button.disabled) {
+        return undefined;
+      }
       setPress(true);
       return onRelease;
     },

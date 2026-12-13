@@ -1,8 +1,8 @@
+import { type SourceRecord, finite, invalid, optionalNumber } from "./source-values";
 import type { ObsidianInkWarningCode } from "./warnings";
-import { pressureRadius } from "../../../domain/geometry/pressure/pressure-radius";
-import type { StrokeStyleV1 } from "../../../domain/schema/types";
 import { PEN_WIDTHS } from "../../../domain/settings/types";
-import { finite, invalid, optionalNumber, type SourceRecord } from "./source-values";
+import type { StrokeStyleV1 } from "../../../domain/schema/types";
+import { pressureRadius } from "../../../domain/geometry/pressure/pressure-radius";
 
 interface PressurePoint {
   readonly pressure: number;
@@ -31,7 +31,9 @@ export function* remapSourcePressurePointsSteps<T extends PressurePoint>(
   warnings: Set<ObsidianInkWarningCode>,
 ): Generator<void, RemappedSourcePressure<T>> {
   const thinning = optionalNumber(style.thinning, 0.5, "Thinning");
-  if (style.brush === "highlighter" || thinning === 0) return { points };
+  if (style.brush === "highlighter" || thinning === 0) {
+    return { points };
+  }
   const profile = pressureProfile(style, thinning);
   const range = yield* diameterRangeSteps(points, profile);
   const width = nativeWidth(range);
@@ -48,7 +50,9 @@ export function* remapSourcePressurePointsSteps<T extends PressurePoint>(
 
 function pressureProfile(style: SourceRecord, thinning: number): PressureProfile {
   const size = finite(style.size, "Stroke width");
-  if (size <= 0 || thinning < -1 || thinning > 1) invalid("Unsupported source stroke profile.");
+  if (size <= 0 || thinning < -1 || thinning > 1) {
+    invalid("Unsupported source stroke profile.");
+  }
   const penEasing =
     style.inputKind === "pen" || (style.inputKind !== "mouse" && !style.simulatePressure);
   return { size, thinning, penEasing };
@@ -60,7 +64,9 @@ function sourceDiameter(pressure: number, profile: PressureProfile): number {
     ? 0.65 * response + 0.35 * Math.sin((Math.PI * response) / 2)
     : response;
   const diameter = profile.size * eased * 2;
-  if (!Number.isFinite(diameter)) invalid("Unsupported source pressure width.");
+  if (!Number.isFinite(diameter)) {
+    invalid("Unsupported source pressure width.");
+  }
   return diameter;
 }
 
@@ -85,7 +91,9 @@ function includeDiameter(range: DiameterRange, diameter: number): void {
 function nativeWidth(range: DiameterRange): StrokeStyleV1["width"] {
   let result: StrokeStyleV1["width"] = PEN_WIDTHS[0];
   for (const preset of PEN_WIDTHS) {
-    if (clippingError(range, preset) < clippingError(range, result)) result = preset;
+    if (clippingError(range, preset) < clippingError(range, result)) {
+      result = preset;
+    }
   }
   return result;
 }

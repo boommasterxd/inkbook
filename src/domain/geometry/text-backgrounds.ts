@@ -1,13 +1,13 @@
 import type { ColorV1, TextElementV2, TextRangeStyleV2 } from "../schema/public";
-import { MAX_TEXT_LAYOUT_ITEMS } from "../schema/text-validation-primitives";
-import { textStyleAt, textStyleSegmentsSteps } from "../text/text-style-segments";
-import { rectangleCutoutsSteps, type PaintRectangle } from "./rectangle-cutouts";
-import { textBackgroundContoursSteps } from "./text-background-contours";
+import { type PaintRectangle, rectangleCutoutsSteps } from "./rectangle-cutouts";
 import {
   rectangleBackgroundPath,
   roundedBackgroundIntersection,
   textBackgroundRadius,
 } from "./rounded-background-path";
+import { textStyleAt, textStyleSegmentsSteps } from "../text/text-style-segments";
+import { MAX_TEXT_LAYOUT_ITEMS } from "../schema/text-validation-primitives";
+import { textBackgroundContoursSteps } from "./text-background-contours";
 
 export interface TextBackgroundPaint {
   readonly color: ColorV1;
@@ -41,7 +41,7 @@ export function* textBackgroundGeometrySteps(
   for (const line of element.layout.lines) {
     for (const run of line.runs) {
       visit?.();
-      if (hasTextBackground(run.style) && run.width > 0 && line.height > 0)
+      if (hasTextBackground(run.style) && run.width > 0 && line.height > 0) {
         rectangles.push({
           x: element.x + line.x + run.x,
           y: element.y + line.y,
@@ -49,6 +49,7 @@ export function* textBackgroundGeometrySteps(
           height: line.height,
           ...effectiveTextBackground(element, run.style!),
         });
+      }
       yield;
     }
   }
@@ -59,7 +60,7 @@ export function* textBackgroundGeometrySteps(
     const segments = yield* textStyleSegmentsSteps(element.ranges, element.source.length);
     for (const math of element.layout.math) {
       const style = textStyleAt(segments, math.start);
-      if (hasTextBackground(style) && math.width > 0 && math.height > 0)
+      if (hasTextBackground(style) && math.width > 0 && math.height > 0) {
         rectangles.push({
           x: element.x + math.x,
           y: element.y + math.y,
@@ -67,11 +68,14 @@ export function* textBackgroundGeometrySteps(
           height: math.height,
           ...effectiveTextBackground(element, style),
         });
+      }
       visit?.();
       yield;
     }
   }
-  if (!rectangles.length) return { basePath: undefined, paints: [] };
+  if (!rectangles.length) {
+    return { basePath: undefined, paints: [] };
+  }
   return yield* partitionTextBackgroundSteps(
     { x: element.x, y: element.y, width: element.width, height: element.height },
     rectangles,
@@ -132,7 +136,9 @@ export function appendTextBackgroundPaint(
   rectangle: TextBackgroundRectangle,
   d: string,
 ): void {
-  if (d === "" || rectangle.color === null || rectangle.opacity <= 0) return;
+  if (d === "" || rectangle.color === null || rectangle.opacity <= 0) {
+    return;
+  }
   const key = `${rectangle.color.type === "rgba" ? rectangle.color.value : "theme-text"}:${rectangle.opacity}`;
   groups.set(key, {
     color: rectangle.color,

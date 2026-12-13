@@ -8,7 +8,9 @@ export class InputActivityGate {
   }
 
   public notifyInactive(): void {
-    for (const resume of this.#waiters) resume();
+    for (const resume of this.#waiters) {
+      resume();
+    }
     this.#waiters.clear();
   }
 
@@ -20,6 +22,7 @@ export class InputActivityGate {
   async #wait(signal: AbortSignal): Promise<void> {
     while (this.#isActive()) {
       signal.throwIfAborted();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Register one waiter, then recheck input after it is notified.
       await new Promise<void>((resolve) => {
         const resume = (): void => {
           this.#waiters.delete(resume);

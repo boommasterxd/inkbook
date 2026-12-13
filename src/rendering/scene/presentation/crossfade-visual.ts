@@ -1,5 +1,5 @@
 import type { CrossfadeMotion, MotionEntry } from "./scene-motion-types";
-import { writeMotionVisual, type MotionVisual } from "./motion-visual";
+import { type MotionVisual, writeMotionVisual } from "./motion-visual";
 import type { InkElementV1 } from "../../../domain/schema/public";
 import type { SceneContentRenderer } from "../content-renderer";
 import type { SceneStoreDelta } from "../types";
@@ -22,8 +22,9 @@ export function crossfadeRetarget(
     change.after == null ||
     !change.domains.includes("paint") ||
     change.domains.includes("geometry")
-  )
+  ) {
     return undefined;
+  }
   return { element: change.before, entry: current };
 }
 
@@ -33,11 +34,17 @@ export function createCrossfadeMotion(
   createVisual: (elements: readonly InkElementV1[], retaining: boolean) => MotionVisual,
   previous?: CrossfadeMotion,
 ): CrossfadeMotion | undefined {
-  const elements = candidates.filter(({ id }) => content.hasMounted(id));
-  if (elements.length === 0) return undefined;
-  if (previous?.progress === 0) return { ...previous, id, startTime: undefined };
+  const elements = candidates.filter((element) => content.hasMounted(element.id));
+  if (elements.length === 0) {
+    return undefined;
+  }
+  if (previous?.progress === 0) {
+    return { ...previous, id, startTime: undefined };
+  }
   const current = createVisual(elements, previous !== undefined);
-  if (current.nodes.length === 0) return undefined;
+  if (current.nodes.length === 0) {
+    return undefined;
+  }
   const visual = previous === undefined ? current : retargetCrossfadeVisual(previous, current);
   const entry: CrossfadeMotion = {
     id,
@@ -55,11 +62,15 @@ export function createCrossfadeMotion(
 function retargetCrossfadeVisual(previous: CrossfadeMotion, current: MotionVisual): MotionVisual {
   const retained = previous.visual;
   const anchor = retained.targets[0]?.node;
-  for (const target of retained.targets) target.opacity = target.renderedOpacity;
+  for (const target of retained.targets) {
+    target.opacity = target.renderedOpacity;
+  }
   writeMotionVisual(current, previous.progress, 1);
   for (const target of current.targets) {
     target.opacity = target.renderedOpacity;
-    if (anchor !== undefined) anchor.parentNode?.insertBefore(target.node, anchor);
+    if (anchor !== undefined) {
+      anchor.parentNode?.insertBefore(target.node, anchor);
+    }
   }
   return {
     bytes: retained.bytes + current.bytes,

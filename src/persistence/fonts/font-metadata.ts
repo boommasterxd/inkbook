@@ -1,8 +1,8 @@
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { fontTag, invalidFont } from "./font-container";
-import { inspectFont } from "./font-validation";
 import { readFontFamilyName, readFontWeightRange } from "./font-name-table";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { inflateFontBinary } from "./packaged-font-binary";
+import { inspectFont } from "./font-validation";
 import { readWoff2MetadataTables } from "./woff2-metadata";
 
 export interface ImportedFontMetadata {
@@ -27,10 +27,11 @@ export async function readImportedFontMetadata(
 ): Promise<ImportedFontMetadata> {
   signal?.throwIfAborted();
   const container = inspectFont(bytes);
-  if (container.mimeType === "font/woff2")
+  if (container.mimeType === "font/woff2") {
     return metadataFromTables(
       await readWoff2MetadataTables(bytes, TABLE_LIMITS, scheduler, signal),
     );
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   const woff = container.mimeType === "font/woff";
   const header = woff ? 44 : 12;
@@ -40,25 +41,33 @@ export async function readImportedFontMetadata(
     const offset = header + index * stride;
     const tag = fontTag(view, offset);
     const maximum = TABLE_LIMITS.get(tag);
-    if (maximum === undefined) continue;
+    if (maximum === undefined) {
+      continue;
+    }
     const start = view.getUint32(offset + (woff ? 4 : 8));
     const length = view.getUint32(offset + (woff ? 8 : 12));
     const original = woff ? view.getUint32(offset + 12) : length;
-    if (original > maximum) invalidFont();
+    if (original > maximum) {
+      invalidFont();
+    }
     const source = bytes.subarray(start, start + length);
-    tables.set(
-      tag,
-      length === original
-        ? source
-        : await inflateFontBinary(
-            new Uint8Array(source),
-            { format: "deflate", expectedBytes: original },
-            scheduler,
-            signal,
-          ),
-    );
+    if (length === original) {
+      tables.set(tag, source);
+    } else {
+      // oxlint-disable-next-line no-await-in-loop -- Keep at most one bounded decompression and its scheduler checkpoint active.
+      const inflated = await inflateFontBinary(
+        new Uint8Array(source),
+        { format: "deflate", expectedBytes: original },
+        scheduler,
+        signal,
+      );
+      tables.set(tag, inflated);
+    }
     const pending = scheduler.checkpoint(signal, "background");
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     signal?.throwIfAborted();
   }
   return metadataFromTables(tables);
@@ -78,7 +87,9 @@ function metadataFromTables(tables: ReadonlyMap<string, Uint8Array>): ImportedFo
     weight = (flags & 1) === 0 ? 400 : 700;
     italic = (flags & 2) !== 0;
   }
-  if (weight < 1 || weight > 1000) invalidFont();
+  if (weight < 1 || weight > 1000) {
+    invalidFont();
+  }
   const name = tables.get("name");
   const familyName = name === undefined ? undefined : readFontFamilyName(name);
   const fvar = tables.get("fvar");

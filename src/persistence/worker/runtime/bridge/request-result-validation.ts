@@ -1,13 +1,13 @@
-import { parseSafeSvgRoot } from "../../../documents/svg-envelope-root";
-import { parseOpeningTag } from "../../../documents/svg-tag";
-import { validatePreparedScenePaths } from "../model/prepare-scene-paths";
+import type { DocumentRuntimeRequest, DocumentRuntimeResult, UnlockRuntimeBatch } from "../types";
 import type {
   ScenePathValidationContext,
   ValidatedScenePathBatch,
 } from "../model/scene-path-limits";
-
 import type { RuntimeWireSliceOptions } from "../wire/element-wire-codec";
-import type { DocumentRuntimeRequest, DocumentRuntimeResult, UnlockRuntimeBatch } from "../types";
+import { parseOpeningTag } from "../../../documents/svg-tag";
+
+import { parseSafeSvgRoot } from "../../../documents/svg-envelope-root";
+import { validatePreparedScenePaths } from "../model/prepare-scene-paths";
 
 export function validUnlockCompletion(
   result: DocumentRuntimeResult,
@@ -18,8 +18,12 @@ export function validUnlockCompletion(
     readonly adoptedElementCount: number;
   },
 ): boolean {
-  if (!pending.acceptsUnlockBatches) return result.type !== "unlock-success";
-  if (result.type === "runtime-failure") return true;
+  if (!pending.acceptsUnlockBatches) {
+    return result.type !== "unlock-success";
+  }
+  if (result.type === "runtime-failure") {
+    return true;
+  }
   return (
     result.type === "unlock-success" &&
     !pending.batchAdoptionPending &&
@@ -32,7 +36,9 @@ export function matchesUnlockBatchIdentity(
   batch: Pick<UnlockRuntimeBatch, "identity">,
   request: DocumentRuntimeRequest,
 ): boolean {
-  if (request.type !== "unlock") return false;
+  if (request.type !== "unlock") {
+    return false;
+  }
   return (
     batch.identity.sessionId === request.identity.sessionId &&
     batch.identity.workerEpoch === request.identity.workerEpoch &&
@@ -51,14 +57,15 @@ export async function assertResultMatchesRequest(
     throw new TypeError("Worker result does not match its exact request identity and purpose.");
   }
   if (request.type === "import-ink" && result.type === "import-ink-success") {
-    const exported = result.exported;
+    const { exported } = result;
     if (
       exported.sessionId !== request.identity.sessionId ||
       exported.workerEpoch !== request.identity.workerEpoch ||
       exported.exportGeneration !== request.identity.operationId ||
       exported.modelRevision !== 0
-    )
+    ) {
       throw new TypeError("Worker import output does not match its request.");
+    }
   }
   if (request.type === "prepare-scene-paths" && result.type === "prepare-scene-paths-success") {
     return validatePreparedScenePaths(request, result, options, scenePaths);
@@ -68,7 +75,7 @@ export async function assertResultMatchesRequest(
     result.type !== "verify-output-success" ||
     result.persisted.type !== "confirmed"
   ) {
-    return;
+    return undefined;
   }
   // The owned bundled-worker channel binds its complete inspection to this exact
   // operation. Keep receiving-thread validation bounded to identity and scalars.
@@ -107,7 +114,9 @@ function matchesRequestIdentity(
       result.modelRevision === request.modelRevision
     );
   }
-  if (result.type === "runtime-failure") return sameIdentity(request.identity, result.identity);
+  if (result.type === "runtime-failure") {
+    return sameIdentity(request.identity, result.identity);
+  }
   if (request.type === "model-sync-full" || request.type === "model-sync-incremental") {
     return (
       result.type === "model-sync-success" &&

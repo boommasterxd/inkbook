@@ -1,17 +1,36 @@
-import { importDiagnosticText } from "./import-diagnostic-text";
-import { quantity } from "./import-quantity";
-import type { InkImportResult } from "../../import/types";
-import { renderImportCompletion } from "./import-completion-illustration";
 import {
+  type ImportViewContext,
   renderImportFinding,
   renderImportFindings,
   renderImportIcon,
-  type ImportViewContext,
 } from "./import-findings";
+import type { InkImportResult } from "../../import/types";
+import type { MessageKey } from "../../../domain/localization";
+import { importDiagnosticText } from "./import-diagnostic-text";
+import { quantity } from "./import-quantity";
+import { renderImportCompletion } from "./import-completion-illustration";
 import { renderImportStep } from "./import-journey";
 
 export type ImportOperation = "import" | "undo" | "cleanup";
 type ResultState = "success" | "review" | "stopped";
+
+const RESULT_HEADINGS = {
+  undo: {
+    stopped: "import.undoStopped",
+    success: "import.undoSuccess",
+    review: "import.undoReview",
+  },
+  cleanup: {
+    stopped: "import.cleanupStopped",
+    success: "import.cleanupSuccess",
+    review: "import.cleanupReview",
+  },
+  import: {
+    stopped: "import.importStopped",
+    success: "import.statusComplete",
+    review: "import.importReview",
+  },
+} as const satisfies Record<ImportOperation, Record<ResultState, MessageKey>>;
 
 /** Presents durable outcomes separately from the user's next step and recovery. */
 export function renderImportResult(
@@ -24,16 +43,23 @@ export function renderImportResult(
   const presentation = resultPresentation(result, operation, context);
   const hero = container.createDiv({ cls: "inkbook-import-result" });
   hero.dataset.result = presentation.state;
-  if (operation === "import") renderImportStep(hero, 3, context.localization);
-  if (presentation.state === "success") renderImportCompletion(hero, context);
-  else renderImportIcon(hero, "triangle-alert", "inkbook-import-result-attention");
+  if (operation === "import") {
+    renderImportStep(hero, 3, context.localization);
+  }
+  if (presentation.state === "success") {
+    renderImportCompletion(hero, context);
+  } else {
+    renderImportIcon(hero, "triangle-alert", "inkbook-import-result-attention");
+  }
   hero.createEl("h3", { text: presentation.heading, cls: "inkbook-import-heading" });
   hero.createEl("p", { text: presentation.summary, cls: "inkbook-import-result-count" });
   hero.createEl("p", { text: presentation.description, cls: "inkbook-import-result-description" });
   const next = container.createEl("section", { cls: "inkbook-import-next-step" });
   next.createEl("h4", { text: presentation.nextTitle });
   next.createEl("p", { text: presentation.next });
-  if (operation === "import") renderResultNotes(next, result, context, openNote);
+  if (operation === "import") {
+    renderResultNotes(next, result, context, openNote);
+  }
   const recovery = container.createDiv({ cls: "inkbook-import-result-recovery" });
   renderImportIcon(recovery, "undo-2", "inkbook-import-file-icon");
   recovery.createEl("p", { text: presentation.recovery });
@@ -81,7 +107,9 @@ function renderResultNotes(
         const { path } = notes[index]!;
         row.classList.add("inkbook-import-result-note");
         row.createSpan({ text: path });
-        if (openNote === undefined) return;
+        if (openNote === undefined) {
+          return;
+        }
         const button = row.createEl("button", {
           cls: "inkbook-import-open-note",
           text: context.localization.t("import.openNote"),
@@ -103,15 +131,26 @@ function resultPresentation(
   context: ImportViewContext,
 ) {
   const expectedStatus = operation === "undo" ? "undone" : "complete";
-  const state: ResultState = result.cancelled
-    ? "stopped"
-    : result.conflicts > 0 ||
-        result.journal.issues.length > 0 ||
-        result.journal.status !== expectedStatus
-      ? "review"
-      : "success";
-  if (operation === "undo") return undoPresentation(result, state, context);
-  if (operation === "cleanup") return cleanupPresentation(result, state, context);
+  let state: ResultState;
+  if (result.cancelled) {
+    state = "stopped";
+  } else {
+    if (
+      result.conflicts > 0 ||
+      result.journal.issues.length > 0 ||
+      result.journal.status !== expectedStatus
+    ) {
+      state = "review";
+    } else {
+      state = "success";
+    }
+  }
+  if (operation === "undo") {
+    return undoPresentation(result, state, context);
+  }
+  if (operation === "cleanup") {
+    return cleanupPresentation(result, state, context);
+  }
   return importPresentation(result, state, context);
 }
 
@@ -120,12 +159,7 @@ function undoPresentation(result: InkImportResult, state: ResultState, context: 
   const restored = result.journal.notes.filter((note) => note.status === "undone").length;
   return {
     state,
-    heading:
-      state === "stopped"
-        ? context.localization.t("import.undoStopped")
-        : state === "success"
-          ? context.localization.t("import.undoSuccess")
-          : context.localization.t("import.undoReview"),
+    heading: context.localization.t(RESULT_HEADINGS.undo[state]),
     summary: context.localization.t("import.undoSummary", {
       notes: quantity(restored, "note", context.localization),
       conflicts,
@@ -153,12 +187,7 @@ function cleanupPresentation(
   const remaining = result.journal.sources.length - cleaned;
   return {
     state,
-    heading:
-      state === "stopped"
-        ? context.localization.t("import.cleanupStopped")
-        : state === "success"
-          ? context.localization.t("import.cleanupSuccess")
-          : context.localization.t("import.cleanupReview"),
+    heading: context.localization.t(RESULT_HEADINGS.cleanup[state]),
     summary: context.localization.t("import.cleanupSummary", {
       cleaned: quantity(cleaned, "original", context.localization),
       remaining: quantity(remaining, "original", context.localization),
@@ -185,12 +214,7 @@ function importPresentation(
   const conflicts = quantity(result.conflicts, "conflict", context.localization);
   return {
     state,
-    heading:
-      state === "stopped"
-        ? context.localization.t("import.importStopped")
-        : state === "success"
-          ? context.localization.t("import.statusComplete")
-          : context.localization.t("import.importReview"),
+    heading: context.localization.t(RESULT_HEADINGS.import[state]),
     summary: context.localization.t("import.importSummary", {
       files: quantity(result.imported, "handwriting", context.localization),
       conflicts,

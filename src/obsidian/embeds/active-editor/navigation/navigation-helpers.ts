@@ -1,13 +1,13 @@
+import type { ActiveEditorViewState, ActiveEditorWheelInput } from "./navigation-types";
+import { type BrowserScrollElement, browserScrollMetrics } from "../../../scrolling/index";
+
 import {
   MODIFIER_SCROLL_ZOOM_PIXELS_PER_STEP,
-  normalizeWheelVector,
   type WheelDeltaMode,
+  normalizeWheelVector,
 } from "../../../../editor/zoom/index";
-import { browserScrollMetrics, type BrowserScrollElement } from "../../../scrolling/index";
-
-import type { ActiveEditorViewState, ActiveEditorWheelInput } from "./navigation-types";
-import type { NavigationLayoutRead } from "./navigation-layout";
 import type { ActiveEditorResizeUpdate } from "../layout/layout-resize";
+import type { NavigationLayoutRead } from "./navigation-layout";
 
 function wheelDeltaMode(deltaMode: number): WheelDeltaMode {
   return deltaMode === 1 || deltaMode === 2 ? deltaMode : 0;
@@ -43,7 +43,9 @@ export function horizontalPanWheel(
 }
 
 export function isZoomWheel(event: ActiveEditorWheelInput): boolean {
-  if (event.ctrlKey === true || event.metaKey === true) return true;
+  if (event.ctrlKey === true || event.metaKey === true) {
+    return true;
+  }
   return (
     event.ctrlKey === undefined &&
     event.metaKey === undefined &&

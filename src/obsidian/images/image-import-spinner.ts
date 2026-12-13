@@ -1,6 +1,6 @@
+import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
 import type { MotionPreference } from "../../rendering/motion/transitions";
 import { animateOwnedElement } from "../runtime/element-motion";
-import { observeEffectiveMotion, type ObserveMotion } from "../runtime/effective-motion";
 
 /** One native compositor animation belongs to the visible, active import operation. */
 export class ImageImportSpinner {
@@ -57,7 +57,9 @@ export class ImageImportSpinner {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#sync();
     this.#releaseMotion();

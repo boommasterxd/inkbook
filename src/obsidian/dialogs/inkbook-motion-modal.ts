@@ -1,18 +1,18 @@
-import { Platform, setIcon, type App } from "obsidian";
-import type { Localization } from "../../domain/localization";
-import { observeEffectiveMotion, type ObserveMotion } from "../runtime/effective-motion";
-import { animateOwnedElements } from "../runtime/element-motion";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
-
+import { type App, Platform, setIcon } from "obsidian";
 import {
+  type MotionPreference,
   getTransitionDuration,
   isReducedMotion,
-  type MotionPreference,
 } from "../../rendering/motion/transitions";
+import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
+import { type PhoneSheetHostPort, createPhoneSheetHost } from "../menus/panels/phone-sheet-host";
 import { AdaptivePanelSession } from "../menus/panels/adaptive-panel";
-import { createPhoneSheetHost, type PhoneSheetHostPort } from "../menus/panels/phone-sheet-host";
-import { menuDomWindow } from "../menus/menu-dom";
+
+import type { Localization } from "../../domain/localization";
 import { NativeDialogShell } from "./native-dialog-shell";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { animateOwnedElements } from "../runtime/element-motion";
+import { menuDomWindow } from "../menus/menu-dom";
 
 /** Keeps native wide-screen dialogs and shares the owned phone sheet lifecycle. */
 export class InkbookMotionModal {
@@ -88,27 +88,44 @@ export class InkbookMotionModal {
   }
 
   public setTitle(title: string): void {
-    if (this.#native !== undefined) this.#native.setTitle(title);
-    else this.titleEl.textContent = title;
+    if (this.#native !== undefined) {
+      this.#native.setTitle(title);
+    } else {
+      this.titleEl.textContent = title;
+    }
   }
 
   public open(): void {
-    if (this.#opened || this.#closing) return;
+    if (this.#opened || this.#closing) {
+      return;
+    }
     this.#opened = true;
-    if (this.#native !== undefined) this.#native.open();
-    else this.#openPhone();
-    if (this.#closing) return;
+    if (this.#native !== undefined) {
+      this.#native.open();
+    } else {
+      this.#openPhone();
+    }
+    if (this.#closing) {
+      return;
+    }
     this.#ownerWindow = this.modalEl.ownerDocument.defaultView;
     this.#ownerWindow?.addEventListener("pagehide", this.#handlePageHide);
-    if (this.#native !== undefined) this.#animate(false);
+    if (this.#native !== undefined) {
+      this.#animate(false);
+    }
     this.#releasePreference = observeEffectiveMotion(
       this.modalEl,
       this.#readMotion,
       (reduced) => {
         this.modalEl.dataset.inkbookMotion = this.#readMotion();
-        if (!reduced) return;
-        if (this.#closing) this.closeImmediately();
-        else this.#cancelMotion();
+        if (!reduced) {
+          return;
+        }
+        if (this.#closing) {
+          this.closeImmediately();
+        } else {
+          this.#cancelMotion();
+        }
       },
       this.#observeMotion,
     );
@@ -130,28 +147,39 @@ export class InkbookMotionModal {
   }
 
   public close(): void {
-    if (!this.#opened || this.#closing) return;
+    if (!this.#opened || this.#closing) {
+      return;
+    }
     this.#closing = true;
     this.onClosing();
     this.modalEl.inert = true;
-    if (this.#phone !== undefined) this.#phone.close();
-    else if (!this.#animate(true)) this.closeImmediately();
+    if (this.#phone !== undefined) {
+      this.#phone.close();
+    } else if (!this.#animate(true)) {
+      this.closeImmediately();
+    }
   }
 
   protected onClosing(): void {}
 
   /** Owner disposal and replacement must not retain an invisible dialog or timer. */
   public closeImmediately(): void {
-    if (!this.#opened || this.#hostClosing) return;
+    if (!this.#opened || this.#hostClosing) {
+      return;
+    }
     this.#closing = true;
     this.#hostClosing = true;
     this.#releasePreference?.();
     this.#releasePreference = undefined;
     this.#cancelMotion();
     this.#ownerWindow?.removeEventListener("pagehide", this.#handlePageHide);
-    if (this.#native !== undefined) this.#native.closeImmediately();
-    else if (this.#phone !== undefined) this.#phone.close("immediate");
-    else this.onClose();
+    if (this.#native !== undefined) {
+      this.#native.closeImmediately();
+    } else if (this.#phone !== undefined) {
+      this.#phone.close("immediate");
+    } else {
+      this.onClose();
+    }
   }
 
   public onClose(): void {
@@ -164,19 +192,22 @@ export class InkbookMotionModal {
   }
 
   #openPhone(): void {
-    const ownerDocument = this.modalEl.ownerDocument;
+    const { ownerDocument } = this.modalEl;
     const ownerWindow = ownerDocument.defaultView;
-    if (ownerWindow === null) throw new Error("Dialogs require an owning window.");
-    if (this.#workScheduler === undefined)
+    if (ownerWindow === null) {
+      throw new Error("Dialogs require an owning window.");
+    }
+    if (this.#workScheduler === undefined) {
       throw new Error("Phone dialogs require a work scheduler.");
+    }
     this.#ownerWindow = ownerWindow;
-    const activeElement = ownerDocument.activeElement;
+    const { activeElement } = ownerDocument;
     const anchor =
-      activeElement !== null && "focus" in activeElement
-        ? (activeElement as HTMLElement)
-        : ownerDocument.body;
+      activeElement instanceof ownerWindow.HTMLElement ? activeElement : ownerDocument.body;
     this.onOpen();
-    if (this.#closing) return;
+    if (this.#closing) {
+      return;
+    }
     const contentScroll = this.phoneContentScroll;
     const content = menuDomWindow(ownerDocument, "phone dialog").createFragment();
     content.append(...this.modalEl.childNodes);
@@ -205,7 +236,9 @@ export class InkbookMotionModal {
         }
       },
       onClosed: () => {
-        if (this.#opened) this.onClose();
+        if (this.#opened) {
+          this.onClose();
+        }
       },
       ownerDocument,
       ownerWindow,
@@ -223,15 +256,20 @@ export class InkbookMotionModal {
       return false;
     }
     const backdrop = this.#native?.motionBackdropEl;
-    if (backdrop === undefined) return false;
+    if (backdrop === undefined) {
+      return false;
+    }
     const computed = ownerWindow.getComputedStyle(this.modalEl);
     const startScale = computed.scale;
     const surfaceOpacity = Number(computed.opacity || "1");
     const backdropOpacity = Number(ownerWindow.getComputedStyle(backdrop).opacity || "1");
     this.#cancelMotion();
     const finish = (): void => {
-      if (exiting) this.closeImmediately();
-      else this.#cancelMotion();
+      if (exiting) {
+        this.closeImmediately();
+      } else {
+        this.#cancelMotion();
+      }
     };
     const fromScale = exiting
       ? Number(startScale && startScale !== "none" ? startScale : "1")

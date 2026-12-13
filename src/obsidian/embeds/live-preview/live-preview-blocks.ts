@@ -1,20 +1,27 @@
 import {
-  RangeSetBuilder,
-  RangeValue,
   type ChangeDesc,
   type EditorState,
   type Range,
   type RangeSet,
+  RangeSetBuilder,
+  RangeValue,
   type Text,
   type Transaction,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet } from "@codemirror/view";
 
-import { findMarkdownInkbookEmbeds, MARKDOWN_EMBED_LIMITS } from "../markdown-embed";
-import type { EmbedIntegrationPorts } from "../presentation/presentation-port";
 import { InkbookLivePreviewWidget, type VisibleEmbed } from "./live-preview-widget";
+import { MARKDOWN_EMBED_LIMITS, findMarkdownInkbookEmbeds } from "../markdown-embed";
+import type { EmbedIntegrationPorts } from "../presentation/presentation-port";
 import type { InkbookDocumentRecognition } from "../preview/document-recognition";
 import type { LivePreviewEntrances } from "./live-preview-entrances";
+
+function inkbookWidget(spec: unknown): InkbookLivePreviewWidget | undefined {
+  if (typeof spec !== "object" || spec === null || !("widget" in spec)) {
+    return undefined;
+  }
+  return spec.widget instanceof InkbookLivePreviewWidget ? spec.widget : undefined;
+}
 
 class EmbedCandidate extends RangeValue {
   override startSide = 1;
@@ -47,7 +54,9 @@ export class LivePreviewBlocks {
     if (context.enabled && context.sourcePath !== undefined) {
       for (const embed of findMarkdownInkbookEmbeds(state.doc.toString())) {
         const resolved = ports.resolveDocument(embed.linkpath, context.sourcePath);
-        if (resolved === undefined) continue;
+        if (resolved === undefined) {
+          continue;
+        }
         const candidate = {
           ...(embed.description === undefined ? {} : { description: embed.description }),
           ...(embed.width === undefined ? {} : { width: embed.width }),
@@ -61,7 +70,9 @@ export class LivePreviewBlocks {
         candidates.set(resolved.documentId, occurrences);
         candidateRanges.add(embed.from, embed.to, new EmbedCandidate(candidate));
         const decoration = decorate(candidate, ports, entrances);
-        if (decoration !== undefined) builder.add(embed.from, embed.to, decoration);
+        if (decoration !== undefined) {
+          builder.add(embed.from, embed.to, decoration);
+        }
       }
     }
     return new LivePreviewBlocks(builder.finish(), candidates, candidateRanges.finish());
@@ -69,7 +80,9 @@ export class LivePreviewBlocks {
 
   mapPlainTextEdit(transaction: Transaction): LivePreviewBlocks | undefined {
     const shiftedFrom = proseEditShiftStart(transaction);
-    if (shiftedFrom === undefined) return undefined;
+    if (shiftedFrom === undefined) {
+      return undefined;
+    }
     return new LivePreviewBlocks(
       mapDecorations(this.decorations, transaction, shiftedFrom),
       this.candidates,
@@ -84,11 +97,17 @@ export class LivePreviewBlocks {
   ): void {
     const visited = new Set<number>();
     let coveredTo = -1;
-    for (const range of [...ranges].sort((a, b) => a.from - b.from || b.to - a.to)) {
-      if (range.to <= coveredTo) continue;
+    const ordered = [...ranges];
+    ordered.sort((a, b) => a.from - b.from || b.to - a.to);
+    for (const range of ordered) {
+      if (range.to <= coveredTo) {
+        continue;
+      }
       coveredTo = range.to;
       this.candidateRanges.between(range.from, range.to, (from, to, candidate) => {
-        if (from < range.from || to > range.to || visited.has(from)) return;
+        if (from < range.from || to > range.to || visited.has(from)) {
+          return;
+        }
         visited.add(from);
         visit({ ...candidate.embed, from, to });
       });
@@ -104,30 +123,39 @@ export class LivePreviewBlocks {
     ports: EmbedIntegrationPorts,
     entrances: LivePreviewEntrances,
   ): LivePreviewBlocks {
-    if (changed.size === 0) return this;
+    if (changed.size === 0) {
+      return this;
+    }
     const replacements = new Map<number, InkbookLivePreviewWidget | undefined>();
     const add = [];
     for (const documentId of changed) {
       // A save invalidation keeps the mounted safe preview until validation completes.
       const preview = ports.documents.cached(documentId);
-      if (preview === undefined) continue;
+      if (preview === undefined) {
+        continue;
+      }
       for (const candidate of this.candidates.get(documentId) ?? []) {
         const from = this.candidateChanges?.mapPos(candidate.from, 1) ?? candidate.from;
         const to = this.candidateChanges?.mapPos(candidate.to, -1) ?? candidate.to;
         const decoration = decorate({ ...candidate, from, to }, ports, entrances, preview);
-        const widget = (decoration?.spec as { readonly widget?: unknown } | undefined)?.widget;
-        replacements.set(from, widget instanceof InkbookLivePreviewWidget ? widget : undefined);
-        if (decoration !== undefined) add.push(decoration.range(from, to));
+        replacements.set(from, inkbookWidget(decoration?.spec));
+        if (decoration !== undefined) {
+          add.push(decoration.range(from, to));
+        }
       }
     }
-    if (replacements.size === 0) return this;
+    if (replacements.size === 0) {
+      return this;
+    }
     return new LivePreviewBlocks(
       this.decorations.update({
         filter: (from, _to, previous) => {
           const widget = replacements.get(from);
-          if (widget === undefined) return !replacements.has(from);
-          const previousWidget = (previous.spec as { readonly widget: unknown }).widget;
-          if (previousWidget instanceof InkbookLivePreviewWidget) {
+          if (widget === undefined) {
+            return !replacements.has(from);
+          }
+          const previousWidget = inkbookWidget(previous.spec);
+          if (previousWidget !== undefined) {
             widget.retainHeightFrom(previousWidget);
           }
           return false;
@@ -150,7 +178,9 @@ function decorate(
     embed.resolved.documentId,
   ),
 ): Decoration | undefined {
-  if (preview === false || preview === undefined) return undefined;
+  if (preview === false || preview === undefined) {
+    return undefined;
+  }
   const entrance = entrances.stateFor(embed.from, embed.to, embed.resolved.documentId);
   return Decoration.replace({
     block: true,
@@ -181,15 +211,18 @@ function proseEditShiftStart(transaction: Transaction): number | undefined {
   if (
     transaction.startState.doc.length > MARKDOWN_EMBED_LIMITS.inputBytes / 4 ||
     transaction.newDoc.length > MARKDOWN_EMBED_LIMITS.inputBytes / 4
-  )
+  ) {
     return undefined;
+  }
   let safe = true;
   let shiftedFrom = transaction.newDoc.length;
   transaction.changes.iterChangedRanges((from, to, newFrom, newTo) => {
     safe &&=
       isProseRange(transaction.startState.doc, from, to) &&
       isProseRange(transaction.newDoc, newFrom, newTo);
-    if (to - from !== newTo - newFrom) shiftedFrom = Math.min(shiftedFrom, newTo);
+    if (to - from !== newTo - newFrom) {
+      shiftedFrom = Math.min(shiftedFrom, newTo);
+    }
   });
   return safe ? shiftedFrom : undefined;
 }
@@ -200,14 +233,20 @@ function mapDecorations(
   shiftedFrom: number,
 ): DecorationSet {
   const mapped = decorations.map(transaction.changes);
-  if (shiftedFrom === transaction.newDoc.length) return mapped;
+  if (shiftedFrom === transaction.newDoc.length) {
+    return mapped;
+  }
   const replacements = new Set<number>();
   const add: Array<Range<Decoration>> = [];
   mapped.between(shiftedFrom, transaction.newDoc.length, (from, to, decoration) => {
-    const widget = (decoration.spec as { readonly widget: unknown }).widget;
-    if (!(widget instanceof InkbookLivePreviewWidget)) return;
+    const widget = inkbookWidget(decoration.spec);
+    if (widget === undefined) {
+      return;
+    }
     const updated = widget.withRange(from, to);
-    if (updated === widget) return;
+    if (updated === widget) {
+      return;
+    }
     replacements.add(from);
     add.push(Decoration.replace({ block: true, widget: updated }).range(from, to));
   });

@@ -21,7 +21,9 @@ export class ScrollbarLeaseRegistry<ElementType extends object> {
     let active = true;
     return {
       release: () => {
-        if (!active) return;
+        if (!active) {
+          return;
+        }
         active = false;
         this.release(element);
       },
@@ -34,7 +36,9 @@ export class ScrollbarLeaseRegistry<ElementType extends object> {
 
   private release(element: ElementType): void {
     const count = this.leaseCounts.get(element);
-    if (count === undefined) return;
+    if (count === undefined) {
+      return;
+    }
     if (count > 1) {
       this.leaseCounts.set(element, count - 1);
       return;

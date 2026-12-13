@@ -1,9 +1,9 @@
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
 import type { MetadataGuardedFileRead } from "../saving/save-ports";
-import { exactStringEqual } from "../saving/exact-string-equality";
-
-import { migrationBackupPath } from "./file-naming";
 import type { ValidatedVaultPath } from "./vault-path";
+
+import { exactStringEqual } from "../saving/exact-string-equality";
+import { migrationBackupPath } from "./file-naming";
 
 export interface MigrationBackupPort {
   createAndReadBack(

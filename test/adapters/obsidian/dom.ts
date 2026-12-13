@@ -1,4 +1,4 @@
-const animationSubtreeAdapters = new WeakSet<object>();
+const animationSubtreeAdapters = new WeakSet();
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
 export function createSvgElement<K extends keyof SVGElementTagNameMap>(
@@ -11,7 +11,33 @@ export function createSvgElement<K extends keyof SVGElementTagNameMap>(
 export function createHtmlElement<K extends keyof HTMLElementTagNameMap>(
   tag: K,
 ): HTMLElementTagNameMap[K] {
-  return document.createElementNS("http://www.w3.org/1999/xhtml", tag) as HTMLElementTagNameMap[K];
+  return document.createElement(tag);
+}
+
+function create<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  options?: DomElementInfo | string,
+): HTMLElementTagNameMap[K] {
+  const element = createHtmlElement(tag);
+  const normalized = typeof options === "string" ? { cls: options } : options;
+  if (normalized?.cls !== undefined) {
+    element.className = Array.isArray(normalized.cls) ? normalized.cls.join(" ") : normalized.cls;
+  }
+  if (typeof normalized?.text === "string") {
+    element.textContent = normalized.text;
+  }
+  if (normalized?.type !== undefined) {
+    element.setAttribute("type", normalized.type);
+  }
+  if (normalized?.value !== undefined) {
+    element.setAttribute("value", normalized.value);
+  }
+  for (const [name, value] of Object.entries(normalized?.attr ?? {})) {
+    if (value !== null) {
+      element.setAttribute(name, String(value));
+    }
+  }
+  return element;
 }
 
 export function installObsidianDomHelpers(): void {
@@ -20,7 +46,9 @@ export function installObsidianDomHelpers(): void {
     setCssProps(properties: Record<string, string>): void;
   };
   elementPrototype.setCssProps = function (properties): void {
-    for (const [name, value] of Object.entries(properties)) this.style.setProperty(name, value);
+    for (const [name, value] of Object.entries(properties)) {
+      this.style.setProperty(name, value);
+    }
   };
   const nodePrototype = window.Node.prototype as Node & {
     createDiv: (options?: { readonly cls?: string }) => HTMLDivElement;
@@ -31,22 +59,6 @@ export function installObsidianDomHelpers(): void {
     createSpan: (options?: { readonly cls?: string; readonly text?: string }) => HTMLSpanElement;
     createSvg: <K extends keyof SVGElementTagNameMap>(tag: K) => SVGElementTagNameMap[K];
     readonly win: Window;
-  };
-  const create = <K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    options?: DomElementInfo | string,
-  ): HTMLElementTagNameMap[K] => {
-    const element = createHtmlElement(tag);
-    const normalized = typeof options === "string" ? { cls: options } : options;
-    if (normalized?.cls !== undefined) {
-      element.className = Array.isArray(normalized.cls) ? normalized.cls.join(" ") : normalized.cls;
-    }
-    if (typeof normalized?.text === "string") element.textContent = normalized.text;
-    if (normalized?.type !== undefined) element.setAttribute("type", normalized.type);
-    if (normalized?.value !== undefined) element.setAttribute("value", normalized.value);
-    for (const [name, value] of Object.entries(normalized?.attr ?? {}))
-      if (value !== null) element.setAttribute(name, String(value));
-    return element;
   };
   nodePrototype.createEl = function (tag, options) {
     const element = create(tag, options);
@@ -82,11 +94,13 @@ export function installObsidianDomHelpers(): void {
 }
 
 function installAnimationSubtreeAdapter(): void {
-  const prototype = window.Element.prototype;
-  if (animationSubtreeAdapters.has(prototype)) return;
+  const { prototype } = window.Element;
+  if (animationSubtreeAdapters.has(prototype)) {
+    return;
+  }
   animationSubtreeAdapters.add(prototype);
-  const getAnimations = Object.getOwnPropertyDescriptor(prototype, "getAnimations")
-    ?.value as Element["getAnimations"];
+  const native: { getAnimations: (this: Element) => Animation[] } = prototype;
+  const { getAnimations } = native;
   // Happy DOM omits the native subtree option used by lifecycle cleanup boundaries.
   prototype.getAnimations = function (this: Element, options): Animation[] {
     const elements = options?.subtree ? [this, ...this.querySelectorAll("*")] : [this];

@@ -1,5 +1,5 @@
-import { effectiveTransitionDuration } from "../../runtime/effective-motion";
 import { observeMenuMotionPreference, playMenuMotion } from "../../menus/feedback/menu-motion";
+import { effectiveTransitionDuration } from "../../runtime/effective-motion";
 
 /** Retains only inert guide pixels during exit; all input ownership ends immediately. */
 export class OnboardingPresence {
@@ -13,8 +13,9 @@ export class OnboardingPresence {
     this.#surface = surface;
     this.#root = root;
     const ownerWindow = root.ownerDocument.defaultView;
-    if (ownerWindow !== null)
+    if (ownerWindow !== null) {
       this.#unobserve = observeMenuMotionPreference(root, ownerWindow, () => this.#finish());
+    }
     this.#cancel = playMenuMotion(surface, { opacity: [0, 1] }, this.#duration());
   }
 

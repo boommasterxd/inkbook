@@ -1,4 +1,4 @@
-import { boundsIntersect, type Bounds } from "../../../domain/geometry/public";
+import { type Bounds, boundsIntersect } from "../../../domain/geometry/public";
 import type { PointV1 } from "../../../domain/schema/public";
 
 const BIN_COUNT = 32;
@@ -46,9 +46,13 @@ export function* indexedLassoEdges(
   let index = indexCache.get(points);
   if (index === undefined) {
     index = yield* buildIndex(points, bounds);
-    if (ownedPoints.has(points)) indexCache.set(points, index);
+    if (ownedPoints.has(points)) {
+      indexCache.set(points, index);
+    }
   }
-  if (points.length <= BIN_COUNT) return yield* querySmallIndex(index, query);
+  if (points.length <= BIN_COUNT) {
+    return yield* querySmallIndex(index, query);
+  }
   return yield* queryIndex(index, query);
 }
 
@@ -58,9 +62,13 @@ function* querySmallIndex(
 ): Generator<number, readonly Edge[]> {
   const result: Edge[] = [];
   for (const edge of index.edges) {
-    if (edgeOverlaps(edge, query)) result.push(edge);
+    if (edgeOverlaps(edge, query)) {
+      result.push(edge);
+    }
   }
-  if (index.edges.length > 0) yield index.edges.length;
+  if (index.edges.length > 0) {
+    yield index.edges.length;
+  }
   return result;
 }
 
@@ -68,8 +76,12 @@ function* coveringNodes(first: number, last: number): Generator<number> {
   let left = first + BIN_COUNT;
   let right = last + BIN_COUNT;
   while (left <= right) {
-    if (left % 2 === 1) yield left++;
-    if (right % 2 === 0) yield right--;
+    if (left % 2 === 1) {
+      yield left++;
+    }
+    if (right % 2 === 0) {
+      yield right--;
+    }
     left = Math.floor(left / 2);
     right = Math.floor(right / 2);
   }
@@ -98,10 +110,14 @@ function* buildIndex(
     for (const node of coveringNodes(binAt(index, edge.minY), binAt(index, edge.maxY))) {
       bins[node]!.push(edgeIndex);
       insertions += 1;
-      if (insertions % 32 === 0) yield 32;
+      if (insertions % 32 === 0) {
+        yield 32;
+      }
     }
   }
-  if (insertions % 32 !== 0) yield insertions % 32;
+  if (insertions % 32 !== 0) {
+    yield insertions % 32;
+  }
   return index;
 }
 
@@ -114,22 +130,36 @@ function* queryIndex(index: LassoEdgeIndex, query: Bounds): Generator<number, re
   const pending: Array<readonly [number, number, number]> = [[1, 0, BIN_COUNT - 1]];
   while (pending.length > 0) {
     const [node, first, last] = pending.pop()!;
-    if (last < firstBin || first > lastBin) continue;
+    if (last < firstBin || first > lastBin) {
+      continue;
+    }
     visits += 1;
-    if (visits % 32 === 0) yield 32;
+    if (visits % 32 === 0) {
+      yield 32;
+    }
     for (const edgeIndex of index.bins[node]!) {
       visits += 1;
-      if (visits % 32 === 0) yield 32;
-      if (seen[edgeIndex] === 1) continue;
+      if (visits % 32 === 0) {
+        yield 32;
+      }
+      if (seen[edgeIndex] === 1) {
+        continue;
+      }
       seen[edgeIndex] = 1;
       const edge = index.edges[edgeIndex]!;
-      if (edgeOverlaps(edge, query)) result.push(edge);
+      if (edgeOverlaps(edge, query)) {
+        result.push(edge);
+      }
     }
-    if (first === last) continue;
+    if (first === last) {
+      continue;
+    }
     const middle = Math.floor((first + last) / 2);
     pending.push([node * 2, first, middle], [node * 2 + 1, middle + 1, last]);
   }
-  if (visits % 32 !== 0) yield visits % 32;
+  if (visits % 32 !== 0) {
+    yield visits % 32;
+  }
   return result;
 }
 
@@ -164,14 +194,23 @@ export function* indexedPointInPolygon(
       yield (visits % 32) + 1;
       return true;
     }
-    if (
-      start.y > point.y !== end.y > point.y &&
-      point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x
-    )
+    if (crossesRay(point, start, end)) {
       inside = !inside;
+    }
     visits += 1;
-    if (visits % 32 === 0) yield 32;
+    if (visits % 32 === 0) {
+      yield 32;
+    }
   }
-  if (visits % 32 !== 0) yield visits % 32;
+  if (visits % 32 !== 0) {
+    yield visits % 32;
+  }
   return inside;
+}
+
+export function crossesRay(point: PointV1, start: PointV1, end: PointV1): boolean {
+  return (
+    start.y > point.y !== end.y > point.y &&
+    point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x
+  );
 }

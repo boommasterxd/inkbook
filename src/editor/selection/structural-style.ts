@@ -12,7 +12,7 @@ export type StructuralStyleSummary =
   | null;
 
 function commonValue<T>(values: readonly T[]): MixedValue<T> {
-  const first = values[0];
+  const [first] = values;
   return first !== undefined && values.every((value) => value === first) ? first : "mixed";
 }
 

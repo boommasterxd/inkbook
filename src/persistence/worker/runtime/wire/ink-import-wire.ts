@@ -1,12 +1,12 @@
-import { isObsidianInkWarningCode } from "../../../import/obsidian-ink/warnings";
-import type { ImportInkRuntimeRequest, ImportInkRuntimeSuccess } from "../types";
 import {
+  type ExportSuccessWireResult,
   adoptExportSuccess,
   encodeExportSuccess,
-  type ExportSuccessWireResult,
 } from "./export-output-wire";
+import type { ImportInkRuntimeRequest, ImportInkRuntimeSuccess } from "../types";
 import { adoptOwnedSvgOutput, adoptOwnedSvgOutputSync } from "../../../scheduling/owned-svg-output";
 import type { RuntimeWireSliceOptions } from "./element-wire-codec";
+import { isObsidianInkWarningCode } from "../../../import/obsidian-ink/warnings";
 
 const MAX_IMPORT_CHARACTERS = 16 * 1024 * 1024;
 
@@ -30,8 +30,9 @@ export function assertImportInkRequest(request: ImportInkRuntimeRequest): void {
     !Number.isSafeInteger(request.identity.operationId) ||
     request.identity.operationId < 0 ||
     request.identity.purpose !== "migration"
-  )
+  ) {
     throw new TypeError("Invalid or oversized Ink import request.");
+  }
 }
 
 export function encodeImportInkSuccess(result: ImportInkRuntimeSuccess) {

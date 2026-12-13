@@ -1,24 +1,27 @@
 import {
+  type AggregateCounts,
+  hasClipboardConnectionCycle,
+  validateClipboardConnections,
+} from "./clipboard-connections";
+import {
   CLIPBOARD_SCHEMA_LIMITS,
   type ClipboardElementBodyV1,
   type InkClipboardV1,
   type InkElementV1,
-  type ShapeAnchorV1,
 } from "../../domain/schema/public";
+import {
+  type ClipboardResourceSelection,
+  validateClipboardResourcesSteps,
+} from "./resource-validation";
+import type { ClipboardResult, ElementBounds } from "./types";
+import { MAX_ELEMENT_CELLS, spatialCellMembershipCount } from "../../domain/spatial/index";
+import { RENDER_BANDS, renderBandOf } from "../../domain/commands/render-bands";
 import {
   validateInkElementV1Steps,
   validateRuntimeInkElementV1Steps,
 } from "../../domain/schema/element-validation";
-import { hasReachableDependencyCycle } from "../../domain/schema/dependency-cycle";
-import { renderBandOf, RENDER_BANDS } from "../../domain/commands/render-bands";
-import {
-  validateClipboardResourcesSteps,
-  type ClipboardResourceSelection,
-} from "./resource-validation";
-import { isAnchorTarget, resolveShapeAnchor } from "../../domain/geometry/public";
 import { calculateElementBoundsSteps } from "../../domain/geometry/bounds";
-import { MAX_ELEMENT_CELLS, spatialCellMembershipCount } from "../../domain/spatial/index";
-import type { ClipboardResult, ElementBounds } from "./types";
+import { createClipboardBody } from "./element-body";
 import { hasMeasuredTextInkBounds } from "../../domain/schema/snapshot-version";
 
 type UnknownRecord = Record<string, unknown>;
@@ -52,7 +55,9 @@ function* remapClipboardBodySteps(
   nodesPerStep: number,
   samplesPerStep: number,
 ): Generator<boolean | void, ClipboardResult<InkElementV1>> {
-  if (!isRecord(body)) return failure("Clipboard element body must be an object.");
+  if (!isRecord(body)) {
+    return failure("Clipboard element body must be an object.");
+  }
   if ("id" in body || "createdAt" in body) {
     return failure("Clipboard element body must not contain document identity fields.");
   }
@@ -71,20 +76,29 @@ function* remapClipboardBodySteps(
       : failure(validation.error.message);
   }
   const remapConnection = (value: unknown): ClipboardResult<unknown> => {
-    if (value === null) return { ok: true, value: null };
+    if (value === null) {
+      return { ok: true, value: null };
+    }
     if (!isRecord(value) || !hasExactKeys(value, ["targetClipId", "anchor"])) {
       return failure("Clipboard endpoint connection is invalid.");
     }
-    if (typeof value.targetClipId !== "string")
+    if (typeof value.targetClipId !== "string") {
       return failure("Connection targetClipId is invalid.");
+    }
     const targetId = clipIds.get(value.targetClipId);
-    if (targetId === undefined) return failure("Clipboard connection target does not exist.");
+    if (targetId === undefined) {
+      return failure("Clipboard connection target does not exist.");
+    }
     return { ok: true, value: { targetId, anchor: value.anchor } };
   };
   const start = remapConnection(body.startConnection);
-  if (!start.ok) return start;
+  if (!start.ok) {
+    return start;
+  }
   const end = remapConnection(body.endConnection);
-  if (!end.ok) return end;
+  if (!end.ok) {
+    return end;
+  }
   const {
     startConnection: _startConnection,
     endConnection: _endConnection,
@@ -115,19 +129,21 @@ type RuntimeValidation = ClipboardResourceSelection & {
   readonly strokes?: ReadonlyMap<unknown, ClipboardStrokeFacts>;
 };
 
-interface AggregateCounts {
-  endpoints: number;
-  fanout: Map<string, number>;
-}
-
 function* clipboardIdentitiesSteps(
   entries: unknown[],
   allowRuntimeSamples: boolean,
-): Generator<void, ClipboardResult<Map<string, string>>> {
+): Generator<
+  void,
+  ClipboardResult<{
+    readonly byClipId: Map<string, string>;
+    readonly byDocumentId: Map<string, string>;
+  }>
+> {
   if (entries.length === 0 || entries.length > CLIPBOARD_SCHEMA_LIMITS.elements) {
     return failure("Clipboard element count is outside the supported range.");
   }
   const clipIds = new Map<string, string>();
+  const documentIds = new Map<string, string>();
   let strokes = 0;
   let points = 0;
   for (let index = 0; index < entries.length; index += 1) {
@@ -142,21 +158,25 @@ function* clipboardIdentitiesSteps(
     ) {
       return failure("Clipboard clipId values must be non-empty and unique.");
     }
-    clipIds.set(entry.clipId, placeholderUuid(index));
+    const id = placeholderUuid(index);
+    clipIds.set(entry.clipId, id);
+    documentIds.set(id, entry.clipId);
     if (isRecord(entry.element) && entry.element.kind === "stroke") {
       strokes += 1;
       const samples = entry.element.points;
-      if (Array.isArray(samples) || (allowRuntimeSamples && samples instanceof Float64Array))
+      if (Array.isArray(samples) || (allowRuntimeSamples && samples instanceof Float64Array)) {
         points += samples.length / 3;
+      }
       if (
         strokes > CLIPBOARD_SCHEMA_LIMITS.strokes ||
         points > CLIPBOARD_SCHEMA_LIMITS.strokePoints
-      )
+      ) {
         return failure("Clipboard stroke limits are exceeded.");
+      }
     }
     yield;
   }
-  return { ok: true, value: clipIds };
+  return { ok: true, value: { byClipId: clipIds, byDocumentId: documentIds } };
 }
 
 function* validateEntriesSteps(
@@ -166,18 +186,27 @@ function* validateEntriesSteps(
   samplesPerStep: number,
 ): Generator<boolean | void, ClipboardResult<ValidatedEntry[]>> {
   const identities = yield* clipboardIdentitiesSteps(entries, runtime !== undefined);
-  if (!identities.ok) return identities;
-  const clipIds = identities.value;
+  if (!identities.ok) {
+    return identities;
+  }
+  const { byClipId, byDocumentId } = identities.value;
   const validated: ValidatedEntry[] = [];
   for (const entry of entries) {
-    const wrapper = entry as UnknownRecord;
-    const retained = runtime?.strokes?.get(wrapper.element);
+    if (!isRecord(entry) || typeof entry.clipId !== "string") {
+      return failure("Clipboard element wrapper is invalid.");
+    }
+    const { clipId, element: body } = entry;
+    const id = byClipId.get(clipId);
+    if (id === undefined) {
+      return failure("Clipboard clipId values must be non-empty and unique.");
+    }
+    const retained = runtime?.strokes?.get(body);
     if (retained !== undefined) {
       // The encoder binds its own identity-free body to the exact canonical worker record.
       // File and clipboard stroke coordinates and per-stroke sample limits are identical.
       validated.push({
-        clipId: wrapper.clipId as string,
-        body: wrapper.element as ClipboardElementBodyV1,
+        clipId,
+        body: createClipboardBody(retained.element, byDocumentId),
         element: retained.element,
         spatial: retained.spatial,
       });
@@ -185,53 +214,25 @@ function* validateEntriesSteps(
       continue;
     }
     const element = yield* remapClipboardBodySteps(
-      wrapper.element,
-      clipIds.get(wrapper.clipId as string)!,
-      clipIds,
+      body,
+      id,
+      byClipId,
       runtime !== undefined,
       nodesPerStep,
       samplesPerStep,
     );
-    if (!element.ok) return element;
+    if (!element.ok) {
+      return element;
+    }
     validated.push({
-      clipId: wrapper.clipId as string,
-      body: wrapper.element as ClipboardElementBodyV1,
+      clipId,
+      body: createClipboardBody(element.value, byDocumentId, true),
       element: element.value,
     });
     yield;
   }
   return { ok: true, value: validated };
 }
-
-const validateConnections = (
-  body: Extract<ClipboardElementBodyV1, { kind: "line" | "arrow" }>,
-  elements: ReadonlyMap<string, InkElementV1>,
-  counts: AggregateCounts,
-): ClipboardResult<void> => {
-  for (const [connection, endpoint] of [
-    [body.startConnection, body.start],
-    [body.endConnection, body.end],
-  ] as const) {
-    if (connection === null) continue;
-    const targetElement = elements.get(connection.targetClipId);
-    if (
-      targetElement === undefined ||
-      !connectionMatches(targetElement, connection.anchor, endpoint)
-    ) {
-      return failure("Clipboard connection endpoint does not match its resolved anchor.");
-    }
-    counts.endpoints += 1;
-    const targetFanout = (counts.fanout.get(connection.targetClipId) ?? 0) + 1;
-    counts.fanout.set(connection.targetClipId, targetFanout);
-    if (
-      counts.endpoints > CLIPBOARD_SCHEMA_LIMITS.connectedEndpoints ||
-      targetFanout > CLIPBOARD_SCHEMA_LIMITS.connectedEndpointsPerTarget
-    ) {
-      return failure("Clipboard connected-endpoint limits are exceeded.");
-    }
-  }
-  return { ok: true, value: undefined };
-};
 
 function* validateAggregateLimitsSteps(
   entries: readonly ValidatedEntry[],
@@ -250,8 +251,10 @@ function* validateAggregateLimitsSteps(
   let overflowElements = 0;
   for (const { body, element, spatial } of entries) {
     if (body.kind === "line" || body.kind === "arrow") {
-      const connectionValidation = validateConnections(body, elements, counts);
-      if (!connectionValidation.ok) return connectionValidation;
+      const connectionValidation = validateClipboardConnections(body, elements, counts);
+      if (!connectionValidation.ok) {
+        return connectionValidation;
+      }
     }
     if (spatial !== undefined) {
       cellMemberships += spatial.spatialMemberships;
@@ -268,8 +271,11 @@ function* validateAggregateLimitsSteps(
     const elementBounds = bound.value;
     bounds.push(elementBounds);
     const memberships = spatialCellMembershipCount(elementBounds);
-    if (memberships > MAX_ELEMENT_CELLS) overflowElements += 1;
-    else cellMemberships += memberships;
+    if (memberships > MAX_ELEMENT_CELLS) {
+      overflowElements += 1;
+    } else {
+      cellMemberships += memberships;
+    }
     yield;
   }
   if (
@@ -281,43 +287,16 @@ function* validateAggregateLimitsSteps(
   return { ok: true, value: bounds };
 }
 
-const hasClipboardConnectionCycle = (entries: readonly ValidatedEntry[]): boolean => {
-  const bodies = new Map(entries.map(({ clipId, body }) => [clipId, body]));
-  const roots = entries
-    .filter(({ body }) => body.kind === "line" || body.kind === "arrow")
-    .map(({ clipId }) => clipId);
-  return hasReachableDependencyCycle(roots, (id) => clipboardConnectionDependencies(id, bodies));
-};
-
-const clipboardConnectionDependencies = (
-  id: string,
-  bodies: ReadonlyMap<string, ClipboardElementBodyV1>,
-): readonly string[] => {
-  const body = bodies.get(id);
-  if (body?.kind !== "line" && body?.kind !== "arrow") return [];
-  return [body.startConnection?.targetClipId, body.endConnection?.targetClipId].filter(
-    (targetId): targetId is string => targetId !== undefined,
-  );
-};
-
 const hasValidRenderBandOrder = (entries: readonly ValidatedEntry[]): boolean => {
   let previousBand = -1;
   for (const { element } of entries) {
     const band = RENDER_BANDS.indexOf(renderBandOf(element));
-    if (band < previousBand) return false;
+    if (band < previousBand) {
+      return false;
+    }
     previousBand = band;
   }
   return true;
-};
-
-const connectionMatches = (
-  target: InkElementV1,
-  anchor: ShapeAnchorV1,
-  endpoint: { x: number; y: number },
-): boolean => {
-  if (!isAnchorTarget(target)) return false;
-  const resolved = resolveShapeAnchor(target, anchor);
-  return resolved !== null && Math.hypot(resolved.x - endpoint.x, resolved.y - endpoint.y) <= 0.001;
 };
 
 function* validateClipboardPayloadSteps(
@@ -355,22 +334,41 @@ function* validateClipboardPayloadSteps(
     nodesPerStep,
     samplesPerStep,
   );
-  if (!entries.ok) return entries;
+  if (!entries.ok) {
+    return entries;
+  }
   const versions = validateClipboardElementVersions(entries.value, value.version);
-  if (!versions.ok) return versions;
+  if (!versions.ok) {
+    return versions;
+  }
   const resources = yield* validateClipboardResourcesSteps(
-    value,
+    {
+      version: value.version,
+      imageResources: value.imageResources,
+      fontResources: value.fontResources,
+    },
     entries.value.map(({ element }) => element),
     runtime ?? {},
   );
-  if (!resources.ok) return resources;
+  if (!resources.ok) {
+    return resources;
+  }
   if (!hasValidRenderBandOrder(entries.value)) {
     return failure("Clipboard elements violate fixed render-band order.");
   }
   const limits = yield* validateAggregateLimitsSteps(entries.value, samplesPerStep);
-  if (!limits.ok) return limits;
-  const payload = value as unknown as InkClipboardV1;
-  if (limits.value.length === entries.value.length) validatedBounds.set(payload, limits.value);
+  if (!limits.ok) {
+    return limits;
+  }
+  const payload: InkClipboardV1 = {
+    format: value.format,
+    version: value.version,
+    elements: entries.value.map(({ clipId, body }) => ({ clipId, element: body })),
+    ...resources.value,
+  };
+  if (limits.value.length === entries.value.length) {
+    validatedBounds.set(payload, limits.value);
+  }
   return { ok: true, value: payload };
 }
 
@@ -378,15 +376,21 @@ function validateClipboardElementVersions(
   entries: readonly ValidatedEntry[],
   version: number,
 ): ClipboardResult<void> {
-  if (version >= 5) return { ok: true, value: undefined };
+  if (version >= 5) {
+    return { ok: true, value: undefined };
+  }
   let locked = false;
   let measuredText = false;
   for (const { element } of entries) {
     locked ||= element.locked === true;
     measuredText ||= hasMeasuredTextInkBounds(element);
   }
-  if (version < 4 && locked) return failure("Locked elements require clipboard version 4.");
-  if (measuredText) return failure("Measured text ink bounds require clipboard version 5.");
+  if (version < 4 && locked) {
+    return failure("Locked elements require clipboard version 4.");
+  }
+  if (measuredText) {
+    return failure("Measured text ink bounds require clipboard version 5.");
+  }
   return { ok: true, value: undefined };
 }
 
@@ -401,7 +405,9 @@ function validateClipboardPayloadInternal(
     Number.POSITIVE_INFINITY,
   );
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -419,12 +425,17 @@ export async function validateClipboardPayloadSliced(
     visited += 1;
     if (step.value === true || visited % nodeLimit === 0) {
       const pending = checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
     }
     step = steps.next();
   }
   const pending = checkpoint();
-  if (pending !== undefined) await pending;
+  if (pending !== undefined) {
+    await pending;
+  }
   return step.value;
 }
 

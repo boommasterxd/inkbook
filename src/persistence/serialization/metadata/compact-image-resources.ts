@@ -9,35 +9,50 @@ export function* restoreCompactImageResourcesSteps(
     typeof value !== "object" ||
     value === null ||
     !("version" in value) ||
-    ![3, 4, 5].includes(value.version as number) ||
+    typeof value.version !== "number" ||
+    ![3, 4, 5].includes(value.version) ||
     !("imageResources" in value)
-  )
+  ) {
     return false;
-  if (!Array.isArray(value.imageResources)) invalidImages();
+  }
+  if (!Array.isArray(value.imageResources)) {
+    invalidImages();
+  }
   const resources = prelude?.imageResources ?? [];
   for (let index = 0; index < value.imageResources.length; index++) {
     const resource: unknown = value.imageResources[index];
-    if (
-      typeof resource !== "object" ||
-      resource === null ||
-      Array.isArray(resource) ||
-      Object.prototype.hasOwnProperty.call(resource, "data")
-    )
+    if (!isCompactImageDescriptor(resource)) {
       invalidImages();
-    const descriptor = resource as Record<string, unknown>;
-    const payload = resources.find((image) => image.id === descriptor.id);
+    }
+    const payload = resources.find((image) => image.id === resource.id);
     if (
       payload === undefined ||
-      payload.mimeType !== descriptor.mimeType ||
-      payload.width !== descriptor.width ||
-      payload.height !== descriptor.height
-    )
+      payload.mimeType !== resource.mimeType ||
+      payload.width !== resource.width ||
+      payload.height !== resource.height
+    ) {
       invalidImages();
-    if (Object.keys(descriptor).length !== 4) invalidImages();
+    }
     value.imageResources[index] = payload;
     yield;
   }
   return value.imageResources.length > 0;
+}
+
+function isCompactImageDescriptor(
+  value: unknown,
+): value is Record<"id" | "mimeType" | "width" | "height", unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !Object.prototype.hasOwnProperty.call(value, "data") &&
+    "id" in value &&
+    "mimeType" in value &&
+    "width" in value &&
+    "height" in value &&
+    Object.keys(value).length === 4
+  );
 }
 
 function invalidImages(): never {

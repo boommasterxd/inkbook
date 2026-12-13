@@ -19,9 +19,13 @@ export class Scope {
 
   handleKey(event: KeyboardEvent): unknown {
     for (const handler of this.handlers) {
-      if (handler.key !== null && handler.key !== event.key) continue;
+      if (handler.key !== null && handler.key !== event.key) {
+        continue;
+      }
       const result = handler.callback(event);
-      if (result !== undefined || handler.key !== null) return result;
+      if (result !== undefined || handler.key !== null) {
+        return result;
+      }
     }
     return undefined;
   }
@@ -31,12 +35,19 @@ export class Keymap {
   readonly scopes: Scope[] = [];
 
   pushScope(scope: Scope | ObsidianScope): void {
-    this.scopes.push(scope as Scope);
+    if (scope instanceof Scope) {
+      this.scopes.push(scope);
+    }
   }
 
   popScope(scope: Scope | ObsidianScope): void {
-    const index = this.scopes.lastIndexOf(scope as Scope);
-    if (index >= 0) this.scopes.splice(index, 1);
+    if (!(scope instanceof Scope)) {
+      return;
+    }
+    const index = this.scopes.lastIndexOf(scope);
+    if (index >= 0) {
+      this.scopes.splice(index, 1);
+    }
   }
 
   /** Install before plugin listeners, matching the native host's Window capture order. */

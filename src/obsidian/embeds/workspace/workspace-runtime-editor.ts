@@ -1,8 +1,8 @@
+import type { InkbookCommandAction } from "../../commands";
 import type { PresentationAttachment } from "../presentation/presentation-port";
-import { presentationAttachmentKey } from "../presentation/presentation-port";
 import type { WorkspaceEditorCoordinatorSnapshot } from "../../../editor/session/workspace-editor-coordinator-types";
 import type { WorkspaceMountedPresentation } from "./workspace-load-recovery";
-import type { InkbookCommandAction } from "../../commands";
+import { presentationAttachmentKey } from "../presentation/presentation-port";
 
 export function executeWorkspaceSceneAction(
   action: Exclude<InkbookCommandAction, "lock">,
@@ -31,8 +31,10 @@ export function recordWorkspaceMarkdownHistory(
   presentations: ReadonlyMap<string, WorkspaceMountedPresentation>,
   change: { readonly sourcePath: string; readonly pane: HTMLElement },
 ): boolean {
-  const current = snapshot.current;
-  if (current?.phase !== "active" || current.attachment === undefined) return false;
+  const { current } = snapshot;
+  if (current?.phase !== "active" || current.attachment === undefined) {
+    return false;
+  }
   const mounted = presentations.get(presentationAttachmentKey(current.attachment));
   if (
     mounted !== undefined &&

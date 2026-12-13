@@ -1,24 +1,24 @@
-import { createEnglishLocalization, type Localization } from "../../../domain/localization";
 import { Component, type Keymap } from "obsidian";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { effectiveTransitionDuration } from "../../runtime/effective-motion";
-import { registerFocusNavigation } from "../../runtime/focus-navigation";
-import { observeMenuMotionPreference } from "../../menus/feedback/menu-motion";
-import { installMenuEscapeScope } from "../../menus/menu-escape-scope";
-import type { BrowserScrollElement } from "../../scrolling/index";
-import { OnboardingViewport } from "./onboarding-viewport";
+import { type Localization, createEnglishLocalization } from "../../../domain/localization";
 import {
-  layoutOnboardingNote,
-  onboardingNoteWidth,
   ONBOARDING_COMPACT_HEIGHT,
   type OnboardingBounds,
   type OnboardingLayout,
+  layoutOnboardingNote,
+  onboardingNoteWidth,
 } from "./onboarding-layout";
+import type { BrowserScrollElement } from "../../scrolling/index";
 import { OnboardingInk } from "./onboarding-ink";
 import { OnboardingPresence } from "./onboarding-presence";
-import { mountToolbarButtonFeedback } from "../../runtime/toolbar-button-feedback";
-import { revealOnboardingTarget } from "./onboarding-target";
+import { OnboardingViewport } from "./onboarding-viewport";
 import type { ToolbarAction } from "../../../rendering/ui/toolbar-types";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { effectiveTransitionDuration } from "../../runtime/effective-motion";
+import { installMenuEscapeScope } from "../../menus/menu-escape-scope";
+import { mountToolbarButtonFeedback } from "../../runtime/toolbar-button-feedback";
+import { observeMenuMotionPreference } from "../../menus/feedback/menu-motion";
+import { registerFocusNavigation } from "../../runtime/focus-navigation";
+import { revealOnboardingTarget } from "./onboarding-target";
 
 export interface CoachStep {
   readonly action: ToolbarAction;
@@ -100,7 +100,9 @@ export class OnboardingCoach extends Component {
           if (button !== null) {
             button.setAttribute("aria-label", this.#t(key));
             const label = button.querySelector(".inkbook-menu-visually-hidden");
-            if (label !== null) label.textContent = this.#t(key);
+            if (label !== null) {
+              label.textContent = this.#t(key);
+            }
           }
         }
       }) ?? (() => undefined),
@@ -134,16 +136,21 @@ export class OnboardingCoach extends Component {
     const { root, keymap, onClose } = this.#options;
     const document = root.ownerDocument;
     const ownerWindow = document.defaultView;
-    if (ownerWindow === null) return;
+    if (ownerWindow === null) {
+      return;
+    }
     this.register(registerFocusNavigation(this.#dialog));
     this.register(installMenuEscapeScope(keymap, onClose));
     this.registerDomEvent(
       document,
       "keydown",
       (event) => {
-        if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"].includes(event.key))
+        if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"].includes(event.key)) {
           this.#revealAllowed = false;
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        }
+        if (event.key !== "Escape" || event.defaultPrevented) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -154,15 +161,22 @@ export class OnboardingCoach extends Component {
       document,
       "pointerdown",
       (event) => {
-        if (event.pointerType === "touch") this.#revealAllowed = false;
-        if (event.target === null || !("nodeType" in event.target)) return;
-        const target = event.target as Node;
-        const element = target.nodeType === 1 ? (target as Element) : target.parentElement;
+        if (event.pointerType === "touch") {
+          this.#revealAllowed = false;
+        }
+        const view = root.ownerDocument.defaultView;
+        const { target } = event;
+        if (view === null || !(target instanceof view.Node)) {
+          return;
+        }
+        const element = target instanceof view.Element ? target : target.parentElement;
         if (element?.closest('[data-inkbook-tour-preview="true"]') && root.contains(element)) {
           event.preventDefault();
           return;
         }
-        if (!this.#dialog.contains(target)) onClose(false);
+        if (!this.#dialog.contains(target)) {
+          onClose(false);
+        }
       },
       true,
     );
@@ -209,7 +223,7 @@ export class OnboardingCoach extends Component {
 
   public show(step: CoachStep, index: number, total: number, localeUpdate = false): void {
     this.#revealAllowed = true;
-    const root = this.#options.root;
+    const { root } = this.#options;
     this.#action = step.action;
     this.#ink.dispose();
     this.#ink = new OnboardingInk();
@@ -243,7 +257,9 @@ export class OnboardingCoach extends Component {
     this.#options.renderIcon?.(nextIcon, this.#last ? "check" : "arrow-right");
     this.#feedback?.refresh();
     const ownerWindow = root.ownerDocument.defaultView;
-    if (!localeUpdate) this.#initialFocus = this.#next;
+    if (!localeUpdate) {
+      this.#initialFocus = this.#next;
+    }
     this.#position();
     this.#ink.play(
       ownerWindow === null || effectiveTransitionDuration(root, ownerWindow, "adaptiveMenu") === 0,
@@ -251,13 +267,17 @@ export class OnboardingCoach extends Component {
   }
 
   public close(onExited: () => void): void {
-    if (this.#closed) return;
+    if (this.#closed) {
+      return;
+    }
     this.#stop();
     this.#presence.close(onExited);
   }
 
   public dispose(): void {
-    if (!this.#closed) this.#stop();
+    if (!this.#closed) {
+      this.#stop();
+    }
     this.#presence.dispose();
   }
 
@@ -268,14 +288,18 @@ export class OnboardingCoach extends Component {
     this.#feedback = undefined;
     this.#title = undefined;
     this.#titleInk = undefined;
-    if (this.#frame !== undefined) this.#options.workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#options.workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.unload();
     this.#viewport.dispose();
   }
 
   public revealIfNeeded(): void {
-    if (this.#closed || !this.#revealAllowed) return;
+    if (this.#closed || !this.#revealAllowed) {
+      return;
+    }
     this.#viewport.reveal(this.#paper);
     this.#schedulePosition();
   }
@@ -304,10 +328,14 @@ export class OnboardingCoach extends Component {
   }
 
   readonly #schedulePosition = (): void => {
-    if (this.#closed || this.#frame !== undefined) return;
+    if (this.#closed || this.#frame !== undefined) {
+      return;
+    }
     this.#frame = this.#options.workScheduler.requestFrame(() => {
       this.#frame = undefined;
-      if (!this.#closed) this.#position();
+      if (!this.#closed) {
+        this.#position();
+      }
     });
   };
 
@@ -319,9 +347,13 @@ export class OnboardingCoach extends Component {
   #relativeTitleBounds(): OnboardingBounds | undefined {
     const title = this.#title;
     const ink = this.#titleInk;
-    if (title === undefined || ink === undefined) return;
+    if (title === undefined || ink === undefined) {
+      return undefined;
+    }
     const matrix = title.getScreenCTM?.();
-    if (matrix === null || matrix === undefined) return;
+    if (matrix === null || matrix === undefined) {
+      return undefined;
+    }
     const note = this.#note.getBoundingClientRect();
     const corners = [
       [ink.x, ink.y],
@@ -351,16 +383,22 @@ export class OnboardingCoach extends Component {
       this.#layer.classList.add("inkbook-onboarding-hidden");
       return;
     }
-    if (target !== null) revealOnboardingTarget(target);
+    if (target !== null) {
+      revealOnboardingTarget(target);
+    }
     const scheme = this.#options.root.dataset.inkbookScheme ?? "light";
-    if (this.#layer.dataset.inkbookScheme !== scheme) this.#layer.dataset.inkbookScheme = scheme;
+    if (this.#layer.dataset.inkbookScheme !== scheme) {
+      this.#layer.dataset.inkbookScheme = scheme;
+    }
     const paper = this.#paper.getBoundingClientRect();
     const bounds = target?.getBoundingClientRect() ?? paper;
     const viewport = this.#viewport.read();
     const compact = viewport.height < ONBOARDING_COMPACT_HEIGHT;
     this.#layer.dataset.compact = String(compact);
     const width = `${String(onboardingNoteWidth(paper, viewport, compact))}px`;
-    if (this.#note.style.width !== width) this.#note.style.width = width;
+    if (this.#note.style.width !== width) {
+      this.#note.style.width = width;
+    }
     const corridor = target
       ?.closest(".inkbook-toolbar-composition-scrollable")
       ?.getBoundingClientRect();

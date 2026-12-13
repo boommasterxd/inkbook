@@ -1,14 +1,14 @@
-import { shapeVertices } from "../geometry/creation";
 import {
+  type Bounds,
   boundsFromPoints,
   pointDistance,
   rotatePointClockwise,
   rotatePointsClockwise,
-  type Bounds,
 } from "../geometry/primitives";
 import type { PointV1 } from "../schema/types";
 import type { RecognizedClosedShape } from "./recognition-types";
 import { refinePolygonBoundsSteps } from "./closed-contour-fit";
+import { shapeVertices } from "../geometry/creation";
 
 export interface ClosedFit {
   shape: RecognizedClosedShape;
@@ -40,7 +40,9 @@ export function prepareClosedPath(
   const width = bounds.maxX - bounds.minX;
   const height = bounds.maxY - bounds.minY;
   const diagonal = Math.hypot(width, height);
-  if (Math.min(width, height) < diagonal * 0.08) return null;
+  if (Math.min(width, height) < diagonal * 0.08) {
+    return null;
+  }
   const localPivot = { x: bounds.minX + width / 2, y: bounds.minY + height / 2 };
   const pivot = rotatePointClockwise(localPivot, origin, rotation);
   const gap = pointDistance(points[0]!, points[points.length - 1]!);
@@ -52,8 +54,12 @@ export function fitClosedShape(
   kind: RecognizedClosedShape["kind"],
   closingGapLimit = Infinity,
 ): ClosedFit | null {
-  if (!supportsClosingSeam(path, kind, closingGapLimit)) return null;
-  if (kind === "rectangle") path = fitRectangleSides(path);
+  if (!supportsClosingSeam(path, kind, closingGapLimit)) {
+    return null;
+  }
+  if (kind === "rectangle") {
+    path = fitRectangleSides(path);
+  }
   const { local, bounds, localPivot, pivot, width, height, diagonal, rotation } = path;
   const shape = {
     kind,
@@ -70,8 +76,12 @@ export function fitClosedShape(
     kind === "ellipse"
       ? ellipseMetric(local, localPivot, width / 2, height / 2)
       : polygonMetric(local, vertices);
-  if (metric.backtracking > metric.perimeter * 0.09) return null;
-  if (Math.abs(metric.travel / metric.perimeter - 1) > 0.22) return null;
+  if (metric.backtracking > metric.perimeter * 0.09) {
+    return null;
+  }
+  if (Math.abs(metric.travel / metric.perimeter - 1) > 0.22) {
+    return null;
+  }
   return {
     shape,
     score: metric.rms / diagonal,
@@ -106,24 +116,31 @@ function fitRectangleSides(path: PreparedClosedPath): PreparedClosedPath {
     const along = horizontal
       ? (point.x - path.bounds.minX) / path.width
       : (point.y - path.bounds.minY) / path.height;
-    if (along < 0.2 || along > 0.8) continue;
+    if (along < 0.2 || along > 0.8) {
+      continue;
+    }
     sides[side]!.sum += horizontal ? point.y : point.x;
     sides[side]!.count += 1;
   }
-  if (sides.some((side) => side.count < 3)) return path;
+  if (sides.some((side) => side.count < 3)) {
+    return path;
+  }
   const [minX, maxX, minY, maxY] = sides.map((side) => side.sum / side.count);
   const bounds = { minX: minX!, maxX: maxX!, minY: minY!, maxY: maxY! };
   const width = bounds.maxX - bounds.minX;
   const height = bounds.maxY - bounds.minY;
-  if (width < path.width * 0.8 || height < path.height * 0.8) return path;
+  if (width < path.width * 0.8 || height < path.height * 0.8) {
+    return path;
+  }
   if (
     Math.abs(bounds.minX - path.bounds.minX) +
       Math.abs(bounds.maxX - path.bounds.maxX) +
       Math.abs(bounds.minY - path.bounds.minY) +
       Math.abs(bounds.maxY - path.bounds.maxY) <
     1e-7
-  )
+  ) {
     return path;
+  }
   const localPivot = { x: bounds.minX + width / 2, y: bounds.minY + height / 2 };
   const pivot = rotatePointClockwise(localPivot, { x: 0, y: 0 }, path.rotation);
   return { ...path, bounds, width, height, localPivot, pivot };
@@ -135,8 +152,12 @@ function supportsClosingSeam(
   kind: RecognizedClosedShape["kind"],
   closingGapLimit: number,
 ): boolean {
-  if (path.gap <= closingGapLimit) return true;
-  if (kind !== "rectangle" || path.gap > Math.min(path.width, path.height) / 2) return false;
+  if (path.gap <= closingGapLimit) {
+    return true;
+  }
+  if (kind !== "rectangle" || path.gap > Math.min(path.width, path.height) / 2) {
+    return false;
+  }
   return (
     nearestSide(path.local[0]!, path.bounds) ===
     nearestSide(path.local[path.local.length - 1]!, path.bounds)
@@ -236,10 +257,17 @@ function contourTraversal(positions: readonly number[], perimeter: number) {
   let negative = 0;
   for (let index = 1; index < positions.length; index += 1) {
     let delta = positions[index]! - positions[index - 1]!;
-    if (delta > perimeter / 2) delta -= perimeter;
-    if (delta < -perimeter / 2) delta += perimeter;
-    if (delta >= 0) positive += delta;
-    else negative -= delta;
+    if (delta > perimeter / 2) {
+      delta -= perimeter;
+    }
+    if (delta < -perimeter / 2) {
+      delta += perimeter;
+    }
+    if (delta >= 0) {
+      positive += delta;
+    } else {
+      negative -= delta;
+    }
   }
   const closing = Math.abs(positions[0]! - positions[positions.length - 1]!);
   return {

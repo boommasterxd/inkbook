@@ -1,8 +1,6 @@
 import {
   ELEMENT_DRAG_THRESHOLD_PX,
   EMPTY_TOUCH_THRESHOLD_PX,
-  TOUCH_TAP_MAX_DURATION_MS,
-  TOUCH_TAP_MAX_MOVEMENT_PX,
   type InputEffect,
   type InputInteraction,
   type InputReduction,
@@ -13,6 +11,8 @@ import {
   type PointerExitAction,
   type PointerMoveAction,
   type PointerSample,
+  TOUCH_TAP_MAX_DURATION_MS,
+  TOUCH_TAP_MAX_MOVEMENT_PX,
 } from "./input-types";
 import {
   appendIds,
@@ -33,13 +33,15 @@ import {
 
 export function handlePointerExit(state: InputState, action: PointerExitAction): InputReduction {
   if (state.consumedPointerIds.includes(action.pointerId)) {
-    if (action.type === "lost-pointer-capture") return unchangedEffects(state);
+    if (action.type === "lost-pointer-capture") {
+      return unchangedEffects(state);
+    }
     return {
       state: { ...state, consumedPointerIds: removeId(state.consumedPointerIds, action.pointerId) },
       effects: [{ type: "release-pointer", pointerId: action.pointerId }],
     };
   }
-  const interaction = state.interaction;
+  const { interaction } = state;
   if (interaction === undefined || !ownsPointer(interaction, action.pointerId)) {
     return unchangedEffects(state);
   }
@@ -56,7 +58,9 @@ function commitSingleInteraction(
   interaction: Exclude<InputInteraction, PinchInteraction>,
   action: PointerExitAction,
 ): InputReduction {
-  if (interaction.phase === "select-pending") return commitSelectPress(state, interaction, action);
+  if (interaction.phase === "select-pending") {
+    return commitSelectPress(state, interaction, action);
+  }
   const effects = cleanupEffects(interaction);
   let nextState = { ...state, interaction: undefined };
   const kind = previewKind(interaction);
@@ -121,7 +125,7 @@ function commitSelectPress(
 ): InputReduction {
   const effects = cleanupEffects(interaction);
   const target = action.target ?? interaction.target;
-  let hasSelection = state.hasSelection;
+  let { hasSelection } = state;
   if (target !== undefined) {
     effects.unshift({
       type: "select-element",
@@ -184,7 +188,7 @@ function cancelPinch(
 }
 
 export function handleLongPress(state: InputState, action: LongPressAction): InputReduction {
-  const interaction = state.interaction;
+  const { interaction } = state;
   if (
     interaction === undefined ||
     interaction.phase === "pinch" ||
@@ -236,7 +240,9 @@ function isTouchTap(
   if (distance(delta(interaction.start, interaction.current)) >= TOUCH_TAP_MAX_MOVEMENT_PX) {
     return false;
   }
-  if (interaction.startedAt === undefined || action.timestamp === undefined) return true;
+  if (interaction.startedAt === undefined || action.timestamp === undefined) {
+    return true;
+  }
   const duration = action.timestamp - interaction.startedAt;
   return duration >= 0 && duration < TOUCH_TAP_MAX_DURATION_MS;
 }

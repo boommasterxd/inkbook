@@ -1,7 +1,7 @@
 import {
+  type MenuLocalizationOptions,
   menuTranslator,
   updateMenuText,
-  type MenuLocalizationOptions,
 } from "./localized-menu-text";
 import type { BackgroundSpacing } from "./editor-menu-types";
 import { menuDomWindow } from "./menu-dom";
@@ -45,8 +45,9 @@ export function createBackgroundSpacingContent(
   updateMenuText(options, () =>
     range.setAttribute("aria-label", menuTranslator(options)("editor.background.spacing-label")),
   );
-  if (options.describedBy !== undefined)
+  if (options.describedBy !== undefined) {
     range.setAttribute("aria-describedby", options.describedBy);
+  }
 
   const labels = win.createDiv({ cls: "inkbook-menu-spacing-labels" });
   for (const label of SPACING_SHORT_LABELS) {
@@ -85,5 +86,12 @@ export function createBackgroundSpacingContent(
 }
 
 function spacingIndex(value: number): 0 | 1 | 2 | 3 {
-  return Math.min(3, Math.max(0, Math.round(value))) as 0 | 1 | 2 | 3;
+  const rounded = Math.round(value);
+  if (rounded >= 3) {
+    return 3;
+  }
+  if (rounded === 2 || rounded === 1) {
+    return rounded;
+  }
+  return 0;
 }

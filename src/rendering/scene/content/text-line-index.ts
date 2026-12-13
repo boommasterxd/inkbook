@@ -1,5 +1,5 @@
-import type { Bounds } from "../../../domain/geometry/primitives";
 import type { TextElementV2, TextLayoutV2 } from "../../../domain/schema/types";
+import type { Bounds } from "../../../domain/geometry/primitives";
 
 /** Retained paint regions cannot identify lines: they also merge backgrounds, grids and math. */
 export class TextLineIndex {
@@ -18,7 +18,9 @@ export class TextLineIndex {
 
   public static *prepare(element: TextElementV2): Generator<void, TextLineIndex> {
     let leaf = 1;
-    while (leaf < element.layout.lines.length) leaf *= 2;
+    while (leaf < element.layout.lines.length) {
+      leaf *= 2;
+    }
     const tree = new Float64Array(leaf * 8);
     const active = new Uint8Array(leaf * 2);
     let count = 0;
@@ -71,7 +73,9 @@ export class TextLineIndex {
     const pending = [1];
     while (pending.length) {
       const node = pending.pop()!;
-      if (!this.active[node]) continue;
+      if (!this.active[node]) {
+        continue;
+      }
       const offset = node * 4;
       if (
         bounds === undefined ||
@@ -80,8 +84,11 @@ export class TextLineIndex {
           this.tree[offset + 1]! <= bounds.maxY &&
           this.tree[offset + 3]! >= bounds.minY)
       ) {
-        if (node >= this.leaf) yield node - this.leaf;
-        else pending.push(node * 2 + 1, node * 2);
+        if (node >= this.leaf) {
+          yield node - this.leaf;
+        } else {
+          pending.push(node * 2 + 1, node * 2);
+        }
       }
       yield undefined;
     }

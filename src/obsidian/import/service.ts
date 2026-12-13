@@ -1,9 +1,3 @@
-import { applyInkImport } from "./apply";
-import { cleanupInkImport } from "./cleanup";
-import { journalPath, MAX_JOURNAL_CHARS, readJournal, type ImportJournalStore } from "./journal";
-import { verifyJournalEvidence } from "./journal-evidence";
-import { reconcileJournal } from "./recovery";
-import { scanInkImports } from "./scan";
 import {
   INK_IMPORT_FOLDER,
   type InkImportJournal,
@@ -11,7 +5,13 @@ import {
   type InkImportPreview,
   type InkImportResult,
 } from "./types";
+import { type ImportJournalStore, MAX_JOURNAL_CHARS, journalPath, readJournal } from "./journal";
+import { applyInkImport } from "./apply";
+import { cleanupInkImport } from "./cleanup";
+import { reconcileJournal } from "./recovery";
+import { scanInkImports } from "./scan";
 import { undoInkImport } from "./undo";
+import { verifyJournalEvidence } from "./journal-evidence";
 
 function result(store: ImportJournalStore, signal?: AbortSignal): InkImportResult {
   const conflictingPaths = new Set(
@@ -40,7 +40,9 @@ export class ObsidianInkImportService {
   }
 
   async #exclusive<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.#busy) throw new Error("An Ink import operation is already running.");
+    if (this.#busy) {
+      throw new Error("An Ink import operation is already running.");
+    }
     this.#busy = true;
     try {
       return await operation();
@@ -72,18 +74,28 @@ export class ObsidianInkImportService {
           (file) =>
             file.path.startsWith(`${INK_IMPORT_FOLDER}/`) && file.path.endsWith("/journal.json"),
         );
-      if (files.length > 1000) throw new Error("Import history exceeds the safe run limit.");
+      if (files.length > 1000) {
+        throw new Error("Import history exceeds the safe run limit.");
+      }
       const journals: InkImportJournal[] = [];
       for (const file of files) {
         signal?.throwIfAborted();
+        // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
         await this.#ports.workScheduler.checkpoint(signal, "background");
-        const id = file.path.split("/")[1];
-        if (id === undefined) continue;
+        const [, id] = file.path.split("/");
+        if (id === undefined) {
+          continue;
+        }
         try {
-          if (file.path !== journalPath(id)) continue;
-          if (file.size > MAX_JOURNAL_CHARS)
+          if (file.path !== journalPath(id)) {
+            continue;
+          }
+          if (file.size > MAX_JOURNAL_CHARS) {
             throw new Error("Journal exceeds the safe read limit.");
+          }
+          // oxlint-disable-next-line no-await-in-loop -- Read and reconcile one bounded journal at a time.
           const store = await readJournal(this.#ports, id);
+          // oxlint-disable-next-line no-await-in-loop -- Finish vault reconciliation before opening the next run.
           await reconcileJournal(this.#ports, store);
           journals.push(store.journal);
         } catch {
@@ -103,7 +115,8 @@ export class ObsidianInkImportService {
           });
         }
       }
-      return journals.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      journals.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      return journals;
     });
   }
 

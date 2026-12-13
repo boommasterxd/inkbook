@@ -1,5 +1,5 @@
-import type { MessageKey } from "../../domain/localization";
 import { ImageHeaderError } from "../../persistence/images/image-header";
+import type { MessageKey } from "../../domain/localization";
 
 const messages = {
   sourceSize: "images.failureSourceSize",
@@ -22,8 +22,11 @@ export class ImageImportError extends RangeError {
 }
 
 export function imageImportErrorMessage(error: unknown): MessageKey {
-  if (error instanceof ImageImportError) return messages[error.reason];
-  if (error instanceof ImageHeaderError)
+  if (error instanceof ImageImportError) {
+    return messages[error.reason];
+  }
+  if (error instanceof ImageHeaderError) {
     return error.reason === "dimensions" ? "images.failureDimensions" : "images.failureFormat";
+  }
   return "images.failure";
 }

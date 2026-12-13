@@ -5,10 +5,15 @@ export function revealOnboardingTarget(target: HTMLElement): void {
     ".inkbook-toolbar-composition-scrollable",
   ]) {
     const scrollport = target.closest<HTMLElement>(selector);
-    if (scrollport === null) continue;
+    if (scrollport === null) {
+      continue;
+    }
     const viewport = scrollport.getBoundingClientRect();
     const rect = target.getBoundingClientRect();
-    if (rect.left < viewport.left) scrollport.scrollLeft += rect.left - viewport.left;
-    else if (rect.right > viewport.right) scrollport.scrollLeft += rect.right - viewport.right;
+    if (rect.left < viewport.left) {
+      scrollport.scrollLeft += rect.left - viewport.left;
+    } else if (rect.right > viewport.right) {
+      scrollport.scrollLeft += rect.right - viewport.right;
+    }
   }
 }

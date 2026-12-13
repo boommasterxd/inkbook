@@ -1,19 +1,19 @@
-import { createEnglishLocalization } from "../../domain/localization";
-import { setIcon, type Keymap } from "obsidian";
-
-import type { StyleControl } from "../menus/editor-menu-types";
 import type {
-  FontOptionPreviewPort,
   FontChoiceDropdownOptions,
+  FontOptionPreviewPort,
 } from "../menus/font-choice-dropdown";
+import { type Keymap, setIcon } from "obsidian";
+
+import {
+  type NativeControlFeedbackOptions,
+  registerNativeControlFeedback,
+} from "../menus/feedback/native-control-feedback";
+import { SettingsWriteFeedback } from "./settings-write-feedback";
+import type { StyleControl } from "../menus/editor-menu-types";
+import { createEnglishLocalization } from "../../domain/localization";
+import { createSettingsValidationMotion } from "./settings-validation-motion";
 import { createStyleMenuContent } from "../menus/style-menu-content";
 import { formatStyleNumber } from "../menus/style-number-format";
-import {
-  registerNativeControlFeedback,
-  type NativeControlFeedbackOptions,
-} from "../menus/feedback/native-control-feedback";
-import { createSettingsValidationMotion } from "./settings-validation-motion";
-import { SettingsWriteFeedback } from "./settings-write-feedback";
 
 export interface SettingsControlContentOptions extends NativeControlFeedbackOptions {
   readonly workScheduler?: FontChoiceDropdownOptions["workScheduler"] | undefined;
@@ -74,7 +74,9 @@ export function prepareSettingsControlContent(
         const error = currentErrors.get(controlId);
         void writes.run(controlId, () => options.onChange(controlId, value), {
           error: (message) => {
-            if (error !== undefined) validation?.set(error, message);
+            if (error !== undefined) {
+              validation?.set(error, message);
+            }
           },
           restore: () => {
             restoreControlValues(container, options.controls(), restoreChoices, restoreToggles);
@@ -86,11 +88,12 @@ export function prepareSettingsControlContent(
       onInvalidValue: (controlId) => {
         writes.invalidate(controlId);
         const error = currentErrors.get(controlId);
-        if (error !== undefined)
+        if (error !== undefined) {
           validation?.set(
             error,
             (options.t ?? createEnglishLocalization().t)("settings.invalidValue"),
           );
+        }
       },
       renderIcon: (element, icon) => setIcon(element, icon),
     });
@@ -109,20 +112,28 @@ export function prepareSettingsControlContent(
   render();
   return {
     activate: () => {
-      if (active || disposed) return;
+      if (active || disposed) {
+        return;
+      }
       active = true;
       validation = createSettingsValidationMotion(container, options);
-      for (const activate of activations) activate();
+      for (const activate of activations) {
+        activate();
+      }
       releaseFeedback = registerNativeControlFeedback(container, options);
     },
     dispose: () => {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       disposed = true;
       writes.dispose();
       releaseFeedback?.();
       releaseFeedback = undefined;
       validation?.dispose();
-      for (const cleanup of cleanups) cleanup();
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
     },
   };
 }
@@ -136,13 +147,17 @@ function installControlAccessibility(
   const errors = new Map<string, HTMLElement>();
   for (const control of controls) {
     const section = fragment.querySelector<HTMLElement>(`[data-control="${control.id}"]`);
-    if (section === null) continue;
+    if (section === null) {
+      continue;
+    }
     section.classList.add("inkbook-settings-validation-surface");
     const description = section.querySelector<HTMLElement>(".inkbook-menu-control-description");
     const error = section.createDiv({ cls: "inkbook-settings-control-error" });
     const descriptionId = `${idPrefix}-${control.id}-description`;
     const errorId = `${idPrefix}-${control.id}-error`;
-    if (description !== null) description.id = descriptionId;
+    if (description !== null) {
+      description.id = descriptionId;
+    }
     error.id = errorId;
     error.hidden = true;
     error.setAttribute("aria-live", "polite");
@@ -168,7 +183,9 @@ function restoreControlValues(
 ): void {
   for (const control of controls) {
     const section = container.querySelector<HTMLElement>(`[data-control="${control.id}"]`);
-    if (section === null) continue;
+    if (section === null) {
+      continue;
+    }
     if (control.kind === "choice") {
       if (restoreChoices.has(control.id)) {
         restoreChoices.get(control.id)!(control.value);
@@ -190,15 +207,17 @@ function restoreInputs(
   control: Exclude<StyleControl, { kind: "choice" }>,
 ): void {
   for (const input of section.querySelectorAll<HTMLInputElement>("input")) {
-    if (control.kind === "toggle") input.checked = control.checked;
-    else {
+    if (control.kind === "toggle") {
+      input.checked = control.checked;
+    } else {
       const scale = control.id.includes("opacity") ? 100 : 1;
-      input.value =
-        control.value === null
-          ? ""
-          : input.type === "number"
-            ? formatStyleNumber(control.value * scale, control.id)
-            : String(control.value * scale);
+      if (control.value === null) {
+        input.value = "";
+      } else {
+        const value = control.value * scale;
+        input.value =
+          input.type === "number" ? formatStyleNumber(value, control.id) : String(value);
+      }
       input.defaultValue = input.value;
     }
   }

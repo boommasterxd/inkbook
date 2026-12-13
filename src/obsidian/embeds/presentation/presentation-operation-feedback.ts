@@ -1,17 +1,18 @@
-import { bindElementLanguage } from "../../../rendering/localization/element-language";
-import { setIcon } from "obsidian";
+import {
+  type PresentationFeedbackPositionLifecycle,
+  createPresentationFeedbackPositionLifecycle,
+} from "../../feedback";
 import { Localization } from "../../../domain/localization";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { OperationFeedbackLayer } from "./operation-feedback-layer";
 import { STANDARD_EASING } from "../../../rendering/motion/transitions";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { animateOwnedElement } from "../../runtime/element-motion";
+import { bindElementLanguage } from "../../../rendering/localization/element-language";
 import { bindFeedbackPresentationStyle } from "../../feedback/window-feedback-host";
 import { effectiveTransitionDuration } from "../../runtime/effective-motion";
-import { animateOwnedElement } from "../../runtime/element-motion";
-import { OperationFeedbackLayer } from "./operation-feedback-layer";
+import { isHtmlElement } from "../embed-dom";
 
-import {
-  createPresentationFeedbackPositionLifecycle,
-  type PresentationFeedbackPositionLifecycle,
-} from "../../feedback";
+import { setIcon } from "obsidian";
 
 export const PRESENTATION_LOADING_FEEDBACK_DELAY_MS = 500;
 export const PRESENTATION_OPENING_FEEDBACK_DELAY_MS = 250;
@@ -54,7 +55,7 @@ export class PresentationOperationFeedback {
     this.#backdrop.syncMotion();
   };
   readonly #backdrop: OperationFeedbackLayer;
-  readonly #ownerWindow: Window;
+  readonly #ownerWindow: NonNullable<Document["defaultView"]>;
   readonly #workScheduler: WorkScheduler;
   readonly #root: HTMLElement;
   readonly #onLoadingShown: (() => void) | undefined;
@@ -73,8 +74,9 @@ export class PresentationOperationFeedback {
       throw new Error("Presentation feedback requires an owning window.");
     }
     this.#ownerWindow = ownerWindow;
-    if (workScheduler === undefined)
+    if (workScheduler === undefined) {
       throw new Error("Presentation feedback requires a work scheduler.");
+    }
     this.#workScheduler = workScheduler;
     this.#root = root;
     this.#disposeLanguage = bindElementLanguage(root, localization);
@@ -83,14 +85,19 @@ export class PresentationOperationFeedback {
     this.#motionQuery = ownerWindow.matchMedia?.("(prefers-reduced-motion: reduce)");
     this.#motionQuery?.addEventListener("change", this.#motionChanged);
     this.#disposeLocalization = localization.subscribe(() => {
-      if (this.#host !== undefined) this.#host.lang = localization.language;
-      if (this.#kind !== undefined)
+      if (this.#host !== undefined) {
+        this.#host.lang = localization.language;
+      }
+      if (this.#kind !== undefined) {
         this.#indicator?.setAttribute("aria-label", this.#label(this.#kind));
+      }
     });
   }
 
   public begin(kind: PresentationOperationKind): PresentationOperationFeedbackHandle {
-    if (this.#disposed) return FINISHED_FEEDBACK;
+    if (this.#disposed) {
+      return FINISHED_FEEDBACK;
+    }
     this.#clearCurrent();
     const token = ++this.#activeToken;
     this.#kind = kind;
@@ -101,7 +108,9 @@ export class PresentationOperationFeedback {
         return;
       }
       this.#frame = this.#workScheduler.requestFrame(() => {
-        if (this.#disposed || token !== this.#activeToken) return;
+        if (this.#disposed || token !== this.#activeToken) {
+          return;
+        }
         this.#frame = undefined;
         this.#show(kind);
       });
@@ -110,13 +119,17 @@ export class PresentationOperationFeedback {
   }
 
   public finish(mode?: "immediate"): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#activeToken += 1;
     this.#clearCurrent(mode !== "immediate");
   }
 
   #complete(): void {
-    if (this.#disposed || this.#settlingOpening) return;
+    if (this.#disposed || this.#settlingOpening) {
+      return;
+    }
     this.#activeToken += 1;
     if (
       this.#kind === "opening" &&
@@ -129,15 +142,20 @@ export class PresentationOperationFeedback {
         0,
         PRESENTATION_OPENING_FEEDBACK_MIN_VISIBLE_MS - (this.#now() - this.#shownAt),
       );
-      if (remaining === 0) this.#fadeOpening();
-      else this.#scheduleTimer(() => this.#fadeOpening(), remaining);
+      if (remaining === 0) {
+        this.#fadeOpening();
+      } else {
+        this.#scheduleTimer(() => this.#fadeOpening(), remaining);
+      }
       return;
     }
     this.#clearCurrent(true);
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#activeToken += 1;
     this.#clearCurrent();
@@ -147,15 +165,22 @@ export class PresentationOperationFeedback {
   }
 
   #finish(token: number, mode?: "immediate"): void {
-    if (this.#disposed || token !== this.#activeToken) return;
-    if (mode === "immediate") this.finish("immediate");
-    else this.#complete();
+    if (this.#disposed || token !== this.#activeToken) {
+      return;
+    }
+    if (mode === "immediate") {
+      this.finish("immediate");
+    } else {
+      this.#complete();
+    }
   }
 
   #show(kind: PresentationOperationKind): void {
-    if (kind !== "saving") this.#onLoadingShown?.();
+    if (kind !== "saving") {
+      this.#onLoadingShown?.();
+    }
     const label = this.#label(kind);
-    const indicator = (this.#ownerWindow as Window & { createDiv: typeof createDiv }).createDiv({
+    const indicator = this.#ownerWindow.createDiv({
       cls: "inkbook-operation-feedback",
     });
     indicator.setAttribute("role", "status");
@@ -204,7 +229,9 @@ export class PresentationOperationFeedback {
   #scheduleTimer(callback: () => void, delay: number): void {
     const token = this.#activeToken;
     this.#timer = this.#ownerWindow.setTimeout(() => {
-      if (this.#disposed || token !== this.#activeToken) return;
+      if (this.#disposed || token !== this.#activeToken) {
+        return;
+      }
       this.#timer = undefined;
       callback();
     }, delay);
@@ -233,8 +260,10 @@ export class PresentationOperationFeedback {
   }
 
   #ensureHost(): HTMLElement {
-    if (this.#host !== undefined) return this.#host;
-    const host = (this.#ownerWindow as Window & { createDiv: typeof createDiv }).createDiv({
+    if (this.#host !== undefined) {
+      return this.#host;
+    }
+    const host = this.#ownerWindow.createDiv({
       cls: "inkbook-root inkbook-operation-feedback-host",
     });
     this.#host = host;
@@ -245,7 +274,9 @@ export class PresentationOperationFeedback {
 
   #revealIndicator(indicator: HTMLElement): void {
     const duration = effectiveTransitionDuration(indicator, this.#ownerWindow, "styleChange");
-    if (duration === 0 || typeof indicator.animate !== "function") return;
+    if (duration === 0 || typeof indicator.animate !== "function") {
+      return;
+    }
     this.#indicatorEntrance = animateOwnedElement(
       indicator,
       { opacity: [0, 1] },
@@ -255,8 +286,10 @@ export class PresentationOperationFeedback {
   }
 
   #syncSpin(): void {
-    const icon = this.#indicator?.firstElementChild as HTMLElement | null | undefined;
-    if (icon == null) return;
+    const icon = this.#indicator?.firstElementChild;
+    if (!isHtmlElement(icon)) {
+      return;
+    }
     const motionAllowed = effectiveTransitionDuration(icon, this.#ownerWindow, "styleChange") > 0;
     if (!motionAllowed) {
       this.#indicatorEntrance?.cancel();
@@ -264,13 +297,17 @@ export class PresentationOperationFeedback {
       this.#indicator?.style.removeProperty("opacity");
     }
     if (!motionAllowed || !this.#visible || icon.ownerDocument.hidden) {
-      if (this.#spin === undefined) return;
+      if (this.#spin === undefined) {
+        return;
+      }
       this.#spin.cancel();
       this.#spin = undefined;
       icon.style.removeProperty("rotate");
       return;
     }
-    if (this.#spin !== undefined || typeof icon.animate !== "function") return;
+    if (this.#spin !== undefined || typeof icon.animate !== "function") {
+      return;
+    }
     this.#spin = animateOwnedElement(
       icon,
       { rotate: ["0deg", "360deg"] },
@@ -280,7 +317,9 @@ export class PresentationOperationFeedback {
         repeat: Infinity,
       },
     );
-    for (const native of icon.getAnimations()) void native.finished.catch(() => undefined);
+    for (const native of icon.getAnimations()) {
+      void native.finished.catch(() => undefined);
+    }
     void this.#spin.finished.catch(() => undefined);
   }
 
@@ -289,8 +328,9 @@ export class PresentationOperationFeedback {
     this.#shownAt = undefined;
     this.#settlingOpening = false;
     this.#visible = false;
-    if (this.#indicator !== undefined)
+    if (this.#indicator !== undefined) {
       this.#root.ownerDocument.removeEventListener("visibilitychange", this.#onDocumentVisibility);
+    }
     const unbindStyle = this.#unbindStyle;
     this.#unbindStyle = undefined;
     const positioning = this.#positioning;
@@ -310,9 +350,13 @@ export class PresentationOperationFeedback {
     this.#spin = undefined;
     this.#indicatorEntrance?.cancel();
     this.#indicatorEntrance = undefined;
-    if (this.#timer !== undefined) this.#ownerWindow.clearTimeout(this.#timer);
+    if (this.#timer !== undefined) {
+      this.#ownerWindow.clearTimeout(this.#timer);
+    }
     this.#timer = undefined;
-    if (this.#frame !== undefined) this.#workScheduler.cancelFrame(this.#frame);
+    if (this.#frame !== undefined) {
+      this.#workScheduler.cancelFrame(this.#frame);
+    }
     this.#frame = undefined;
     this.#host?.remove();
     this.#host = undefined;
@@ -322,7 +366,9 @@ export class PresentationOperationFeedback {
 }
 
 function feedbackDelay(kind: PresentationOperationKind): number {
-  if (kind === "opening") return PRESENTATION_OPENING_FEEDBACK_DELAY_MS;
+  if (kind === "opening") {
+    return PRESENTATION_OPENING_FEEDBACK_DELAY_MS;
+  }
   return kind === "loading"
     ? PRESENTATION_LOADING_FEEDBACK_DELAY_MS
     : PRESENTATION_SAVING_FEEDBACK_DELAY_MS;

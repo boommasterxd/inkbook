@@ -1,28 +1,28 @@
-import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
 import {
-  moveSelectionTimeSliced,
-  moveSelectionWithSnap,
-  type SelectionHandleSession,
-  type SelectionMoveSnap,
-} from "../../../editor/selection/public";
-import { hasLinearConnectionDependencies } from "../../../editor/selection/selection-work-budget";
-import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
-import type { EditableDocumentModel } from "../document-session/vault-document-session";
-import type { SelectionFrameHistoryEffect } from "../../../editor/selection/public";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import type { ElementReplacementHistoryData } from "../../../domain/store/public";
-import { DEFAULT_HISTORY_BYTE_LIMIT } from "../../../domain/commands/history";
-
-import {
-  captureElementReplacementHistory,
   type ActiveEditorHistory,
   type AppliedAsyncHistoryTransition,
+  captureElementReplacementHistory,
 } from "./history";
+import type { InkElementV1, PointV1 } from "../../../domain/schema/public";
 import {
-  prepareStyleReplacement,
   type PreparedStyleReplacement,
   type StyleReplacementRequest,
+  prepareStyleReplacement,
 } from "./prepared-style-replacement";
+import {
+  type SelectionHandleSession,
+  type SelectionMoveSnap,
+  moveSelectionTimeSliced,
+  moveSelectionWithSnap,
+} from "../../../editor/selection/public";
+import { DEFAULT_HISTORY_BYTE_LIMIT } from "../../../domain/commands/history";
+import type { EditableDocumentModel } from "../document-session/vault-document-session";
+import type { ElementReplacementHistoryData } from "../../../domain/store/public";
+import type { SelectionFrameHistoryEffect } from "../../../editor/selection/public";
+import type { TransformSliceScheduler } from "../../../editor/selection/transform/transforms";
+
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { hasLinearConnectionDependencies } from "../../../editor/selection/selection-work-budget";
 
 const SYNCHRONOUS_SELECTION_LIMIT = 1_000;
 export interface PreparedElementHistoryOptions {
@@ -132,14 +132,18 @@ export class PreparedElementHistory {
     prepared?: PreparedStyleReplacement,
     previewCommit?: ReturnType<PreparedElementHistoryOptions["motion"]["beginPreviewCommit"]>,
   ): boolean {
-    if (this.#pending || this.#disposed || this.#history.isTraversing) return false;
+    if (this.#pending || this.#disposed || this.#history.isTraversing) {
+      return false;
+    }
     this.#run(
       async (generation) => {
         const reflowAbort = new AbortController();
         this.#reflowAbort = reflowAbort;
         try {
           const ready = prepared ?? (await this.prepareStyle(change, reflowAbort.signal));
-          if (!ready?.changed) return false;
+          if (!ready?.changed) {
+            return false;
+          }
           const scheduler = this.#scheduler(generation);
           const styleScheduler = {
             ...scheduler,
@@ -150,13 +154,17 @@ export class PreparedElementHistory {
               this.#model.revision !== ready.revision ||
               this.#model.store.mutationVersion !== ready.mutationVersion,
           };
-          if (styleScheduler.isCancelled()) return false;
+          if (styleScheduler.isCancelled()) {
+            return false;
+          }
           const effect = await change.frameEffect?.(
             ready.previous,
             ready.replacements,
             styleScheduler,
           );
-          if (styleScheduler.isCancelled()) return false;
+          if (styleScheduler.isCancelled()) {
+            return false;
+          }
           return await this.#commitApplied(
             ready.previous,
             ready.replacements,
@@ -169,7 +177,9 @@ export class PreparedElementHistory {
             },
           );
         } finally {
-          if (this.#reflowAbort === reflowAbort) this.#reflowAbort = undefined;
+          if (this.#reflowAbort === reflowAbort) {
+            this.#reflowAbort = undefined;
+          }
           previewCommit?.cancel();
         }
       },
@@ -185,7 +195,9 @@ export class PreparedElementHistory {
     frameEffect?: SelectionFrameEffectFactory,
     onSettled?: () => void,
   ): boolean {
-    if (this.#pending || this.#disposed) return false;
+    if (this.#pending || this.#disposed) {
+      return false;
+    }
     const previewCommit = this.#motion.beginPreviewCommit();
     this.#run(
       async (generation) => {
@@ -202,9 +214,13 @@ export class PreparedElementHistory {
               session.generation !== sessionGeneration,
           };
           const prepared = await session.prepareCommitTimeSliced(handleScheduler);
-          if (prepared.status !== "ready" || handleScheduler.isCancelled()) return false;
+          if (prepared.status !== "ready" || handleScheduler.isCancelled()) {
+            return false;
+          }
           const effect = await frameEffect?.(prepared.replacements, handleScheduler);
-          if (handleScheduler.isCancelled()) return false;
+          if (handleScheduler.isCancelled()) {
+            return false;
+          }
           return await this.#commitApplied(
             prepared.previous,
             prepared.replacements,
@@ -251,8 +267,9 @@ export class PreparedElementHistory {
             preparedSnap === "cancelled" ||
             this.#isCancelled(generation) ||
             this.#model.revision !== basisRevision
-          )
+          ) {
             return false;
+          }
           const movement = preparedSnap ?? { delta, effect, snap };
           if (movement.snap !== null && elements.length !== 1) {
             throw new RangeError("Snapped movement requires one selected element.");
@@ -262,7 +279,9 @@ export class PreparedElementHistory {
             movement.snap === null
               ? await moveSelectionTimeSliced(elements, movement.delta, scheduler)
               : moveSelectionWithSnap(elements, movement.delta, movement.snap);
-          if (replacements === null) return false;
+          if (replacements === null) {
+            return false;
+          }
           return await this.#commitApplied(
             elements,
             replacements,
@@ -299,7 +318,9 @@ export class PreparedElementHistory {
       captured.capture,
       conditions,
     );
-    if (!committed) return false;
+    if (!committed) {
+      return false;
+    }
     return this.#registerApplied(captured, effect);
   }
 
@@ -307,16 +328,17 @@ export class PreparedElementHistory {
     applied: ElementReplacementHistoryData,
     effect?: SelectionFrameHistoryEffect,
   ): boolean {
-    if (applied.previous.length === 0 || applied.previous.length !== applied.replacements.length)
+    if (applied.previous.length === 0 || applied.previous.length !== applied.replacements.length) {
       return false;
+    }
     const model = this.#model;
     const history = this.#history;
     const replay = (elements: readonly InkElementV1[]) =>
       applyPreparedHistoryReplacement(model, elements, () => history.isDisposed);
     const transition: AppliedAsyncHistoryTransition = {
       payloadBytes: applied.payloadBytes,
-      redo: () => replay(applied.replacements as readonly InkElementV1[]),
-      undo: () => replay(applied.previous as readonly InkElementV1[]),
+      redo: () => replay(applied.replacements),
+      undo: () => replay(applied.previous),
     };
     // A live source editor can retain one unaccepted text field; groups stay on normal history.
     const registered =
@@ -343,8 +365,12 @@ export class PreparedElementHistory {
         (conditions?.isCancelled?.() ?? false),
     };
     const preparation = await this.#model.prepareElementReplacement(elements, cancellation);
-    if (preparation.status !== "prepared" || preparation.token === null) return false;
-    if (cancellation.isCancelled()) return false;
+    if (preparation.status !== "prepared" || preparation.token === null) {
+      return false;
+    }
+    if (cancellation.isCancelled()) {
+      return false;
+    }
     if (
       conditions?.maxHistoryPayloadBytes !== undefined &&
       preparation.historyPayloadBytes !== undefined &&
@@ -381,7 +407,9 @@ export class PreparedElementHistory {
         }
       })
       .then((committed) => {
-        if (!this.#disposed && generation === this.#generation) onCompleted?.(committed);
+        if (!this.#disposed && generation === this.#generation) {
+          onCompleted?.(committed);
+        }
       });
   }
 
@@ -399,7 +427,9 @@ export class PreparedElementHistory {
   }
 
   #setPending(pending: boolean): void {
-    if (pending === this.#pending) return;
+    if (pending === this.#pending) {
+      return;
+    }
     this.#pending = pending;
     this.#onPendingChanged(pending);
   }
@@ -415,10 +445,17 @@ async function applyPreparedHistoryReplacement(
     protectLocked: false,
     isCancelled: () => isCancelled() || model.revision !== basisRevision,
   };
-  if (cancellation.isCancelled()) return false;
-  const preparation = await model.prepareElementReplacement(elements, cancellation);
-  if (preparation.status !== "prepared" || preparation.token === null || cancellation.isCancelled())
+  if (cancellation.isCancelled()) {
     return false;
+  }
+  const preparation = await model.prepareElementReplacement(elements, cancellation);
+  if (
+    preparation.status !== "prepared" ||
+    preparation.token === null ||
+    cancellation.isCancelled()
+  ) {
+    return false;
+  }
   return model.commitPreparedElementReplacement(preparation.token) === "committed";
 }
 

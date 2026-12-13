@@ -1,10 +1,10 @@
-import { createEnglishLocalization, type Translator } from "../../../domain/localization";
+import { type InkbookSettingActionTone, bindSettingsAction } from "../settings-row";
 import type { SettingDefinition, SettingDefinitionRender } from "obsidian";
 
-import type { SettingsControlKey } from "../control-values";
-import { bindSettingsAction, type InkbookSettingActionTone } from "../settings-row";
+import { SettingsWriteFeedback, createSettingsWriteError } from "../settings-write-feedback";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
 import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
-import { createSettingsWriteError, SettingsWriteFeedback } from "../settings-write-feedback";
+import type { SettingsControlKey } from "../control-values";
 
 interface SettingsActionFeedback {
   readonly feedback?: NativeControlFeedbackOptions;

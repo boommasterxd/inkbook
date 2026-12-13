@@ -1,14 +1,14 @@
-import { renderBandOf, type RenderBand } from "../../../domain/commands/render-bands";
-import type { Bounds } from "../../../domain/geometry/public";
-import { FILE_SCHEMA_LIMITS, type InkElementV1, type PointV1 } from "../../../domain/schema/public";
-import { SpatialQueryScratch } from "../../../domain/spatial/index";
-import type { ElementStore } from "../../../domain/store/public";
-import { elementContainsPoint, hasStrokeHitGeometry } from "../../../editor/selection/public";
-import type { SnapTarget } from "../../../editor/snapping/snap-candidate";
+import { FILE_SCHEMA_LIMITS, type PointV1 } from "../../../domain/schema/public";
+import { type RenderBand, renderBandOf } from "../../../domain/commands/render-bands";
 import type { SceneStorePort, SpatialQuerySink } from "../../../rendering/scene/index";
+import { elementContainsPoint, hasStrokeHitGeometry } from "../../../editor/selection/public";
 import type { ActiveDocumentMemoryStorePort } from "../../../editor/session/active-document-memory-coordinator";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import type { Bounds } from "../../../domain/geometry/public";
 import { ConnectionCycleCache } from "./connection-cycle-cache";
+import type { ElementStore } from "../../../domain/store/public";
+import type { SnapTarget } from "../../../editor/snapping/snap-candidate";
+import { SpatialQueryScratch } from "../../../domain/spatial/index";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { isAnchorTarget } from "../../../domain/geometry/anchors";
 import { mayHaveAnchorInBounds } from "../../../domain/geometry/anchor-query";
 
@@ -28,11 +28,13 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
   public get(id: string): ReturnType<SceneStorePort["get"]> {
     const record = this.#store.get(id);
     const rank = this.#store.getRank(id);
-    if (record === undefined || rank === undefined) return undefined;
+    if (record === undefined || rank === undefined) {
+      return undefined;
+    }
     return {
       band: renderBandOf(record.element),
       bounds: record.bounds,
-      element: record.element as InkElementV1,
+      element: record.element,
       geometryVersion: record.geometryVersion,
       id,
       paintVersion: record.paintVersion,
@@ -65,7 +67,9 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
 
   public query(bounds: Bounds, sink: SpatialQuerySink): void {
     const count = this.#store.query(bounds, this.#scratch);
-    for (let index = 0; index < count; index += 1) sink.add(this.#scratch.at(index));
+    for (let index = 0; index < count; index += 1) {
+      sink.add(this.#scratch.at(index));
+    }
   }
 
   public getSnapTarget(id: string, bounds?: Bounds): SnapTarget | null {
@@ -75,8 +79,9 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
         element === undefined ||
         !isAnchorTarget(element) ||
         !mayHaveAnchorInBounds(element, bounds)
-      )
+      ) {
         return null;
+      }
     }
     const anchors = this.#store.getSemanticAnchors(id);
     const rank = this.#store.getRank(id);
@@ -128,7 +133,9 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
   }
 
   public hit(point: PointV1, pointerType: "mouse" | "pen" | "touch", zoom: number): string | null {
-    if (!Number.isFinite(zoom) || zoom <= 0) return null;
+    if (!Number.isFinite(zoom) || zoom <= 0) {
+      return null;
+    }
     const radius = (pointerType === "touch" ? 14 : 8) / zoom;
     const count = this.#store.query(
       {
@@ -139,8 +146,12 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
       },
       this.#scratch,
     );
-    if (count === 0) return null;
-    if (count === 1) return this.#paintedHit(this.#scratch.at(0), point, radius);
+    if (count === 0) {
+      return null;
+    }
+    if (count === 1) {
+      return this.#paintedHit(this.#scratch.at(0), point, radius);
+    }
 
     // When every ID survived the spatial query, the Store already holds their
     // complete paint order. A partial query orders only its local candidates.
@@ -150,7 +161,9 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
       const length = ranks?.length ?? this.#store.bandSize(band);
       for (let index = length - 1; index >= 0; index -= 1) {
         const id = this.#store.idAtRank(band, ranks?.[index] ?? index);
-        if (id !== undefined && this.#paintedHit(id, point, radius) !== null) return id;
+        if (id !== undefined && this.#paintedHit(id, point, radius) !== null) {
+          return id;
+        }
       }
     }
     return null;
@@ -160,9 +173,13 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
     const ranks: Record<RenderBand, number[]> = { content: [], highlight: [], image: [] };
     for (let index = 0; index < count; index += 1) {
       const rank = this.#store.getRank(this.#scratch.at(index));
-      if (rank !== undefined) ranks[rank.band].push(rank.rank);
+      if (rank !== undefined) {
+        ranks[rank.band].push(rank.rank);
+      }
     }
-    for (const band of Object.values(ranks)) band.sort((left, right) => left - right);
+    for (const band of Object.values(ranks)) {
+      band.sort((left, right) => left - right);
+    }
     return ranks;
   }
 
@@ -171,10 +188,11 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
     if (
       record === undefined ||
       (record.element.kind === "stroke" && !hasStrokeHitGeometry(record.element))
-    )
+    ) {
       return null;
+    }
     const hit = elementContainsPoint(
-      record.element as InkElementV1,
+      record.element,
       point,
       radius,
       record.element.kind === "stroke"

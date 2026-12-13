@@ -1,22 +1,22 @@
-import { derivePageExtent } from "../../domain/geometry/public";
-import type { InkSnapshotV1, ValidationError } from "../../domain/schema/public";
-import { FILE_SCHEMA_LIMITS, validateInkSnapshotV1 } from "../../domain/schema/public";
-import { validateSafeSvg } from "../documents/safe-svg-validator";
-import { serializeSvgEnvelope } from "../documents/svg-envelope";
-import { serializeSvgNumber } from "../documents/svg-number";
-import { backgroundFitsStaticLimit } from "./output/background";
-import { boundedSvgBands } from "./output/bounded-svg-bands";
-import { ChunkedOutputLimitError } from "./output/chunked-output-assembler";
-import { SHA256_DOCUMENT_HASHER, type DocumentHashPort } from "./sha256";
 import type {
   DocumentCodecError,
   DocumentCodecErrorCode,
   DocumentCodecResult,
   SerializedInkbookDocument,
 } from "./types";
-import { validateImageResourceSteps } from "../images/image-resources";
-import { validateFontResourceSteps } from "../fonts/font-resources";
+import { type DocumentHashPort, SHA256_DOCUMENT_HASHER } from "./sha256";
+import { FILE_SCHEMA_LIMITS, validateInkSnapshotV1 } from "../../domain/schema/public";
+import type { InkSnapshotV1, ValidationError } from "../../domain/schema/public";
+import { ChunkedOutputLimitError } from "./output/chunked-output-assembler";
+import { backgroundFitsStaticLimit } from "./output/background";
+import { boundedSvgBands } from "./output/bounded-svg-bands";
 import { canonicalSnapshot } from "./metadata/canonical-snapshot";
+import { derivePageExtent } from "../../domain/geometry/public";
+import { serializeSvgEnvelope } from "../documents/svg-envelope";
+import { serializeSvgNumber } from "../documents/svg-number";
+import { validateFontResourceSteps } from "../fonts/font-resources";
+import { validateImageResourceSteps } from "../images/image-resources";
+import { validateSafeSvg } from "../documents/safe-svg-validator";
 
 const encoder = new TextEncoder();
 
@@ -29,20 +29,9 @@ export function serializeInkbookDocument(
     return failure("snapshot-invalid", "Snapshot validation failed.", validation.error);
   }
   try {
-    for (const resource of [
-      ...(validation.value.fontResources ?? []),
-      ...(validation.value.imageResources ?? []),
-    ]) {
-      const steps = resource.mimeType.startsWith("image/")
-        ? validateImageResourceSteps(
-            resource as import("../../domain/schema/public").ImageResourceV3,
-          )
-        : validateFontResourceSteps(
-            resource as import("../../domain/schema/public").FontResourceV2,
-          );
-      while (!steps.next().done) {
-        /* Complete synchronous public codec. */
-      }
+    const steps = validateResourceContentsSteps(validation.value);
+    while (!steps.next().done) {
+      /* Complete synchronous public codec. */
     }
   } catch {
     return failure("snapshot-invalid", "Font resource content is invalid.");
@@ -68,7 +57,9 @@ export function serializeInkbookDocument(
   try {
     svg = serializeSvgEnvelope(snapshot, lockedHeight, boundedSvgBands(snapshot, lockedHeight));
   } catch (error) {
-    if (!(error instanceof ChunkedOutputLimitError)) throw error;
+    if (!(error instanceof ChunkedOutputLimitError)) {
+      throw error;
+    }
     return failure("static-output-limit-exceeded", "Generated document exceeds file limits.");
   }
   const staticValidation = validateSafeSvg(svg);
@@ -78,7 +69,7 @@ export function serializeInkbookDocument(
       "Generated SVG does not satisfy the static markup contract.",
     );
   }
-  const metadataBytes = staticValidation.metadataBytes;
+  const { metadataBytes } = staticValidation;
   const totalBytes = encoder.encode(svg).byteLength;
   if (
     metadataBytes > FILE_SCHEMA_LIMITS.metadataBytes ||
@@ -98,6 +89,15 @@ export function serializeInkbookDocument(
       totalBytes,
     },
   };
+}
+
+function* validateResourceContentsSteps(snapshot: InkSnapshotV1): Generator<void> {
+  for (const resource of snapshot.fontResources ?? []) {
+    yield* validateFontResourceSteps(resource);
+  }
+  for (const resource of snapshot.imageResources ?? []) {
+    yield* validateImageResourceSteps(resource);
+  }
 }
 
 function canonicalSvgNumber(value: number): number {

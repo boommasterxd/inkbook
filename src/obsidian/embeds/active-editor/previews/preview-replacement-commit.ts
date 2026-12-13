@@ -1,7 +1,7 @@
-import type { InkElementV1 } from "../../../../domain/schema/public";
-import type { SelectionFrameHistoryEffect } from "../../../../editor/selection/public";
-
 import type { ActiveEditorHistory } from "../history";
+import type { InkElementV1 } from "../../../../domain/schema/public";
+
+import type { SelectionFrameHistoryEffect } from "../../../../editor/selection/public";
 
 interface PreviewReplacementMotion {
   beginPreviewCommit?(): {
@@ -22,13 +22,19 @@ interface PreviewReplacementCommitInput {
 export function commitPreviewReplacement(input: PreviewReplacementCommitInput): boolean {
   const ids = input.previous.map(({ id }) => id);
   const handoff = input.motion.beginPreviewCommit?.();
-  if (handoff === undefined) input.motion.suppressMotionForNextDelta(ids);
+  if (handoff === undefined) {
+    input.motion.suppressMotionForNextDelta(ids);
+  }
   let committed = false;
   try {
-    if (handoff !== undefined && !handoff.arm(ids)) return false;
+    if (handoff !== undefined && !handoff.arm(ids)) {
+      return false;
+    }
     committed = input.history.replace(input.previous, input.replacements, input.effect);
     return committed;
   } finally {
-    if (!committed) handoff?.cancel();
+    if (!committed) {
+      handoff?.cancel();
+    }
   }
 }

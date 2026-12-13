@@ -1,32 +1,29 @@
-import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import { MountSlice, type MountYieldReason, type ScenePublicationBudget } from "./mount-slice";
+import { type MountedSceneElement, updatePreviewTransform } from "../content/mounted-element";
 import {
+  type PendingMutationRun,
+  RetainedDomOrder,
   mountedRootCount,
   publicationRootCount,
-  RetainedDomOrder,
-  type PendingMutationRun,
 } from "./visibility-publication";
-import { SceneMountPreparation, type PreviewTransform } from "./scene-mount-preparation";
-import { upcomingScenePathIds } from "../content/upcoming-scene-paths";
-import { intersects } from "../visibility/visibility-bounds";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import { MountSlice, type MountYieldReason, type ScenePublicationBudget } from "./mount-slice";
-import { recordVisibilityYield } from "../instrumentation";
-import { updatePreviewTransform, type MountedSceneElement } from "../content/mounted-element";
-import type { SceneElementRecord } from "../types";
+import type {
+  PendingReconciliation,
+  ReconciliationResult,
+  SceneVisibilityReconcilerOptions,
+} from "./reconciliation-state";
+import { type PreviewTransform, SceneMountPreparation } from "./scene-mount-preparation";
 import type { VisibilityDelta, VisibilityResult } from "../visibility/visibility-state";
-import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
-import { stagePromotedVisibility } from "./promoted-visibility-entry";
-import { createProgressiveVisibilityPublisher } from "./progressive-visibility-publication";
 import {
-  removeOrderedVisibilityExits,
-  collectPendingVisibilityExits,
-  hasPendingVisibilityCleanup,
-  commitVisibilityReconciliation,
-  completedVisibilityReconciliation,
-  publishPendingVisibility,
-  prepareVisibilityCleanup,
-} from "./visibility-reconciliation-commit";
-import { DeferredVisibilityExits } from "./deferred-visibility-exits";
+  addReconciliationMutation,
+  createReconciliationCursor,
+  finishReconciliationRun,
+  markPartialReconciliationExit,
+  observeRetainedOrder,
+  prepareReconciliationRun,
+  reconciliationMemoryUsage,
+  recordReconciliationGrowth,
+  resetReconciliationBuffers,
+} from "./reconciliation-buffers";
 import {
   canRetargetVisibilityDelta,
   createProgressiveVisibilityDelta,
@@ -34,19 +31,24 @@ import {
   stageVisibilitySlice,
 } from "./visibility-staging";
 import {
-  prepareReconciliationRun,
-  recordReconciliationGrowth,
-  resetReconciliationBuffers,
-  markPartialReconciliationExit,
-  reconciliationMemoryUsage,
-  finishReconciliationRun,
-} from "./reconciliation-buffers";
-import type {
-  PendingReconciliation,
-  ReconciliationCursor,
-  ReconciliationResult,
-  SceneVisibilityReconcilerOptions,
-} from "./reconciliation-state";
+  collectPendingVisibilityExits,
+  commitVisibilityReconciliation,
+  completedVisibilityReconciliation,
+  createVisibilityExitRemover,
+  hasPendingVisibilityCleanup,
+  prepareVisibilityCleanup,
+  publishPendingVisibility,
+} from "./visibility-reconciliation-commit";
+import { DeferredVisibilityExits } from "./deferred-visibility-exits";
+import type { InkElementV1 } from "../../../domain/schema/public";
+import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import type { SceneElementRecord } from "../types";
+import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
+import { createProgressiveVisibilityPublisher } from "./progressive-visibility-publication";
+import { intersects } from "../visibility/visibility-bounds";
+import { recordVisibilityYield } from "../instrumentation";
+import { stagePromotedVisibility } from "./promoted-visibility-entry";
+import { upcomingScenePathIds } from "../content/upcoming-scene-paths";
 export type { PreviewTransform } from "./scene-mount-preparation";
 const EMPTY_IDS: readonly string[] = Object.freeze([]);
 
@@ -106,7 +108,9 @@ export class SceneVisibilityReconciler {
     this.#pending?.exitReadiness?.update(id, finish);
   }
   public invalidateExitReadiness(): void {
-    if (this.#pending === undefined) return;
+    if (this.#pending === undefined) {
+      return;
+    }
     this.#pending.exitReadiness?.release();
     delete this.#pending.exitReadiness;
   }
@@ -134,7 +138,9 @@ export class SceneVisibilityReconciler {
       delta,
     );
     const exits = this.#pending?.published === false ? this.#pending.exits : undefined;
-    for (const id of this.#publishedEntrantIds) this.#exitIds.push(id);
+    for (const id of this.#publishedEntrantIds) {
+      this.#exitIds.push(id);
+    }
     this.#publishedEntrantIds.length = 0;
     this.cancel(true);
     useDelta &&= RENDER_BANDS.every((band) => this.options.orderDirty[band].size === 0);
@@ -142,7 +148,11 @@ export class SceneVisibilityReconciler {
     this.#promotedId ??= this.preparation.pendingId;
     this.#cancelled = false;
     this.#waitingForPaths = false;
-    if (useDelta && delta !== undefined) for (const id of delta.exited) this.#exitIds.push(id);
+    if (useDelta && delta !== undefined) {
+      for (const id of delta.exited) {
+        this.#exitIds.push(id);
+      }
+    }
     const nextDelta = progressive
       ? createProgressiveVisibilityDelta(
           visibility,
@@ -155,12 +165,7 @@ export class SceneVisibilityReconciler {
       : undefined;
     this.#pending = {
       ...(nextDelta === undefined ? {} : { delta: nextDelta }),
-      cursor: {
-        band: RENDER_BANDS[0],
-        index: visibility[RENDER_BANDS[0]].count - 1,
-        run: undefined,
-        successor: undefined,
-      },
+      cursor: createReconciliationCursor(visibility),
       entrants: this.#entrants,
       exitIds: this.#exitIds,
       exitIndex: 0,
@@ -197,8 +202,9 @@ export class SceneVisibilityReconciler {
           preserveEntrants &&
           this.options.visibility.contains(entry.id) &&
           this.preparation.isCurrent(entry)
-        )
+        ) {
           continue;
+        }
         this.options.pathCache.retain(entry.id, entry.geometryVersion, entry.pathParts);
         this.options.detachedCache?.retain(entry, (id) => this.options.visibility.contains(id));
         entrants.delete(entry.id);
@@ -237,28 +243,21 @@ export class SceneVisibilityReconciler {
     publication: ScenePublicationBudget,
   ): ReconciliationResult {
     const pending = this.#pending;
-    if (pending === undefined) return { newlyMountedIds: EMPTY_IDS, pending: false };
-    const isExit = (id: string) =>
-      !this.options.isPinned?.(id) &&
-      !this.options.visibility.contains(id) &&
-      previewTransforms.get(id)?.transform == null &&
-      !previewElements.has(id);
-    const removeExits = () =>
-      removeOrderedVisibilityExits(pending, this.options, {
-        deadline,
-        now,
-        isExit,
-        publication,
-        onSkipped: (id) =>
-          this.#deferredExits.skipped(
-            id,
-            this.options.visibility.contains(id),
-            this.options.mounted.has(id),
-          ),
-        onRemoved: (id) => this.#deferredExits.removed(id),
-      });
+    if (pending === undefined) {
+      return { newlyMountedIds: EMPTY_IDS, pending: false };
+    }
+    const removeExits = createVisibilityExitRemover(pending, this.options, {
+      deadline,
+      now,
+      previewTransforms,
+      previewElements,
+      publication,
+      deferredExits: this.#deferredExits,
+    });
     if (pending.published) {
-      if (removeExits()) this.#pending = undefined;
+      if (removeExits()) {
+        this.#pending = undefined;
+      }
       return { newlyMountedIds: EMPTY_IDS, pending: false };
     }
     const publish = createProgressiveVisibilityPublisher(pending, this.options, {
@@ -270,40 +269,42 @@ export class SceneVisibilityReconciler {
       published: this.#publishedEntrantIds,
     });
     const initialPublication = publish?.();
-    const publicationBlocked = initialPublication === false;
     const slice = new MountSlice(
       deadline,
       now,
       pending.progressive ? publication.remainingRoots : Infinity,
     );
     // A retained reorder also spends admission even though it reports no new IDs.
-    if (initialPublication === true) slice.record();
-    let reason: MountYieldReason | undefined = publicationBlocked
-      ? now() < deadline
-        ? "budget"
-        : "deadline"
-      : (slice.blockingReason() ??
+    if (initialPublication === true) {
+      slice.record();
+    }
+    const collect = () =>
+      collectPendingVisibilityExits(pending, slice, this.options.instrumentation, (id) =>
+        this.addExit(pending, id),
+      );
+    let reason: MountYieldReason | undefined;
+    if (initialPublication === false) {
+      reason = now() < deadline ? "budget" : "deadline";
+    } else {
+      reason =
+        slice.blockingReason() ??
         prepareVisibilityCleanup(pending, slice, {
-          collect: () =>
-            collectPendingVisibilityExits(pending, slice, this.options.instrumentation, (id) =>
-              this.addExit(pending, id),
-            ),
+          collect,
           remove: removeExits,
           remainingRemovals: () => publication.remainingRemovals ?? 64,
         }) ??
-        this.stageSlice(pending, slice, previewTransforms, deadline, now, publish));
-    if (publish?.() === false) reason = now() < deadline ? "budget" : "deadline";
+        this.stageSlice(pending, slice, previewTransforms, deadline, now, publish);
+    }
+    if (publish?.() === false) {
+      reason = now() < deadline ? "budget" : "deadline";
+    }
     recordVisibilityYield(this.options.instrumentation, reason);
     this.#waitingForPaths = reason === "paths";
     slice.report(this.options.instrumentation, reason);
     if (reason !== undefined) {
       const newlyMountedIds = pending.progressive ? this.#newlyMountedIds : EMPTY_IDS;
       return publishPendingVisibility(pending, newlyMountedIds, {
-        collect: () => {
-          collectPendingVisibilityExits(pending, slice, this.options.instrumentation, (id) =>
-            this.addExit(pending, id),
-          );
-        },
+        collect,
         remove: removeExits,
         canWork: () => now() < deadline,
         waitingForPreparation: this.preparation.waitingForPreparation,
@@ -316,14 +317,13 @@ export class SceneVisibilityReconciler {
       this.#orderEpoch,
       pending.progressive ? [] : this.#newlyMountedIds,
     );
-    const newlyMountedIds = this.#newlyMountedIds;
     pending.published = true;
     this.#publishedEntrantIds.length = 0;
-    if (pending.exitIds.length === 0 || (now() < deadline && removeExits()))
+    if (pending.exitIds.length === 0 || (now() < deadline && removeExits())) {
       this.#pending = undefined;
-    return completedVisibilityReconciliation(pending, this.#orderEpoch, newlyMountedIds);
+    }
+    return completedVisibilityReconciliation(pending, this.#orderEpoch, this.#newlyMountedIds);
   }
-
   public release(): void {
     this.cancel();
     this.#promotedId = undefined;
@@ -359,7 +359,8 @@ export class SceneVisibilityReconciler {
         }),
       stage: (record, allowLocal) =>
         this.stageEntry(pending, record, slice, previewTransforms, allowLocal),
-      run: (band, successor) => this.prepareRun({ band, successor }),
+      run: (band, successor) =>
+        prepareReconciliationRun(pending, { band, successor }, this.options.instrumentation),
       exit: (id) => this.addExit(pending, id),
     });
   }
@@ -380,7 +381,12 @@ export class SceneVisibilityReconciler {
       ...this.options,
       waiting: () => this.preparation.waiting,
       stage: (record) => this.stageEntry(pending, record, slice, previews),
-      run: (entry, successor) => this.prepareRun({ band: entry.band, successor }),
+      run: (entry, successor) =>
+        prepareReconciliationRun(
+          pending,
+          { band: entry.band, successor },
+          this.options.instrumentation,
+        ),
     });
     this.#promotedId = result.id;
     return result.reason;
@@ -392,10 +398,14 @@ export class SceneVisibilityReconciler {
     slice: MountSlice,
     previews: ReadonlyMap<string, PreviewTransform>,
   ): MountYieldReason | undefined {
-    if (id === undefined) return undefined;
+    if (id === undefined) {
+      return undefined;
+    }
     this.options.instrumentation.visibilityReconcileVisits += 1;
     const entrant = pending.entrants.get(id);
-    if (entrant !== undefined) return this.stagePreparedEntrant(entrant, pending, slice, previews);
+    if (entrant !== undefined) {
+      return this.stagePreparedEntrant(entrant, pending, slice, previews);
+    }
     const mounted = this.options.mounted.get(id);
     if (mounted !== undefined) {
       this.options.onRetain?.(mounted);
@@ -404,7 +414,7 @@ export class SceneVisibilityReconciler {
         !this.options.orderDirty[pending.cursor.band].has(id) &&
         pending.retainedOrderPreserved
       ) {
-        this.observeRetainedOrder(pending, mounted);
+        observeRetainedOrder(pending, mounted);
         if (pending.retainedOrderPreserved) {
           finishReconciliationRun(pending);
           pending.cursor.successor = mounted;
@@ -413,27 +423,38 @@ export class SceneVisibilityReconciler {
       }
       const reason = slice.blockingReason();
       if (reason === undefined) {
-        this.observeRetainedOrder(pending, mounted);
+        observeRetainedOrder(pending, mounted);
         if (
           pending.progressive &&
           !pending.retainedOrderPreserved &&
           !slice.claimPublicationNodes(mountedRootCount(mounted))
-        )
+        ) {
           return "budget";
-        this.addMutation(pending.cursor, mounted, false);
+        }
+        addReconciliationMutation(pending, mounted, false, this.options.instrumentation);
         slice.record();
       }
       return reason;
     }
     const record = this.options.store.get(id);
-    if (record === undefined || record.band !== pending.cursor.band) return undefined;
+    if (record === undefined || record.band !== pending.cursor.band) {
+      return undefined;
+    }
     const reason = slice.blockingReason();
-    if (reason !== undefined) return reason;
-    if (pending.progressive && !slice.canPublish) return "budget";
+    if (reason !== undefined) {
+      return reason;
+    }
+    if (pending.progressive && !slice.canPublish) {
+      return "budget";
+    }
     const entry = this.stageEntry(pending, record, slice, previews);
-    if (entry === undefined) return "budget";
-    if (!slice.claimPublicationNodes(publicationRootCount(entry))) return "budget";
-    this.addMutation(pending.cursor, entry, true);
+    if (entry === undefined) {
+      return "budget";
+    }
+    if (!slice.claimPublicationNodes(publicationRootCount(entry))) {
+      return "budget";
+    }
+    addReconciliationMutation(pending, entry, true, this.options.instrumentation);
     slice.record();
     return undefined;
   }
@@ -451,15 +472,11 @@ export class SceneVisibilityReconciler {
       preview?.strokeWidthScale ?? null,
       this.options.instrumentation,
     );
-    if (!slice.claimPublicationNodes(publicationRootCount(entrant))) return "budget";
-    this.addMutation(pending.cursor, entrant, true);
+    if (!slice.claimPublicationNodes(publicationRootCount(entrant))) {
+      return "budget";
+    }
+    addReconciliationMutation(pending, entrant, true, this.options.instrumentation);
     return undefined;
-  }
-  private observeRetainedOrder(pending: PendingReconciliation, entry: MountedSceneElement): void {
-    if (!pending.retainedOrderPreserved || pending.order.observe(entry, pending.cursor.band))
-      return;
-    if (pending.progressive) finishReconciliationRun(pending);
-    pending.retainedOrderPreserved = false;
   }
   private stageEntry(
     pending: PendingReconciliation,
@@ -469,7 +486,9 @@ export class SceneVisibilityReconciler {
     allowLocal = true,
   ): MountedSceneElement | undefined {
     const entry = this.preparation.stage(record, slice, previews.get(record.id), allowLocal);
-    if (entry === undefined) return undefined;
+    if (entry === undefined) {
+      return undefined;
+    }
     pending.entrants.set(record.id, entry);
     this.#entrantCapacity = recordReconciliationGrowth(
       this.#entrantCapacity,
@@ -477,24 +496,5 @@ export class SceneVisibilityReconciler {
       this.options.instrumentation,
     );
     return entry;
-  }
-  private addMutation(
-    cursor: ReconciliationCursor,
-    entry: MountedSceneElement,
-    entrant: boolean,
-  ): void {
-    cursor.run ??= this.prepareRun(cursor);
-    const run = cursor.run;
-    run.capacity = recordReconciliationGrowth(
-      run.capacity,
-      run.count + 1,
-      this.options.instrumentation,
-    );
-    run.entries[run.count] = entry;
-    run.entrants[run.count] = entrant;
-    run.count += 1;
-  }
-  private prepareRun(cursor: Pick<ReconciliationCursor, "band" | "successor">): PendingMutationRun {
-    return prepareReconciliationRun(this.#pending, cursor, this.options.instrumentation);
   }
 }

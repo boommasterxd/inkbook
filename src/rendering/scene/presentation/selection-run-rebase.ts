@@ -1,4 +1,4 @@
-import { firstPath, type MountedSceneElement } from "../content/mounted-element";
+import { type MountedSceneElement, firstPath } from "../content/mounted-element";
 import type { SceneDeltaEntry } from "../types";
 
 interface PreparedRoots {
@@ -30,17 +30,21 @@ export class SelectionRunRebase {
       change.after == null ||
       change.before.kind !== change.after.kind ||
       !change.domains.every((domain) => domain === "geometry" || domain === "connection")
-    )
+    ) {
       return false;
+    }
     if (entry !== undefined) {
-      if (entry !== mounted || change.afterPaintVersion !== entry.paintVersion) return false;
-      if (!this.#roots.has(entry.id))
+      if (entry !== mounted || change.afterPaintVersion !== entry.paintVersion) {
+        return false;
+      }
+      if (!this.#roots.has(entry.id)) {
         this.#roots.set(entry.id, {
           root: firstPath(entry),
           count: entry.paths.length,
           band: entry.band,
           rank: entry.rank,
         });
+      }
     }
     this.#active = true;
     return true;
@@ -48,7 +52,9 @@ export class SelectionRunRebase {
 
   public published(entry: MountedSceneElement): "untracked" | "valid" | "invalid" {
     const previous = this.#roots.get(entry.id);
-    if (previous === undefined) return "untracked";
+    if (previous === undefined) {
+      return "untracked";
+    }
     this.#roots.delete(entry.id);
     return firstPath(entry) === previous.root &&
       entry.paths.length === previous.count &&

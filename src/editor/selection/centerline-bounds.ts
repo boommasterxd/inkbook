@@ -1,7 +1,7 @@
 import {
+  type Bounds,
   calculateElementBounds,
   effectiveStrokeWidth,
-  type Bounds,
 } from "../../domain/geometry/public";
 import type { InkElementV1 } from "../../domain/schema/public";
 
@@ -10,7 +10,9 @@ export function selectionCenterlineBounds(
   element: InkElementV1,
   painted: Bounds = calculateElementBounds(element),
 ): Bounds {
-  if (element.kind === "text" || element.kind === "image") return painted;
+  if (element.kind === "text" || element.kind === "image") {
+    return painted;
+  }
   const radius =
     (element.kind === "stroke" || element.kind === "straight-highlighter"
       ? effectiveStrokeWidth(element)

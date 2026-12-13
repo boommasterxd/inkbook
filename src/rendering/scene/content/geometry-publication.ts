@@ -1,36 +1,24 @@
-import type { SvgPathPart } from "../../../domain/geometry/element-path";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import { CommittedPreviewGeometry } from "../presentation/committed-preview-geometry";
-import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
-import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
-import type { SceneDeltaEntry, SceneElementRecord, SceneStorePort } from "../types";
-import { writeDirtySet } from "./dirty-set-work";
-import {
-  updateMountedGeometry,
-  updatePreviewTransform,
-  retainTextScaleFeedback,
-  type MountedSceneElement,
-} from "./mounted-element";
-import type { ScenePathCache } from "./path-cache";
-import { readCanonicalStrokePath } from "./stroke-position";
-import { mountedGeometryPath } from "./mounted-geometry-path";
-import { publishMountedPaint } from "./mounted-paint-publication";
-import { TextPreviewPublication } from "./text-preview-publication";
 import * as preview from "./element-preview-publication";
+import {
+  type GeometryPublicationPorts,
+  MountedGeometryPublication,
+} from "./mounted-geometry-publication";
+import {
+  type MountedSceneElement,
+  retainTextScaleFeedback,
+  updatePreviewTransform,
+} from "./mounted-element";
+import type { SceneDeltaEntry, SceneElementRecord } from "../types";
+import { CommittedPreviewGeometry } from "../presentation/committed-preview-geometry";
+import type { InkElementV1 } from "../../../domain/schema/public";
+import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
+import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
+import type { SvgPathPart } from "../../../domain/geometry/element-path";
+import { TextPreviewPublication } from "./text-preview-publication";
+import { publishMountedPaint } from "./mounted-paint-publication";
+import { readCanonicalStrokePath } from "./stroke-position";
+import { writeDirtySet } from "./dirty-set-work";
 const EMPTY_IDS: readonly string[] = Object.freeze([]);
-interface GeometryPublicationPorts extends preview.PreviewPublicationContext {
-  readonly prepareGeometry: (
-    record: SceneElementRecord,
-    deadline: number,
-    now: () => number,
-    preemptLocal: boolean,
-  ) => readonly SvgPathPart[] | undefined;
-  readonly waitingForPaths: () => boolean;
-  readonly releaseGeometry: (id: string, version?: number) => void;
-  readonly mounted: ReadonlyMap<string, MountedSceneElement>;
-  readonly store: SceneStorePort;
-  readonly pathCache: ScenePathCache;
-}
 /** Owns mounted dirty queues and canonical geometry publication under one shared deadline. */
 export class SceneGeometryPublication {
   readonly #selectionDirty = new Set<string>();
@@ -41,11 +29,17 @@ export class SceneGeometryPublication {
   readonly #deferredPreviews = new Set<string>();
   #committedPreviewIds: string[] = [];
   #preferGroupGeometry = false;
-  #waitingForPaths = false;
+  readonly #mountedGeometry: MountedGeometryPublication;
   readonly #ports: GeometryPublicationPorts;
   readonly #textPreviews: TextPreviewPublication;
   public constructor(ports: GeometryPublicationPorts) {
     this.#ports = ports;
+    this.#mountedGeometry = new MountedGeometryPublication(ports, {
+      retained: this.#committedGeometry,
+      selectionDirty: this.#selectionDirty,
+      unmounted: (id) => this.unmounted(id),
+      finished: (record, desired) => this.finishGeometryPublication(record, desired),
+    });
     this.#textPreviews = new TextPreviewPublication(ports.mounted, ports.store);
     this.materializePreviewGeometry = this.#committedGeometry.retainer(
       ports.selectionRuns,
@@ -56,17 +50,20 @@ export class SceneGeometryPublication {
   public readonly materializePreviewGeometry: ReturnType<CommittedPreviewGeometry["retainer"]>;
 
   public retain(entry: MountedSceneElement): void {
-    if (!this.#ports.selectionRuns.needsVisibleGeometry(entry)) return;
+    if (!this.#ports.selectionRuns.needsVisibleGeometry(entry)) {
+      return;
+    }
     this.#geometryDirty.add(entry.id);
-    if (this.#ports.selectionRuns.canWriteVisibleGeometry(entry))
+    if (this.#ports.selectionRuns.canWriteVisibleGeometry(entry)) {
       this.#ordinaryGeometryDirty.add(entry.id);
+    }
   }
   public markSelectionDirty(ids?: readonly string[]): void {
     this.#ports.selectionTraces.markMountedDirty(this.#ports.mounted, this.#selectionDirty, ids);
   }
   public get waitingForPaths(): boolean {
     return (
-      this.#waitingForPaths &&
+      this.#mountedGeometry.waitingForPaths &&
       !this.#textPreviews.pending &&
       this.#paintDirty.size === 0 &&
       this.#selectionDirty.size === 0 &&
@@ -77,10 +74,16 @@ export class SceneGeometryPublication {
     return this.#textPreviews.pending;
   }
   public *upcomingGeometryIds(): Iterable<string> {
-    for (const id of this.#geometryDirty) if (this.retainsGeometryPath(id)) yield id;
+    for (const id of this.#geometryDirty) {
+      if (this.retainsGeometryPath(id)) {
+        yield id;
+      }
+    }
   }
   public retainsGeometryPath(id: string): boolean {
-    if (!this.#geometryDirty.has(id) || !this.#ports.mounted.has(id)) return false;
+    if (!this.#geometryDirty.has(id) || !this.#ports.mounted.has(id)) {
+      return false;
+    }
     const live = this.#ports.store.get(id);
     return (
       live?.element.kind === "stroke" &&
@@ -122,10 +125,16 @@ export class SceneGeometryPublication {
   }
   public markGeometry(id: string, change?: SceneDeltaEntry): void {
     this.#textPreviews.canonical(id);
-    if (change !== undefined) this.#ports.selectionRuns.capture(id, change);
+    if (change !== undefined) {
+      this.#ports.selectionRuns.capture(id, change);
+    }
     this.#ports.selectionRuns.geometryChanged(id, change);
-    if (this.#ports.mounted.has(id)) this.#geometryDirty.add(id);
-    if (!this.#ports.selectionRuns.grouped(id)) this.#ordinaryGeometryDirty.add(id);
+    if (this.#ports.mounted.has(id)) {
+      this.#geometryDirty.add(id);
+    }
+    if (!this.#ports.selectionRuns.grouped(id)) {
+      this.#ordinaryGeometryDirty.add(id);
+    }
     this.#ports.pathCache.invalidate(id);
   }
   public markPaint(id: string): void {
@@ -134,7 +143,9 @@ export class SceneGeometryPublication {
     this.#paintDirty.add(id);
   }
   public takeCommittedPreviewIds(): readonly string[] {
-    if (this.#committedPreviewIds.length === 0) return EMPTY_IDS;
+    if (this.#committedPreviewIds.length === 0) {
+      return EMPTY_IDS;
+    }
     const ids = this.#committedPreviewIds;
     this.#committedPreviewIds = [];
     return ids;
@@ -145,9 +156,11 @@ export class SceneGeometryPublication {
     publication: ScenePublicationBudget,
     admittedFirstStep = false,
   ): boolean {
-    this.#waitingForPaths = false;
+    this.#mountedGeometry.waitingForPaths = false;
     const groupFirst = this.#preferGroupGeometry;
-    if (this.#ports.selectionRuns.committing) this.#preferGroupGeometry = !groupFirst;
+    if (this.#ports.selectionRuns.committing) {
+      this.#preferGroupGeometry = !groupFirst;
+    }
     if (
       this.#ports.selectionRuns.committing &&
       !groupFirst &&
@@ -158,7 +171,9 @@ export class SceneGeometryPublication {
       admittedFirstStep = false;
     }
     const runAdmission = this.#ports.selectionRuns.committing && admittedFirstStep;
-    if (this.#ports.selectionRuns.committing) admittedFirstStep = false;
+    if (this.#ports.selectionRuns.committing) {
+      admittedFirstStep = false;
+    }
     if (
       this.#ports.selectionRuns.committing &&
       (runAdmission || now() < deadline) &&
@@ -169,13 +184,17 @@ export class SceneGeometryPublication {
         runAdmission,
       )
     ) {
-      if (now() < deadline && this.#ordinaryGeometryDirty.size > 0)
+      if (now() < deadline && this.#ordinaryGeometryDirty.size > 0) {
         this.writeOrdinaryGeometry(deadline, now, publication);
-      if (this.#waitingForPaths && now() < deadline)
+      }
+      if (this.#mountedGeometry.waitingForPaths && now() < deadline) {
         this.writeAuxiliaryChanges(deadline, now, publication);
+      }
       return true;
     }
-    if (this.#ports.selectionRuns.committing) return true;
+    if (this.#ports.selectionRuns.committing) {
+      return true;
+    }
     return this.writeRemainingChanges(deadline, now, publication, admittedFirstStep);
   }
   private writeOrdinaryGeometry(
@@ -184,7 +203,9 @@ export class SceneGeometryPublication {
     publication: ScenePublicationBudget,
   ): void {
     writeDirtySet(this.#ordinaryGeometryDirty, deadline, now, (id) => {
-      if (!this.writeGeometry(id, deadline, now, publication)) return false;
+      if (!this.#mountedGeometry.write(id, deadline, now, publication)) {
+        return false;
+      }
       this.#geometryDirty.delete(id);
       return true;
     });
@@ -201,7 +222,9 @@ export class SceneGeometryPublication {
       this.#ordinaryGeometryDirty.delete(id);
       return true;
     }
-    if (!this.writeGeometry(id, deadline, now, publication)) return false;
+    if (!this.#mountedGeometry.write(id, deadline, now, publication)) {
+      return false;
+    }
     const entry = this.#ports.mounted.get(id);
     if (entry !== undefined) {
       updatePreviewTransform(
@@ -222,15 +245,23 @@ export class SceneGeometryPublication {
     publication: ScenePublicationBudget,
     admittedFirstStep: boolean,
   ): boolean {
-    if (now() >= deadline && !admittedFirstStep) return this.hasMountedWork;
+    if (now() >= deadline && !admittedFirstStep) {
+      return this.hasMountedWork;
+    }
     let geometryPending = false;
     if (this.#geometryDirty.size > 0) {
-      if (!this.#ports.selectionRuns.cleanupInactive(deadline, now)) return true;
+      if (!this.#ports.selectionRuns.cleanupInactive(deadline, now)) {
+        return true;
+      }
       geometryPending = writeDirtySet(this.#geometryDirty, deadline, now, (id) =>
-        this.writeGeometry(id, deadline, now, publication),
+        this.#mountedGeometry.write(id, deadline, now, publication),
       );
-      if (geometryPending && !this.#waitingForPaths) return true;
-      if (now() >= deadline) return this.hasMountedWork;
+      if (geometryPending && !this.#mountedGeometry.waitingForPaths) {
+        return true;
+      }
+      if (now() >= deadline) {
+        return this.hasMountedWork;
+      }
     }
     const auxiliaryPending = this.writeAuxiliaryChanges(deadline, now, publication);
     return geometryPending || auxiliaryPending;
@@ -246,9 +277,12 @@ export class SceneGeometryPublication {
         this.#textPreviews.write(deadline, now, ids, ({ element, parts }) =>
           this.applyCanonicalElementPreview(element, parts),
         )
-      )
+      ) {
         return true;
-      if (now() >= deadline) return this.hasMountedWork;
+      }
+      if (now() >= deadline) {
+        return this.hasMountedWork;
+      }
     }
     if (this.#paintDirty.size > 0) {
       const context = {
@@ -263,9 +297,14 @@ export class SceneGeometryPublication {
         onTextPublished: this.#ports.onTextPublished,
         markSelectionDirty: (key: string) => this.#selectionDirty.add(key),
       };
-      if (writeDirtySet(this.#paintDirty, deadline, now, (id) => publishMountedPaint(id, context)))
+      if (
+        writeDirtySet(this.#paintDirty, deadline, now, (id) => publishMountedPaint(id, context))
+      ) {
         return true;
-      if (now() >= deadline) return this.hasMountedWork;
+      }
+      if (now() >= deadline) {
+        return this.hasMountedWork;
+      }
     }
     const tracesPending = this.#ports.selectionTraces.writeDirty(
       this.#selectionDirty,
@@ -275,7 +314,9 @@ export class SceneGeometryPublication {
       now,
       publication,
     );
-    if (tracesPending) return true;
+    if (tracesPending) {
+      return true;
+    }
     return this.#ports.selectionRuns.prepare(deadline, now, publication);
   }
   public get hasMountedWork(): boolean {
@@ -329,7 +370,9 @@ export class SceneGeometryPublication {
   }
   public applyElementPreview(element: InkElementV1): boolean {
     const entry = this.previewEntry(element.id);
-    if (entry === undefined) return false;
+    if (entry === undefined) {
+      return false;
+    }
     return this.applyCanonicalElementPreview(element, preview.elementParts(entry, element));
   }
   public readCanonicalStrokePath(element: InkElementV1): readonly SvgPathPart[] | undefined {
@@ -340,17 +383,25 @@ export class SceneGeometryPublication {
     parts: readonly SvgPathPart[],
   ): boolean {
     const entry = this.previewEntry(element.id);
-    if (entry === undefined) return false;
+    if (entry === undefined) {
+      return false;
+    }
     const record = this.#ports.store.get(element.id);
-    if (record === undefined) return false;
+    if (record === undefined) {
+      return false;
+    }
     if (this.#ports.selectionRuns.needsVisibleGeometry(entry)) {
       this.#deferredPreviews.add(element.id);
       return false;
     }
-    if (this.#textPreviews.defer(entry, element, parts)) return true;
-    if (preview.publish(entry, record, element, parts, this.#ports))
+    if (this.#textPreviews.defer(entry, element, parts)) {
+      return true;
+    }
+    if (preview.publish(entry, record, element, parts, this.#ports)) {
       this.#selectionDirty.delete(element.id);
-    else this.#selectionDirty.add(element.id);
+    } else {
+      this.#selectionDirty.add(element.id);
+    }
     return true;
   }
   public clearElementPreview(id: string): void {
@@ -367,12 +418,17 @@ export class SceneGeometryPublication {
       this.#geometryDirty.add(id);
       return;
     }
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      return;
+    }
     const record = this.#ports.store.get(id);
-    if (record === undefined) return;
+    if (record === undefined) {
+      return;
+    }
     if (record.element.kind === "text") {
-      if (!this.applyCanonicalElementPreview(record.element, entry.pathParts))
+      if (!this.applyCanonicalElementPreview(record.element, entry.pathParts)) {
         this.#geometryDirty.add(id);
+      }
       return;
     }
     const parts = preview.restoreParts(entry, record, this.#ports.pathCache);
@@ -380,57 +436,9 @@ export class SceneGeometryPublication {
       this.#geometryDirty.add(id);
       return;
     }
-    if (!this.updateGeometry(entry, record, parts)) this.#geometryDirty.add(id);
-  }
-  private writeGeometry(
-    id: string,
-    deadline: number,
-    now: () => number,
-    publication: ScenePublicationBudget,
-  ): boolean {
-    this.#waitingForPaths = false;
-    const entry = this.#ports.mounted.get(id);
-    const liveRecord = this.#ports.store.get(id);
-    const record = this.#ports.selectionRuns.canonicalTarget(id) ?? liveRecord;
-    if (entry === undefined || record === undefined) {
-      this.#ports.releaseGeometry(id);
-      this.unmounted(id);
-      return true;
+    if (!this.#mountedGeometry.update(entry, record, parts)) {
+      this.#geometryDirty.add(id);
     }
-    const liveDesired = this.#ports.selectionRuns.pendingPreview(id);
-    if (entry.geometryVersion === record.geometryVersion) {
-      if (!this.#ports.selectionRuns.update(entry, record)) return false;
-      this.#ports.selectionTraces.transform(id, entry);
-      this.finishGeometryPublication(record, liveDesired);
-      return true;
-    }
-    const currentVersion = liveRecord?.geometryVersion === record.geometryVersion;
-    if (
-      record.element.kind === "text" &&
-      this.#ports.prepareGeometry(record, deadline, now, true) === undefined
-    )
-      return false;
-    const pressure = currentVersion
-      ? this.#ports.store.pressureGeometry?.(record.id, record.geometryVersion)
-      : undefined;
-    const canonicalStroke = record.element.kind === "stroke" && currentVersion;
-    const parts = mountedGeometryPath(entry, record, {
-      currentVersion,
-      pressure,
-      deadline,
-      now,
-      retained: this.#committedGeometry,
-      runs: this.#ports.selectionRuns,
-      paths: this.#ports.pathCache,
-      prepare: this.#ports.prepareGeometry,
-    });
-    if (parts === undefined) {
-      this.#waitingForPaths = canonicalStroke && this.#ports.waitingForPaths();
-      return false;
-    }
-    if (!this.updateGeometry(entry, record, parts, publication)) return false;
-    this.finishGeometryPublication(record, liveDesired);
-    return true;
   }
   private finishGeometryPublication(
     record: SceneElementRecord,
@@ -441,8 +449,10 @@ export class SceneGeometryPublication {
     this.#ordinaryGeometryDirty.delete(id);
     const retainedDesired = this.#committedGeometry.finish(id);
     const desired = liveDesired ?? retainedDesired;
-    if (this.#deferredPreviews.delete(id)) this.#committedPreviewIds.push(id);
-    if (desired !== undefined)
+    if (this.#deferredPreviews.delete(id)) {
+      this.#committedPreviewIds.push(id);
+    }
+    if (desired !== undefined) {
       this.applyPreviewTransform(
         id,
         desired.transform,
@@ -451,29 +461,6 @@ export class SceneGeometryPublication {
         desired.matrix,
         desired.textBasis,
       );
-  }
-  private updateGeometry(
-    entry: MountedSceneElement,
-    record: SceneElementRecord,
-    parts: readonly SvgPathPart[],
-    publication?: ScenePublicationBudget,
-  ): boolean {
-    const geometryChanged = entry.geometryVersion !== record.geometryVersion;
-    if (geometryChanged && !this.#ports.pathCache.has(record.id, record.geometryVersion))
-      this.#ports.pathCache.completePreparation(record.element, parts, record.geometryVersion);
-    updateMountedGeometry(
-      entry,
-      record,
-      parts,
-      this.#ports.dom.ownerDocument,
-      this.#ports.dom.group(entry.band),
-      this.#ports.instrumentation,
-    );
-    if (entry.text !== undefined) this.#ports.onTextPublished?.(entry.id);
-    const ready = this.#ports.selectionRuns.update(entry, record);
-    if (this.#ports.selectionTraces.update(entry, record.element, parts, publication))
-      this.#selectionDirty.delete(entry.id);
-    else this.#selectionDirty.add(entry.id);
-    return ready;
+    }
   }
 }

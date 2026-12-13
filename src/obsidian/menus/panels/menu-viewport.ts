@@ -32,7 +32,9 @@ export class PhoneSheetHeight {
     keyboardHeight: number,
   ): ReturnType<typeof readMenuViewport> {
     this.#rememberHeight(viewport, layoutHeight);
-    if (keyboardHeight <= 0) return viewport;
+    if (keyboardHeight <= 0) {
+      return viewport;
+    }
     return {
       ...viewport,
       height: Math.max(

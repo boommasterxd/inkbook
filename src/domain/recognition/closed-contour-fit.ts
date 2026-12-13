@@ -1,7 +1,7 @@
-import { shapeVertices } from "../geometry/creation";
 import type { Bounds } from "../geometry/primitives";
 import type { PointV1 } from "../schema/types";
 import type { RecognizedClosedShape } from "./recognition-types";
+import { shapeVertices } from "../geometry/creation";
 
 interface AxisMoments {
   source: number;
@@ -24,8 +24,8 @@ export function* refinePolygonBoundsSteps(
     const horizontal: AxisMoments = { source: 0, template: 0, square: 0, cross: 0 };
     const vertical: AxisMoments = { ...horizontal };
     for (const point of points) {
-      const x = point.x;
-      const y = point.y;
+      const { x } = point;
+      const { y } = point;
       const projected = nearestBoundaryPoint(x, y, vertices);
       recordMoment(horizontal, x, (projected.x - bounds.minX) / width);
       recordMoment(vertical, y, (projected.y - bounds.minY) / height);
@@ -38,7 +38,9 @@ export function* refinePolygonBoundsSteps(
       minY: y.offset,
       maxY: y.offset + y.size,
     };
-    if (!boundedFit(next, original)) break;
+    if (!boundedFit(next, original)) {
+      break;
+    }
     bounds = next;
     yield;
   }

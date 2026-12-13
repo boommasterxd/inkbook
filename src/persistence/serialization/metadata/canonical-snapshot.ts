@@ -1,7 +1,7 @@
 import {
-  canonicalizeGeometryNumber,
   type ColorV1,
   type EndpointConnectionV1,
+  type FontResourceV2,
   type InkElementV1,
   type InkSnapshotV1,
   type OutlineStyleV1,
@@ -11,17 +11,17 @@ import {
   type ShapeStyleV1,
   type StrokeStyleV1,
   type TableElementV1,
-  type FontResourceV2,
+  canonicalizeGeometryNumber,
 } from "../../../domain/schema/public";
-import { elementSnapshotVersion } from "../../../domain/schema/snapshot-version";
-import { copyValidatedSampleExtrema } from "../../../domain/schema/stroke-sample-extrema";
-import { canonicalTextElement, canonicalTextElementSteps } from "./text-canonical";
-import { snapshotImageResources } from "../output/image-markup";
-import { snapshotTextResources } from "../output/text-fonts";
 import {
   bindSnapshotFontResources,
   bindTextElementFontResourcesSteps,
 } from "../../fonts/bound-font-resources";
+import { canonicalTextElement, canonicalTextElementSteps } from "./text-canonical";
+import { copyValidatedSampleExtrema } from "../../../domain/schema/stroke-sample-extrema";
+import { elementSnapshotVersion } from "../../../domain/schema/snapshot-version";
+import { snapshotImageResources } from "../output/image-markup";
+import { snapshotTextResources } from "../output/text-fonts";
 
 interface CanonicalElementBase {
   readonly createdAt: number;
@@ -52,8 +52,9 @@ export function canonicalSnapshot(
 
 export function canonicalPage(page: PageV1): PageV1 {
   let background: PageV1["background"];
-  if (page.background.type === "none") background = { type: "none" };
-  else if (page.background.type === "lines") {
+  if (page.background.type === "none") {
+    background = { type: "none" };
+  } else if (page.background.type === "lines") {
     background = { type: "lines", spacing: page.background.spacing };
   } else if (page.background.type === "dots") {
     background = { type: "dots", spacing: page.background.spacing };
@@ -82,8 +83,12 @@ export function canonicalElement(
     pivot: canonicalPoint(element.pivot),
     ...(element.locked === true ? { locked: true } : {}),
   };
-  if (element.kind === "text") return canonicalTextElement(element);
-  if (element.kind === "image") return canonicalImageElement(element, base);
+  if (element.kind === "text") {
+    return canonicalTextElement(element);
+  }
+  if (element.kind === "image") {
+    return canonicalImageElement(element, base);
+  }
   if (element.kind === "stroke") {
     return {
       ...base,
@@ -188,11 +193,13 @@ export function* canonicalElementWithFontResourcesSteps(
   );
 }
 
-function runtimeSamples<T extends Float64Array>(points: T, copy: boolean): T {
-  if (!copy) return points;
+function runtimeSamples(points: Float64Array, copy: boolean): Float64Array {
+  if (!copy) {
+    return points;
+  }
   const owned = new Float64Array(points);
   copyValidatedSampleExtrema(points, owned);
-  return owned as T;
+  return owned;
 }
 
 function canonicalTable(element: TableElementV1, base: CanonicalElementBase): TableElementV1 {
@@ -272,11 +279,15 @@ function canonicalConnection(connection: EndpointConnectionV1 | null): EndpointC
 }
 
 function canonicalAnchor(anchor: ShapeAnchorV1): ShapeAnchorV1 {
-  if (anchor.kind === "box") return { kind: "box", position: anchor.position };
+  if (anchor.kind === "box") {
+    return { kind: "box", position: anchor.position };
+  }
   if (anchor.kind === "ellipse-cardinal") {
     return { kind: "ellipse-cardinal", angle: anchor.angle };
   }
-  if (anchor.kind === "coordinate-origin") return { kind: "coordinate-origin" };
+  if (anchor.kind === "coordinate-origin") {
+    return { kind: "coordinate-origin" };
+  }
   if (anchor.kind === "linear-endpoint") {
     return { endpoint: anchor.endpoint, kind: "linear-endpoint" };
   }

@@ -29,6 +29,13 @@ export class SceneSelectionController {
     ports.schedule();
   };
 
+  public readonly overlay = (path: string | null): void => {
+    const ports = this.ports();
+    if (ports.writer.setOverlayPath(path)) {
+      ports.schedule();
+    }
+  };
+
   public readonly lockedOutline = (path: string | null): void => {
     const ports = this.ports();
     ports.writer.setLockedSelectionPath(path);
@@ -39,5 +46,12 @@ export class SceneSelectionController {
     const ports = this.ports();
     ports.writer.setSnapPath(path);
     ports.schedule();
+  };
+
+  public readonly promote = (id: string): void => {
+    const ports = this.ports();
+    if (ports.content.promoteVisible(id)) {
+      ports.schedule();
+    }
   };
 }

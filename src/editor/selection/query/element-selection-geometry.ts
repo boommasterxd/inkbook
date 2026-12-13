@@ -1,24 +1,24 @@
-import type { PressurePaintQuery } from "./pressure-paint-additions";
-import type { TextPaintGeometry } from "../../../domain/geometry/text-paint-geometry";
-import type { Bounds } from "../../../domain/geometry/public";
-import { effectiveStrokeWidth } from "../../../domain/geometry/bounds";
-import { shapeVertices, tableLineSegments } from "../../../domain/geometry/creation";
 import {
+  type ArrowNodeGeometry,
   arrowNodeGeometry,
   linearEndpointDirections,
   nodeSize,
-  type ArrowNodeGeometry,
 } from "../../../domain/geometry/element-path";
-import { quadraticPoint, rotatePointClockwise } from "../../../domain/geometry/public";
 import type {
   BoxShapeElementV1,
   InkElementV1,
   LinearElementV1,
   PointV1,
 } from "../../../domain/schema/public";
-
-import { strokePrimitiveSteps } from "./stroke-selection-geometry";
+import { quadraticPoint, rotatePointClockwise } from "../../../domain/geometry/public";
+import { shapeVertices, tableLineSegments } from "../../../domain/geometry/creation";
+import type { Bounds } from "../../../domain/geometry/public";
+import type { PressurePaintQuery } from "./pressure-paint-additions";
+import type { TextPaintGeometry } from "../../../domain/geometry/text-paint-geometry";
 import type { VisibleSelectionPrimitive } from "./selection-area-primitives";
+
+import { effectiveStrokeWidth } from "../../../domain/geometry/bounds";
+import { strokePrimitiveSteps } from "./stroke-selection-geometry";
 import { textSelectionPrimitiveSteps } from "./text-selection-geometry";
 
 export interface ElementPaintQuery extends PressurePaintQuery {
@@ -35,9 +35,15 @@ export function visitVisibleElementPrimitives(
   element: InkElementV1,
   visitor: SelectionPrimitiveVisitor,
 ): boolean {
-  if (element.kind === "stroke") return visitStroke(element, visitor);
-  if (element.kind === "coordinate-system") return visitCoordinateSystem(element, visitor);
-  if (element.kind === "table") return visitTable(element, visitor);
+  if (element.kind === "stroke") {
+    return visitStroke(element, visitor);
+  }
+  if (element.kind === "coordinate-system") {
+    return visitCoordinateSystem(element, visitor);
+  }
+  if (element.kind === "table") {
+    return visitTable(element, visitor);
+  }
   if (element.kind === "image") {
     const points = [
       { x: element.x, y: element.y },
@@ -48,8 +54,11 @@ export function visitVisibleElementPrimitives(
     return visitor({ kind: "polygon", points });
   }
   if (element.kind === "text") {
-    for (const primitive of textSelectionPrimitiveSteps(element))
-      if (primitive !== undefined && !visitor(primitive)) return false;
+    for (const primitive of textSelectionPrimitiveSteps(element)) {
+      if (primitive !== undefined && !visitor(primitive)) {
+        return false;
+      }
+    }
     return true;
   }
   if (
@@ -87,8 +96,9 @@ function visitStroke(
   visitor: SelectionPrimitiveVisitor,
 ): boolean {
   for (const primitive of strokePrimitiveSteps(stroke)) {
-    if (primitive !== undefined && typeof primitive !== "number" && !visitor(primitive))
+    if (primitive !== undefined && typeof primitive !== "number" && !visitor(primitive)) {
       return false;
+    }
   }
   return true;
 }
@@ -96,7 +106,9 @@ function visitStroke(
 function visitLinear(linear: LinearElementV1, visitor: SelectionPrimitiveVisitor): boolean {
   const opacity =
     linear.kind === "straight-highlighter" ? linear.style.opacity : linear.style.outlineOpacity;
-  if (opacity <= 0) return true;
+  if (opacity <= 0) {
+    return true;
+  }
   const start = rotatedFor(linear, linear.start);
   const end = rotatedFor(linear, linear.end);
   const bend = linear.bend === null ? null : rotatedFor(linear, linear.bend);
@@ -104,8 +116,12 @@ function visitLinear(linear: LinearElementV1, visitor: SelectionPrimitiveVisitor
     (linear.kind === "straight-highlighter"
       ? effectiveStrokeWidth(linear)
       : linear.style.outlineWidth) / 2;
-  if (!visitLinearBody(start, end, bend, radius, visitor)) return false;
-  if (linear.kind !== "arrow") return true;
+  if (!visitLinearBody(start, end, bend, radius, visitor)) {
+    return false;
+  }
+  if (linear.kind !== "arrow") {
+    return true;
+  }
   const directions = linearEndpointDirections(start, end, bend);
   const size = nodeSize(linear.style.outlineWidth, start, end);
   return (
@@ -125,11 +141,15 @@ function visitLinearBody(
   radius: number,
   visitor: SelectionPrimitiveVisitor,
 ): boolean {
-  if (bend === null) return visitor(capsule(start, end, radius));
+  if (bend === null) {
+    return visitor(capsule(start, end, radius));
+  }
   let previous = start;
   for (let step = 1; step <= CURVE_SEGMENTS; step += 1) {
     const current = quadraticPoint(start, bend, end, step / CURVE_SEGMENTS);
-    if (!visitor(capsule(previous, current, radius))) return false;
+    if (!visitor(capsule(previous, current, radius))) {
+      return false;
+    }
     previous = current;
   }
   return true;
@@ -140,14 +160,18 @@ function visitArrowNode(
   radius: number,
   visitor: SelectionPrimitiveVisitor,
 ): boolean {
-  if (node.kind === "none") return true;
+  if (node.kind === "none") {
+    return true;
+  }
   if (node.kind === "open") {
     return (
       visitor(capsule(node.tips[0], node.endpoint, radius)) &&
       visitor(capsule(node.endpoint, node.tips[1], radius))
     );
   }
-  if (node.kind === "circle") return visitor(disk(node.center, node.radius + radius));
+  if (node.kind === "circle") {
+    return visitor(disk(node.center, node.radius + radius));
+  }
   return (
     visitor({ kind: "polygon", points: node.points }) &&
     visitPolyline(node.points, radius, true, visitor)
@@ -158,13 +182,17 @@ function visitCoordinateSystem(
   system: Extract<InkElementV1, { kind: "coordinate-system" }>,
   visitor: SelectionPrimitiveVisitor,
 ): boolean {
-  if (system.style.outlineOpacity <= 0) return true;
+  if (system.style.outlineOpacity <= 0) {
+    return true;
+  }
   const origin = rotatedFor(system, system.origin);
   const radius = system.style.outlineWidth / 2;
   for (const axis of system.axes) {
     const endpoint = rotatedFor(system, axis);
     const size = nodeSize(system.style.outlineWidth, origin, endpoint);
-    if (!visitor(capsule(origin, endpoint, radius))) return false;
+    if (!visitor(capsule(origin, endpoint, radius))) {
+      return false;
+    }
     const direction = { x: endpoint.x - origin.x, y: endpoint.y - origin.y };
     if (!visitArrowNode(arrowNodeGeometry(endpoint, direction, "arrow", size), radius, visitor)) {
       return false;
@@ -177,7 +205,9 @@ function visitTable(
   table: Extract<InkElementV1, { kind: "table" }>,
   visitor: SelectionPrimitiveVisitor,
 ): boolean {
-  if (table.style.outlineOpacity <= 0) return true;
+  if (table.style.outlineOpacity <= 0) {
+    return true;
+  }
   for (const [start, end] of tableLineSegments(table)) {
     if (
       !visitor(
@@ -196,7 +226,9 @@ function visitClosedShape(shape: BoxShapeElementV1, visitor: SelectionPrimitiveV
       ? ellipsePoints(shape)
       : shapeVertices(shape).map((point) => rotatedFor(shape, point));
   if (shape.style.outlineOpacity > 0) {
-    if (!visitPolyline(points, shape.style.outlineWidth / 2, true, visitor)) return false;
+    if (!visitPolyline(points, shape.style.outlineWidth / 2, true, visitor)) {
+      return false;
+    }
   }
   if (shape.style.fillColor !== null && shape.style.fillOpacity > 0) {
     return visitor({ kind: "polygon", points });
@@ -227,7 +259,9 @@ function visitPolyline(
   closed: boolean,
   visitor: SelectionPrimitiveVisitor,
 ): boolean {
-  if (points.length === 1) return visitor(disk(points[0]!, radius));
+  if (points.length === 1) {
+    return visitor(disk(points[0]!, radius));
+  }
   const segmentCount = closed ? points.length : points.length - 1;
   for (let index = 0; index < segmentCount; index += 1) {
     if (!visitor(capsule(points[index]!, points[(index + 1) % points.length]!, radius))) {

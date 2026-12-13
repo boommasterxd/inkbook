@@ -11,8 +11,9 @@ export function pressureCapsuleContains(
     const dy = point.y - nib.center.y;
     const distanceSquared = dx * dx + dy * dy;
     const radiusSquared = nib.radius * nib.radius;
-    if (includeBoundary ? distanceSquared <= radiusSquared : distanceSquared < radiusSquared)
+    if (includeBoundary ? distanceSquared <= radiusSquared : distanceSquared < radiusSquared) {
       return true;
+    }
   }
   const vertices = [capsule.left.start, capsule.left.end, capsule.right.end, capsule.right.start];
   return vertices.every((start, index) => {

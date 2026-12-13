@@ -6,16 +6,23 @@ export interface HostTaskChannel {
 }
 
 /** Owns portable channel subscriptions and port cleanup without inspecting host events. */
-export function createHostTaskChannel<Event>(
-  receiver: { onmessage: ((event: Event) => void) | null; close(): void },
-  sender: { postMessage(value: null): void; close(): void },
+export function createHostTaskChannel(
+  receiver: {
+    addEventListener(type: "message", listener: () => void): void;
+    removeEventListener(type: "message", listener: () => void): void;
+    start(): void;
+    close(): void;
+  },
+  sender: { postMessage(value: null, transfer: never[]): void; close(): void },
   receive: () => void,
 ): HostTaskChannel {
-  receiver.onmessage = receive;
+  const transfer: never[] = [];
+  receiver.addEventListener("message", receive);
+  receiver.start();
   return {
-    post: () => sender.postMessage(null),
+    post: () => sender.postMessage(null, transfer),
     close: () => {
-      receiver.onmessage = null;
+      receiver.removeEventListener("message", receive);
       receiver.close();
       sender.close();
     },
@@ -49,7 +56,9 @@ export class HostTaskQueue {
   }
 
   public schedule(callback: () => void, delayMs: number): number {
-    if (this.#disposed) throw new Error("Host task queue disposed.");
+    if (this.#disposed) {
+      throw new Error("Host task queue disposed.");
+    }
     const handle = ++this.#nextHandle;
     this.#tasks.set(handle, { callback, timeout: undefined });
     if (delayMs === 0 && this.#ensureChannel()) {
@@ -63,22 +72,34 @@ export class HostTaskQueue {
 
   public cancel(handle: number): void {
     const task = this.#tasks.get(handle);
-    if (task === undefined) return;
+    if (task === undefined) {
+      return;
+    }
     this.#tasks.delete(handle);
     this.#messages.delete(handle);
-    if (task.timeout !== undefined) this.#host.clearTimer(task.timeout);
+    if (task.timeout !== undefined) {
+      this.#host.clearTimer(task.timeout);
+    }
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
-    for (const handle of this.#tasks.keys()) this.cancel(handle);
+    for (const handle of this.#tasks.keys()) {
+      this.cancel(handle);
+    }
     this.#closeChannel();
   }
 
   #ensureChannel(): boolean {
-    if (this.#channel !== undefined) return true;
-    if (this.#channelUnavailable) return false;
+    if (this.#channel !== undefined) {
+      return true;
+    }
+    if (this.#channelUnavailable) {
+      return false;
+    }
     try {
       this.#channel = this.#host.openChannel?.(() => this.#runMessage());
     } catch {
@@ -90,26 +111,36 @@ export class HostTaskQueue {
   }
 
   #post(): void {
-    if (this.#posted || this.#messages.size === 0 || this.#channel === undefined) return;
+    if (this.#posted || this.#messages.size === 0 || this.#channel === undefined) {
+      return;
+    }
     this.#posted = true;
     try {
       this.#channel.post();
     } catch {
       this.#channelUnavailable = true;
       this.#closeChannel();
-      for (const handle of this.#messages) this.#scheduleTimer(handle, 0);
+      for (const handle of this.#messages) {
+        this.#scheduleTimer(handle, 0);
+      }
       this.#messages.clear();
     }
   }
 
   #runMessage(): void {
     this.#posted = false;
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const handle = this.#messages.values().next().value;
-    if (handle === undefined) return;
+    if (handle === undefined) {
+      return;
+    }
     this.#messages.delete(handle);
     const task = this.#tasks.get(handle);
-    if (task === undefined) return;
+    if (task === undefined) {
+      return;
+    }
     this.#tasks.delete(handle);
     try {
       task.callback();
@@ -120,9 +151,13 @@ export class HostTaskQueue {
 
   #scheduleTimer(handle: number, delayMs: number): void {
     const task = this.#tasks.get(handle);
-    if (task === undefined) return;
+    if (task === undefined) {
+      return;
+    }
     task.timeout = this.#host.setTimer(() => {
-      if (!this.#tasks.delete(handle)) return;
+      if (!this.#tasks.delete(handle)) {
+        return;
+      }
       task.callback();
     }, delayMs);
   }

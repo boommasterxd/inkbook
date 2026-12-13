@@ -1,31 +1,31 @@
-import { canonicalizeGeometryNumber } from "./canonical";
-import { MAX_DOCUMENT_TEXT_BYTES } from "./constants";
-import type { TextElementV2 } from "./types";
-import { textElementPayloadBytes } from "./text-payload-size";
-import { assertColor } from "./style-validation";
 import {
-  assertExactKeys,
+  MAX_TEXT_SOURCE_LENGTH,
+  MAX_TEXT_STYLE_RANGES,
+  assertTextArray,
+  assertTextSourceRange,
+  assertTextString,
+  assertTextStyle,
+} from "./text-validation-primitives";
+import {
+  type UnknownRecord,
+  type ValidationContext,
   assertBoxGeometry,
+  assertExactKeys,
   assertIntegerRange,
   assertOneOf,
   assertRecord,
   assertUnitInterval,
   fail,
-  type UnknownRecord,
-  type ValidationContext,
 } from "./validation-internals";
+import { measuredTextPayloadBytes, textBackgroundPayloadBytes } from "./text-payload-size";
+import { MAX_DOCUMENT_TEXT_BYTES } from "./constants";
+import type { PointV1 } from "./types";
+import { assertColor } from "./style-validation";
 import { assertTextLayoutSteps } from "./text-layout-validation";
-import {
-  assertTextStyle,
-  assertTextString,
-  assertTextArray,
-  assertTextSourceRange,
-  MAX_TEXT_SOURCE_LENGTH,
-  MAX_TEXT_STYLE_RANGES,
-} from "./text-validation-primitives";
+import { canonicalizeGeometryNumber } from "./canonical";
 
 export function* assertTextElementSteps(
-  value: UnknownRecord,
+  value: UnknownRecord & { pivot: PointV1; id: string },
   path: string,
   context: ValidationContext,
 ): Generator<void, void> {
@@ -53,57 +53,85 @@ export function* assertTextElementSteps(
     path,
   );
   assertBoxGeometry(value, path, context.limits.absoluteCoordinate);
-  if ((value.width as number) < 0 || (value.height as number) < 0)
+  if (value.width < 0 || value.height < 0) {
     fail("invalid-range", path, "Text dimensions must be nonnegative.");
-  const pivot = value.pivot as { x: number; y: number };
+  }
+  const { pivot } = value;
   if (
-    pivot.x !== canonicalizeGeometryNumber((value.x as number) + (value.width as number) / 2) ||
-    pivot.y !== canonicalizeGeometryNumber((value.y as number) + (value.height as number) / 2)
+    pivot.x !== canonicalizeGeometryNumber(value.x + value.width / 2) ||
+    pivot.y !== canonicalizeGeometryNumber(value.y + value.height / 2)
   ) {
     fail("invalid-range", `${path}.pivot`, "Text pivot must equal its bounds center.");
   }
   assertTextString(value.source, MAX_TEXT_SOURCE_LENGTH, `${path}.source`);
   assertTextStyle(value.style, `${path}.style`);
-  if (value.backgroundColor !== null) assertColor(value.backgroundColor, `${path}.backgroundColor`);
+  if (value.backgroundColor !== null) {
+    assertColor(value.backgroundColor, `${path}.backgroundColor`);
+  }
   assertUnitInterval(value.backgroundOpacity, `${path}.backgroundOpacity`);
-  yield* assertRanges(value.ranges, value.source.length, `${path}.ranges`);
-  yield* assertParagraphs(value.paragraphs, value.source, `${path}.paragraphs`);
-  const layoutBytes = yield* assertTextLayoutSteps(
+  const { rangeCount, backgroundBytes } = yield* assertRanges(
+    value.ranges,
+    value.source.length,
+    `${path}.ranges`,
+  );
+  const paragraphCount = yield* assertParagraphs(
+    value.paragraphs,
+    value.source,
+    `${path}.paragraphs`,
+  );
+  const { bytes: layoutBytes, padding } = yield* assertTextLayoutSteps(
     value.layout,
     value.source.length,
     path,
     context,
   );
-  const padding = (value.layout as { padding?: number }).padding ?? 0;
-  if (padding > (value.width as number) / 4 || padding * 2 > (value.height as number))
+  if (padding > value.width / 4 || padding * 2 > value.height) {
     fail(
       "invalid-range",
       `${path}.layout.padding`,
       "Text padding must fit inside the outer field.",
     );
+  }
   context.textPayloadBytes =
     (context.textPayloadBytes ?? 0) +
-    textElementPayloadBytes(value as unknown as TextElementV2, layoutBytes);
-  if (context.textPayloadBytes > MAX_DOCUMENT_TEXT_BYTES)
+    measuredTextPayloadBytes({
+      id: value.id,
+      style: value.style,
+      source: value.source,
+      rangeCount,
+      paragraphCount,
+      backgroundBytes,
+      layoutBytes,
+    });
+  if (context.textPayloadBytes > MAX_DOCUMENT_TEXT_BYTES) {
     fail("invalid-range", path, "Aggregate text payload exceeds the document memory limit.");
+  }
 }
 
-function* assertRanges(value: unknown, length: number, path: string): Generator<void, void> {
+function* assertRanges(
+  value: unknown,
+  length: number,
+  path: string,
+): Generator<void, { rangeCount: number; backgroundBytes: number }> {
+  let backgroundBytes = 0;
   assertTextArray(value, MAX_TEXT_STYLE_RANGES, path);
   for (let index = 0; index < value.length; index += 1) {
-    const range = value[index];
+    const range: unknown = value[index];
     const location = `${path}[${index}]`;
     assertRecord(range, location);
     assertExactKeys(range, ["start", "end", "style"], location);
     assertTextSourceRange(range, length, location);
-    if (range.start === range.end)
+    if (range.start === range.end) {
       fail("invalid-range", location, "Formatting ranges must be nonempty.");
+    }
     assertTextStyle(range.style, `${location}.style`, true);
+    backgroundBytes += textBackgroundPayloadBytes(range.style);
     yield;
   }
+  return { rangeCount: value.length, backgroundBytes };
 }
 
-function* assertParagraphs(value: unknown, source: string, path: string): Generator<void, void> {
+function* assertParagraphs(value: unknown, source: string, path: string): Generator<void, number> {
   assertTextArray(value, MAX_TEXT_STYLE_RANGES, path);
   let previous = -1;
   for (let index = 0; index < value.length; index += 1) {
@@ -115,8 +143,9 @@ function* assertParagraphs(value: unknown, source: string, path: string): Genera
     if (
       paragraph.start <= previous ||
       (paragraph.start > 0 && source[paragraph.start - 1] !== "\n")
-    )
+    ) {
       fail("invalid-range", location, "Paragraph offsets must be ordered paragraph starts.");
+    }
     assertOneOf(
       paragraph.alignment,
       ["left", "center", "right", "justify"] as const,
@@ -125,4 +154,5 @@ function* assertParagraphs(value: unknown, source: string, path: string): Genera
     previous = paragraph.start;
     yield;
   }
+  return value.length;
 }

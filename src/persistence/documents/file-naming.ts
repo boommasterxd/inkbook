@@ -1,4 +1,4 @@
-import { joinVaultPath, type ValidatedVaultPath } from "./vault-path";
+import { type ValidatedVaultPath, joinVaultPath, withVaultSvgSuffix } from "./vault-path";
 
 const HEX_SUFFIX_BYTES = 3;
 
@@ -42,7 +42,11 @@ export async function findAvailableInkbookPath(
 ): Promise<ValidatedVaultPath> {
   for (let attempt = 0; attempt < maximumAttempts; attempt += 1) {
     const candidate = joinVaultPath(directory, createInkbookFilename(date, random));
-    if (candidate !== null && !(await probe.exists(candidate))) {
+    if (candidate === null) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Probe the next random path only after a collision.
+    if (!(await probe.exists(candidate))) {
       return candidate;
     }
   }
@@ -53,7 +57,5 @@ export function migrationBackupPath(
   path: ValidatedVaultPath,
   oldVersion: number,
 ): ValidatedVaultPath {
-  const suffix = `.backup-v${oldVersion}.svg`;
-  const base = path.toLowerCase().endsWith(".svg") ? path.slice(0, -4) : path;
-  return `${base}${suffix}` as ValidatedVaultPath;
+  return withVaultSvgSuffix(path, `.backup-v${oldVersion}.svg`);
 }

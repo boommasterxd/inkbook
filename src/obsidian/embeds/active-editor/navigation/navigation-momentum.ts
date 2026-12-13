@@ -1,6 +1,6 @@
-import { HorizontalPanMomentum } from "../../../../editor/zoom/index";
 import { TrackpadPanMomentum, trackpadPanSampleTime } from "./trackpad-pan-momentum";
 import type { ActiveEditorWheelInput } from "./navigation-types";
+import { HorizontalPanMomentum } from "../../../../editor/zoom/index";
 
 export class ActiveEditorPanMomentum {
   readonly #onRelease: () => void;

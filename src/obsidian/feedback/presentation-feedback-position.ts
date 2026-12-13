@@ -1,9 +1,9 @@
-import { resolveVisibleOwnerBoundary, type VisibleOwnerBoundary } from "./visible-owner-boundary";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { type VisibleOwnerBoundary, resolveVisibleOwnerBoundary } from "./visible-owner-boundary";
 import {
   bindFeedbackCanvas,
   clipCanvasFeedbackBoundary,
 } from "./presentation-feedback-position-canvas";
+import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 interface FeedbackRect {
   readonly bottom: number;
@@ -57,13 +57,17 @@ export function createPresentationFeedbackPositionLifecycle(
   workScheduler?: WorkScheduler,
   { viewportHost, backdrop, onVisibilityChanged }: PresentationFeedbackPositionOptions = {},
 ): PresentationFeedbackPositionLifecycle {
-  if (viewportHost !== undefined && verticalAnchor !== "center")
+  if (viewportHost !== undefined && verticalAnchor !== "center") {
     throw new Error("Viewport feedback requires a center anchor.");
-  const ownerDocument = presentation.ownerDocument;
+  }
+  const { ownerDocument } = presentation;
   const ownerWindow = ownerDocument.defaultView;
-  if (ownerWindow === null) return { dispose: () => undefined };
-  if (workScheduler === undefined)
+  if (ownerWindow === null) {
+    return { dispose: () => undefined };
+  }
+  if (workScheduler === undefined) {
     throw new Error("Presentation feedback requires a work scheduler.");
+  }
   let active = true;
   let measured = false;
   let frame: number | undefined;
@@ -71,7 +75,9 @@ export function createPresentationFeedbackPositionLifecycle(
   let visible = false;
   let canvas: ReturnType<typeof bindFeedbackCanvas> | undefined;
   const reposition = (): void => {
-    if (!active) return;
+    if (!active) {
+      return;
+    }
     if (!measured && verticalAnchor === "center" && !presentation.isConnected) {
       prepareUnmeasuredCenter(surface);
       placeViewportHost(viewportHost, presentation, false);
@@ -79,7 +85,9 @@ export function createPresentationFeedbackPositionLifecycle(
     }
     measured = true;
     const frameElement = canvas?.current() ?? presentation;
-    if (!surfaceActive) return;
+    if (!surfaceActive) {
+      return;
+    }
     const presentationBounds = frameElement.getBoundingClientRect();
     const boundary = clipCanvasFeedbackBoundary(
       presentation,
@@ -98,33 +106,42 @@ export function createPresentationFeedbackPositionLifecycle(
       viewportHost !== undefined,
     );
     if (visible !== position.visible) {
-      visible = position.visible;
+      ({ visible } = position);
       onVisibilityChanged?.(visible);
     }
   };
   const schedule = (): void => {
-    if (!active || frame !== undefined) return;
+    if (!active || frame !== undefined) {
+      return;
+    }
     frame = workScheduler.requestFrame(() => {
       frame = undefined;
       reposition();
     }, "input");
   };
   const observer = createResizeObserver(ownerWindow, schedule, surface, presentation);
-  if (backdrop !== undefined)
+  if (backdrop !== undefined) {
     canvas = bindFeedbackCanvas(presentation, backdrop, observer, schedule);
+  }
   ownerDocument.addEventListener("scroll", schedule, true);
   ownerWindow.addEventListener("resize", schedule, { passive: true });
   reposition();
-  if (!presentation.isConnected) schedule();
+  if (!presentation.isConnected) {
+    schedule();
+  }
   return {
     retireSurface: () => {
       surfaceActive = false;
       observer?.unobserve(surface);
     },
     dispose: () => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
       active = false;
-      if (frame !== undefined) workScheduler.cancelFrame(frame);
+      if (frame !== undefined) {
+        workScheduler.cancelFrame(frame);
+      }
       observer?.disconnect();
       canvas?.dispose();
       ownerDocument.removeEventListener("scroll", schedule, true);
@@ -143,11 +160,17 @@ function placeViewportHost(
   presentation: HTMLElement,
   measured: boolean,
 ): void {
-  if (host === undefined) return;
+  if (host === undefined) {
+    return;
+  }
   const space = measured ? "viewport" : "presentation";
   const parent = measured ? presentation.ownerDocument.body : presentation;
-  if (host.parentElement !== parent) parent.appendChild(host);
-  if (host.dataset.inkbookFeedbackSpace !== space) host.dataset.inkbookFeedbackSpace = space;
+  if (host.parentElement !== parent) {
+    parent.appendChild(host);
+  }
+  if (host.dataset.inkbookFeedbackSpace !== space) {
+    host.dataset.inkbookFeedbackSpace = space;
+  }
 }
 
 function applyPosition(
@@ -178,7 +201,9 @@ function createResizeObserver(
   surface: HTMLElement,
   presentation: HTMLElement,
 ): ResizeObserver | undefined {
-  if (!hasResizeObserver(ownerWindow)) return undefined;
+  if (!hasResizeObserver(ownerWindow)) {
+    return undefined;
+  }
   const observer = new ownerWindow.ResizeObserver(schedule);
   observer.observe(surface);
   observer.observe(presentation);

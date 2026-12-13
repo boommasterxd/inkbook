@@ -1,22 +1,26 @@
-import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
+import { createAllElementSnapshot, createSnapshot } from "./fixtures";
 import { describe, expect, it } from "vitest";
 
-import { validateInkSnapshotV1 } from "../../../../src/domain/schema/public";
-import { serializeInkbookDocument } from "../../../../src/persistence/serialization/public";
 import { DocumentModelRuntime } from "../../../../src/persistence/worker/runtime/model/document-model";
-import { createAllElementSnapshot, createSnapshot } from "./fixtures";
+import { parseInkbookDocumentForTest } from "../../../fixtures/persistence/parse-document";
+import { serializeInkbookDocument } from "../../../../src/persistence/serialization/public";
+import { validateInkSnapshotV1 } from "../../../../src/domain/schema/public";
 
 describe("Inkbook document parsing", () => {
   it("round-trips UTF-8 bytes and verifies revision, height, and hash", async () => {
     const serialized = serializeInkbookDocument(createAllElementSnapshot());
     expect(serialized.ok).toBe(true);
-    if (!serialized.ok) return;
+    if (!serialized.ok) {
+      return;
+    }
 
     const parsed = await parseInkbookDocumentForTest(
       new TextEncoder().encode(serialized.value.svg),
     );
     const validation = validateInkSnapshotV1(serialized.value.snapshot);
-    if (!validation.ok) throw new Error(validation.error.message);
+    if (!validation.ok) {
+      throw new Error(validation.error.message);
+    }
 
     expect(parsed).toEqual({
       ok: true,
@@ -36,7 +40,9 @@ describe("Inkbook document migration", () => {
   it("migrates a canonical version zero envelope before adopting its snapshot", async () => {
     const serialized = serializeInkbookDocument(createAllElementSnapshot());
     expect(serialized.ok).toBe(true);
-    if (!serialized.ok) return;
+    if (!serialized.ok) {
+      return;
+    }
     const versionZero = toVersionZeroDocument(serialized.value.svg);
 
     const parsed = await parseInkbookDocumentForTest(versionZero);
@@ -52,7 +58,9 @@ describe("Inkbook document parsing failures", () => {
   it("opens safe derived-path drift from the snapshot without accepting it as verified output", async () => {
     const serialized = serializeInkbookDocument(createAllElementSnapshot());
     expect(serialized.ok).toBe(true);
-    if (!serialized.ok) return;
+    if (!serialized.ok) {
+      return;
+    }
     const drifted = serialized.value.svg.replace("M100 150L300 150", "M101 150L301 150");
     expect(drifted).not.toBe(serialized.value.svg);
 
@@ -83,7 +91,9 @@ describe("Inkbook document parsing failures", () => {
     });
     const serialized = serializeInkbookDocument(createSnapshot());
     expect(serialized.ok).toBe(true);
-    if (!serialized.ok) return;
+    if (!serialized.ok) {
+      return;
+    }
     expect(
       await parseInkbookDocumentForTest(
         serialized.value.svg.replace('"format":"inkbook"', '"format":'),

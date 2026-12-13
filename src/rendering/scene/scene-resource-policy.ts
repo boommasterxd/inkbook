@@ -1,25 +1,25 @@
-import type { Bounds } from "../../domain/geometry/primitives";
+import * as stats from "./instrumentation";
 import {
   DENSE_RECONCILIATION_VISIBLE_ELEMENT_THRESHOLD,
   VIEWPORT_OVERSCAN_SCREEN_PX,
   VISIBILITY_HYSTERESIS_RESERVE_SCREEN_PX,
 } from "./constants";
-import { DEFAULT_SCROLL_PRELOAD_MARGIN_PX } from "../../domain/settings/types";
-import { isScrollPreloadMarginPx } from "../../domain/settings/validation";
-import type { SceneMotionController } from "./presentation/scene-motion-controller";
-import type { ScenePathCache } from "./content/path-cache";
-import type { DetachedSceneElementCache } from "./content/detached-element-cache";
 import type {
   MutableSceneInstrumentation,
   SceneCamera,
   SceneInstrumentationSnapshot,
   SceneViewport,
 } from "./types";
-import type { SceneBackgroundCache } from "./content/background-cache";
-import * as stats from "./instrumentation";
-import type { VisibilityResult } from "./visibility/visibility-state";
-import { ProjectedViewportBounds } from "./visibility/visibility-bounds";
 import type { ActiveDocumentMemoryScenePort } from "../../editor/session/active-document-memory-coordinator";
+import type { Bounds } from "../../domain/geometry/primitives";
+import { DEFAULT_SCROLL_PRELOAD_MARGIN_PX } from "../../domain/settings/types";
+import type { DetachedSceneElementCache } from "./content/detached-element-cache";
+import { ProjectedViewportBounds } from "./visibility/visibility-bounds";
+import type { SceneBackgroundCache } from "./content/background-cache";
+import type { SceneMotionController } from "./presentation/scene-motion-controller";
+import type { ScenePathCache } from "./content/path-cache";
+import type { VisibilityResult } from "./visibility/visibility-state";
+import { isScrollPreloadMarginPx } from "../../domain/settings/validation";
 
 export class SceneResourcePolicy implements ActiveDocumentMemoryScenePort {
   #denseReconciliation = false;
@@ -81,15 +81,18 @@ export class SceneResourcePolicy implements ActiveDocumentMemoryScenePort {
   public notifyUsageChanged(): void {
     const pathBytes = this.pathMemoryUsage();
     const motionBytes = this.motion.cacheMemoryUsage();
-    if (pathBytes === this.#lastPathCacheBytes && motionBytes === this.#lastMotionCacheBytes)
+    if (pathBytes === this.#lastPathCacheBytes && motionBytes === this.#lastMotionCacheBytes) {
       return;
+    }
     this.#lastPathCacheBytes = pathBytes;
     this.#lastMotionCacheBytes = motionBytes;
     this.onUsageChanged();
   }
 
   public setActiveDocumentMemoryPressure(active: boolean): void {
-    if (active === this.#memoryPressure) return;
+    if (active === this.#memoryPressure) {
+      return;
+    }
     this.#memoryPressure = active;
     this.apply();
   }
@@ -98,7 +101,9 @@ export class SceneResourcePolicy implements ActiveDocumentMemoryScenePort {
     const dense =
       visibility.image.count + visibility.content.count + visibility.highlight.count >
       DENSE_RECONCILIATION_VISIBLE_ELEMENT_THRESHOLD;
-    if (dense === this.#denseReconciliation) return;
+    if (dense === this.#denseReconciliation) {
+      return;
+    }
     this.#denseReconciliation = dense;
     this.apply();
   }
@@ -151,7 +156,8 @@ export function visibilityPageBounds(
       leadingY === 0
         ? retained
         : {
-            ...retained,
+            minX: retained.minX,
+            maxX: retained.maxX,
             minY: leadingY < 0 ? retained.minY - earlierReserve : retained.minY,
             maxY: leadingY > 0 ? retained.maxY + earlierReserve : retained.maxY,
           },
@@ -164,6 +170,7 @@ interface SceneVisibilityDirection {
 }
 
 export function validateScrollPreloadMargin(value: unknown): void {
-  if (!isScrollPreloadMarginPx(value))
+  if (!isScrollPreloadMarginPx(value)) {
     throw new RangeError("Scroll preload margin must be an integer from 100 to 800 pixels.");
+  }
 }

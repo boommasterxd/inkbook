@@ -1,10 +1,10 @@
-import { RENDER_BANDS } from "../../commands/render-bands";
-import { renderBandOf, type RenderBand } from "../../commands/render-bands";
-import type { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
 import type { ElementMutation, ElementRank, ElementRecord } from "../types";
 import type { OwnedMutationHistory, OwnedMutationReplay } from "./owned-mutation-history";
-import { validateTrustedRemovalOrder } from "./trusted-removal-order";
+import { type RenderBand, renderBandOf } from "../../commands/render-bands";
+import type { MutationPreparationScheduler } from "./mutation-preparation-scheduler";
+import { RENDER_BANDS } from "../../commands/render-bands";
 import type { StoreBands } from "./band-snapshots";
+import { validateTrustedRemovalOrder } from "./trusted-removal-order";
 
 export interface MutationOrder {
   readonly bands: StoreBands;
@@ -47,7 +47,9 @@ export async function prepareMutationOrder(
     trustedOrder?: MutationOrder | undefined;
   }>,
 ): Promise<MutationOrder | "cancelled"> {
-  if (proof.trustedOrder !== undefined) return proof.trustedOrder;
+  if (proof.trustedOrder !== undefined) {
+    return proof.trustedOrder;
+  }
   if (proof.trustedRemoval) {
     return validateTrustedRemovalOrder(requested, source, sourceRanks, proof.removeIds, scheduler);
   }
@@ -59,7 +61,9 @@ export async function prepareMutationOrder(
     scheduler,
     proof,
   );
-  if (replayOrder !== undefined) return replayOrder;
+  if (replayOrder !== undefined) {
+    return replayOrder;
+  }
   return validateMutationBands(requested.bands, source, records, sourceRanks, scheduler);
 }
 
@@ -71,9 +75,13 @@ async function prepareReplayOrder(
   scheduler: MutationPreparationScheduler,
   proof: Parameters<typeof prepareMutationOrder>[5],
 ): Promise<MutationOrder | "cancelled" | undefined> {
-  if (proof.ownedReplay === undefined || proof.ownedRecords === undefined) return undefined;
+  if (proof.ownedReplay === undefined || proof.ownedRecords === undefined) {
+    return undefined;
+  }
   const { bandsTrusted, retainedMutation } = proof.ownedReplay;
-  if (!bandsTrusted) return undefined;
+  if (!bandsTrusted) {
+    return undefined;
+  }
   // Private canonical membership is proved by the desired-connection producer.
   // Public replay retains its complete resulting-record check.
   if (retainedMutation === undefined) {
@@ -83,8 +91,12 @@ async function prepareReplayOrder(
       proof.ownedRecords,
       scheduler,
     );
-    if (valid === "cancelled") return valid;
-    if (!valid) return undefined;
+    if (valid === "cancelled") {
+      return valid;
+    }
+    if (!valid) {
+      return undefined;
+    }
   }
   return restoreOwnedReplayBands(
     requested.bands,
@@ -112,9 +124,15 @@ export async function validateMutationBands(
   const relativeOrderPreserved = { image: true, content: true, highlight: true };
   let resultingSize = source.records.size;
   for (const [id, record] of records) {
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
-    if (record === null) resultingSize -= 1;
-    else if (!source.records.has(id)) resultingSize += 1;
+    // oxlint-disable-next-line no-await-in-loop -- Admit each changed record before updating the resulting element count.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
+    if (record === null) {
+      resultingSize -= 1;
+    } else if (!source.records.has(id)) {
+      resultingSize += 1;
+    }
   }
   const bands: Record<RenderBand, string[]> = { image: [], content: [], highlight: [] };
   const state = {
@@ -129,7 +147,10 @@ export async function validateMutationBands(
     relativeOrderPreserved,
   };
   for (const band of RENDER_BANDS) {
-    if ((await collectValidatedBand(state, band, scheduler)) === "cancelled") return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Bands share one scheduler and one duplicate-ID set, so validation advances in order.
+    if ((await collectValidatedBand(state, band, scheduler)) === "cancelled") {
+      return "cancelled";
+    }
   }
   if (seen.size !== resultingSize) {
     throw new RangeError("Mutation band order must contain each resulting element exactly once.");
@@ -156,7 +177,10 @@ async function collectValidatedBand(
 ): Promise<void | "cancelled"> {
   let previousSurvivorRank = -1;
   for (let index = 0; index < state.requested[band].length; index += 1) {
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Admit the next ID before validating its band, rank, and uniqueness.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
     const id = state.requested[band][index]!;
     const record = state.records.has(id) ? state.records.get(id) : state.source.records.get(id);
     if (record == null || renderBandOf(record.element) !== band || state.seen.has(id)) {
@@ -164,13 +188,19 @@ async function collectValidatedBand(
     }
     state.seen.add(id);
     state.bands[band].push(id);
-    if (state.source.bands[band][index] !== id) state.dirtyBands[band] = true;
+    if (state.source.bands[band][index] !== id) {
+      state.dirtyBands[band] = true;
+    }
     const prior = state.sourceRanks.get(id);
     if (prior !== undefined && prior.band === band) {
-      if (prior.rank <= previousSurvivorRank) state.relativeOrderPreserved[band] = false;
+      if (prior.rank <= previousSurvivorRank) {
+        state.relativeOrderPreserved[band] = false;
+      }
       previousSurvivorRank = prior.rank;
     }
-    if (prior?.band !== band || prior.rank !== index) state.ranks.set(id, { band, rank: index });
+    if (prior?.band !== band || prior.rank !== index) {
+      state.ranks.set(id, { band, rank: index });
+    }
   }
   state.dirtyBands[band] ||= state.bands[band].length !== state.source.bands[band].length;
 }
@@ -204,14 +234,26 @@ export async function validateOwnedReplayMembership(
   scheduler: MutationPreparationScheduler,
 ): Promise<boolean | "cancelled"> {
   for (const [id, record] of expected) {
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
+    // oxlint-disable-next-line no-await-in-loop -- Admit each retained record before checking its identity against the resulting store.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
     const next = records.has(id) ? records.get(id) : source.records.get(id);
-    if (next?.element !== record.element) return false;
+    if (next?.element !== record.element) {
+      return false;
+    }
   }
   for (const [id, record] of records) {
-    if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
-    if (record !== null && record.element !== expected.get(id)?.element) return false;
-    if (record === null && expected.has(id)) return false;
+    // oxlint-disable-next-line no-await-in-loop -- Admit each staged record before checking it against retained membership.
+    if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+      return "cancelled";
+    }
+    if (record !== null && record.element !== expected.get(id)?.element) {
+      return false;
+    }
+    if (record === null && expected.has(id)) {
+      return false;
+    }
   }
   return true;
 }
@@ -232,10 +274,15 @@ export async function restoreOwnedReplayBands(
     }
     bands[band] = requested[band];
     for (let rank = 0; rank < requested[band].length; rank += 1) {
-      if (!(scheduler.checkpoint() || (await scheduler.resume()))) return "cancelled";
+      // oxlint-disable-next-line no-await-in-loop -- Admit each replay ID before restoring its rank in the shared patch.
+      if (!(scheduler.checkpoint() || (await scheduler.resume()))) {
+        return "cancelled";
+      }
       const id = requested[band][rank]!;
       const prior = sourceRanks.get(id);
-      if (prior?.band !== band || prior.rank !== rank) ranks.set(id, { band, rank });
+      if (prior?.band !== band || prior.rank !== rank) {
+        ranks.set(id, { band, rank });
+      }
     }
   }
   return {

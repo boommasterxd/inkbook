@@ -29,41 +29,67 @@ export class StaticPreviewSurface {
   }
 
   public get drawingDocument(): Document | undefined {
-    if (this.#disposed || !this.#frame.isConnected) return undefined;
-    if (this.#frame.ownerDocument.defaultView?.closed === true) return undefined;
+    if (this.#disposed || !this.#frame.isConnected) {
+      return undefined;
+    }
+    if (this.#frame.ownerDocument.defaultView?.closed === true) {
+      return undefined;
+    }
     const document = this.#frame.contentDocument;
     return document?.body === null || document?.body === undefined ? undefined : document;
   }
 
   public refresh(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     if (this.#frame.ownerDocument.defaultView?.closed === true) {
       this.dispose();
       return;
     }
     const document = this.drawingDocument;
-    if (document === undefined) return;
-    if (document !== this.#document) this.#configure(document);
+    if (document === undefined) {
+      return;
+    }
+    if (document !== this.#document) {
+      this.#configure(document);
+    }
     this.#applyScheme(document);
     this.onDocumentReady(this, document);
     const svg = this.#svg;
-    if (svg === undefined) return;
-    if (svg.ownerDocument !== document) document.adoptNode(svg);
-    if (svg.parentNode !== document.body) document.body.replaceChildren(svg);
-    for (const finish of this.#waiters) finish(document);
+    if (svg === undefined) {
+      return;
+    }
+    if (svg.ownerDocument !== document) {
+      document.adoptNode(svg);
+    }
+    if (svg.parentNode !== document.body) {
+      document.body.replaceChildren(svg);
+    }
+    for (const finish of this.#waiters) {
+      finish(document);
+    }
   }
 
   public mountSvg(svg: SVGSVGElement, document: Document): boolean {
-    if (this.drawingDocument !== document) return false;
-    if (svg.ownerDocument !== document) document.adoptNode(svg);
-    if (svg !== this.#svg) this.#svg?.remove();
+    if (this.drawingDocument !== document) {
+      return false;
+    }
+    if (svg.ownerDocument !== document) {
+      document.adoptNode(svg);
+    }
+    if (svg !== this.#svg) {
+      this.#svg?.remove();
+    }
     document.body.replaceChildren(svg);
     this.#svg = svg;
     return true;
   }
 
   public setColorScheme(scheme: "light" | "dark"): void {
-    if (this.#disposed || scheme === this.#scheme) return;
+    if (this.#disposed || scheme === this.#scheme) {
+      return;
+    }
     this.#scheme = scheme;
     this.refresh();
   }
@@ -71,15 +97,22 @@ export class StaticPreviewSurface {
   public async ensureMounted(signal?: AbortSignal): Promise<Document> {
     signal?.throwIfAborted();
     this.refresh();
-    if (this.#disposed) throw new Error("The Inkbook preview surface is disposed.");
+    if (this.#disposed) {
+      throw new Error("The Inkbook preview surface is disposed.");
+    }
     const document = this.drawingDocument;
-    if (document !== undefined && this.#svg?.parentNode === document.body) return document;
+    if (document !== undefined && this.#svg?.parentNode === document.body) {
+      return document;
+    }
     return new Promise<Document>((resolve, reject) => {
       const finish = (result: Document | Error): void => {
         this.#waiters.delete(finish);
         signal?.removeEventListener("abort", onAbort);
-        if (result instanceof Error) reject(result);
-        else resolve(result);
+        if (result instanceof Error) {
+          reject(result);
+        } else {
+          resolve(result);
+        }
       };
       const onAbort = (): void => {
         const reason: unknown = signal?.reason;
@@ -91,7 +124,9 @@ export class StaticPreviewSurface {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#frame.removeEventListener("load", this.#handleLoad);
     this.#svg?.remove();
@@ -100,8 +135,9 @@ export class StaticPreviewSurface {
     this.#document = undefined;
     this.#frame.remove();
     this.#frameStyle.remove();
-    for (const finish of this.#waiters)
+    for (const finish of this.#waiters) {
       finish(new Error("The Inkbook preview surface is disposed."));
+    }
   }
 
   #configure(document: Document): void {
@@ -114,7 +150,9 @@ export class StaticPreviewSurface {
 
   #applyScheme(document: Document): void {
     const root = document.documentElement;
-    if (root.dataset.inkbookScheme !== this.#scheme) root.dataset.inkbookScheme = this.#scheme;
+    if (root.dataset.inkbookScheme !== this.#scheme) {
+      root.dataset.inkbookScheme = this.#scheme;
+    }
   }
 
   #releaseStyles(): void {

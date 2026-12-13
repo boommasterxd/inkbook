@@ -1,12 +1,12 @@
-import type { TextFontLibraryPort } from "../active-editor/text-preparation";
-import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
-import type { Localization } from "../../../domain/localization";
-import type { Keymap } from "obsidian";
-import type { EditorChromeOpenings } from "../active-scene/editor-chrome-openings";
-import type { DeviceLocalStoragePort } from "../../storage/trusted-document-head-ledger";
 import type { HeadlessRecoveryActions, HeadlessRecoveryNotice } from "./recovery-notice";
+import { type InkbookFeedbackCode, InkbookFeedbackManager } from "../../feedback";
+import type { DeviceLocalStoragePort } from "../../storage/trusted-document-head-ledger";
+import type { EditorChromeOpenings } from "../active-scene/editor-chrome-openings";
+import type { Keymap } from "obsidian";
+import type { Localization } from "../../../domain/localization";
+import type { PhoneSheetHostPort } from "../../menus/panels/phone-sheet-host";
 
-import { InkbookFeedbackManager, type InkbookFeedbackCode } from "../../feedback";
+import type { TextFontLibraryPort } from "../active-editor/text-preparation";
 
 export interface WorkspaceFeedbackHost {
   readonly localization?: Localization | undefined;

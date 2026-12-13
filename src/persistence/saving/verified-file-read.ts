@@ -1,5 +1,5 @@
-import { utf8ByteLengthWithinLimit } from "../scheduling/utf8-byte-length";
 import type { FileReadIdentity, MetadataGuardedFileRead } from "./save-ports";
+import { utf8ByteLengthWithinLimit } from "../scheduling/utf8-byte-length";
 
 /** Immutable proof that exact text bytes matched a stable host file identity. */
 export class VerifiedMetadataGuardedFileRead implements MetadataGuardedFileRead {
@@ -13,7 +13,9 @@ export class VerifiedMetadataGuardedFileRead implements MetadataGuardedFileRead 
   private constructor(content: string, identity: FileReadIdentity, isCurrent?: () => boolean) {
     this.content = content;
     this.identity = Object.freeze({ ...identity });
-    if (isCurrent !== undefined) this.isCurrent = isCurrent;
+    if (isCurrent !== undefined) {
+      this.isCurrent = isCurrent;
+    }
     Object.freeze(this);
   }
 
@@ -24,18 +26,24 @@ export class VerifiedMetadataGuardedFileRead implements MetadataGuardedFileRead 
     isCurrent?: () => boolean,
   ): VerifiedMetadataGuardedFileRead | "too-large" | "size-mismatch" {
     const bytes = utf8ByteLengthWithinLimit(content, maximumBytes);
-    if (bytes === null) return "too-large";
-    if (bytes !== identity.size) return "size-mismatch";
+    if (bytes === null) {
+      return "too-large";
+    }
+    if (bytes !== identity.size) {
+      return "size-mismatch";
+    }
     return new VerifiedMetadataGuardedFileRead(content, identity, isCurrent);
   }
 
   public static isVerified(read: MetadataGuardedFileRead): read is VerifiedMetadataGuardedFileRead {
-    return #verified in read;
+    return #verified in read && read.#verified;
   }
 
   /** Called only after exact-byte verification by the owned worker or export producer. */
   public static fromVerifiedRead(read: MetadataGuardedFileRead): VerifiedMetadataGuardedFileRead {
-    if (read.isCurrent?.() === false) throw new Error("The verified host read is obsolete.");
+    if (read.isCurrent?.() === false) {
+      throw new Error("The verified host read is obsolete.");
+    }
     return new VerifiedMetadataGuardedFileRead(read.content, read.identity, read.isCurrent);
   }
 }

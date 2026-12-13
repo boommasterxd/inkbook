@@ -1,5 +1,5 @@
-import { derivePageExtent } from "../../../domain/geometry/public";
 import type { PageV1 } from "../../../domain/schema/public";
+import { derivePageExtent } from "../../../domain/geometry/public";
 import { serializeSvgNumber } from "../../documents/svg-number";
 
 export function isCanonicalLockedHeight(

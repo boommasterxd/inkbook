@@ -52,7 +52,10 @@ export async function assembleAndHashPreparedUtf8Output(
       offset = end;
       if (options.checkpoint !== undefined && bytesSinceCheckpoint >= sliceByteLimit) {
         const pending = options.checkpoint();
-        if (pending !== undefined) await pending;
+        if (pending !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+          await pending;
+        }
         throwIfCancelled(options.signal);
         bytesSinceCheckpoint = 0;
       }
@@ -80,19 +83,25 @@ export async function hashExactUtf8Output(
     try {
       const result = await digest(output);
       throwIfCancelled(signal);
-      if (result.byteLength === 32) return bytesToHex(new Uint8Array(result));
+      if (result.byteLength === 32) {
+        return bytesToHex(new Uint8Array(result));
+      }
     } catch {
       throwIfCancelled(signal);
     }
   }
   const fallback = new ChunkedSha256();
-  if (checkpoint === undefined) fallback.update(output);
-  else {
+  if (checkpoint === undefined) {
+    fallback.update(output);
+  } else {
     for (let offset = 0; offset < output.byteLength; offset += DEFAULT_SLICE_BYTE_LIMIT) {
       throwIfCancelled(signal);
       fallback.update(output.subarray(offset, offset + DEFAULT_SLICE_BYTE_LIMIT));
       const pending = checkpoint();
-      if (pending !== undefined) await pending;
+      if (pending !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+        await pending;
+      }
     }
   }
   throwIfCancelled(signal);
@@ -143,17 +152,23 @@ function throwIfMaximumExceeded(totalBytes: number, maximumBytes: number | undef
 }
 
 function throwIfCancelled(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) throw new ChunkedOutputCancelledError();
+  if (signal?.aborted === true) {
+    throw new ChunkedOutputCancelledError();
+  }
 }
 
 function platformDigest(): ExactOutputDigest | null {
-  if (typeof crypto === "undefined" || crypto.subtle === undefined) return null;
-  const subtle = crypto.subtle;
+  if (typeof crypto === "undefined" || crypto.subtle === undefined) {
+    return null;
+  }
+  const { subtle } = crypto;
   return (output) => subtle.digest("SHA-256", output);
 }
 
 function bytesToHex(bytes: Uint8Array): string {
   let output = "";
-  for (const value of bytes) output += value.toString(16).padStart(2, "0");
+  for (const value of bytes) {
+    output += value.toString(16).padStart(2, "0");
+  }
   return output;
 }

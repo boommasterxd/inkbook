@@ -4,7 +4,9 @@ const RADIUS_SHARE = 0.02;
 
 /** The locked presentation and its static export use the same measured shell geometry. */
 export function updateLockedEmbedShellRadius(root: HTMLElement, contentWidth: number): void {
-  if (contentWidth <= 0) return;
+  if (contentWidth <= 0) {
+    return;
+  }
   root.style.setProperty(
     "--inkbook-shell-radius",
     `${String(Math.min(MAXIMUM_RADIUS, Math.max(MINIMUM_RADIUS, contentWidth * RADIUS_SHARE)))}px`,

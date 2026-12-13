@@ -1,8 +1,8 @@
-import type { RenderBand } from "../../commands/render-bands";
-
-import { mutableElement } from "../records/immutability";
-import { elementMutationPayloadBytes, mutationStructurePayloadBytes } from "./mutation-payload";
 import type { AppliedElementMutation, ElementMutation, StoreDelta } from "../types";
+
+import { elementMutationPayloadBytes, mutationStructurePayloadBytes } from "./mutation-payload";
+import type { RenderBand } from "../../commands/render-bands";
+import { mutableElement } from "../records/immutability";
 
 export function createRemovalTransition(
   delta: StoreDelta,
@@ -29,12 +29,16 @@ function mutationFromDelta(
     const source = direction === "forward" ? change.before : change.after;
     const destination = direction === "forward" ? change.after : change.before;
     if (destination === null) {
-      if (source !== null) removeIds.push(change.id);
+      if (source !== null) {
+        removeIds.push(change.id);
+      }
       continue;
     }
     // Redo derives the same detachments atomically from removed targets. Retaining
     // them explicitly would collide with that derived mutation state.
-    if (direction === "forward") continue;
+    if (direction === "forward") {
+      continue;
+    }
     if (source?.element !== destination.element) {
       elements.push(mutableElement(destination.element));
     }

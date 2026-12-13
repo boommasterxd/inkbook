@@ -1,16 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
-
-import { createBuiltInSettings } from "../../../../../../src/domain/settings/defaults";
-import { buildElementPathParts } from "../../../../../../src/domain/geometry/public";
-import { ElementStore } from "../../../../../../src/domain/store/public";
-import { CreationPreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/creation-preview";
-import { CoalescedPointerInput } from "../../../../../../src/obsidian/embeds/active-editor/input/coalesced-input";
-import type { GesturePreview } from "../../../../../../src/editor/gestures/public";
+import {
+  type CoalescedPointerEvent,
+  CoalescedPointerInput,
+  type CoalescedPointerSampleEvent,
+} from "../../../../../../src/obsidian/embeds/active-editor/input/coalesced-input";
 import {
   activeEditorStoreHistory,
   creationPreviewRenderer,
 } from "../../../../../fixtures/obsidian/active-editor";
+import { describe, expect, it, vi } from "vitest";
+import { CreationPreview } from "../../../../../../src/obsidian/embeds/active-editor/previews/creation-preview";
+import { ElementStore } from "../../../../../../src/domain/store/public";
+import type { GesturePreview } from "../../../../../../src/editor/gestures/public";
 import { ManualFrameScheduler } from "../../../../../fixtures/obsidian/manual-frame-scheduler";
+import { buildElementPathParts } from "../../../../../../src/domain/geometry/public";
+import { createBuiltInSettings } from "../../../../../../src/domain/settings/defaults";
 import { createWorkerSnapshot } from "../../../../../fixtures/persistence/worker-snapshot";
 import { parseInkbookDocumentForTest } from "../../../../../fixtures/persistence/parse-document";
 import { serializeInkbookDocument } from "../../../../../../src/persistence/serialization/public";
@@ -31,7 +34,9 @@ describe("active editor live stroke preview", () => {
     expect(routed.commit()).toBe(true);
     expect(store.size).toBe(1);
     const stroke = store.get(id)?.element;
-    if (stroke?.kind !== "stroke") throw new Error("Expected a committed pen stroke.");
+    if (stroke?.kind !== "stroke") {
+      throw new Error("Expected a committed pen stroke.");
+    }
     expect(commitLiveStroke).toHaveBeenCalledOnce();
 
     const committedStroke = structuredClone(stroke);
@@ -62,7 +67,9 @@ describe("active editor highlighter durability", () => {
     expect(updateLiveStroke).toHaveBeenCalledOnce();
     expect(routed.commit()).toBe(true);
     const element = store.get(id)?.element;
-    if (element?.kind !== "stroke") throw new Error("Expected a committed highlighter.");
+    if (element?.kind !== "stroke") {
+      throw new Error("Expected a committed highlighter.");
+    }
     expect(element.tool).toBe("highlighter");
     expect(element.points).toHaveLength(49 * 3);
     expect(element.points.slice(-3)).toEqual([58, 12, 0]);
@@ -73,13 +80,19 @@ describe("active editor highlighter durability", () => {
       points: element.points.map((value, index) => (index % 3 === 2 ? 0.75 : value)),
     };
     expect(buildElementPathParts(canonical)).toEqual(buildElementPathParts(legacy));
-    for (const stroke of [canonical, legacy]) {
-      const saved = serializeInkbookDocument(createWorkerSnapshot([stroke]));
-      if (!saved.ok) throw new Error(saved.error.code);
-      const parsed = await parseInkbookDocumentForTest(saved.value.svg);
-      if (!parsed.ok) throw new Error(parsed.error.code);
-      expect(parsed.value.snapshot.elements[0]).toEqual(stroke);
-    }
+    await Promise.all(
+      [canonical, legacy].map(async (stroke) => {
+        const saved = serializeInkbookDocument(createWorkerSnapshot([stroke]));
+        if (!saved.ok) {
+          throw new Error(saved.error.code);
+        }
+        const parsed = await parseInkbookDocumentForTest(saved.value.svg);
+        if (!parsed.ok) {
+          throw new Error(parsed.error.code);
+        }
+        expect(parsed.value.snapshot.elements[0]).toEqual(stroke);
+      }),
+    );
     expect(scheduler.pendingCount).toBe(0);
   });
 });
@@ -152,12 +165,12 @@ function createCoalescedInput(
   });
 }
 
-function coalescedEvent(samples: readonly PointerEvent[]): PointerEvent {
+function coalescedEvent(samples: readonly CoalescedPointerSampleEvent[]): CoalescedPointerEvent {
   const dispatched = samples[samples.length - 1] ?? pointerEvent(0, 0, 0.5, 0);
   return {
     ...dispatched,
     getCoalescedEvents: () => samples,
-  } as unknown as PointerEvent;
+  };
 }
 
 function pointerEvent(
@@ -167,13 +180,14 @@ function pointerEvent(
   timeStamp: number,
   pointerId = 1,
   pointerType = "pen",
-): PointerEvent {
+): CoalescedPointerSampleEvent {
   return {
+    buttons: 1,
     clientX: x,
     clientY: y,
     pointerId,
     pointerType,
     pressure,
     timeStamp,
-  } as unknown as PointerEvent;
+  };
 }

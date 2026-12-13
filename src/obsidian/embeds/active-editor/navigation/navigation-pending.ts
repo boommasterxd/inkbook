@@ -1,18 +1,18 @@
+import { type NavigationLayoutRead, wheelAnchor } from "./navigation-layout";
 import {
+  type ZoomAnchor,
   accumulateWheelSteps,
   accumulateZoomInput,
-  continuousWheelZoomFactor,
   consumeWheelFrame,
   consumeZoomFrame,
+  continuousWheelZoomFactor,
   createWheelZoomState,
   createZoomFrameState,
   zoomFrameHasPending,
-  type ZoomAnchor,
 } from "../../../../editor/zoom/index";
 import { isContinuousZoomWheel, wheelZoomNormalization } from "./navigation-helpers";
-import { wheelAnchor, type NavigationLayoutRead } from "./navigation-layout";
-import { NavigationPinch } from "./navigation-pinch";
 import type { ActiveEditorWheelInput } from "./navigation-types";
+import { NavigationPinch } from "./navigation-pinch";
 
 /** Owns the bounded input pending between centrally admitted navigation frames. */
 export class NavigationPendingInput {
@@ -58,14 +58,17 @@ export class NavigationPendingInput {
         });
       }
     }
-    let frame = this.frame;
-    if (frame.factor === 1) this.frame = createZoomFrameState();
-    else {
+    let { frame } = this;
+    if (frame.factor === 1) {
+      this.frame = createZoomFrameState();
+    } else {
       const reduction = consumeZoomFrame(frame);
       this.frame = reduction.state;
-      frame = reduction.frame;
+      ({ frame } = reduction);
     }
-    if (this.#continuous.factor === 1) return frame;
+    if (this.#continuous.factor === 1) {
+      return frame;
+    }
     frame = accumulateZoomInput(frame, this.#continuous);
     this.#continuous = createZoomFrameState();
     return frame;

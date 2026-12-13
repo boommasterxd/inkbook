@@ -1,14 +1,14 @@
 import type { MutableSceneInstrumentation, SceneElementRecord } from "../types";
-import type { SvgPathPart } from "../../../domain/geometry/element-path";
-import { SVG_NAMESPACE } from "../constants";
 import {
-  scaledDashPattern,
-  scaledStrokeWidth,
   PRESENTATION_ATTRIBUTES,
-  pathPresentation,
   type PathPresentation,
   type PresentationAttribute,
+  pathPresentation,
+  scaledDashPattern,
+  scaledStrokeWidth,
 } from "./element-presentation";
+import { SVG_NAMESPACE } from "../constants";
+import type { SvgPathPart } from "../../../domain/geometry/element-path";
 
 export interface MountedPath {
   appliedD: string;
@@ -36,7 +36,9 @@ export function createMountedPath(
   writeAttribute(mounted, "d", part.d, instrumentation, true);
   for (const attribute of PRESENTATION_ATTRIBUTES) {
     const value = presentation[attribute];
-    if (value !== null) writeRaw(node, attribute, value, instrumentation, false);
+    if (value !== null) {
+      writeRaw(node, attribute, value, instrumentation, false);
+    }
   }
   return mounted;
 }
@@ -47,7 +49,9 @@ export function writePresentation(
   value: string | null,
   instrumentation: MutableSceneInstrumentation,
 ): void {
-  if (path.appliedPresentation[attribute] === value) return;
+  if (path.appliedPresentation[attribute] === value) {
+    return;
+  }
   let appliedValue = value;
   if (path.appliedPreviewStrokeWidthScale !== null) {
     if (attribute === "stroke-width") {
@@ -66,7 +70,9 @@ export function writePreviewStrokeWidth(
 ): void {
   const strokeWidth = path.appliedPresentation["stroke-width"];
   const appliedScale = strokeWidth === null ? null : scale;
-  if (path.appliedPreviewStrokeWidthScale === appliedScale) return;
+  if (path.appliedPreviewStrokeWidthScale === appliedScale) {
+    return;
+  }
   if (appliedScale === null) {
     if (path.appliedPreviewStrokeWidthScale !== null) {
       writeRaw(path.node, "vector-effect", null, instrumentation, false);
@@ -107,10 +113,15 @@ export function writeAttribute(
   geometry: boolean,
 ): void {
   const current = attribute === "d" ? path.appliedD : path.appliedTransform;
-  if (current === value) return;
+  if (current === value) {
+    return;
+  }
   writeRaw(path.node, attribute, value, instrumentation, geometry);
-  if (attribute === "d") path.appliedD = value ?? "";
-  else path.appliedTransform = value;
+  if (attribute === "d") {
+    path.appliedD = value ?? "";
+  } else {
+    path.appliedTransform = value;
+  }
 }
 
 export function writeRaw(
@@ -120,11 +131,16 @@ export function writeRaw(
   instrumentation: MutableSceneInstrumentation,
   geometry: boolean,
 ): void {
-  if (value === null) node.removeAttribute(attribute);
-  else if (attribute === "xml:space")
+  if (value === null) {
+    node.removeAttribute(attribute);
+  } else if (attribute === "xml:space") {
     node.setAttributeNS("http://www.w3.org/XML/1998/namespace", attribute, value);
-  else node.setAttribute(attribute, value);
+  } else {
+    node.setAttribute(attribute, value);
+  }
   instrumentation.attributeWrites += 1;
   instrumentation.contentAttributeWrites += 1;
-  if (geometry) instrumentation.contentGeometryWrites += 1;
+  if (geometry) {
+    instrumentation.contentGeometryWrites += 1;
+  }
 }

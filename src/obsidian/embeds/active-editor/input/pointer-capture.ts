@@ -14,7 +14,9 @@ export class ActivePointerCaptureOwner {
   }
 
   public capture(pointerId: number): void {
-    if (this.#overrides.has(pointerId) && this.#captured.has(pointerId)) return;
+    if (this.#overrides.has(pointerId) && this.#captured.has(pointerId)) {
+      return;
+    }
     (this.#overrides.get(pointerId) ?? this.#surface).setPointerCapture(pointerId);
     this.#captured.add(pointerId);
   }
@@ -35,7 +37,9 @@ export class ActivePointerCaptureOwner {
   }
 
   public runIfOwned(pointerId: number, callback: () => void): void {
-    if (this.owns(pointerId)) callback();
+    if (this.owns(pointerId)) {
+      callback();
+    }
   }
 
   public release(pointerId: number): void {
@@ -43,13 +47,19 @@ export class ActivePointerCaptureOwner {
     const surface = this.#overrides.get(pointerId) ?? this.#surface;
     this.#overrides.delete(pointerId);
     try {
-      if (surface.hasPointerCapture(pointerId)) surface.releasePointerCapture(pointerId);
+      if (surface.hasPointerCapture(pointerId)) {
+        surface.releasePointerCapture(pointerId);
+      }
     } catch {
       /* A detached child may already have released native capture. */
     }
   }
 
   public releaseAll(): void {
-    for (const pointerId of [...this.#captured]) this.release(pointerId);
+    // Releasing through a host surface can synchronously hand capture to another pointer.
+    const pending = Array.from(this.#captured);
+    for (const pointerId of pending) {
+      this.release(pointerId);
+    }
   }
 }

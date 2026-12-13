@@ -1,4 +1,4 @@
-import { findMarkdownInkbookEmbeds, type MarkdownInkbookEmbed } from "../embeds/markdown-embed";
+import { type MarkdownInkbookEmbed, findMarkdownInkbookEmbeds } from "../embeds/markdown-embed";
 import type {
   PresentationEmbedReference,
   ReadingViewEmbedReference,
@@ -20,10 +20,16 @@ function findEmbedAt(
   while (low <= high) {
     const middle = Math.floor((low + high) / 2);
     const candidate = embeds[middle];
-    if (candidate === undefined) return undefined;
-    if (candidate.from < range.from) low = middle + 1;
-    else if (candidate.from > range.from) high = middle - 1;
-    else return candidate.to === range.to ? candidate : undefined;
+    if (candidate === undefined) {
+      return undefined;
+    }
+    if (candidate.from < range.from) {
+      low = middle + 1;
+    } else if (candidate.from > range.from) {
+      high = middle - 1;
+    } else {
+      return candidate.to === range.to ? candidate : undefined;
+    }
   }
   return undefined;
 }
@@ -33,7 +39,9 @@ function resolvesExpectedDocument(
   reference: PresentationEmbedReference,
   links: ObsidianLinkAdapter,
 ): embed is MarkdownInkbookEmbed {
-  if (embed === undefined) return false;
+  if (embed === undefined) {
+    return false;
+  }
   return (
     links.resolveLinkTarget(embed.linkpath, reference.sourcePath)?.path === reference.documentId
   );
@@ -66,13 +74,17 @@ function resolveReadingRange(
   reference: ReadingViewEmbedReference,
   links: ObsidianLinkAdapter,
 ): ResolvedEmbedRange | undefined {
-  if (!validReadingIdentity(reference)) return undefined;
+  if (!validReadingIdentity(reference)) {
+    return undefined;
+  }
   const embeds = findMarkdownInkbookEmbeds(text);
   let resolved: ResolvedEmbedRange | undefined;
   let searchFrom = 0;
   while (searchFrom <= text.length) {
     const sectionFrom = text.indexOf(reference.section.text, searchFrom);
-    if (sectionFrom < 0) break;
+    if (sectionFrom < 0) {
+      break;
+    }
     const sectionTo = sectionFrom + reference.section.text.length;
     const range = {
       from: sectionFrom + reference.sectionFrom,
@@ -84,7 +96,9 @@ function resolveReadingRange(
       text.slice(range.from, range.to) === reference.markdown &&
       resolvesExpectedDocument(findEmbedAt(embeds, range), reference, links)
     ) {
-      if (resolved !== undefined) return undefined;
+      if (resolved !== undefined) {
+        return undefined;
+      }
       resolved = range;
     }
     searchFrom = sectionFrom + 1;
@@ -97,7 +111,9 @@ export function resolvePresentationEmbedRange(
   reference: PresentationEmbedReference,
   links: ObsidianLinkAdapter,
 ): ResolvedEmbedRange | undefined {
-  if (reference.kind === "reading-view") return resolveReadingRange(text, reference, links);
+  if (reference.kind === "reading-view") {
+    return resolveReadingRange(text, reference, links);
+  }
   const range = { from: reference.from, to: reference.to };
   const embed = findEmbedAt(findMarkdownInkbookEmbeds(text), range);
   return resolvesExpectedDocument(embed, reference, links) && embed !== undefined

@@ -1,26 +1,26 @@
-import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
-import { calculateElementBoundsSteps } from "../../../domain/geometry/bounds";
-import type { StrokeElementV1 } from "../../../domain/schema/public";
-import { assertSpatialBounds } from "../../../domain/spatial/bounds";
+import {
+  type ElementValidationDerivation,
+  FILE_SCHEMA_LIMITS,
+  type InkElementV1,
+  MAX_DERIVED_HEIGHT,
+  type PageV1,
+  type ValidationError,
+  validatedElementDerivationBounds,
+} from "../../../domain/schema/public";
+import {
+  MAX_ELEMENT_CELLS,
+  type SpatialBounds,
+  spatialCellMembershipCount,
+} from "../../../domain/spatial/index";
 import {
   calculateElementBounds,
   derivePageExtent,
   isAnchorTarget,
 } from "../../../domain/geometry/public";
-import {
-  FILE_SCHEMA_LIMITS,
-  MAX_DERIVED_HEIGHT,
-  validatedElementDerivationBounds,
-  type ElementValidationDerivation,
-  type InkElementV1,
-  type PageV1,
-  type ValidationError,
-} from "../../../domain/schema/public";
-import {
-  MAX_ELEMENT_CELLS,
-  spatialCellMembershipCount,
-  type SpatialBounds,
-} from "../../../domain/spatial/index";
+import type { StrokeElementV1 } from "../../../domain/schema/public";
+import { assertSpatialBounds } from "../../../domain/spatial/bounds";
+import { calculateElementBoundsSteps } from "../../../domain/geometry/bounds";
+import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
 
 export interface ElementFacts {
   readonly strokeGeometry?: {
@@ -58,8 +58,9 @@ export function* elementFactsSteps(
   samplesPerStep = 256,
 ): Generator<void, ElementFacts> {
   if (element.kind === "stroke") {
-    if (derivation !== undefined)
+    if (derivation !== undefined) {
       return yield* validatedStrokeFacts(element, derivation, samplesPerStep);
+    }
     return yield* strokeFacts(element, undefined, samplesPerStep);
   }
   const bounds =
@@ -87,8 +88,9 @@ function* validatedStrokeFacts(
     bounds.minY + y !== worldBounds.minY ||
     bounds.maxX + x !== worldBounds.maxX ||
     bounds.maxY + y !== worldBounds.maxY
-  )
+  ) {
     throw new TypeError("Stroke local bounds do not match their validated placement.");
+  }
   return { ...factsFromBounds(stroke, worldBounds), strokeGeometry: { local, bounds } };
 }
 
@@ -99,10 +101,14 @@ export function* validatedDeltaElementFactsSteps(
   samplesPerStep = 256,
 ): Generator<void, ElementFacts> {
   if (element.kind === "stroke") {
-    if (derivation !== undefined) validatedElementDerivationBounds(element, derivation);
+    if (derivation !== undefined) {
+      validatedElementDerivationBounds(element, derivation);
+    }
     return yield* strokeFacts(element, previous, samplesPerStep);
   }
-  if (derivation === undefined) return yield* elementFactsSteps(element, undefined, samplesPerStep);
+  if (derivation === undefined) {
+    return yield* elementFactsSteps(element, undefined, samplesPerStep);
+  }
   validatedElementDerivationBounds(element, derivation);
   const calculatedBounds = yield* boundsSteps(element, samplesPerStep);
   // Translating retained bounds and recomputing translated geometry can round differently.
@@ -158,7 +164,9 @@ export function* aggregateElementFactsSteps(
   let visited = 0;
   for (const fact of facts) {
     addFact(aggregate, fact, 1);
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   return aggregate;
 }
@@ -177,9 +185,13 @@ export function* updateAggregateFactsSteps(
   const aggregate = { ...current };
   let visited = 0;
   for (const id of removed) {
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
     const fact = existing.get(id);
-    if (fact === undefined) continue;
+    if (fact === undefined) {
+      continue;
+    }
     addFact(aggregate, fact, -1);
   }
   for (const [id, fact] of changed) {
@@ -188,7 +200,9 @@ export function* updateAggregateFactsSteps(
       addFact(aggregate, previous, -1);
     }
     addFact(aggregate, fact, 1);
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   if (aggregate.maximumBottomCount === 0 && aggregate.elements > 0) {
     const extent = yield* recomputeMaximumBottom(existing, changed, removed, nodesPerStep);
@@ -213,11 +227,17 @@ export function* connectionRelationsAffectedSteps(
     removed,
     nodesPerStep,
   );
-  if (changedTargets === null) return true;
+  if (changedTargets === null) {
+    return true;
+  }
   let visited = 0;
   for (const id of changedTargets) {
-    if (connectionTargets.has(id)) return true;
-    if (++visited % nodesPerStep === 0) yield;
+    if (connectionTargets.has(id)) {
+      return true;
+    }
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   return false;
 }
@@ -241,14 +261,24 @@ function* collectChangedAnchorTargets(
     if (isAnchorTarget(element) || (current !== undefined && isAnchorTarget(current))) {
       changedTargets.add(element.id);
     }
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   for (const id of removed) {
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
     const current = currentElements.get(id);
-    if (current === undefined) continue;
-    if (hasEndpointConnection(current)) return null;
-    if (isAnchorTarget(current)) changedTargets.add(id);
+    if (current === undefined) {
+      continue;
+    }
+    if (hasEndpointConnection(current)) {
+      return null;
+    }
+    if (isAnchorTarget(current)) {
+      changedTargets.add(id);
+    }
   }
   return changedTargets;
 }
@@ -326,7 +356,9 @@ function addFact(aggregate: ReturnType<typeof mutableAggregate>, fact: ElementFa
   aggregate.strokePoints += sign * fact.strokePoints;
   aggregate.strokes += sign * fact.strokes;
   if (sign === -1) {
-    if (fact.bottom === aggregate.maximumBottom) aggregate.maximumBottomCount -= 1;
+    if (fact.bottom === aggregate.maximumBottom) {
+      aggregate.maximumBottomCount -= 1;
+    }
     return;
   }
   if (aggregate.maximumBottom === null || fact.bottom > aggregate.maximumBottom) {
@@ -347,7 +379,7 @@ function* recomputeMaximumBottom(
   let count = 0;
   const include = (fact: ElementFacts) => {
     if (bottom === null || fact.bottom > bottom) {
-      bottom = fact.bottom;
+      ({ bottom } = fact);
       count = 1;
     } else if (fact.bottom === bottom) {
       count += 1;
@@ -355,12 +387,18 @@ function* recomputeMaximumBottom(
   };
   let visited = 0;
   for (const [id, fact] of existing) {
-    if (!changed.has(id) && !removed.has(id)) include(fact);
-    if (++visited % nodesPerStep === 0) yield;
+    if (!changed.has(id) && !removed.has(id)) {
+      include(fact);
+    }
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   for (const fact of changed.values()) {
     include(fact);
-    if (++visited % nodesPerStep === 0) yield;
+    if (++visited % nodesPerStep === 0) {
+      yield;
+    }
   }
   return { bottom, count };
 }
@@ -372,11 +410,15 @@ function* boundsSteps(element: InkElementV1, samplesPerStep: number) {
 }
 
 function hasEndpointConnection(element: InkElementV1): boolean {
-  if (element.kind !== "line" && element.kind !== "arrow") return false;
+  if (element.kind !== "line" && element.kind !== "arrow") {
+    return false;
+  }
   return element.startConnection !== null || element.endConnection !== null;
 }
 
 function connectionCount(element: InkElementV1): number {
-  if (element.kind !== "line" && element.kind !== "arrow") return 0;
+  if (element.kind !== "line" && element.kind !== "arrow") {
+    return 0;
+  }
   return Number(element.startConnection !== null) + Number(element.endConnection !== null);
 }

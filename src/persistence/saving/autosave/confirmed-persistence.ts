@@ -1,7 +1,7 @@
-import type { VaultBase } from "../../worker/protocol";
+import type { AutosaveObserver } from "./types";
 import type { MetadataGuardedFileRead } from "../save-ports";
 
-import type { AutosaveObserver } from "./types";
+import type { VaultBase } from "../../worker/protocol";
 
 export function notifyConfirmedPersistence(
   observer: AutosaveObserver | undefined,

@@ -1,6 +1,6 @@
-import type { TextElementV2 } from "../schema/public";
+import { type TextPaintRegion, textPaintRegionSteps } from "./text-paint-regions";
 import type { Bounds } from "./primitives";
-import { textPaintRegionSteps, type TextPaintRegion } from "./text-paint-regions";
+import type { TextElementV2 } from "../schema/public";
 
 export type { TextPaintRegion } from "./text-paint-regions";
 
@@ -24,16 +24,26 @@ export class TextPaintGeometry {
     visitor: (region: TextPaintRegion) => boolean,
     visit?: () => void,
   ): boolean {
-    if (!validBounds(bounds)) return true;
+    if (!validBounds(bounds)) {
+      return true;
+    }
     const pending = [1];
     while (pending.length > 0) {
       const node = pending.pop()!;
-      if (!this.active[node]) continue;
+      if (!this.active[node]) {
+        continue;
+      }
       visit?.();
-      if (!nodeIntersects(this.bounds, node, bounds)) continue;
+      if (!nodeIntersects(this.bounds, node, bounds)) {
+        continue;
+      }
       if (node >= this.leafBase) {
-        if (!visitor(this.regions[node - this.leafBase]!)) return false;
-      } else pending.push(node * 2 + 1, node * 2);
+        if (!visitor(this.regions[node - this.leafBase]!)) {
+          return false;
+        }
+      } else {
+        pending.push(node * 2 + 1, node * 2);
+      }
     }
     return true;
   }
@@ -47,15 +57,22 @@ export class TextPaintGeometry {
       }
       return;
     }
-    if (!validBounds(bounds)) return;
+    if (!validBounds(bounds)) {
+      return;
+    }
     const pending = [1];
     while (pending.length > 0) {
       const node = pending.pop()!;
-      if (!this.active[node]) continue;
+      if (!this.active[node]) {
+        continue;
+      }
       visit?.();
       if (nodeIntersects(this.bounds, node, bounds)) {
-        if (node >= this.leafBase) yield this.regions[node - this.leafBase]!;
-        else pending.push(node * 2 + 1, node * 2);
+        if (node >= this.leafBase) {
+          yield this.regions[node - this.leafBase]!;
+        } else {
+          pending.push(node * 2 + 1, node * 2);
+        }
       }
       yield;
     }
@@ -69,7 +86,9 @@ export function* prepareTextPaintGeometrySteps(
 ): Generator<void, TextPaintGeometry> {
   const regions = yield* sortRegions(yield* textPaintRegionSteps(element, visit), visit);
   let leafBase = 1;
-  while (leafBase < regions.length) leafBase *= 2;
+  while (leafBase < regions.length) {
+    leafBase *= 2;
+  }
   const bounds = new Float64Array(leafBase * 8);
   const active = new Uint8Array(leafBase * 2);
   for (let index = 0; index < regions.length; index += 1) {
@@ -97,7 +116,8 @@ function* sortRegions(
   visit: (() => void) | undefined,
 ): Generator<void, TextPaintRegion[]> {
   let input = regions;
-  let output = new Array<TextPaintRegion>(regions.length);
+  let output: TextPaintRegion[] = [];
+  output.length = regions.length;
   for (let width = 1; width < regions.length; width *= 2) {
     for (let start = 0; start < regions.length; start += width * 2) {
       const middle = Math.min(start + width, regions.length);
@@ -124,7 +144,9 @@ function compareRegions(left: TextPaintRegion, right: TextPaintRegion): number {
 function mergeChildren(bounds: Float64Array, active: Uint8Array, node: number): void {
   const left = node * 2;
   const right = left + 1;
-  if (!active[left] && !active[right]) return;
+  if (!active[left] && !active[right]) {
+    return;
+  }
   active[node] = 1;
   const first = active[left] ? left * 4 : right * 4;
   const second = active[right] ? right * 4 : first;

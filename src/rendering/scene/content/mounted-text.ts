@@ -1,19 +1,19 @@
-import { sameBounds as sameWindow } from "../visibility/visibility-bounds";
 import type { ColorV1, TextElementV2, TextStyleV2 } from "../../../domain/schema/types";
-import { SVG_NAMESPACE } from "../constants";
-import type { MutableSceneInstrumentation } from "../types";
-import { writeRaw } from "./mounted-path";
 import { fontCssFamily, fontResourceCssFamily } from "../../../domain/text/font-family";
-import { textStyleAt, textStyleSegmentsSteps } from "../../../domain/text/text-style-segments";
-import { textBackgroundGeometrySteps } from "../../../domain/geometry/text-backgrounds";
 import {
   textBackgroundBoxPath,
   textBackgroundRadius,
 } from "../../../domain/geometry/rounded-background-path";
-import { textTableGridPathSteps } from "../../../domain/geometry/text-table-grid-path";
+import { textStyleAt, textStyleSegmentsSteps } from "../../../domain/text/text-style-segments";
 import type { AffineMatrix } from "../../../domain/geometry/affine-matrix";
 import type { Bounds } from "../../../domain/geometry/primitives";
 import { MountedTextLines } from "./mounted-text-lines";
+import type { MutableSceneInstrumentation } from "../types";
+import { SVG_NAMESPACE } from "../constants";
+import { sameBounds as sameWindow } from "../visibility/visibility-bounds";
+import { textBackgroundGeometrySteps } from "../../../domain/geometry/text-backgrounds";
+import { textTableGridPathSteps } from "../../../domain/geometry/text-table-grid-path";
+import { writeRaw } from "./mounted-path";
 
 /** One retained paint root, shared with the singleton runtime editing surface. */
 export class MountedTextPresentation {
@@ -30,6 +30,7 @@ export class MountedTextPresentation {
   #backgroundShape: string | undefined;
   #pending: { element: TextElementV2; steps: Generator<void> } | undefined;
   #paintNodes: readonly SVGElement[] = [];
+  #paintRoot: SVGGElement | undefined;
   #lineOffset = 0;
   #lines: MountedTextLines | undefined;
   #stagedLines: MountedTextLines | undefined;
@@ -53,7 +54,9 @@ export class MountedTextPresentation {
     this.#background = document.createElementNS(SVG_NAMESPACE, "path");
     this.content = document.createElementNS(SVG_NAMESPACE, "g");
     this.group.append(this.#background, this.content);
-    if (!deferred) this.update(element);
+    if (!deferred) {
+      this.update(element);
+    }
   }
 
   public memoryUsage(): number {
@@ -74,22 +77,28 @@ export class MountedTextPresentation {
       this.#lines?.complete !== true ||
       this.memoryUsage() > maximumBytes ||
       this.#paintNodes.length + this.#lines.nodeCount + 3 > maximumNodes
-    )
+    ) {
       return undefined;
-    const root = this.group.cloneNode(false) as SVGGElement;
+    }
+    const { ownerDocument } = this.group;
+    const root = ownerDocument.importNode(this.group);
     root.removeAttribute("data-inkbook-text-editor-ready");
     root.style.removeProperty("opacity");
     root.style.removeProperty("transform");
-    const content = this.content.cloneNode(false) as SVGGElement;
+    const content = ownerDocument.importNode(this.content);
     content.removeAttribute("visibility");
-    const background = this.#background.cloneNode(false) as SVGPathElement;
+    const background = ownerDocument.importNode(this.#background);
     root.append(background, content);
     const nodes: SVGElement[] = [root, background, content];
-    const clones = new Map<SVGElement, SVGElement>([[this.content, content]]);
+    const clones = new Map<Node, SVGElement>([[this.content, content]]);
     for (const node of this.paintNodes()) {
-      const clone = node.cloneNode(false) as SVGElement;
-      if (node.localName === "tspan") clone.textContent = node.textContent;
-      clones.get(node.parentNode as SVGElement)?.append(clone);
+      const clone = ownerDocument.importNode(node);
+      if (node.localName === "tspan") {
+        clone.textContent = node.textContent;
+      }
+      if (node.parentNode !== null) {
+        clones.get(node.parentNode)?.append(clone);
+      }
       clones.set(node, clone);
       nodes.push(clone);
     }
@@ -112,8 +121,12 @@ export class MountedTextPresentation {
 
   /** The content lane supplies the same admitted deadline used for native geometry preparation. */
   public prepareViewport(deadline: number, now: () => number): boolean {
-    if (!this.#element || this.#pending) return this.#pending === undefined;
-    if (this.#lines?.windowed === false) return true;
+    if (!this.#element || this.#pending) {
+      return this.#pending === undefined;
+    }
+    if (this.#lines?.windowed === false) {
+      return true;
+    }
     const bounds = this.viewport?.(this.#element, this.previewMatrix);
     if (coversWindow(this.#window, bounds)) {
       this.cancelViewport();
@@ -128,7 +141,7 @@ export class MountedTextPresentation {
     do {
       if (this.#viewportWork.steps.next().done) {
         const { lines } = this.#viewportWork;
-        const parent = this.#paintNodes[0] as SVGGElement;
+        const parent = this.#paintRoot!;
         lines.publish(parent, this.#paintNodes[this.#lineOffset] ?? null, this.#lines);
         this.#lines = lines;
         this.#window = this.#viewportWork.bounds;
@@ -205,6 +218,7 @@ export class MountedTextPresentation {
     lines.publish(scratch, nodes[lineOffset] ?? null);
     this.content.replaceChildren(scratch);
     this.#paintNodes = nodes;
+    this.#paintRoot = scratch;
     this.#lineOffset = lineOffset;
     this.#lines = lines;
     this.#stagedLines = undefined;
@@ -227,10 +241,14 @@ export class MountedTextPresentation {
 
   private *paintNodes(): Generator<SVGElement> {
     for (let index = 0; index < this.#paintNodes.length; index += 1) {
-      if (index === this.#lineOffset) yield* this.#lines!.nodes();
+      if (index === this.#lineOffset) {
+        yield* this.#lines!.nodes();
+      }
       yield this.#paintNodes[index]!;
     }
-    if (this.#lineOffset === this.#paintNodes.length) yield* this.#lines!.nodes();
+    if (this.#lineOffset === this.#paintNodes.length) {
+      yield* this.#lines!.nodes();
+    }
   }
 
   public cancelViewport(): void {
@@ -245,7 +263,9 @@ export class MountedTextPresentation {
   ): Generator<void> {
     for (const table of element.layout.tables ?? []) {
       const d = yield* textTableGridPathSteps(table);
-      if (d === "") continue;
+      if (d === "") {
+        continue;
+      }
       const path = this.content.ownerDocument.createElementNS(SVG_NAMESPACE, "path");
       this.write(path, "d", d);
       this.write(path, "transform", `translate(${element.x} ${element.y})`);
@@ -263,7 +283,9 @@ export class MountedTextPresentation {
     scratch: SVGGElement,
     nodes: SVGElement[],
   ): Generator<void> {
-    if (element.layout.math === undefined || element.layout.math.length === 0) return;
+    if (element.layout.math === undefined || element.layout.math.length === 0) {
+      return;
+    }
     const segments = yield* textStyleSegmentsSteps(element.ranges, element.source.length);
     for (const math of element.layout.math ?? []) {
       const group = this.content.ownerDocument.createElementNS(SVG_NAMESPACE, "g");
@@ -329,16 +351,15 @@ export class MountedTextPresentation {
   }
 
   private color(node: SVGElement, color: ColorV1 | null): void {
-    this.write(
-      node,
-      "fill",
-      color === null ? "none" : color.type === "theme-text" ? "#222222FF" : color.value,
-    );
+    const fill = color?.type === "theme-text" ? "#222222FF" : (color?.value ?? "none");
+    this.write(node, "fill", fill);
     this.write(node, "class", color?.type === "theme-text" ? "inkbook-theme-fill" : null);
   }
 
   private write(node: SVGElement, name: string, value: string | null): void {
-    if (node.getAttribute(name) === value) return;
+    if (node.getAttribute(name) === value) {
+      return;
+    }
     writeRaw(node, name, value, this.#stats, true);
   }
 }

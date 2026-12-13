@@ -2,6 +2,7 @@ import type { SceneInputHandlers, SvgSceneRenderer } from "../../../rendering/sc
 
 import type { ActiveEditorController } from "../active-editor/controller";
 import { CanvasTouchBoundary } from "./canvas-touch-boundary";
+import { containsEventTarget } from "../embed-dom";
 
 export function createSceneInputHandlers(
   controller: () => ActiveEditorController | undefined,
@@ -36,11 +37,13 @@ export function attachActiveSceneInputListeners(
   });
   const lostCapture = (event: PointerEvent): void => controller.handleLostPointerCapture(event);
   const paste = (event: ClipboardEvent): void => {
-    if (controller.handlePaste(event.clipboardData, true)) event.preventDefault();
+    if (controller.handlePaste(event.clipboardData, true)) {
+      event.preventDefault();
+    }
   };
   const pointerEnter = (): void => controller.handlePointerBoundary(true);
   const pointerLeave = (): void => controller.handlePointerBoundary(false);
-  const ownerDocument = renderer.inputSurface.ownerDocument;
+  const { ownerDocument } = renderer.inputSurface;
   const documentKeyDown = (event: KeyboardEvent): void => {
     if (
       !isWithinSurface(renderer.inputSurface, event.target) &&
@@ -77,5 +80,5 @@ export function attachActiveSceneInputListeners(
 }
 
 function isWithinSurface(surface: HTMLElement, target: EventTarget | null): boolean {
-  return target !== null && "nodeType" in target && surface.contains(target as Node);
+  return containsEventTarget(surface, target);
 }

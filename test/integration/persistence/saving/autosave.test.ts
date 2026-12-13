@@ -1,11 +1,11 @@
-import { createTestWorkScheduler } from "../../../fixtures/persistence/work-scheduler";
+import { AutosaveDocumentFixture, FakeClock, MemoryVault, serializeSnapshot } from "./fixtures";
 import { describe, expect, it } from "vitest";
 
 import { AutosaveCoordinator } from "../../../../src/persistence/saving/autosave/public";
-import { DocumentWorkerRuntime } from "../../../../src/persistence/worker/runtime/public";
 import type { DocumentRuntimePort } from "../../../../src/persistence/worker/runtime/public";
+import { DocumentWorkerRuntime } from "../../../../src/persistence/worker/runtime/public";
+import { createTestWorkScheduler } from "../../../fixtures/persistence/work-scheduler";
 import { rectangle } from "../../../unit/persistence/worker/runtime/fixtures";
-import { AutosaveDocumentFixture, FakeClock, MemoryVault, serializeSnapshot } from "./fixtures";
 
 interface Harness {
   readonly clock: FakeClock;
@@ -99,7 +99,7 @@ describe("autosave conflicts and read-back recovery", () => {
 describe("autosave backpressure and recovery", () => {
   it("rejects a stale started save and writes its coalesced successor without starvation", async () => {
     const harness = await createHarness();
-    let releaseFirstWrite = (): void => undefined;
+    let releaseFirstWrite!: () => void;
     harness.vault.processGate = new Promise<void>((resolve) => {
       releaseFirstWrite = resolve;
     });

@@ -1,13 +1,13 @@
-import { setIcon } from "obsidian";
-
-import type { SvgSceneRenderer } from "../../../rendering/scene/index";
-import { createOwnedMenuFactory } from "../../menus/index";
-import type { BrowserScrollElement } from "../../scrolling/index";
 import { ActiveEditorController } from "../active-editor/controller";
+
 import type { ActiveEditorLayout } from "../active-editor/layout/layout";
-import type { ElementSceneStore } from "../active-editor/scene-store";
-import { applyActiveSceneZoomLayout } from "./active-scene-runtime";
 import type { ActiveInkbookSceneOptions } from "./active-scene-types";
+import type { BrowserScrollElement } from "../../scrolling/index";
+import type { ElementSceneStore } from "../active-editor/scene-store";
+import type { SvgSceneRenderer } from "../../../rendering/scene/index";
+import { applyActiveSceneZoomLayout } from "./active-scene-runtime";
+import { createOwnedMenuFactory } from "../../menus/index";
+import { setIcon } from "obsidian";
 
 interface ActiveSceneControllerEnvironment {
   readonly container: HTMLDivElement;
@@ -32,8 +32,11 @@ export function createActiveSceneController(
       applyActiveSceneZoomLayout(layout(), update, options.hostZoomScroll, container),
     onNavigationLayout: (navigationLayout) => layout().adoptNavigationLayout(navigationLayout),
     reconcileTextLayout: (callback) => {
-      if (options.hostZoomScroll?.afterLayout) options.hostZoomScroll.afterLayout(callback);
-      else callback();
+      if (options.hostZoomScroll?.afterLayout) {
+        options.hostZoomScroll.afterLayout(callback);
+      } else {
+        callback();
+      }
     },
     backgroundSpacing: options.backgroundSpacing,
     container,

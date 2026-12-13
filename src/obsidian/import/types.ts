@@ -1,5 +1,5 @@
-import type { ObsidianInkWarningCode } from "../../persistence/import/obsidian-ink/warnings";
 import type { ImportDiagnostic } from "./diagnostics";
+import type { ObsidianInkWarningCode } from "../../persistence/import/obsidian-ink/warnings";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 export interface InkImportFile {

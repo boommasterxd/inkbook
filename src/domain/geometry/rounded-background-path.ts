@@ -1,8 +1,8 @@
+import { arcTo, lineTo, moveTo } from "./svg-format";
+import type { PaintRectangle } from "./rectangle-cutouts";
 import type { PointV1 } from "../schema/types";
 import { canonicalizeGeometryNumber as number } from "../schema/canonical";
 import { textPaddingForWidth } from "./text-padding";
-import type { PaintRectangle } from "./rectangle-cutouts";
-import { arcTo, lineTo, moveTo } from "./svg-format";
 
 interface Vertex extends PointV1 {
   corners?: number;
@@ -33,11 +33,14 @@ export function roundedBackgroundIntersection(
   requestedRadius = 2,
 ): string {
   const rectangle = intersection(box, strip);
-  if (!rectangle) return "";
+  if (!rectangle) {
+    return "";
+  }
   const radius = Math.min(requestedRadius, box.width / 2, box.height / 2);
   const corners = rectangleCorners(rectangle);
-  if (corners.every((point) => insideRoundedBox(point, box, radius)))
+  if (corners.every((point) => insideRoundedBox(point, box, radius))) {
     return rectangleBackgroundPath(rectangle);
+  }
   return boundaryPath(intersectionVertices(box, rectangle, radius), radius);
 }
 
@@ -48,20 +51,24 @@ export function roundedBackgroundBoundary(
   requestedRadius = 2,
 ): readonly TextBackgroundBoundary[] {
   const rectangle = intersection(box, strip);
-  if (!rectangle) return [];
+  if (!rectangle) {
+    return [];
+  }
   const radius = Math.min(requestedRadius, box.width / 2, box.height / 2);
   const corners = rectangleCorners(rectangle);
   const vertices: Vertex[] = corners.every((point) => insideRoundedBox(point, box, radius))
     ? corners
     : boundaryVertices(intersectionVertices(box, rectangle, radius));
-  if (vertices.length < 3) return [];
+  if (vertices.length < 3) {
+    return [];
+  }
   return vertices.map((point, index) => {
     const next = vertices[(index + 1) % vertices.length]!;
-    return {
-      start: { x: number(point.x), y: number(point.y) },
-      end: { x: number(next.x), y: number(next.y) },
-      ...(((point.corners ?? 0) & (next.corners ?? 0)) !== 0 ? { radius } : {}),
-    };
+    const start = { x: number(point.x), y: number(point.y) };
+    const end = { x: number(next.x), y: number(next.y) };
+    return ((point.corners ?? 0) & (next.corners ?? 0)) !== 0
+      ? { start, end, radius }
+      : { start, end };
   });
 }
 
@@ -83,8 +90,9 @@ function intersectionVertices(
         width: radius,
         height: radius,
       })
-    )
+    ) {
       continue;
+    }
     appendArc(vertices, rectangle, {
       x: corner.x - sx * radius,
       y: corner.y - sy * radius,
@@ -137,7 +145,9 @@ function appendStraightEdges(
     const y = Math.max(edge.y, rectangle.y);
     const right = Math.min(edge.x + edge.width, rectangle.x + rectangle.width);
     const bottom = Math.min(edge.y + edge.height, rectangle.y + rectangle.height);
-    if (right >= x && bottom >= y) vertices.push({ x, y }, { x: right, y: bottom });
+    if (right >= x && bottom >= y) {
+      vertices.push({ x, y }, { x: right, y: bottom });
+    }
   }
 }
 
@@ -152,14 +162,18 @@ function appendArc(vertices: Vertex[], rectangle: PaintRectangle, corner: Corner
   const angles = [0, Math.PI / 2];
   for (const x of [rectangle.x, rectangle.x + rectangle.width]) {
     const ratio = (x - corner.x) / (corner.sx * corner.radius);
-    if (ratio >= 0 && ratio <= 1) angles.push(Math.acos(ratio));
+    if (ratio >= 0 && ratio <= 1) {
+      angles.push(Math.acos(ratio));
+    }
   }
   for (const y of [rectangle.y, rectangle.y + rectangle.height]) {
     const ratio = (y - corner.y) / (corner.sy * corner.radius);
-    if (ratio >= 0 && ratio <= 1) angles.push(Math.asin(ratio));
+    if (ratio >= 0 && ratio <= 1) {
+      angles.push(Math.asin(ratio));
+    }
   }
+  angles.sort((left, right) => left - right);
   const points = angles
-    .sort((left, right) => left - right)
     .map((angle) => ({
       x: corner.x + corner.sx * corner.radius * Math.cos(angle),
       y: corner.y + corner.sy * corner.radius * Math.sin(angle),
@@ -172,12 +186,16 @@ function appendArc(vertices: Vertex[], rectangle: PaintRectangle, corner: Corner
         point.y >= rectangle.y - EPSILON &&
         point.y <= rectangle.y + rectangle.height + EPSILON,
     );
-  if (points.length) vertices.push(points[0]!, points[points.length - 1]!);
+  if (points.length) {
+    vertices.push(points[0]!, points[points.length - 1]!);
+  }
 }
 
 function boundaryPath(vertices: Vertex[], radius: number): string {
   const unique = boundaryVertices(vertices);
-  if (unique.length < 3) return "";
+  if (unique.length < 3) {
+    return "";
+  }
   let path = moveTo(unique[0]!);
   for (let index = 1; index <= unique.length; index += 1) {
     const previous = unique[index - 1]!;
@@ -194,9 +212,11 @@ function boundaryVertices(vertices: Vertex[]): Vertex[] {
     const previous = unique.find(
       (point) => Math.abs(point.x - vertex.x) < EPSILON && Math.abs(point.y - vertex.y) < EPSILON,
     );
-    if (!previous) unique.push(vertex);
-    else if (vertex.corners !== undefined)
+    if (!previous) {
+      unique.push(vertex);
+    } else if (vertex.corners !== undefined) {
       previous.corners = (previous.corners ?? 0) | vertex.corners;
+    }
   }
   const x = unique.reduce((sum, point) => sum + point.x, 0) / unique.length;
   const y = unique.reduce((sum, point) => sum + point.y, 0) / unique.length;

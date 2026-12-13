@@ -1,13 +1,13 @@
-import type { SceneContentRenderer } from "./content-renderer";
-import type { SceneDom } from "./scene-dom";
+import type { SceneCamera, SceneViewport } from "./types";
 import {
-  createTextEditingSurface,
   type TextEditingCallbacks,
   type TextEditingSurface,
+  createTextEditingSurface,
 } from "./text-editing-surface";
-import { SceneTextReadiness } from "./text-readiness";
-import type { SceneCamera, SceneViewport } from "./types";
 import { DEFAULT_CAMERA } from "./constants";
+import type { SceneContentRenderer } from "./content-renderer";
+import type { SceneDom } from "./scene-dom";
+import { SceneTextReadiness } from "./text-readiness";
 import { TextEditingDocumentAssets } from "./text-editing-document-assets";
 
 /** Owns a single native editor and the document-local embedded font stylesheet. */
@@ -21,10 +21,14 @@ export class SceneTextController {
   readonly #readiness = new SceneTextReadiness(
     () => this.context(),
     (id) => {
-      if (id === this.#editingId) this.#editing?.dispose();
+      if (id === this.#editingId) {
+        this.#editing?.dispose();
+      }
     },
     (id) => {
-      if (id === this.#editingId) this.#editing?.syncGeometry?.();
+      if (id === this.#editingId) {
+        this.#editing?.syncGeometry?.();
+      }
     },
   );
   public readonly wait = this.#readiness.wait;
@@ -32,9 +36,13 @@ export class SceneTextController {
 
   /** Accepts canonical CSS generated from the document's validated font resources. */
   public readonly setFonts = (stylesheet: string): void => {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     const [dom] = this.context();
-    if (this.#style?.textContent === stylesheet) return;
+    if (this.#style?.textContent === stylesheet) {
+      return;
+    }
     if (this.#style === undefined) {
       this.#style = dom.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "style");
       this.#style.setAttribute("id", "inkbook-fonts");
@@ -47,11 +55,15 @@ export class SceneTextController {
     id: string,
     callbacks: TextEditingCallbacks = {},
   ): TextEditingSurface | undefined => {
-    if (this.#released) return undefined;
+    if (this.#released) {
+      return undefined;
+    }
     this.#readiness.watch();
     const [dom, content] = this.context();
     const text = content.mountedText(id);
-    if (text === undefined) return undefined;
+    if (text === undefined) {
+      return undefined;
+    }
     this.#editing?.dispose();
     this.#editingId = id;
     content.pinText(id);
@@ -62,7 +74,9 @@ export class SceneTextController {
         text.element,
         callbacks,
         () => {
-          if (this.#editing !== editing) return;
+          if (this.#editing !== editing) {
+            return;
+          }
           this.#editing = undefined;
           this.#editingId = undefined;
           content.pinText(undefined);
@@ -96,11 +110,15 @@ export class SceneTextController {
   public updateViewport(viewport: SceneViewport | undefined, camera: SceneCamera): void {
     this.#viewport = viewport;
     this.#camera = camera;
-    if (viewport !== undefined) this.#editing?.updateViewport(viewport, camera);
+    if (viewport !== undefined) {
+      this.#editing?.updateViewport(viewport, camera);
+    }
   }
 
   public release(): void {
-    if (this.#released) return;
+    if (this.#released) {
+      return;
+    }
     this.#released = true;
     this.#editing?.dispose();
     this.#readiness.release();

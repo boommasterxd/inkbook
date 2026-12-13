@@ -1,7 +1,8 @@
+import { SelectionRunPlanning, canonicalRunMember } from "./selection-run-plan";
+import { composeMatrices, inverseMatrix, matrixString } from "./selection-run-residuals";
 import type { MountedSceneElement } from "../content/mounted-element";
 import type { ProgressivePreviewTransform } from "./progressive-preview-request";
-import { canonicalRunMember } from "./selection-run-plan";
-import { composeMatrices, inverseMatrix, matrixString } from "./selection-run-residuals";
+import type { SceneStorePort } from "../types";
 
 export interface PublishedSelectionTranslation {
   readonly feedback: ProgressivePreviewTransform;
@@ -47,9 +48,33 @@ export class SelectionRunTranslation {
     return this.#enabled;
   }
 
+  public plan(
+    selection: ReadonlySet<string> | undefined,
+    ports: {
+      readonly store: SceneStorePort;
+      readonly mounted: ReadonlyMap<string, MountedSceneElement>;
+      readonly trace: (id: string) => SVGElement | undefined;
+    },
+  ): SelectionRunPlanning | undefined {
+    if (selection === undefined) {
+      return undefined;
+    }
+    return new SelectionRunPlanning(
+      selection,
+      ports.store,
+      ports.mounted,
+      (entry) =>
+        (entry.group === null ? entry.paths.length : 1) +
+        Number(ports.trace(entry.id) !== undefined),
+      (entry) => this.accepts(entry),
+    );
+  }
+
   public accepts(entry: MountedSceneElement): boolean {
     const published = this.#published?.();
-    if (!this.#enabled || published === undefined) return canonicalRunMember(entry);
+    if (!this.#enabled || published === undefined) {
+      return canonicalRunMember(entry);
+    }
     const { feedback, version } = published;
     return (
       entry.displayedPathParts === entry.pathParts &&
@@ -78,10 +103,14 @@ export class SelectionRunTranslationBasis {
   }
 
   public resolve(feedback: ProgressivePreviewTransform): ProgressivePreviewTransform | undefined {
-    if (this.#basis?.matrix === undefined || feedback.matrix === undefined) return feedback;
+    if (this.#basis?.matrix === undefined || feedback.matrix === undefined) {
+      return feedback;
+    }
     const matrix = composeMatrices(feedback.matrix, inverseMatrix(this.#basis.matrix));
     const inverse = matrix.every(Number.isFinite) ? inverseMatrix(matrix) : undefined;
-    if (inverse === undefined) return undefined;
+    if (inverse === undefined) {
+      return undefined;
+    }
     return {
       ...feedback,
       matrix,
@@ -93,7 +122,9 @@ export class SelectionRunTranslationBasis {
   public takeInverse(): ProgressivePreviewTransform | undefined {
     const basis = this.#basis;
     this.#basis = undefined;
-    if (basis?.matrix === undefined) return undefined;
+    if (basis?.matrix === undefined) {
+      return undefined;
+    }
     const matrix = inverseMatrix(basis.matrix)!;
     return { ...basis, matrix, transform: matrixString(matrix), inverse: basis.transform };
   }

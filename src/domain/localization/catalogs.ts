@@ -1,23 +1,23 @@
-import { fonts as enFonts } from "./locales/en/fonts";
-import { fonts as deFonts } from "./locales/de/fonts";
-import { images as enImages } from "./locales/en/images";
-import { images as deImages } from "./locales/de/images";
-import { importWarnings as enImportWarnings } from "./locales/en/import-warnings";
-import { importWarnings as deImportWarnings } from "./locales/de/import-warnings";
-import { settingsControls as enSettingsControls } from "./locales/en/settings-controls";
-import { settingsControls as deSettingsControls } from "./locales/de/settings-controls";
-import { presentation as enPresentation } from "./locales/en/presentation";
-import { presentation as dePresentation } from "./locales/de/presentation";
-import { canvas as enCanvas } from "./locales/en/canvas";
 import { canvas as deCanvas } from "./locales/de/canvas";
-import { host as enHost } from "./locales/en/host";
-import { host as deHost } from "./locales/de/host";
-import { inkImport as enInkimport } from "./locales/en/import";
-import { inkImport as deInkimport } from "./locales/de/import";
-import { editor as enEditor } from "./locales/en/editor";
 import { editor as deEditor } from "./locales/de/editor";
-import { settings as enSettings } from "./locales/en/settings";
+import { fonts as deFonts } from "./locales/de/fonts";
+import { host as deHost } from "./locales/de/host";
+import { images as deImages } from "./locales/de/images";
+import { importWarnings as deImportWarnings } from "./locales/de/import-warnings";
+import { inkImport as deInkimport } from "./locales/de/import";
+import { presentation as dePresentation } from "./locales/de/presentation";
 import { settings as deSettings } from "./locales/de/settings";
+import { settingsControls as deSettingsControls } from "./locales/de/settings-controls";
+import { canvas as enCanvas } from "./locales/en/canvas";
+import { editor as enEditor } from "./locales/en/editor";
+import { fonts as enFonts } from "./locales/en/fonts";
+import { host as enHost } from "./locales/en/host";
+import { images as enImages } from "./locales/en/images";
+import { importWarnings as enImportWarnings } from "./locales/en/import-warnings";
+import { inkImport as enInkimport } from "./locales/en/import";
+import { presentation as enPresentation } from "./locales/en/presentation";
+import { settings as enSettings } from "./locales/en/settings";
+import { settingsControls as enSettingsControls } from "./locales/en/settings-controls";
 
 export const english = {
   ...enImages,

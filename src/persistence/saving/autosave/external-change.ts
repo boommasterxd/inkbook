@@ -1,7 +1,7 @@
 import type { VaultBase, VerifiedPersistedOutput } from "../../worker/protocol";
 
-import { sameVaultBase } from "./verification";
 import type { MetadataGuardedFileRead } from "../save-ports";
+import { sameVaultBase } from "./verification";
 
 export type ExternalChangeInspection =
   | { readonly outcome: "conflict" | "unchanged" }
@@ -21,11 +21,16 @@ export async function inspectAutosaveExternalChange(options: {
 }): Promise<ExternalChangeInspection> {
   const expectedRevision = options.currentRevision();
   const content = await runUnlessStopped(options.read, options.stopped);
-  if (content === undefined) return { outcome: "conflict" };
-  const persisted = await runUnlessStopped(() => options.verify(content), options.stopped);
-  if (persisted === undefined) return { outcome: "conflict" };
-  if (typeof content !== "string" && content.isCurrent?.() === false)
+  if (content === undefined) {
     return { outcome: "conflict" };
+  }
+  const persisted = await runUnlessStopped(() => options.verify(content), options.stopped);
+  if (persisted === undefined) {
+    return { outcome: "conflict" };
+  }
+  if (typeof content !== "string" && content.isCurrent?.() === false) {
+    return { outcome: "conflict" };
+  }
   const activeSaveBase = options.activeSaveBase();
   if (
     sameVaultBase(persisted, options.confirmedBase) ||
@@ -51,7 +56,9 @@ async function runUnlessStopped<Value>(
     const value = await operation();
     return stopped() ? undefined : value;
   } catch (error) {
-    if (stopped()) return undefined;
+    if (stopped()) {
+      return undefined;
+    }
     throw error;
   }
 }

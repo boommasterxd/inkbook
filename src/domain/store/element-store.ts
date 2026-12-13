@@ -1,50 +1,44 @@
-import type { ArrangeAction } from "../commands/arrange";
-import { RENDER_BANDS, renderBandOf, type RenderBand } from "../commands/render-bands";
-import type { ResolvedShapeAnchor } from "../geometry/anchors";
-import type { InkElementV1 } from "../schema/public";
-import { SpatialQueryScratch, UniformSpatialIndex, type SpatialBounds } from "../spatial/index";
-import { addConnectionReferences, assertResolvedConnections } from "./records/connections";
-import { prepareCreatedRecords } from "./records/creation-planner";
-import { DeltaBuilder } from "./delta-builder";
-import { DocumentCapacity } from "./records/document-capacity";
-import { createElementStoreBuilder, type ElementStoreBuilder } from "./element-store-builder";
-import { ElementStoreRuntime } from "./element-store-runtime";
-import { hasConnections } from "./records/element-comparison";
-import { commitMutationDerivedState, type ElementMutationPlan } from "./mutations/element-mutation";
-import { removeElements } from "./mutations/element-removal";
-import { mutableElement } from "./records/immutability";
-import { mutableBand, type StoreBands } from "./mutations/band-snapshots";
+import type * as Store from "./types";
 import { EMPTY_STORE_INSTRUMENTATION, type MutableStoreInstrumentation } from "./instrumentation";
-import { normalizeElementInput } from "./records/input-normalization";
-import { requireElementRecord } from "./records/record-access";
-import { applyMutationRecordPatches } from "./mutations/mutation-record-patch";
-import { assertCompleteBandOrder, ElementStoreOrdering } from "./mutations/order-operations";
+import { type ElementStoreBuilder, createElementStoreBuilder } from "./element-store-builder";
+import { ElementStoreOrdering, assertCompleteBandOrder } from "./mutations/order-operations";
+import { RENDER_BANDS, type RenderBand } from "../commands/render-bands";
 import {
-  prepareReplacementPlanTimeSliced,
-  type ReplacementPlan,
-} from "./replacements/replacement-plan";
-import { PreparedElementMutations } from "./mutations/prepared-element-mutations";
-import { PreparedElementReplacements } from "./replacements/prepared-element-replacements";
-import type { ElementReplacementPlan } from "./replacements/replacement-types";
-import { ReplacementHistory } from "./replacements/replacement-history";
-import {
-  assignRecordVersions,
-  createInitialRecord,
-  nextRecordVersion,
-} from "./records/record-factory";
-import {
-  assertValidElement,
-  prepareReplacementCandidates,
   type ReplacementCandidate,
   type ReplacementPlannerPorts,
+  prepareReplacementCandidates,
 } from "./replacements/replacement-planner";
-import { commitReplacementPlan } from "./replacements/time-sliced-element-replacement";
-import { materializeStoreSnapshot } from "./records/snapshot-materializer";
+import {
+  type ReplacementPlan,
+  prepareReplacementPlanTimeSliced,
+} from "./replacements/replacement-plan";
+import { type SpatialBounds, SpatialQueryScratch, UniformSpatialIndex } from "../spatial/index";
+import { type StoreBands, mutableBand } from "./mutations/band-snapshots";
+import { createStoreRecords, initializeStoreRecords } from "./records/creation-planner";
+import type { ArrangeAction } from "../commands/arrange";
+import { DeltaBuilder } from "./delta-builder";
+import { DocumentCapacity } from "./records/document-capacity";
+import type { ElementMutationPlan } from "./mutations/element-mutation-types";
+import type { ElementReplacementPlan } from "./replacements/replacement-types";
+import { ElementStoreRuntime } from "./element-store-runtime";
+import type { InkElementV1 } from "../schema/public";
+import { PreparedElementMutations } from "./mutations/prepared-element-mutations";
+import { PreparedElementReplacements } from "./replacements/prepared-element-replacements";
+import { ReplacementHistory } from "./replacements/replacement-history";
+import type { ResolvedShapeAnchor } from "../geometry/anchors";
 import { StoreOrderCursor } from "./mutations/order-cursor";
-import { commitSynchronousReplacements } from "./replacements/synchronous-element-replacement";
 import { SynchronousReplacementPlans } from "./replacements/synchronous-replacement-plans";
 import type { TimeSlicedStoreState } from "./time-sliced-store-creation";
-import type * as Store from "./types";
+import { applyMutationRecordPatches } from "./mutations/mutation-record-patch";
+import { commitMutationDerivedState } from "./mutations/mutation-derived-state";
+import { commitReplacementPlan } from "./replacements/time-sliced-element-replacement";
+import { commitSynchronousReplacements } from "./replacements/synchronous-element-replacement";
+import { countReverseReferences } from "./records/connections";
+import { materializeStoreSnapshot } from "./records/snapshot-materializer";
+import { mutableElement } from "./records/immutability";
+import { normalizeElementInput } from "./records/input-normalization";
+import { removeElements } from "./mutations/element-removal";
+import { requireElementRecord } from "./records/record-access";
 
 export class ElementStore {
   #bands: StoreBands = { image: [], content: [], highlight: [] };
@@ -104,25 +98,14 @@ export class ElementStore {
   );
 
   public constructor(elements: readonly InkElementV1[] = []) {
-    const records = new Map<string, Store.ElementRecord>();
-    for (const element of elements) {
-      assertValidElement(element);
-      if (records.has(element.id)) throw new RangeError(`Duplicate element ID: ${element.id}`);
-      records.set(element.id, createInitialRecord(element));
-    }
-    const lookup = (id: string) => records.get(id)?.element;
-    for (const record of records.values()) this.#capacity.addInitial(record);
-    this.#spatialIndex.insertMany(
-      [...records.values()].map(({ bounds, element }) => ({ bounds, id: element.id })),
-    );
-    for (const record of records.values()) {
-      assertResolvedConnections(record.element, lookup);
-      this.#records.set(record.element.id, record);
-      addConnectionReferences(this.#reverseConnections, record.element);
-      const band = renderBandOf(record.element);
-      this.#ranks.set(record.element.id, { band, rank: this.#bands[band].length });
-      mutableBand(this.#bands, band).push(record.element.id);
-    }
+    const records = initializeStoreRecords(elements, {
+      bands: this.#bands,
+      capacity: this.#capacity,
+      ranks: this.#ranks,
+      records: this.#records,
+      reverseConnections: this.#reverseConnections,
+      spatialIndex: this.#spatialIndex,
+    });
     this.#runtime.initializeMemory(records.values());
     this.#overflowCount = this.#spatialIndex.overflowCount;
   }
@@ -131,7 +114,9 @@ export class ElementStore {
     scheduler: Store.StoreSliceScheduler,
   ): Promise<ElementStore | null> {
     const builder = this.createBuilder(scheduler);
-    if ((await builder.append(elements)) === "cancelled") return null;
+    if ((await builder.append(elements)) === "cancelled") {
+      return null;
+    }
     return builder.finalize();
   }
   public static createBuilder(
@@ -145,10 +130,15 @@ export class ElementStore {
     store.#spatialIndex = state.index;
     store.#capacity = state.capacity;
     store.#overflowCount = state.overflowCount;
-    for (const band of RENDER_BANDS) mutableBand(store.#bands, band).push(...state.bands[band]);
-    for (const [id, rank] of state.ranks) store.#ranks.set(id, { ...rank });
-    for (const [id, references] of state.reverseConnections)
+    for (const band of RENDER_BANDS) {
+      mutableBand(store.#bands, band).push(...state.bands[band]);
+    }
+    for (const [id, rank] of state.ranks) {
+      store.#ranks.set(id, { ...rank });
+    }
+    for (const [id, references] of state.reverseConnections) {
       store.#reverseConnections.set(id, references);
+    }
     store.#instrumentation.hydrationElementVisits = state.elementCount * 2;
     store.#instrumentation.hydrationYields = state.yields;
     store.#runtime.initializeMemory(state.records.values());
@@ -203,46 +193,42 @@ export class ElementStore {
     options: Store.CreateOptions = {},
   ): Store.StoreDelta | null {
     const elements = normalizeElementInput(values);
-    if (elements.length === 0) return null;
-    const prepared = prepareCreatedRecords(elements, {
-      getExisting: (id) => this.#records.get(id)?.element,
-      hasExisting: (id) => this.#records.has(id),
-    });
-    const geometryVersion = nextRecordVersion(this.#geometryVersion, "geometryVersion");
-    const paintVersion = nextRecordVersion(this.#paintVersion, "paintVersion");
-    const capacityPatch = this.#capacity.prepare([], prepared);
-    this.#spatialIndex.insertMany(
-      prepared.map(({ bounds, element }) => ({ bounds, id: element.id })),
-    );
-    this.#capacity.commit(capacityPatch);
-    const delta = new DeltaBuilder();
-    for (const preparedRecord of prepared) {
-      const record = assignRecordVersions(preparedRecord, geometryVersion, paintVersion);
-      this.#records.set(record.element.id, record);
-      addConnectionReferences(this.#reverseConnections, record.element);
-      this.#ordering.insert(record.element, options.placement ?? "front", delta);
-      const domains: Store.DeltaDomain[] = ["geometry", "paint", "order", "visibility"];
-      if (hasConnections(record.element)) domains.push("connection");
-      delta.add(record.element.id, null, record, domains);
+    if (elements.length === 0) {
+      return null;
     }
+    const { delta, geometryVersion, paintVersion } = createStoreRecords(elements, options, {
+      capacity: this.#capacity,
+      geometryVersion: this.#geometryVersion,
+      ordering: this.#ordering,
+      paintVersion: this.#paintVersion,
+      records: this.#records,
+      reverseConnections: this.#reverseConnections,
+      spatialIndex: this.#spatialIndex,
+    });
     this.#geometryVersion = geometryVersion;
     this.#paintVersion = paintVersion;
     this.#overflowCount = this.#spatialIndex.overflowCount;
-    return this.#publish(delta.build(geometryVersion, paintVersion));
+    return this.#publish(delta);
   }
   public replace(id: string, replacement: InkElementV1): Store.StoreDelta | null {
-    if (id !== replacement.id) throw new RangeError("Replacement ID must match the requested ID.");
+    if (id !== replacement.id) {
+      throw new RangeError("Replacement ID must match the requested ID.");
+    }
     return this.replaceMany([replacement]);
   }
   public replaceMany(
     replacements: readonly InkElementV1[],
     capture?: (history: Store.ElementReplacementHistoryData) => void,
   ): Store.StoreDelta | null {
-    if (replacements.length === 0) return null;
+    if (replacements.length === 0) {
+      return null;
+    }
     const candidates =
       this.#plannedReplacements.consume(replacements) ??
       prepareReplacementCandidates(replacements, this.#replacementPorts());
-    if (candidates.length === 0) return null;
+    if (candidates.length === 0) {
+      return null;
+    }
     return this.#commitReplacements(candidates, capture);
   }
   public readonly planReplacements = this.#plannedReplacements.plan.bind(this.#plannedReplacements);
@@ -251,7 +237,9 @@ export class ElementStore {
     replacements: readonly InkElementV1[],
     scheduler: Store.StoreSliceScheduler,
   ): Promise<ReplacementPlan | "cancelled" | null> {
-    if (replacements.length === 0) return null;
+    if (replacements.length === 0) {
+      return null;
+    }
     const mutationVersion = this.#mutationVersion;
     const prepared = await prepareReplacementPlanTimeSliced(
       replacements,
@@ -264,7 +252,9 @@ export class ElementStore {
         yieldControl: scheduler.yieldControl,
       },
     );
-    if (prepared === "cancelled" || this.#mutationVersion !== mutationVersion) return "cancelled";
+    if (prepared === "cancelled" || this.#mutationVersion !== mutationVersion) {
+      return "cancelled";
+    }
     return prepared.elements.length === 0 ? null : prepared;
   }
 
@@ -328,7 +318,9 @@ export class ElementStore {
   public updateStyle(id: string, style: Store.ElementStyle): Store.StoreDelta | null {
     const current = requireElementRecord(this.#records, id);
     const replacement = mutableElement(current.element);
-    if (replacement.kind === "image") return null;
+    if (replacement.kind === "image") {
+      return null;
+    }
     replacement.style = style;
     return this.replace(id, replacement);
   }
@@ -354,7 +346,9 @@ export class ElementStore {
       },
       ids,
     );
-    if (result === null) return null;
+    if (result === null) {
+      return null;
+    }
     this.#geometryVersion = result.geometryVersion;
     this.#overflowCount += result.overflowDelta;
     return this.#publish(result.delta, undefined, beforeNotify);
@@ -369,7 +363,9 @@ export class ElementStore {
   public arrange(selectedIds: ReadonlySet<string>, action: ArrangeAction): Store.StoreDelta | null {
     const delta = new DeltaBuilder();
     for (const band of RENDER_BANDS) {
-      if (!this.#ordering.arrange(band, selectedIds, action, delta)) continue;
+      if (!this.#ordering.arrange(band, selectedIds, action, delta)) {
+        continue;
+      }
       this.#instrumentation.bandScans += 1;
     }
     return this.#publish(delta.build(this.#geometryVersion, this.#paintVersion));
@@ -389,7 +385,9 @@ export class ElementStore {
     const delta = new DeltaBuilder();
     for (const band of RENDER_BANDS) {
       const ids = mutableBand(this.#bands, band);
-      for (let index = 0; index < ids.length; index += 1) ids[index] = orderedIds[band][index]!;
+      for (let index = 0; index < ids.length; index += 1) {
+        ids[index] = orderedIds[band][index]!;
+      }
       this.#instrumentation.bandScans += 1;
       this.#ordering.refresh(band, 0, delta);
     }
@@ -414,7 +412,9 @@ export class ElementStore {
     visitor: (reference: Store.EndpointReference) => void,
   ): void {
     const references = this.#reverseConnections.get(targetId);
-    if (references === undefined) return;
+    if (references === undefined) {
+      return;
+    }
     for (const reference of references) {
       this.#instrumentation.reverseDependencyVisits += 1;
       visitor(reference);
@@ -422,22 +422,16 @@ export class ElementStore {
   }
   public *beginDependents(targetId: string): IterableIterator<Store.EndpointReference> {
     const references = this.#reverseConnections.get(targetId);
-    if (references === undefined) return;
+    if (references === undefined) {
+      return;
+    }
     for (const reference of references) {
       this.#instrumentation.reverseDependencyVisits += 1;
       yield reference;
     }
   }
   public countReverseDependencies(targetIds: readonly string[], limit: number): number {
-    if (!Number.isSafeInteger(limit) || limit < 0) {
-      throw new RangeError("The reverse-dependency count limit must be a non-negative integer.");
-    }
-    let count = 0;
-    for (const targetId of targetIds) {
-      count += this.#reverseConnections.get(targetId)?.length ?? 0;
-      if (count > limit) return limit + 1;
-    }
-    return count;
+    return countReverseReferences(this.#reverseConnections, targetIds, limit);
   }
   public materializeBandOrder(band: RenderBand): readonly string[] {
     this.#instrumentation.bandScans += 1;
@@ -491,7 +485,9 @@ export class ElementStore {
     plan?: ElementMutationPlan,
     beforeNotify?: (delta: Store.StoreDelta) => void,
   ): Store.StoreDelta | null {
-    if (delta === null) return null;
+    if (delta === null) {
+      return null;
+    }
     this.#preparedElementMutations.publish(delta, plan);
     this.#mutationVersion += 1;
     beforeNotify?.(delta);

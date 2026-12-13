@@ -1,45 +1,28 @@
+import { type ActiveTextTableCell, refreshTextTableCell } from "./text-table-active-cell";
 import type { Extension, Transaction } from "@codemirror/state";
-import type { ViewUpdate } from "@codemirror/view";
-import type { TextMarkdownTableCell, TextSourceRange } from "../../../domain/text/text-types";
-import { textTableEditSteps } from "../../../domain/text/text-table-edits";
-import { textBlockBaseStyle } from "../../../domain/text/text-layout-style";
-import type {
-  TextTableEditorOptions,
-  TextTableEditingPort,
-  TextTableMount,
-} from "./text-field-editor-types";
-import { TextTableCellView } from "./text-table-cell-view";
-import { TextTableControls, type TextTableUiAction } from "./text-table-controls";
-import { TextTableHover } from "./text-table-hover";
-import { setTextTableSource } from "./text-table-mode";
-import { runTextEditorWork } from "./text-editor-work";
-import { textTableCellTransaction } from "./text-table-cell-transaction";
-import { tableCellAtPosition, tableEditTarget } from "./text-table-editing-position";
-import { TextTableSourceMap } from "./text-table-source-map";
 import {
+  type TableCellDirection,
   focusOutsideTextTable,
   tableCellNavigation,
   textTableArrowBindings,
-  type TableCellDirection,
 } from "./text-table-keyboard";
+import type {
+  TextTableEditingPort,
+  TextTableEditorOptions,
+  TextTableMount,
+} from "./text-field-editor-types";
+import { tableCellAtPosition, tableEditTarget } from "./text-table-editing-position";
+import { MountedTextTable } from "./text-table-mount";
+import type { TextSourceRange } from "../../../domain/text/text-types";
+import { TextTableCellView } from "./text-table-cell-view";
+import { TextTableHover } from "./text-table-hover";
+import type { TextTableUiAction } from "./text-table-controls";
+import type { ViewUpdate } from "@codemirror/view";
+import { runTextEditorWork } from "./text-editor-work";
+import { setTextTableSource } from "./text-table-mode";
+import { textTableCellTransaction } from "./text-table-cell-transaction";
+import { textTableEditSteps } from "../../../domain/text/text-table-edits";
 
-interface MountedTable {
-  context: TextTableMount;
-  controls: TextTableControls;
-  readonly sourceMap: TextTableSourceMap;
-}
-interface ActiveCell {
-  readonly table: MountedTable;
-  readonly host: HTMLElement;
-  readonly editor: TextTableCellView;
-  row: number;
-  column: number;
-  start: number;
-  end: number;
-  height: number | undefined;
-  geometry?: string;
-  preview?: { readonly base: TextMarkdownTableCell; readonly cell: TextMarkdownTableCell };
-}
 interface PendingCell {
   readonly tableStart: number;
   readonly row: number;
@@ -47,18 +30,19 @@ interface PendingCell {
 }
 /** Only the outer editor owns source and history; one derived cell view owns native input. */
 export class TextTableEditor {
-  readonly #tables = new Map<HTMLElement, MountedTable>();
+  readonly #tables = new Map<HTMLElement, MountedTextTable>();
   readonly #hover = new TextTableHover();
-  #active: ActiveCell | undefined;
+  #active: ActiveTextTableCell | undefined;
   #pending: PendingCell | undefined;
-  #pendingAction: { table: MountedTable; action: TextTableUiAction; column?: number } | undefined;
+  #pendingAction:
+    { table: MountedTextTable; action: TextTableUiAction; column?: number } | undefined;
   #focusPosition: number | { x: number; y: number } | undefined;
   #forwarding = false;
   #disposed = false;
   #geometrySuspended = false;
   #operation = new AbortController();
   #refreshFrame: number | undefined;
-  #changingTable: MountedTable | undefined;
+  #changingTable: MountedTextTable | undefined;
 
   public constructor(private readonly options: TextTableEditorOptions) {}
   public readonly port: TextTableEditingPort = {
@@ -66,7 +50,9 @@ export class TextTableEditor {
     unmounted: (node) => this.#unmounted(node),
     activate: (node, row, column, point) => {
       const table = this.#tables.get(node);
-      if (table) this.#activate(table, row, column, point);
+      if (table) {
+        this.#activate(table, row, column, point);
+      }
     },
     focusedRow: (node) =>
       this.#active?.table.context.node === node ? this.#active.row : undefined,
@@ -84,47 +70,43 @@ export class TextTableEditor {
   }
 
   public intersects(range: TextSourceRange): boolean {
-    for (const { context } of this.#tables.values())
-      if (range.start < context.block.end && range.end > context.block.start) return true;
+    for (const { context } of this.#tables.values()) {
+      if (range.start < context.block.end && range.end > context.block.start) {
+        return true;
+      }
+    }
     return false;
   }
 
   #mounted(context: TextTableMount): void {
-    if (this.#disposed || context.signal.aborted) return;
+    if (this.#disposed || context.signal.aborted) {
+      return;
+    }
     let table = this.#tables.get(context.node);
     if (table) {
-      if (!context.source.eq(context.view.state.doc)) return;
+      if (!context.source.eq(context.view.state.doc)) {
+        return;
+      }
       table.context = context;
       table.sourceMap.reset(context.view.state.doc);
     } else {
-      table = {
+      table = new MountedTextTable(
         context,
-        controls: undefined as unknown as TextTableControls,
-        sourceMap: new TextTableSourceMap(context.source),
-      };
-      const current = table;
-      table.controls = new TextTableControls({
-        hover: this.#hover,
-        node: context.node,
-        coordinates: this.options.options.surfaceCoordinates,
-        view: context.view,
-        signal: context.signal,
-        ...(this.options.options.tableUi ? { ui: this.options.options.tableUi } : {}),
-        onAction: (action) => this.#action(current, action),
-        activeCell: () => (this.#active?.table === current ? this.#active : undefined),
-        layout: () => current.context,
-        shape: () => ({
-          rows: current.context.block.table!.rows.length,
-          columns: current.context.block.table!.alignments.length,
-          alignments: current.context.block.table!.alignments,
-        }),
-      });
+        this.options.options,
+        this.#hover,
+        (current, action) => this.#action(current, action),
+        (current) => (this.#active?.table === current ? this.#active : undefined),
+      );
       this.#tables.set(context.node, table);
     }
     table.controls.refresh();
     table.controls.setSuspended(this.#geometrySuspended);
-    if (!context.source.eq(context.view.state.doc)) return;
-    if (this.#active?.table === table) this.#refreshActive();
+    if (!context.source.eq(context.view.state.doc)) {
+      return;
+    }
+    if (this.#active?.table === table) {
+      this.#refreshActive();
+    }
     if (this.#pendingAction?.table === table) {
       const queued = this.#pendingAction;
       this.#pendingAction = undefined;
@@ -139,28 +121,40 @@ export class TextTableEditor {
       }
       this.#pending = undefined;
       this.#activate(table, target.row, target.column);
-    } else if (this.#focusPosition !== undefined) this.focusAt(this.#focusPosition);
+    } else if (this.#focusPosition !== undefined) {
+      this.focusAt(this.#focusPosition);
+    }
   }
 
   #unmounted(node: HTMLElement): void {
     const table = this.#tables.get(node);
-    if (!table) return;
-    if (this.#active?.table === table) this.#close(false);
-    if (this.#pending?.tableStart === table.context.block.start) this.#pending = undefined;
-    if (this.#pendingAction?.table === table) this.#pendingAction = undefined;
+    if (!table) {
+      return;
+    }
+    if (this.#active?.table === table) {
+      this.#close(false);
+    }
+    if (this.#pending?.tableStart === table.context.block.start) {
+      this.#pending = undefined;
+    }
+    if (this.#pendingAction?.table === table) {
+      this.#pendingAction = undefined;
+    }
     table.controls.dispose();
     this.#tables.delete(node);
   }
 
   #activate(
-    table: MountedTable,
+    table: MountedTextTable,
     row: number,
     column: number,
     point?: number | { x: number; y: number },
   ): void {
     const { context } = table;
     const cell = table.sourceMap.cell(context, row, column);
-    if (!cell) return;
+    if (!cell) {
+      return;
+    }
     if (!table.sourceMap.matches(context.view.state.doc)) {
       this.#pending = { tableStart: context.block.start, row, column };
       return;
@@ -196,7 +190,7 @@ export class TextTableEditor {
       host,
       editor: this.options.options,
       sourceOffset: () => this.#active?.start ?? cell.contentStart,
-      originalPosition: this.options.originalPosition ?? ((position) => position),
+      originalPosition: this.options.originalPosition ?? ((offset) => offset),
       onTransaction: (transaction) => this.#transaction(transaction),
       onBeforeInput: () => this.#refreshActive(),
       onNavigate: (direction) => this.#navigate(direction),
@@ -223,7 +217,7 @@ export class TextTableEditor {
     context.refreshPaint();
   }
 
-  #materialize(table: MountedTable, row: number, column: number): void {
+  #materialize(table: MountedTextTable, row: number, column: number): void {
     const before = table.context.view.state.doc;
     this.#changingTable = table;
     try {
@@ -234,7 +228,9 @@ export class TextTableEditor {
     } finally {
       this.#changingTable = undefined;
     }
-    if (table.context.view.state.doc !== before) this.#activate(table, row, column);
+    if (table.context.view.state.doc !== before) {
+      this.#activate(table, row, column);
+    }
   }
 
   #transaction(transaction: Transaction): void {
@@ -244,8 +240,9 @@ export class TextTableEditor {
       this.#forwarding ||
       this.#disposed ||
       (!transaction.docChanged && !transaction.selection)
-    )
+    ) {
       return;
+    }
     this.#forwarding = true;
     try {
       active.table.context.view.dispatch(
@@ -264,21 +261,29 @@ export class TextTableEditor {
   }
 
   public update(update: ViewUpdate): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     const active = this.#active;
-    if (update.docChanged)
+    if (update.docChanged) {
       (this.#changingTable ?? active?.table)?.sourceMap.record(update.changes, update.state.doc);
+    }
     if (active && update.docChanged) {
       active.start = update.changes.mapPos(active.start, -1);
       active.end = update.changes.mapPos(active.end, 1);
     }
     if (active && !this.#forwarding && update.selectionSet && !active.editor.view.hasFocus) {
       const range = update.state.selection.main;
-      if (range.from < active.start || range.to > active.end) this.#close(false);
+      if (range.from < active.start || range.to > active.end) {
+        this.#close(false);
+      }
     }
-    if (!this.#forwarding) this.#scheduleRefresh();
-    if (update.selectionSet && this.#focusPosition !== update.state.selection.main.head)
+    if (!this.#forwarding) {
+      this.#scheduleRefresh();
+    }
+    if (update.selectionSet && this.#focusPosition !== update.state.selection.main.head) {
       this.#focusPosition = undefined;
+    }
   }
 
   public refresh(): void {
@@ -287,11 +292,15 @@ export class TextTableEditor {
 
   public suspendGeometry(suspended: boolean): void {
     this.#geometrySuspended = suspended;
-    for (const table of this.#tables.values()) table.controls.setSuspended(suspended);
+    for (const table of this.#tables.values()) {
+      table.controls.setSuspended(suspended);
+    }
   }
 
   #scheduleRefresh(): void {
-    if (this.#disposed || !this.#active || this.#refreshFrame !== undefined) return;
+    if (this.#disposed || !this.#active || this.#refreshFrame !== undefined) {
+      return;
+    }
     this.#refreshFrame = this.options.options.scheduler.requestFrame(() => {
       this.#refreshFrame = undefined;
       this.#refreshActive();
@@ -300,71 +309,36 @@ export class TextTableEditor {
 
   #refreshActive(): void {
     const active = this.#active;
-    if (!active || this.#forwarding || this.#disposed) return;
-    const { context } = active.table;
-    const { view, block, width } = context;
-    const descriptor = block.table!;
-    const cell = descriptor.rows[active.row]?.cells[active.column];
-    const start = Math.min(view.state.doc.length, active.start);
-    const end = Math.max(start, Math.min(view.state.doc.length, active.end));
-    const columns = descriptor.alignments.length;
-    const left = (width * active.column) / columns;
-    const top = context.rowTop(active.row);
-    const geometry = `${String(left)}:${String(top)}:${String(width / columns)}`;
-    if (active.geometry !== geometry) {
-      active.geometry = geometry;
-      active.host.style.setProperty("left", `${String(left)}px`);
-      active.host.style.setProperty("top", `${String(top)}px`);
-      active.host.style.setProperty("width", `${String(width / columns)}px`);
+    if (!active || this.#forwarding || this.#disposed) {
+      return;
     }
-    const selection = view.state.selection.main;
-    if (
-      cell &&
-      (active.preview?.base !== cell ||
-        active.preview.cell.contentStart !== start ||
-        active.preview.cell.contentEnd !== end)
-    )
-      active.preview = { base: cell, cell: { ...cell, contentStart: start, contentEnd: end } };
-    active.editor.sync(
-      view.state.doc.sliceString(start, end),
-      {
-        anchor: selection.anchor - start,
-        head: selection.head - start,
-      },
-      {
-        style: textBlockBaseStyle(this.options.style(), active.row === 0),
-        width: width / columns,
-        alignment: descriptor.alignments[active.column] ?? "left",
-        ...(cell && context.source.eq(view.state.doc)
-          ? {
-              block,
-              cell: active.preview!.cell,
-              parentSource: this.options.source().source,
-            }
-          : {}),
-      },
-    );
-    context.setEditingCell(
-      cell ? { start: cell.contentStart, end: cell.contentEnd } : undefined,
-      active.height,
+    refreshTextTableCell(
+      active,
+      () => this.options.style(),
+      () => this.options.source().source,
     );
   }
 
   #height(height: number): void {
     const active = this.#active;
-    if (!active || !Number.isFinite(height) || height <= 0 || active.height === height) return;
+    if (!active || !Number.isFinite(height) || height <= 0 || active.height === height) {
+      return;
+    }
     active.height = height;
     const cell = active.table.context.block.table?.rows[active.row]?.cells[active.column];
-    if (cell)
+    if (cell) {
       active.table.context.setEditingCell(
         { start: cell.contentStart, end: cell.contentEnd },
         height,
       );
+    }
   }
 
   #navigate(direction: TableCellDirection): boolean {
     const active = this.#active;
-    if (!active) return false;
+    if (!active) {
+      return false;
+    }
     if (direction === "escape") {
       this.#close(true);
       return true;
@@ -385,15 +359,18 @@ export class TextTableEditor {
     if (target.kind === "leave") {
       this.#close(false);
       focusOutsideTextTable(table, target.forward);
-    } else if (target.kind === "append") this.#action(table, { kind: "append-row" }, target.column);
-    else {
+    } else if (target.kind === "append") {
+      this.#action(table, { kind: "append-row" }, target.column);
+    } else {
       const cell = table.sourceMap.cell(table.context, target.row, target.column);
-      if (cell) this.focusAt(target.end ? cell.contentEnd : cell.contentStart);
+      if (cell) {
+        this.focusAt(target.end ? cell.contentEnd : cell.contentStart);
+      }
     }
     return true;
   }
 
-  #action(table: MountedTable, action: TextTableUiAction, targetColumn?: number): void {
+  #action(table: MountedTextTable, action: TextTableUiAction, targetColumn?: number): void {
     if (action.kind === "source") {
       const position = this.#active?.start ?? table.context.block.contentStart;
       this.#close(false);
@@ -420,19 +397,25 @@ export class TextTableEditor {
       return;
     }
     const initialTarget = tableEditTarget(context.block, action, this.#active);
-    const target =
-      this.#pending?.tableStart === context.block.start
-        ? this.#pending
-        : initialTarget && targetColumn !== undefined
-          ? { ...initialTarget, column: targetColumn }
-          : initialTarget;
+    let target;
+    if (this.#pending?.tableStart === context.block.start) {
+      target = this.#pending;
+    } else {
+      if (initialTarget && targetColumn !== undefined) {
+        target = { ...initialTarget, column: targetColumn };
+      } else {
+        target = initialTarget;
+      }
+    }
     const execute = () =>
       runTextEditorWork(
         textTableEditSteps(document.toString(), context.block, action),
         this.options.options.scheduler,
         operation.signal,
         (changes) => {
-          if (context.signal.aborted || context.view.state.doc !== document) return;
+          if (context.signal.aborted || context.view.state.doc !== document) {
+            return;
+          }
           this.#close(false);
           this.#pending = target;
           context.view.dispatch({
@@ -443,7 +426,9 @@ export class TextTableEditor {
             })),
             userEvent: "input",
           });
-          if (!target) context.view.focus();
+          if (!target) {
+            context.view.focus();
+          }
         },
       );
     try {
@@ -454,15 +439,21 @@ export class TextTableEditor {
   }
 
   public focusAt(position?: number | { x: number; y: number }): boolean {
-    if (position === undefined) return false;
+    if (position === undefined) {
+      return false;
+    }
     this.#focusPosition = position;
     for (const table of this.#tables.values()) {
-      if (!table.sourceMap.matches(table.context.view.state.doc)) continue;
+      if (!table.sourceMap.matches(table.context.view.state.doc)) {
+        continue;
+      }
       const target = tableCellAtPosition(
         table.context,
         typeof position === "number" ? table.sourceMap.originalPosition(position) : position,
       );
-      if (!target) continue;
+      if (!target) {
+        continue;
+      }
       this.#activate(table, target.row, target.column, position);
       return true;
     }
@@ -470,7 +461,9 @@ export class TextTableEditor {
   }
 
   public focus(): boolean {
-    if (!this.#active) return false;
+    if (!this.#active) {
+      return false;
+    }
     this.#refreshActive();
     this.#active.editor.focus();
     return true;
@@ -478,23 +471,30 @@ export class TextTableEditor {
 
   #close(focus: boolean): void {
     const active = this.#active;
-    if (!active) return;
+    if (!active) {
+      return;
+    }
     this.#active = undefined;
     active.editor.dispose();
     active.host.remove();
     active.table.context.node.classList.remove("inkbook-text-table-editing");
     active.table.controls.refresh();
     active.table.context.setEditingCell(undefined);
-    if (focus && active.table.context.node.isConnected) active.table.context.view.focus();
+    if (focus && active.table.context.node.isConnected) {
+      active.table.context.view.focus();
+    }
   }
 
   public dispose(): void {
     this.#disposed = true;
-    if (this.#refreshFrame !== undefined)
+    if (this.#refreshFrame !== undefined) {
       this.options.options.scheduler.cancelFrame(this.#refreshFrame);
+    }
     this.#operation.abort();
     this.#close(false);
-    for (const table of this.#tables.values()) table.controls.dispose();
+    for (const table of this.#tables.values()) {
+      table.controls.dispose();
+    }
     this.#tables.clear();
   }
 }

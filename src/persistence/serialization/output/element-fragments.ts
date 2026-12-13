@@ -1,16 +1,16 @@
-import { prepareStrokeShapeSteps, type StrokeShapeCache } from "./stroke-shape-cache";
-import type { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
-import type { StrokeFragmentPathRange } from "./stroke-fragment-paths";
-import { renderBandOf } from "../../../domain/commands/render-bands";
-import { calculateElementBounds } from "../../../domain/geometry/public";
-import type { InkElementV1 } from "../../../domain/schema/public";
-import { escapeXmlText } from "../../documents/xml-text";
-import { serializeTextMarkup } from "./text-markup";
+import { type StrokeShapeCache, prepareStrokeShapeSteps } from "./stroke-shape-cache";
 import {
   serializeCanonicalElementMetadata,
   serializeCanonicalElementMetadataSteps,
 } from "../metadata/canonical-element-fragments";
-import { serializedPathDataByteLength, serializeElementPaths, serializeParts } from "./path-markup";
+import { serializeElementPaths, serializeParts, serializedPathDataByteLength } from "./path-markup";
+import type { InkElementV1 } from "../../../domain/schema/public";
+import type { StrokeFragmentPathRange } from "./stroke-fragment-paths";
+import type { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
+import { calculateElementBounds } from "../../../domain/geometry/public";
+import { escapeXmlText } from "../../documents/xml-text";
+import { renderBandOf } from "../../../domain/commands/render-bands";
+import { serializeTextMarkup } from "./text-markup";
 
 const decoder = new TextDecoder();
 interface FragmentEncoding {
@@ -50,7 +50,9 @@ export function buildElementFragments(
 ): ElementFragments {
   const steps = elementFragmentSteps(element, bottom, shapeCache, sampleCache, undefined, true);
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 
@@ -81,14 +83,20 @@ function* elementFragmentSteps(
     element.kind === "text"
       ? yield* escapedTextSteps(canonicalMetadata, signal)
       : escapeXmlText(canonicalMetadata);
-  const parts =
-    element.kind === "stroke"
-      ? shapeCache === undefined
-        ? yield* prepareStrokeShapeSteps(element, signal)
-        : synchronous
-          ? shapeCache.resolve(element)
-          : yield* shapeCache.resolveSteps(element, signal)
-      : undefined;
+  let parts;
+  if (element.kind === "stroke") {
+    if (shapeCache === undefined) {
+      parts = yield* prepareStrokeShapeSteps(element, signal);
+    } else {
+      if (synchronous) {
+        parts = shapeCache.resolve(element);
+      } else {
+        parts = yield* shapeCache.resolveSteps(element, signal);
+      }
+    }
+  } else {
+    parts = undefined;
+  }
   signal?.throwIfAborted();
   const svg =
     element.kind === "text"
@@ -100,7 +108,9 @@ function* elementFragmentSteps(
   const offsets = parts === undefined ? undefined : ([] as number[]);
   const bytes = serializedPathDataByteLength(svg, offsets);
   const ranges = parts?.map((part, index): StrokeFragmentPathRange => {
-    if (part.paint === "fill-and-stroke") throw new Error("Invalid stroke path paint.");
+    if (part.paint === "fill-and-stroke") {
+      throw new Error("Invalid stroke path paint.");
+    }
     return { start: offsets![index * 2]!, end: offsets![index * 2 + 1]!, paint: part.paint };
   });
   const encoding =
@@ -131,7 +141,9 @@ function* encodeTextSteps(
   for (let start = 0; start < text.length;) {
     let end = Math.min(text.length, start + 16 * 1024);
     const code = text.charCodeAt(end - 1);
-    if (end < text.length && code >= 0xd800 && code <= 0xdbff) end--;
+    if (end < text.length && code >= 0xd800 && code <= 0xdbff) {
+      end--;
+    }
     const chunk = encoder.encode(text.slice(start, end));
     chunks.push(chunk);
     bytes += chunk.byteLength;
@@ -195,18 +207,12 @@ function elementFragments(
   const svgUtf8 = paths.encoding?.svgUtf8 ?? encoder.encode(svg);
   const metadataBytes = metadataUtf8.byteLength;
   const bytes = metadataBytes + svgUtf8.byteLength;
-  return {
+  return withDecodedFragments({
     bottom,
     bytes,
-    get canonicalMetadata() {
-      return decoder.decode(canonicalMetadataUtf8);
-    },
     canonicalMetadataBytes,
     canonicalMetadataUtf8,
     element,
-    get metadata() {
-      return decoder.decode(metadataUtf8);
-    },
     metadataBytes,
     metadataUtf8,
     pathDataBytes: paths.bytes,
@@ -214,10 +220,44 @@ function elementFragments(
       bytes +
       (metadataUtf8 === canonicalMetadataUtf8 ? 0 : canonicalMetadataBytes) +
       (paths.ranges === undefined ? 0 : 48 + paths.ranges.length * 64),
-    get svg() {
-      return decoder.decode(svgUtf8);
-    },
     svgUtf8,
     strokePaths: paths.ranges,
+  });
+}
+
+function withDecodedFragments(
+  fragments: Omit<ElementFragments, "canonicalMetadata" | "metadata" | "svg">,
+): ElementFragments {
+  return {
+    ...fragments,
+    get canonicalMetadata() {
+      return decoder.decode(fragments.canonicalMetadataUtf8);
+    },
+    get metadata() {
+      return decoder.decode(fragments.metadataUtf8);
+    },
+    get svg() {
+      return decoder.decode(fragments.svgUtf8);
+    },
   };
+}
+
+/** Rebind immutable fragments to a validated record without decoding their bytes. */
+export function rebindElementFragments(
+  cached: ElementFragments,
+  element: InkElementV1,
+): ElementFragments {
+  return withDecodedFragments({
+    bottom: cached.bottom,
+    bytes: cached.bytes,
+    canonicalMetadataBytes: cached.canonicalMetadataBytes,
+    canonicalMetadataUtf8: cached.canonicalMetadataUtf8,
+    element,
+    metadataBytes: cached.metadataBytes,
+    metadataUtf8: cached.metadataUtf8,
+    pathDataBytes: cached.pathDataBytes,
+    retainedBytes: cached.retainedBytes,
+    svgUtf8: cached.svgUtf8,
+    strokePaths: cached.strokePaths,
+  });
 }

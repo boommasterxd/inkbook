@@ -1,10 +1,50 @@
-import type { Bounds } from "../../../domain/geometry/primitives";
 import type { MountSlice, MountYieldReason } from "../reconciliation/mount-slice";
 import type { MutableSceneInstrumentation, SceneStorePort } from "../types";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import { intersects } from "./visibility-bounds";
 export interface SceneVisibilityPriority {
   readonly viewport: Bounds;
   readonly direction: { readonly x: number; readonly y: number };
+}
+
+/** Computes the navigation direction for the current host viewport. */
+export class SceneViewportPriority {
+  #current: SceneVisibilityPriority | undefined;
+  #zoom: number | undefined;
+
+  public get current(): SceneVisibilityPriority | undefined {
+    return this.#current;
+  }
+
+  public update(bounds: Bounds, zoom: number): SceneVisibilityPriority | undefined {
+    const previous = this.#current?.viewport;
+    const zoomChanged = this.#zoom !== zoom;
+    if (
+      !zoomChanged &&
+      previous?.minX === bounds.minX &&
+      previous.minY === bounds.minY &&
+      previous.maxX === bounds.maxX &&
+      previous.maxY === bounds.maxY
+    ) {
+      return undefined;
+    }
+    // Host scrolling can move only one clip edge while the other stays at the page boundary.
+    const x =
+      previous === undefined || zoomChanged
+        ? 0
+        : bounds.minX + bounds.maxX - previous.minX - previous.maxX;
+    const y =
+      previous === undefined || zoomChanged
+        ? 0
+        : bounds.minY + bounds.maxY - previous.minY - previous.maxY;
+    const length = Math.hypot(x, y);
+    this.#current = {
+      viewport: bounds,
+      direction: { x: length === 0 ? 0 : x / length, y: length === 0 ? 0 : y / length },
+    };
+    this.#zoom = zoom;
+    return this.#current;
+  }
 }
 
 interface Candidate {
@@ -65,7 +105,9 @@ export class SceneEntrantPriority {
   public build(slice: MountSlice, allowViewportPublication = false): MountYieldReason | undefined {
     while (!this.#classified) {
       const blocked = slice.blockingReason();
-      if (blocked !== undefined) return blocked;
+      if (blocked !== undefined) {
+        return blocked;
+      }
       const queued = this.#queued.next();
       const next = queued.done === true ? this.ids.next() : queued;
       if (next.done === true) {
@@ -75,7 +117,9 @@ export class SceneEntrantPriority {
       }
       this.instrumentation.visibilityReconcileVisits += 1;
       slice.record();
-      if (this.#seen.has(next.value)) continue;
+      if (this.#seen.has(next.value)) {
+        continue;
+      }
       this.#seen.add(next.value);
       if (this.mounted.has(next.value)) {
         this.#candidates.delete(next.value);
@@ -83,18 +127,29 @@ export class SceneEntrantPriority {
         continue;
       }
       const record = this.#records.get(next.value) ?? this.store.get(next.value);
-      if (record === undefined) continue;
+      if (record === undefined) {
+        continue;
+      }
       this.#candidates.add(next.value);
       const candidate = this.candidate(record.id, record.bounds);
-      if (candidate.tier === 0) this.#viewportCandidates.add(record.id);
+      if (candidate.tier === 0) {
+        this.#viewportCandidates.add(record.id);
+      }
       this.#records.set(next.value, candidate);
-      if (candidate.tier === 0) this.push(candidate);
-      else this.#overscan.push(candidate);
+      if (candidate.tier === 0) {
+        this.push(candidate);
+      } else {
+        this.#overscan.push(candidate);
+      }
     }
-    if (allowViewportPublication && this.#heap[0]?.tier === 0) return undefined;
+    if (allowViewportPublication && this.#heap[0]?.tier === 0) {
+      return undefined;
+    }
     while (this.#overscan.length > 0) {
       const blocked = slice.blockingReason();
-      if (blocked !== undefined) return blocked;
+      if (blocked !== undefined) {
+        return blocked;
+      }
       this.push(this.#overscan.pop()!);
       slice.record();
     }
@@ -104,9 +159,11 @@ export class SceneEntrantPriority {
 
   public take(): string | undefined {
     this.#heapGeneration++;
-    const first = this.#heap[0];
+    const [first] = this.#heap;
     const last = this.#heap.pop();
-    if (first === undefined || last === undefined) return undefined;
+    if (first === undefined || last === undefined) {
+      return undefined;
+    }
     if (this.#heap.length > 0) {
       this.#heap[0] = last;
       this.siftDown();
@@ -123,13 +180,17 @@ export class SceneEntrantPriority {
     const preserved =
       entered.length === 0 && exited.length === 0 && this.canPreserveOrder(priority);
     this.priority = priority;
-    if (preserved) return;
+    if (preserved) {
+      return;
+    }
     this.#heapGeneration++;
     for (const id of exited) {
       this.#candidates.delete(id);
       this.#records.delete(id);
     }
-    for (const id of entered) this.#candidates.add(id);
+    for (const id of entered) {
+      this.#candidates.add(id);
+    }
     this.#orderingPriority = priority;
     this.#insideLimits = undefined;
     this.#outsideLimits = { left: -Infinity, right: Infinity, above: -Infinity, below: Infinity };
@@ -152,9 +213,13 @@ export class SceneEntrantPriority {
   /** A directional translation changes all distances by one common offset. */
   private canPreserveOrder(priority: SceneVisibilityPriority | undefined): boolean {
     const previous = this.#orderingPriority;
-    if (previous === undefined || priority === undefined) return previous === priority;
+    if (previous === undefined || priority === undefined) {
+      return previous === priority;
+    }
     const { direction } = previous;
-    if (direction.x !== priority.direction.x || direction.y !== priority.direction.y) return false;
+    if (direction.x !== priority.direction.x || direction.y !== priority.direction.y) {
+      return false;
+    }
     if (
       direction.x === 0 &&
       direction.y === 0 &&
@@ -162,8 +227,9 @@ export class SceneEntrantPriority {
         priority.viewport.minX + priority.viewport.maxX ||
         previous.viewport.minY + previous.viewport.maxY !==
           priority.viewport.minY + priority.viewport.maxY)
-    )
+    ) {
       return false;
+    }
     const { viewport } = priority;
     const inside = this.#insideLimits;
     const outside = this.#outsideLimits;
@@ -185,7 +251,9 @@ export class SceneEntrantPriority {
 
   /** Keeps a constant-size sufficient proof that every acquired candidate retains its tier. */
   private observeTier(bounds: Bounds, tier: number): void {
-    if (this.priority === undefined) return;
+    if (this.priority === undefined) {
+      return;
+    }
     if (tier === 0) {
       const previous = this.#insideLimits;
       this.#insideLimits =
@@ -199,34 +267,52 @@ export class SceneEntrantPriority {
             };
       return;
     }
-    const viewport = this.priority.viewport;
+    const { viewport } = this.priority;
     const outside = this.#outsideLimits;
-    const direction = this.#orderingPriority!.direction;
+    const { direction } = this.#orderingPriority!;
     if (direction.x !== 0 || direction.y !== 0) {
       const projection = this.leadingProjection(bounds);
-      if (tier === 1) this.#leadingLimits.max = Math.min(this.#leadingLimits.max, projection);
-      else this.#leadingLimits.min = Math.max(this.#leadingLimits.min, projection);
+      if (tier === 1) {
+        this.#leadingLimits.max = Math.min(this.#leadingLimits.max, projection);
+      } else {
+        this.#leadingLimits.min = Math.max(this.#leadingLimits.min, projection);
+      }
     }
-    if (bounds.maxX < viewport.minX) outside.left = Math.max(outside.left, bounds.maxX);
-    else if (bounds.minX > viewport.maxX) outside.right = Math.min(outside.right, bounds.minX);
-    else if (bounds.maxY < viewport.minY) outside.above = Math.max(outside.above, bounds.maxY);
-    else outside.below = Math.min(outside.below, bounds.minY);
+    if (bounds.maxX < viewport.minX) {
+      outside.left = Math.max(outside.left, bounds.maxX);
+    } else if (bounds.minX > viewport.maxX) {
+      outside.right = Math.min(outside.right, bounds.minX);
+    } else if (bounds.maxY < viewport.minY) {
+      outside.above = Math.max(outside.above, bounds.maxY);
+    } else {
+      outside.below = Math.min(outside.below, bounds.minY);
+    }
   }
 
   /** Bounded protocol lookahead preserves the live heap and its viewport preparation order. */
   public *upcoming(limit: number): Generator<string> {
-    if (this.#heap.length === 0 || limit <= 0) return;
+    if (this.#heap.length === 0 || limit <= 0) {
+      return;
+    }
     const frontier = [0];
     const generation = this.#heapGeneration;
     for (let emitted = 0; emitted < limit && frontier.length > 0; emitted += 1) {
       const index = this.takeFrontier(frontier);
       // Unclassified candidates may still contain viewport ink ahead of this overscan root.
-      if (!this.#built && this.#heap[index]!.tier !== 0) return;
+      if (!this.#built && this.#heap[index]!.tier !== 0) {
+        return;
+      }
       yield this.#heap[index]!.id;
-      if (generation !== this.#heapGeneration) return;
+      if (generation !== this.#heapGeneration) {
+        return;
+      }
       const left = index * 2 + 1;
-      if (left < this.#heap.length) this.pushFrontier(frontier, left);
-      if (left + 1 < this.#heap.length) this.pushFrontier(frontier, left + 1);
+      if (left < this.#heap.length) {
+        this.pushFrontier(frontier, left);
+      }
+      if (left + 1 < this.#heap.length) {
+        this.pushFrontier(frontier, left + 1);
+      }
     }
   }
 
@@ -235,7 +321,9 @@ export class SceneEntrantPriority {
     frontier.push(index);
     while (cursor > 0) {
       const parent = Math.floor((cursor - 1) / 2);
-      if (!this.earlier(this.#heap[index]!, this.#heap[frontier[parent]!]!)) break;
+      if (!this.earlier(this.#heap[index]!, this.#heap[frontier[parent]!]!)) {
+        break;
+      }
       frontier[cursor] = frontier[parent]!;
       cursor = parent;
     }
@@ -245,7 +333,9 @@ export class SceneEntrantPriority {
   private takeFrontier(frontier: number[]): number {
     const first = frontier[0]!;
     const last = frontier.pop()!;
-    if (frontier.length === 0) return first;
+    if (frontier.length === 0) {
+      return first;
+    }
     let cursor = 0;
     while (cursor * 2 + 1 < frontier.length) {
       const left = cursor * 2 + 1;
@@ -255,7 +345,9 @@ export class SceneEntrantPriority {
         this.earlier(this.#heap[frontier[right]!]!, this.#heap[frontier[left]!]!)
           ? right
           : left;
-      if (!this.earlier(this.#heap[frontier[child]!]!, this.#heap[last]!)) break;
+      if (!this.earlier(this.#heap[frontier[child]!]!, this.#heap[last]!)) {
+        break;
+      }
       frontier[cursor] = frontier[child]!;
       cursor = child;
     }
@@ -264,17 +356,26 @@ export class SceneEntrantPriority {
   }
 
   private candidate(id: string, bounds: Bounds): Candidate {
-    if (this.priority === undefined) return { id, tier: 0, distance: 0, bounds };
+    if (this.priority === undefined) {
+      return { id, tier: 0, distance: 0, bounds };
+    }
     const { viewport, direction } = this.#orderingPriority!;
     const x = (bounds.minX + bounds.maxX - viewport.minX - viewport.maxX) / 2;
     const y = (bounds.minY + bounds.maxY - viewport.minY - viewport.maxY) / 2;
     const directional = direction.x !== 0 || direction.y !== 0;
-    const tier = intersects(this.priority.viewport, bounds)
-      ? 0
-      : !directional ||
-          this.leadingProjection(bounds) > this.leadingProjection(this.priority.viewport, true)
-        ? 1
-        : 2;
+    let tier;
+    if (intersects(this.priority.viewport, bounds)) {
+      tier = 0;
+    } else {
+      if (
+        !directional ||
+        this.leadingProjection(bounds) > this.leadingProjection(this.priority.viewport, true)
+      ) {
+        tier = 1;
+      } else {
+        tier = 2;
+      }
+    }
     this.observeTier(bounds, tier);
     return {
       id,
@@ -286,7 +387,7 @@ export class SceneEntrantPriority {
 
   /** Signed edges classify leading overscan without changing its directional distance order. */
   private leadingProjection(bounds: Bounds, viewport = false): number {
-    const direction = this.#orderingPriority!.direction;
+    const { direction } = this.#orderingPriority!;
     const horizontal = Math.abs(direction.x) > Math.abs(direction.y);
     const sign = (horizontal ? direction.x : direction.y) < 0 ? -1 : 1;
     const min = (horizontal ? bounds.minX : bounds.minY) * sign;
@@ -309,7 +410,9 @@ export class SceneEntrantPriority {
     this.#heap.push(candidate);
     while (index > 0) {
       const parent = Math.floor((index - 1) / 2);
-      if (!this.earlier(candidate, this.#heap[parent]!)) break;
+      if (!this.earlier(candidate, this.#heap[parent]!)) {
+        break;
+      }
       this.#heap[index] = this.#heap[parent]!;
       index = parent;
     }
@@ -326,7 +429,9 @@ export class SceneEntrantPriority {
         right < this.#heap.length && this.earlier(this.#heap[right]!, this.#heap[left]!)
           ? right
           : left;
-      if (!this.earlier(this.#heap[child]!, candidate)) break;
+      if (!this.earlier(this.#heap[child]!, candidate)) {
+        break;
+      }
       this.#heap[index] = this.#heap[child]!;
       index = child;
     }

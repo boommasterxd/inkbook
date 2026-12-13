@@ -26,14 +26,20 @@ export function unsupported(message: string): never {
 }
 
 export function record(value: unknown, label: string): SourceRecord {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  if (!isSourceRecord(value)) {
     invalid(`${label}: expected an object.`);
   }
-  return value as SourceRecord;
+  return value;
+}
+
+function isSourceRecord(value: unknown): value is SourceRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function array(value: unknown, label: string): unknown[] {
-  if (!Array.isArray(value)) invalid(`${label}: expected an array.`);
+  if (!Array.isArray(value)) {
+    invalid(`${label}: expected an array.`);
+  }
   return value;
 }
 
@@ -57,7 +63,9 @@ export function optionalNumber(value: unknown, fallback: number, label: string):
 
 export function unit(value: unknown, fallback: number): number {
   const number = optionalNumber(value, fallback, "Opacity");
-  if (number < 0 || number > 1) invalid("Opacity or pressure lies outside [0, 1].");
+  if (number < 0 || number > 1) {
+    invalid("Opacity or pressure lies outside [0, 1].");
+  }
   return number;
 }
 
@@ -87,7 +95,10 @@ export async function completeSteps<T>(
   let step = steps.next();
   while (!step.done) {
     const pending = checkpoint(options);
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
     options.signal.throwIfAborted();
     step = steps.next();
   }

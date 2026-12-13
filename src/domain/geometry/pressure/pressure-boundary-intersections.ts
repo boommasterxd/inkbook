@@ -1,11 +1,11 @@
-import type { PointV1 } from "../../schema/types";
-import { boundsContainPoint, type Bounds } from "../primitives";
-import { pressureArcPoint } from "./pressure-joins";
+import { type Bounds, boundsContainPoint } from "../primitives";
 import type { PressureBoundaryArc, PressureBoundaryLine } from "./pressure-joins";
 import type {
   PressureBoundaryScalarCache,
   PressureBoundaryScalars,
 } from "./pressure-boundary-scalars";
+import type { PointV1 } from "../../schema/types";
+import { pressureArcPoint } from "./pressure-joins";
 
 export type PressureBoundarySegment = PressureBoundaryLine | PressureBoundaryArc;
 export interface PressureBoundaryIntersection {
@@ -24,8 +24,12 @@ export function pressureBoundaryPoint(
   arcAngles?: PressureArcAngleCache,
 ): PointV1 {
   if (boundary.kind === "arc") {
-    if (fraction === 0) return boundary.start;
-    if (fraction === 1) return boundary.end;
+    if (fraction === 0) {
+      return boundary.start;
+    }
+    if (fraction === 1) {
+      return boundary.end;
+    }
     return pressureArcPoint(boundary, fraction, initialArcAngle(boundary, arcAngles));
   }
   return {
@@ -80,16 +84,26 @@ function boundaryParameter(
     scalars === undefined
       ? roundoff(boundary.start, boundary.end, point)
       : 32 * Number.EPSILON * Math.max(scalars.endpointScale, Math.abs(point.x), Math.abs(point.y));
-  if (withinRoundoff(point, boundary.start, epsilon)) return 0;
-  if (withinRoundoff(point, boundary.end, epsilon)) return 1;
-  if (boundary.kind === "arc") return arcParameter(boundary, point, epsilon, arcAngles, scalars);
+  if (withinRoundoff(point, boundary.start, epsilon)) {
+    return 0;
+  }
+  if (withinRoundoff(point, boundary.end, epsilon)) {
+    return 1;
+  }
+  if (boundary.kind === "arc") {
+    return arcParameter(boundary, point, epsilon, arcAngles, scalars);
+  }
   const dx = boundary.end.x - boundary.start.x;
   const dy = boundary.end.y - boundary.start.y;
   const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) return undefined;
+  if (lengthSquared === 0) {
+    return undefined;
+  }
   const fraction =
     ((point.x - boundary.start.x) * dx + (point.y - boundary.start.y) * dy) / lengthSquared;
-  if (fraction < 0 || fraction > 1) return undefined;
+  if (fraction < 0 || fraction > 1) {
+    return undefined;
+  }
   return withinRoundoffDelta(
     boundary.start.x + dx * fraction - point.x,
     boundary.start.y + dy * fraction - point.y,
@@ -109,7 +123,9 @@ function arcParameter(
   const dx = arc.center.x - point.x;
   const dy = arc.center.y - point.y;
   const axisDistance = Math.max(Math.abs(dx), Math.abs(dy));
-  if (arc.sweep === 0 || axisDistance - arc.radius > epsilon) return undefined;
+  if (arc.sweep === 0 || axisDistance - arc.radius > epsilon) {
+    return undefined;
+  }
   const squared = dx * dx + dy * dy;
   const outer = arc.radius + 8 * epsilon;
   const inner = Math.max(0, arc.radius - 8 * epsilon);
@@ -118,8 +134,9 @@ function arcParameter(
     squared > outer * outer + margin ||
     squared < inner * inner - margin ||
     Math.abs(Math.hypot(dx, dy) - arc.radius) > epsilon
-  )
+  ) {
     return undefined;
+  }
   const initial = initialArcAngle(arc, arcAngles);
   const angle = Math.atan2(point.y - arc.center.y, point.x - arc.center.x);
   const sign = scalars?.sweepSign ?? Math.sign(arc.sweep);
@@ -145,20 +162,32 @@ export function intersectPressureBoundaries(
   scalarCache?: PressureBoundaryScalarCache,
   clip?: { readonly first: Bounds; readonly second: Bounds },
 ): readonly PressureBoundaryIntersection[] {
-  if (separatedCarriers(first, second)) return [];
+  if (separatedCarriers(first, second)) {
+    return [];
+  }
   const secondScalars = scalarCache?.read(second);
   const firstScalars = scalarCache?.read(first);
   const result: PressureBoundaryIntersection[] = [];
-  if (clip === undefined)
+  if (clip === undefined) {
     addEndpoints(first, second, result, arcAngles, firstScalars, secondScalars);
-  else addInteriorEndpoints(first, second, result, arcAngles, firstScalars, clip.first);
+  } else {
+    addInteriorEndpoints(first, second, result, arcAngles, firstScalars, clip.first);
+  }
   for (const point of intersectionPoints(first, second)) {
-    if (clip && (!boundsContainPoint(clip.first, point) || !boundsContainPoint(clip.second, point)))
+    if (
+      clip &&
+      (!boundsContainPoint(clip.first, point) || !boundsContainPoint(clip.second, point))
+    ) {
       continue;
+    }
     const a = boundaryParameter(first, point, arcAngles, firstScalars);
-    if (a === undefined || (clip && (a === 0 || a === 1))) continue;
+    if (a === undefined || (clip && (a === 0 || a === 1))) {
+      continue;
+    }
     const b = boundaryParameter(second, point, arcAngles, secondScalars);
-    if (b !== undefined) addIntersection(result, a, b);
+    if (b !== undefined) {
+      addIntersection(result, a, b);
+    }
   }
   return result;
 }
@@ -168,9 +197,12 @@ function separatedCarriers(
   first: PressureBoundarySegment,
   second: PressureBoundarySegment,
 ): boolean {
-  if (first.kind === "line")
+  if (first.kind === "line") {
     return second.kind === "line" ? false : lineMissesCircle(first, second);
-  if (second.kind === "line") return lineMissesCircle(second, first);
+  }
+  if (second.kind === "line") {
+    return lineMissesCircle(second, first);
+  }
   const dx = first.center.x - second.center.x;
   const dy = first.center.y - second.center.y;
   const squared = dx * dx + dy * dy;
@@ -185,7 +217,9 @@ function lineMissesCircle(line: PressureBoundaryLine, arc: PressureBoundaryArc):
   const dx = line.end.x - line.start.x;
   const dy = line.end.y - line.start.y;
   const lengthSquared = dx * dx + dy * dy;
-  if (lengthSquared === 0) return false;
+  if (lengthSquared === 0) {
+    return false;
+  }
   const cx = arc.center.x - line.start.x;
   const cy = arc.center.y - line.start.y;
   const cross = cx * dy - cy * dx;
@@ -203,7 +237,9 @@ function addIntersection(
 ): void {
   for (let index = 0; index < result.length; index += 1) {
     const entry = result[index]!;
-    if (entry.first === first && entry.second === second) return;
+    if (entry.first === first && entry.second === second) {
+      return;
+    }
   }
   result.push({ first, second });
 }
@@ -219,10 +255,14 @@ function addEndpoints(
   for (let fraction = 0; fraction <= 1; fraction += 1) {
     const point = fraction === 0 ? first.start : first.end;
     const parameter = boundaryParameter(second, point, arcAngles, secondScalars);
-    if (parameter !== undefined) addIntersection(result, fraction, parameter);
+    if (parameter !== undefined) {
+      addIntersection(result, fraction, parameter);
+    }
     const other = fraction === 0 ? second.start : second.end;
     const reverse = boundaryParameter(first, other, arcAngles, firstScalars);
-    if (reverse !== undefined) addIntersection(result, reverse, fraction);
+    if (reverse !== undefined) {
+      addIntersection(result, reverse, fraction);
+    }
   }
 }
 
@@ -237,10 +277,13 @@ function addInteriorEndpoints(
   // The first boundary's own endpoints never subdivide its surviving intervals.
   for (let fraction = 0; fraction <= 1; fraction += 1) {
     const point = fraction === 0 ? second.start : second.end;
-    if (!boundsContainPoint(firstBounds, point)) continue;
+    if (!boundsContainPoint(firstBounds, point)) {
+      continue;
+    }
     const parameter = boundaryParameter(first, point, arcAngles, firstScalars);
-    if (parameter !== undefined && parameter > 0 && parameter < 1)
+    if (parameter !== undefined && parameter > 0 && parameter < 1) {
       addIntersection(result, parameter, fraction);
+    }
   }
 }
 
@@ -248,8 +291,9 @@ function intersectionPoints(
   first: PressureBoundarySegment,
   second: PressureBoundarySegment,
 ): readonly PointV1[] {
-  if (first.kind === "line")
+  if (first.kind === "line") {
     return second.kind === "line" ? lineLine(first, second) : lineArc(first, second);
+  }
   return second.kind === "line" ? lineArc(second, first) : arcArc(first, second);
 }
 
@@ -259,7 +303,9 @@ function lineLine(first: PressureBoundaryLine, second: PressureBoundaryLine): re
   const ex = second.end.x - second.start.x;
   const ey = second.end.y - second.start.y;
   const determinant = dx * ey - dy * ex;
-  if (determinant === 0) return [];
+  if (determinant === 0) {
+    return [];
+  }
   const x = second.start.x - first.start.x;
   const y = second.start.y - first.start.y;
   const fraction = (x * ey - y * ex) / determinant;
@@ -270,7 +316,9 @@ function lineArc(line: PressureBoundaryLine, arc: PressureBoundaryArc): readonly
   const dx = line.end.x - line.start.x;
   const dy = line.end.y - line.start.y;
   const length = Math.hypot(dx, dy);
-  if (length === 0) return [];
+  if (length === 0) {
+    return [];
+  }
   const ux = dx / length;
   const uy = dy / length;
   const cx = arc.center.x - line.start.x;
@@ -278,12 +326,16 @@ function lineArc(line: PressureBoundaryLine, arc: PressureBoundaryArc): readonly
   const along = cx * ux + cy * uy;
   const perpendicular = cx * uy - cy * ux;
   const epsilon = roundoff(line.start, line.end, arc.center);
-  if (Math.abs(perpendicular) > arc.radius + epsilon) return [];
+  if (Math.abs(perpendicular) > arc.radius + epsilon) {
+    return [];
+  }
   const offset = Math.sqrt(
     Math.max(0, (arc.radius - Math.abs(perpendicular)) * (arc.radius + Math.abs(perpendicular))),
   );
   const middle = { x: line.start.x + along * ux, y: line.start.y + along * uy };
-  if (offset === 0) return [middle];
+  if (offset === 0) {
+    return [middle];
+  }
   return [
     { x: middle.x - offset * ux, y: middle.y - offset * uy },
     { x: middle.x + offset * ux, y: middle.y + offset * uy },
@@ -295,11 +347,19 @@ function arcArc(first: PressureBoundaryArc, second: PressureBoundaryArc): readon
   const dy = second.center.y - first.center.y;
   const epsilon = roundoff(first.center, second.center, first.start, second.start);
   const maximumSeparation = first.radius + second.radius + epsilon;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) > maximumSeparation) return [];
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > maximumSeparation) {
+    return [];
+  }
   const separation = Math.hypot(dx, dy);
-  if (separation <= epsilon) return [];
-  if (separation > maximumSeparation) return [];
-  if (separation < Math.abs(first.radius - second.radius) - epsilon) return [];
+  if (separation <= epsilon) {
+    return [];
+  }
+  if (separation > maximumSeparation) {
+    return [];
+  }
+  if (separation < Math.abs(first.radius - second.radius) - epsilon) {
+    return [];
+  }
   const along =
     (separation + ((first.radius - second.radius) * (first.radius + second.radius)) / separation) /
     2;
@@ -308,7 +368,9 @@ function arcArc(first: PressureBoundaryArc, second: PressureBoundaryArc): readon
     x: first.center.x + (along * dx) / separation,
     y: first.center.y + (along * dy) / separation,
   };
-  if (height === 0) return [middle];
+  if (height === 0) {
+    return [middle];
+  }
   return [
     { x: middle.x - (height * dy) / separation, y: middle.y + (height * dx) / separation },
     { x: middle.x + (height * dy) / separation, y: middle.y - (height * dx) / separation },

@@ -1,7 +1,7 @@
+import type { StrokeElementV1 } from "../../../domain/schema/public";
+import { buildStrokePathParts } from "../../../domain/geometry/stroke-path";
 import { roundCanonical } from "../../../domain/geometry/primitives";
 import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
-import { buildStrokePathParts } from "../../../domain/geometry/stroke-path";
-import type { StrokeElementV1 } from "../../../domain/schema/public";
 
 interface CachedCenter {
   readonly points: WeakRef<StrokeElementV1["points"]>;
@@ -24,7 +24,9 @@ export class SelectionCenterCache {
 
   public read(element: StrokeElementV1): string | undefined {
     const cached = this.#entries.get(element.id);
-    if (cached === undefined) return undefined;
+    if (cached === undefined) {
+      return undefined;
+    }
     if (
       cached.points.deref() !== element.points ||
       cached.rotation !== element.rotation ||
@@ -49,9 +51,12 @@ export class SelectionCenterCache {
       .join("");
     const bytes = 128 + (element.id.length + path.length) * 2;
     this.remove(element.id);
-    if (bytes > 2 * 1024 * 1024) return path;
-    while (this.#entries.size >= 4096 || this.#bytes + bytes > 2 * 1024 * 1024)
+    if (bytes > 2 * 1024 * 1024) {
+      return path;
+    }
+    while (this.#entries.size >= 4096 || this.#bytes + bytes > 2 * 1024 * 1024) {
       this.remove(this.#entries.keys().next().value!);
+    }
     this.#entries.set(element.id, {
       points: new WeakRef(element.points),
       rotation: element.rotation,
@@ -72,7 +77,9 @@ export class SelectionCenterCache {
 
   private remove(id: string): void {
     const cached = this.#entries.get(id);
-    if (cached === undefined) return;
+    if (cached === undefined) {
+      return;
+    }
     this.#bytes -= cached.bytes;
     this.#entries.delete(id);
   }

@@ -1,6 +1,6 @@
-import { setIcon, setTooltip } from "obsidian";
-import type { Localization, Translator } from "../../../domain/localization";
 import type { FontImportConflict, FontImportReview } from "../../fonts/font-import-plan";
+import type { Localization, Translator } from "../../../domain/localization";
+import { setIcon, setTooltip } from "obsidian";
 import type { PreparedLibraryFontFace } from "../../fonts/font-import-staging";
 
 export interface FontImportViewModel {
@@ -65,8 +65,9 @@ export function renderFontImportView(
   const files = renderFiles(root, model, callbacks.removeFile, t);
   const showReview =
     model.step === 1 ? () => undefined : renderReviewNotice(footer, files, model.busy, t);
-  if (model.step === 3)
+  if (model.step === 3) {
     root.createEl("p", { text: t("fonts.storageNotice"), cls: "inkbook-font-import-hint" });
+  }
   const navigation = footer.createDiv({
     cls: "inkbook-dialog-actions inkbook-font-import-navigation",
   });
@@ -133,14 +134,19 @@ function renderReviewNotice(
       const conflict = conflicts.get(id);
       file.message.textContent = conflictMessage(conflict, t);
       file.message.hidden = conflict === undefined;
-      if (conflict === undefined || firstIssue !== undefined) continue;
+      if (conflict === undefined || firstIssue !== undefined) {
+        continue;
+      }
       firstIssue = file;
       summary = t(conflict === "face-conflict" ? "fonts.overlappingFaces" : "fonts.assignedFace");
     }
     openFile.hidden = firstIssue === undefined;
-    if (error !== undefined && firstIssue === undefined)
+    if (error !== undefined && firstIssue === undefined) {
       summary = t(error === "library-full" ? "fonts.libraryFull" : "fonts.unavailableFamily");
-    if (status.textContent !== summary) status.textContent = summary;
+    }
+    if (status.textContent !== summary) {
+      status.textContent = summary;
+    }
   };
 }
 
@@ -150,16 +156,25 @@ function renderStep(
   callbacks: FontImportViewCallbacks,
   t: Translator,
 ): HTMLInputElement | undefined {
-  if (model.step === 1) renderChoose(root, model, callbacks, t);
-  if (model.step === 2) return renderCheck(root, model, callbacks, t);
-  if (model.step === 3)
+  if (model.step === 1) {
+    renderChoose(root, model, callbacks, t);
+  }
+  if (model.step === 2) {
+    return renderCheck(root, model, callbacks, t);
+  }
+  if (model.step === 3) {
     root.createEl("strong", { text: model.name, cls: "inkbook-font-import-name" });
+  }
   return undefined;
 }
 
 function conflictMessage(conflict: FontImportConflict | undefined, t: Translator): string {
-  if (conflict === "face-conflict") return t("fonts.overlappingFace");
-  if (conflict === "duplicate-family") return t("fonts.assignedFace");
+  if (conflict === "face-conflict") {
+    return t("fonts.overlappingFace");
+  }
+  if (conflict === "duplicate-family") {
+    return t("fonts.assignedFace");
+  }
   return "";
 }
 
@@ -188,16 +203,21 @@ function renderChoose(
   bindFileDrop(button, callbacks.filesSelected);
 }
 
+function dragsFiles(event: DragEvent): boolean {
+  return event.dataTransfer?.types.includes("Files") === true;
+}
+
 function bindFileDrop(button: HTMLButtonElement, selected: (files: readonly File[]) => void): void {
   let depth = 0;
-  const files = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
   const clear = () => {
     depth = 0;
     delete button.dataset.inkbookDropActive;
   };
   button.addEventListener("dragenter", (event) => {
     event.stopPropagation();
-    if (button.disabled || !files(event)) return;
+    if (button.disabled || !dragsFiles(event)) {
+      return;
+    }
     event.preventDefault();
     depth += 1;
     button.dataset.inkbookDropActive = "true";
@@ -205,21 +225,30 @@ function bindFileDrop(button: HTMLButtonElement, selected: (files: readonly File
   button.addEventListener("dragover", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    const allowed = !button.disabled && files(event);
-    if (event.dataTransfer) event.dataTransfer.dropEffect = allowed ? "copy" : "none";
-    if (allowed) button.dataset.inkbookDropActive = "true";
-    else clear();
+    const allowed = !button.disabled && dragsFiles(event);
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+    }
+    if (allowed) {
+      button.dataset.inkbookDropActive = "true";
+    } else {
+      clear();
+    }
   });
   button.addEventListener("dragleave", (event) => {
     event.stopPropagation();
     depth = Math.max(0, depth - 1);
-    if (depth === 0) clear();
+    if (depth === 0) {
+      clear();
+    }
   });
   button.addEventListener("drop", (event) => {
     event.preventDefault();
     event.stopPropagation();
     clear();
-    if (!button.disabled && files(event)) selected([...(event.dataTransfer?.files ?? [])]);
+    if (!button.disabled && dragsFiles(event)) {
+      selected([...(event.dataTransfer?.files ?? [])]);
+    }
   });
   button.addEventListener("dragend", clear);
 }
@@ -230,15 +259,20 @@ function renderCheck(
   callbacks: FontImportViewCallbacks,
   t: Translator,
 ): HTMLInputElement {
-  if (model.specimen !== undefined) root.append(model.specimen);
-  if (model.files.length > 1) renderPreviewChoice(root, model, callbacks, t);
-  else if (model.files[0] !== undefined)
+  if (model.specimen !== undefined) {
+    root.append(model.specimen);
+  }
+  if (model.files.length > 1) {
+    renderPreviewChoice(root, model, callbacks, t);
+  } else if (model.files[0] !== undefined) {
     root.createEl("p", {
       cls: "inkbook-font-import-hint",
       text: t("fonts.previewSingleStyle", { style: importFaceLabel(model.files[0], t) }),
     });
-  if (!model.fixedFamily && model.existingChoices.length > 0)
+  }
+  if (!model.fixedFamily && model.existingChoices.length > 0) {
     renderTarget(root, model, callbacks, t);
+  }
   const label = root.createEl("label", { cls: "inkbook-font-import-field" });
   label.dataset.inkbookSettingIdentity = "font-import-name";
   label.createSpan({ text: t("fonts.pickerName") });
@@ -303,7 +337,9 @@ function renderFiles(
   t: Translator,
 ): ReadonlyMap<string, ImportFileIssue> {
   const issues = new Map<string, ImportFileIssue>();
-  if (model.files.length === 0) return issues;
+  if (model.files.length === 0) {
+    return issues;
+  }
   const list = root.createEl("ul", { cls: "inkbook-font-import-files" });
   list.setAttribute("aria-label", t("fonts.selectedFiles"));
   for (const face of model.files) {
@@ -319,7 +355,9 @@ function renderFiles(
       disabled: model.busy,
       action: () => remove(face.id),
     });
-    if (model.step === 1) continue;
+    if (model.step === 1) {
+      continue;
+    }
     const issue = copy.createSpan({ cls: "inkbook-font-import-issue" });
     issue.id = `inkbook-font-import-issue-${++nextImportLabel}`;
     issue.hidden = true;
@@ -342,7 +380,9 @@ function renderAction(container: HTMLElement, action: IconAction): HTMLButtonEle
   button.classList.remove("clickable-icon", "inkbook-font-library-icon-button");
   button.classList.add("inkbook-font-import-action");
   const label = button.createSpan({ text: action.label });
-  if (action.iconPosition === "end") button.prepend(label);
+  if (action.iconPosition === "end") {
+    button.prepend(label);
+  }
   return button;
 }
 
@@ -371,7 +411,11 @@ export function friendlyFontVariant(
   if (face.weightRange !== undefined) {
     return t(face.style === "italic" ? "fonts.variableItalic" : "fonts.variable");
   }
-  if (face.weight >= 600) return t(face.style === "italic" ? "fonts.boldItalic" : "fonts.bold");
-  if (face.weight < 400) return t(face.style === "italic" ? "fonts.lightItalic" : "fonts.light");
+  if (face.weight >= 600) {
+    return t(face.style === "italic" ? "fonts.boldItalic" : "fonts.bold");
+  }
+  if (face.weight < 400) {
+    return t(face.style === "italic" ? "fonts.lightItalic" : "fonts.light");
+  }
   return t(face.style === "italic" ? "fonts.italic" : "fonts.regular");
 }

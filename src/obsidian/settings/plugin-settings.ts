@@ -1,15 +1,15 @@
-import { createPluginFontLibrary } from "../fonts/plugin-font-library";
-import { normalizePath, TFolder, type Plugin } from "obsidian";
+import { type Plugin, TFolder, normalizePath } from "obsidian";
 import { FRAME_WORK_SHARE } from "../../domain/scheduling/work-scheduler";
-import type { ObsidianWorkspaceRuntime } from "../embeds";
-import { createObsidianInkImportPorts } from "../import/adapter";
-import { createInkImportConverter } from "../import/convert";
-import { ObsidianInkImportService } from "../import/service";
-import { ObsidianVaultFolderAdapter } from "../vault";
+import { FontLibraryAccess } from "./fonts/font-library-access";
 import { InkImportAccess } from "./import/import-access";
 import { InkbookSettingTab } from "./setting-tab";
 import type { InkbookSettingsStore } from "./storage";
-import { FontLibraryAccess } from "./fonts/font-library-access";
+import { ObsidianInkImportService } from "../import/service";
+import { ObsidianVaultFolderAdapter } from "../vault";
+import type { ObsidianWorkspaceRuntime } from "../embeds";
+import { createInkImportConverter } from "../import/convert";
+import { createObsidianInkImportPorts } from "../import/adapter";
+import { createPluginFontLibrary } from "../fonts/plugin-font-library";
 
 export function addPluginSettingsTab(
   plugin: Plugin,
@@ -19,7 +19,9 @@ export function addPluginSettingsTab(
 ): InkbookSettingTab {
   const workScheduler = (ownerWindow: Window | null) => {
     const runtime = getRuntime();
-    if (runtime === undefined) throw new Error("Settings require an active workspace runtime.");
+    if (runtime === undefined) {
+      throw new Error("Settings require an active workspace runtime.");
+    }
     return runtime.refreshRateProfiles.workScheduler(ownerWindow);
   };
   const createService = (ownerWindow: Window): ObsidianInkImportService => {

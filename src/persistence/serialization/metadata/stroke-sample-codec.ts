@@ -1,10 +1,10 @@
+import { MAX_ABSOLUTE_COORDINATE, MAX_STROKE_POINTS } from "../../../domain/schema/constants";
+import { SampleBase64ByteWriter, SampleBase64Reader, SampleBase64Writer } from "./sample-base64";
 import {
   isCanonicalGeometryNumber,
   isCanonicalUnitIntervalNumber,
 } from "../../../domain/schema/canonical";
-import { MAX_ABSOLUTE_COORDINATE, MAX_STROKE_POINTS } from "../../../domain/schema/constants";
 import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
-import { SampleBase64ByteWriter, SampleBase64Reader, SampleBase64Writer } from "./sample-base64";
 
 const GEOMETRY_SCALE = 1000;
 const PRESSURE_SCALE = 10000;
@@ -58,7 +58,9 @@ function* encodeSamplesSteps<Output>(
     const x = scaledCoordinate(points[point * 3]);
     const y = scaledCoordinate(points[point * 3 + 1]);
     const pressure = points[point * 3 + 2];
-    if (!isCanonicalUnitIntervalNumber(pressure)) invalidSamples();
+    if (!isCanonicalUnitIntervalNumber(pressure)) {
+      invalidSamples();
+    }
     appendVarint(writer, zigZag(x - previousX));
     appendVarint(writer, zigZag(y - previousY));
     appendVarint(writer, Math.round(pressure * PRESSURE_SCALE));
@@ -81,11 +83,15 @@ export function* decodeStrokeSamplesSteps(
   parsedProof?: ParsedJsonProof,
 ): Generator<void, Float64Array<ArrayBuffer>> {
   signal?.throwIfAborted();
-  if (typeof input !== "string" || input.length > MAXIMUM_ENCODED_CHARACTERS) invalidSamples();
+  if (typeof input !== "string" || input.length > MAXIMUM_ENCODED_CHARACTERS) {
+    invalidSamples();
+  }
   const reader = new SampleBase64Reader(input);
   const count = readVarint(reader);
   assertPointCount(count);
-  if (!Number.isSafeInteger(maximumPoints) || maximumPoints < count) invalidSamples();
+  if (!Number.isSafeInteger(maximumPoints) || maximumPoints < count) {
+    invalidSamples();
+  }
   if (reader.remainingBytes < count * 3 || reader.remainingBytes > count * MAXIMUM_POINT_BYTES) {
     invalidSamples();
   }
@@ -119,7 +125,9 @@ export function* decodeStrokeSamplesSteps(
       yield;
     }
   }
-  if (reader.remainingBytes !== 0) invalidSamples();
+  if (reader.remainingBytes !== 0) {
+    invalidSamples();
+  }
   signal?.throwIfAborted();
   parsedProof?.retainDecodedStrokeSamples(points, {
     minX: minX / GEOMETRY_SCALE,
@@ -138,7 +146,9 @@ function scaledCoordinate(value: number | undefined): number {
 }
 
 function assertPointCount(count: number): void {
-  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_STROKE_POINTS) invalidSamples();
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_STROKE_POINTS) {
+    invalidSamples();
+  }
 }
 
 function zigZag(value: number): number {
@@ -163,9 +173,13 @@ function readVarint(reader: SampleBase64Reader): number {
   for (let index = 0; index < 5; index += 1) {
     const byte = reader.read();
     value += (byte & 127) * scale;
-    if (value > 4_000_000_000) invalidSamples();
+    if (value > 4_000_000_000) {
+      invalidSamples();
+    }
     if (byte < 128) {
-      if (index > 0 && byte === 0) invalidSamples();
+      if (index > 0 && byte === 0) {
+        invalidSamples();
+      }
       return value;
     }
     scale *= 128;
@@ -175,7 +189,9 @@ function readVarint(reader: SampleBase64Reader): number {
 
 function completeSteps<T>(steps: Generator<void, T>): T {
   let step = steps.next();
-  while (!step.done) step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
   return step.value;
 }
 

@@ -1,36 +1,42 @@
-import { SceneGeometryPublication } from "./content/geometry-publication";
-import { TextViewportPublication } from "./content/text-viewport-publication";
-import { SceneSelectionRuns } from "./presentation/selection-runs";
-import { RunTranslationAdmission } from "./presentation/selection-translation-admission";
+import { type ElementFadeDirection, setHistoryFadeGate } from "./presentation/element-fade-style";
+import { type FadeSlice, SceneElementFades } from "./presentation/scene-element-fades";
+import { type MountedSceneElement, setMountedElementMotion } from "./content/mounted-element";
+import type {
+  MutableSceneInstrumentation,
+  PreviewMembershipContext,
+  SceneDeltaEntry,
+  SceneStorePort,
+} from "./types";
+import {
+  commitVisibleBands,
+  createSceneBands,
+  mountedVisibleIds,
+} from "./visibility/visibility-order";
+import { markSceneOrdersDirty, resetSceneBands } from "./content/dirty-set-work";
+import type { Bounds } from "../../domain/geometry/primitives";
+import type { InkElementV1 } from "../../domain/schema/public";
+import type { PreviewTransform } from "./reconciliation/scene-visibility-reconciler";
 import type { ProgressivePreviewTransform } from "./presentation/progressive-preview-request";
 import type { RenderBand } from "../../domain/commands/render-bands";
-import type { Bounds } from "../../domain/geometry/primitives";
-import type { SvgPathPart } from "../../domain/geometry/element-path";
-import type { InkElementV1 } from "../../domain/schema/public";
-import { setMountedElementMotion, type MountedSceneElement } from "./content/mounted-element";
-import type { ScenePathCache } from "./content/path-cache";
-import { MountSlice, type ScenePublicationBudget } from "./reconciliation/mount-slice";
-import { SceneElementFades, type FadeSlice } from "./presentation/scene-element-fades";
-import { setHistoryFadeGate, type ElementFadeDirection } from "./presentation/element-fade-style";
-import { SceneSelectionTraces } from "./presentation/selection-traces";
+import { RunTranslationAdmission } from "./presentation/selection-translation-admission";
 import type { SceneDom } from "./scene-dom";
-import type { MutableSceneInstrumentation, SceneStorePort, SceneDeltaEntry } from "./types";
-import type { SceneVisibilityState } from "./visibility/visibility-state";
-import { SceneVisibilityReconciler } from "./reconciliation/scene-visibility-reconciler";
-import type { PreviewTransform } from "./reconciliation/scene-visibility-reconciler";
-import { markSceneOrderDirty, resetSceneBands } from "./content/dirty-set-work";
-import { commitVisibleBands, mountedVisibleIds } from "./visibility/visibility-order";
-import { mountedPreviewIds } from "./presentation/preview-transform-selection";
-import type { PreviewMembershipContext } from "./types";
+import { SceneGeometryPublication } from "./content/geometry-publication";
+import type { ScenePathCache } from "./content/path-cache";
 import type { ScenePreparationOptions } from "./reconciliation/reconciliation-state";
+import type { ScenePublicationBudget } from "./reconciliation/mount-slice";
+import { SceneSelectionRuns } from "./presentation/selection-runs";
+import { SceneSelectionTraces } from "./presentation/selection-traces";
+import type { SceneVisibilityPriority } from "./visibility/scene-entrant-priority";
+import { SceneVisibilityReconciler } from "./reconciliation/scene-visibility-reconciler";
+import type { SceneVisibilityState } from "./visibility/visibility-state";
+import type { SvgPathPart } from "../../domain/geometry/element-path";
+import { TextViewportPublication } from "./content/text-viewport-publication";
+import { createMountedGeometryAdmission } from "./reconciliation/scene-mount-preparation";
 type ContentOptions = ScenePreparationOptions & {
   readonly canPrepareGeometry?: () => boolean;
   readonly zoom?: () => number;
 };
-type CanonicalPreviewArguments = Parameters<
-  SceneGeometryPublication["applyCanonicalElementPreview"]
->;
-import type { SceneVisibilityPriority } from "./visibility/scene-entrant-priority";
+import { mountedPreviewIds } from "./presentation/preview-transform-selection";
 const EMPTY_IDS: readonly string[] = Object.freeze([]);
 export class SceneContentRenderer {
   public readonly selectionTranslation: RunTranslationAdmission;
@@ -39,16 +45,8 @@ export class SceneContentRenderer {
     undefined;
   #pinnedTextId: string | undefined;
   readonly #dom: SceneDom;
-  readonly #committedIds: Record<RenderBand, readonly (string | undefined)[]> = {
-    image: [],
-    content: [],
-    highlight: [],
-  };
-  readonly #committedCounts: Record<RenderBand, number> = {
-    image: 0,
-    content: 0,
-    highlight: 0,
-  };
+  readonly #committedIds = createSceneBands<readonly (string | undefined)[]>(() => EMPTY_IDS);
+  readonly #committedCounts = createSceneBands(() => 0);
   readonly #mounted = new Map<string, MountedSceneElement>();
   readonly #textViewport = new TextViewportPublication(this.#mounted, (id) =>
     this.#selectionRuns.transforms.get(id),
@@ -59,11 +57,7 @@ export class SceneContentRenderer {
     (generation, interrupted) => setHistoryFadeGate(this.#dom.svg, generation, interrupted),
   );
   #newlyMountedIds: readonly string[] = EMPTY_IDS;
-  readonly #orderDirty: Record<RenderBand, Set<string>> = {
-    image: new Set(),
-    content: new Set(),
-    highlight: new Set(),
-  };
+  readonly #orderDirty = createSceneBands(() => new Set<string>());
   readonly #reconciler: SceneVisibilityReconciler;
   readonly #store: SceneStorePort;
   readonly #visibility: SceneVisibilityState;
@@ -98,27 +92,11 @@ export class SceneContentRenderer {
       syncTrace: (entry) => this.#selectionTraces.transform(entry.id, entry),
     });
     this.selectionFeedbackIds = this.#selectionRuns.ids.bind(this.#selectionRuns);
-    let waitingForGeometryAdmission = false;
     this.#publication = new SceneGeometryPublication({
-      prepareGeometry: (record, deadline, now, preemptLocal) => {
-        if (
-          !preemptLocal &&
-          (!this.#visibility.contains(record.id) || options.canPrepareGeometry?.() === false)
-        ) {
-          waitingForGeometryAdmission = true;
-          this.#reconciler.preparation.pauseLocal(record.id);
-          return undefined;
-        }
-        waitingForGeometryAdmission = false;
-        return this.#reconciler.preparation.prepare(
-          record,
-          new MountSlice(deadline, now),
-          true,
-          preemptLocal,
-        );
-      },
-      waitingForPaths: () => waitingForGeometryAdmission || this.#reconciler.preparation.waiting,
-      releaseGeometry: (id, version) => this.#reconciler.preparation.finish(id, version),
+      ...createMountedGeometryAdmission(
+        () => this.#reconciler.preparation,
+        (id) => this.#visibility.contains(id) && options.canPrepareGeometry?.() !== false,
+      ),
       dom,
       mounted: this.#mounted,
       store,
@@ -145,7 +123,9 @@ export class SceneContentRenderer {
         this.#textViewport.mount(entry);
         this.#fades.bindMounted(entry);
         this.#selectionRuns.mounted(entry);
-        if (entry.text !== undefined) this.onTextElementStateChanged(entry.id, "published");
+        if (entry.text !== undefined) {
+          this.onTextElementStateChanged(entry.id, "published");
+        }
       },
       onUnmount: (id) => {
         this.#textViewport.remove(id);
@@ -166,7 +146,9 @@ export class SceneContentRenderer {
   }
   public setSelectedElements(ids: ReadonlySet<string>): void {
     this.#selectionRuns.setSelection(ids);
-    if (this.#selectionTraces.setSelection(ids)) this.#publication.markSelectionDirty();
+    if (this.#selectionTraces.setSelection(ids)) {
+      this.#publication.markSelectionDirty();
+    }
   }
   public refreshSelectionFeedbackZoom(): void {
     this.#selectionRuns.refreshZoom();
@@ -181,7 +163,9 @@ export class SceneContentRenderer {
     this.#selectionRuns.stage(feedback);
   }
   public setSelectionHighlightsEnabled(enabled: boolean): void {
-    if (this.#selectionTraces.setHighlightsEnabled(enabled)) this.#publication.markSelectionDirty();
+    if (this.#selectionTraces.setHighlightsEnabled(enabled)) {
+      this.#publication.markSelectionDirty();
+    }
   }
   public flushSelectionContext(): void {
     this.#selectionTraces.flushContext();
@@ -230,14 +214,18 @@ export class SceneContentRenderer {
   public pinText(id: string | undefined): void {
     this.#pinnedTextId = id;
     this.#visibility.removalReuse.invalidate();
-    if (id === undefined) this.#reconciler.replace(this.#visibility.resortCurrent());
+    if (id === undefined) {
+      this.#reconciler.replace(this.#visibility.resortCurrent());
+    }
     this.#dom.onSurfaceInvalidated();
   }
   public mountedIds(band: RenderBand): readonly string[] {
     return mountedVisibleIds(this.#committedIds[band], this.#committedCounts[band], this.#mounted);
   }
   public takeNewlyMountedIds(): readonly string[] {
-    if (this.#newlyMountedIds.length === 0) return EMPTY_IDS;
+    if (this.#newlyMountedIds.length === 0) {
+      return EMPTY_IDS;
+    }
     const ids = this.#newlyMountedIds;
     this.#newlyMountedIds = EMPTY_IDS;
     return ids;
@@ -254,9 +242,7 @@ export class SceneContentRenderer {
   }
   public markOrders(ids: readonly string[]): void {
     this.#selectionRuns.invalidate();
-    for (const id of ids) {
-      markSceneOrderDirty(id, this.#store, this.#orderDirty, this.#detachedCache);
-    }
+    markSceneOrdersDirty(ids, this.#store, this.#orderDirty, this.#detachedCache);
     this.#reconciler.cancel();
   }
   public materializePreviewGeometry(
@@ -290,7 +276,9 @@ export class SceneContentRenderer {
     return this.hasMountedWork || this.#reconciler.hasPendingViewportWork;
   }
   public get waitingForPaths(): boolean {
-    if (this.#textViewport.pending) return false;
+    if (this.#textViewport.pending) {
+      return false;
+    }
     return (
       (this.deferVisibilityForRunCommit ||
         this.#reconciler.waitingForPaths ||
@@ -391,7 +379,9 @@ export class SceneContentRenderer {
   public readCanonicalStrokePath(element: InkElementV1): readonly SvgPathPart[] | undefined {
     return this.#publication.readCanonicalStrokePath(element);
   }
-  public applyCanonicalElementPreview(...args: CanonicalPreviewArguments): boolean {
+  public applyCanonicalElementPreview(
+    ...args: Parameters<SceneGeometryPublication["applyCanonicalElementPreview"]>
+  ): boolean {
     return this.#publication.applyCanonicalElementPreview(...args);
   }
   public clearElementPreview(id: string): void {
@@ -406,8 +396,9 @@ export class SceneContentRenderer {
   }
   public prepareElementRemoval(id: string): void {
     this.onTextElementStateChanged(id, "removed");
-    if (this.#mounted.get(id)?.fadeActive !== true && this.#fades.readyAt(id) === 0)
+    if (this.#mounted.get(id)?.fadeActive !== true && this.#fades.readyAt(id) === 0) {
       this.#fades.set([id], 0);
+    }
   }
   public setMembershipViewport(bounds: Bounds | undefined): void {
     this.#textViewport.set(bounds);
@@ -419,8 +410,9 @@ export class SceneContentRenderer {
     durationMs: number,
     bounds?: Bounds,
   ): void {
-    if (direction === "exit" && this.#store.get(id) === undefined)
+    if (direction === "exit" && this.#store.get(id) === undefined) {
       this.onTextElementStateChanged(id, "removed");
+    }
     this.#fades.setMembership(id, direction, durationMs, bounds ?? this.#store.get(id)?.bounds);
   }
   public settleMembershipVisibility(contains: (id: string) => boolean): void {
@@ -432,7 +424,9 @@ export class SceneContentRenderer {
   }
   public setReducedMotion(reduced: boolean): void {
     this.#fades.setReducedMotion(reduced);
-    if (reduced) this.interruptMembershipFades();
+    if (reduced) {
+      this.interruptMembershipFades();
+    }
   }
   public get pendingElementFades(): boolean {
     return this.#fades.pending;
@@ -444,7 +438,9 @@ export class SceneContentRenderer {
     for (const id of ids) {
       this.#textViewport.invalidate(id);
       const entry = this.#mounted.get(id);
-      if (entry !== undefined) setMountedElementMotion(entry, opacity, scale);
+      if (entry !== undefined) {
+        setMountedElementMotion(entry, opacity, scale);
+      }
     }
   }
   public release(): void {

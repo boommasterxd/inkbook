@@ -1,9 +1,9 @@
 import type { ElementValidationDerivation, InkElementV1 } from "../schema/public";
 
 import { StoreAppendBuilder } from "./store-append-builder";
+import type { StoreSliceScheduler } from "./types";
 import { TimeSlicedStoreBuilder } from "./time-sliced-store-creation";
 import type { TimeSlicedStoreState } from "./time-sliced-store-creation";
-import type { StoreSliceScheduler } from "./types";
 
 export interface ElementStoreBuilder<TStore> {
   append(elements: readonly InkElementV1[]): Promise<"accepted" | "cancelled">;
@@ -40,12 +40,16 @@ class DefaultElementStoreBuilder<TStore>
     elements: readonly InkElementV1[],
     ownsRuntimeElements: boolean,
   ): Promise<"accepted" | "cancelled"> {
-    if (this.#cancelled) return "cancelled";
+    if (this.#cancelled) {
+      return "cancelled";
+    }
     try {
       const status = ownsRuntimeElements
         ? await this.#builder.appendOwnedRuntime(elements)
         : await this.#builder.append(elements);
-      if (status === "cancelled") this.#cancelled = true;
+      if (status === "cancelled") {
+        this.#cancelled = true;
+      }
       return status;
     } catch (error) {
       this.cancel();
@@ -57,10 +61,14 @@ class DefaultElementStoreBuilder<TStore>
     elements: readonly InkElementV1[],
     derivations: readonly ElementValidationDerivation[],
   ): Promise<"accepted" | "cancelled"> {
-    if (this.#cancelled) return "cancelled";
+    if (this.#cancelled) {
+      return "cancelled";
+    }
     try {
       const status = await this.#builder.appendOwnedValidatedRuntime(elements, derivations);
-      if (status === "cancelled") this.#cancelled = true;
+      if (status === "cancelled") {
+        this.#cancelled = true;
+      }
       return status;
     } catch (error) {
       this.cancel();
@@ -69,13 +77,17 @@ class DefaultElementStoreBuilder<TStore>
   }
 
   public cancel(): void {
-    if (this.#cancelled || this.#finalized) return;
+    if (this.#cancelled || this.#finalized) {
+      return;
+    }
     this.#cancelled = true;
     this.#builder.cancel();
   }
 
   public async finalize(): Promise<TStore | null> {
-    if (this.#cancelled) return null;
+    if (this.#cancelled) {
+      return null;
+    }
     try {
       const state = await this.#builder.finalize();
       if (state === "cancelled") {

@@ -59,14 +59,20 @@ export class VisibilityRemovalReuse {
   ): void {
     if (generation === this.#generation && this.source.ready() && this.matches(visibility)) {
       this.#proof = visibility;
-      if (ranksFresh) this.ranksFresh();
+      if (ranksFresh) {
+        this.ranksFresh();
+      }
     }
   }
 
   public begin(): boolean {
     const bounds = this.source.bounds();
-    if (this.#proof === undefined || bounds === undefined || !this.source.ready()) return false;
-    if (!this.matches(this.#proof)) return false;
+    if (this.#proof === undefined || bounds === undefined || !this.source.ready()) {
+      return false;
+    }
+    if (!this.matches(this.#proof)) {
+      return false;
+    }
     this.#pending = {
       source: this.#proof,
       bounds,
@@ -90,7 +96,9 @@ export class VisibilityRemovalReuse {
     allowed: boolean,
   ): RemovalSnapshot | "pending" | undefined {
     const pending = this.#pending;
-    if (pending === undefined) return undefined;
+    if (pending === undefined) {
+      return undefined;
+    }
     if (!allowed || !equalBounds(bounds, pending.bounds) || !this.matches(pending.source)) {
       this.invalidate();
       return undefined;
@@ -100,7 +108,9 @@ export class VisibilityRemovalReuse {
       if (pending.index === band.count) {
         if (pending.band === "content") {
           this.#pending = undefined;
-          if (pending.exited.length === 0) this.#proof = pending.source;
+          if (pending.exited.length === 0) {
+            this.#proof = pending.source;
+          }
           return pending;
         }
         pending.band = RENDER_BANDS[RENDER_BANDS.indexOf(pending.band) + 1]!;
@@ -108,8 +118,11 @@ export class VisibilityRemovalReuse {
         continue;
       }
       const id = band.ids[pending.index++]!;
-      if (this.source.contains(id)) pending[pending.band].push(id);
-      else pending.exited.push(id);
+      if (this.source.contains(id)) {
+        pending[pending.band].push(id);
+      } else {
+        pending.exited.push(id);
+      }
     }
     return "pending";
   }

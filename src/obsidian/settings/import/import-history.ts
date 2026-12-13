@@ -1,13 +1,13 @@
 import type { InkImportJournal } from "../../import/types";
+import type { InkImportSettingsAccess } from "./import-access";
 import type { Localization } from "../../../domain/localization";
-import type { Setting } from "obsidian";
 
+import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
+import type { Setting } from "obsidian";
+import { SettingsPanelMotion } from "../settings-panel-motion";
+import { createSettingsDisclosure } from "../settings-disclosure";
 import { isReducedMotion } from "../../../rendering/motion/transitions";
 import { registerNativeControlFeedback } from "../../menus/feedback/native-control-feedback";
-import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
-import { createSettingsDisclosure } from "../settings-disclosure";
-import { SettingsPanelMotion } from "../settings-panel-motion";
-import type { InkImportSettingsAccess } from "./import-access";
 import { renderImportHistory } from "./import-view";
 
 export interface ImportHistoryState {
@@ -71,19 +71,28 @@ export class ImportHistory {
     );
     this.#disclosure.trigger.addEventListener("click", this.#toggle);
     this.#releaseChanges = options.access.subscribe(() => {
-      if (options.state !== undefined) delete options.state.history;
+      if (options.state !== undefined) {
+        delete options.state.history;
+      }
       void this.#load();
     });
     setting.settingEl.ownerDocument.defaultView?.addEventListener("pagehide", this.dispose);
     options.signal?.addEventListener("abort", this.dispose, { once: true });
-    if (options.signal?.aborted === true) this.dispose();
-    else if (options.state?.expanded === true) this.#toggle();
+    if (options.signal?.aborted === true) {
+      this.dispose();
+    } else if (options.state?.expanded === true) {
+      this.#toggle();
+    }
   }
 
   #toggle = (): void => {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#expanded = !this.#expanded;
-    if (this.#options.state !== undefined) this.#options.state.expanded = this.#expanded;
+    if (this.#options.state !== undefined) {
+      this.#options.state.expanded = this.#expanded;
+    }
     this.#disclosure.trigger.setAttribute("aria-expanded", String(this.#expanded));
     this.#disclosure.setExpanded(
       this.#expanded,
@@ -94,12 +103,17 @@ export class ImportHistory {
       ),
     );
     this.#motion.setExpanded(this.#expanded);
-    if (this.#expanded) void this.#load();
-    else this.#request?.abort();
+    if (this.#expanded) {
+      void this.#load();
+    } else {
+      this.#request?.abort();
+    }
   };
 
   async #load(): Promise<void> {
-    if (this.#disposed || !this.#expanded) return;
+    if (this.#disposed || !this.#expanded) {
+      return;
+    }
     this.#request?.abort();
     const request = new AbortController();
     this.#request = request;
@@ -120,8 +134,12 @@ export class ImportHistory {
           this.#results.ownerDocument.defaultView,
           request.signal,
         ));
-      if (!this.#current(request)) return;
-      if (this.#options.state !== undefined) this.#options.state.history = history;
+      if (!this.#current(request)) {
+        return;
+      }
+      if (this.#options.state !== undefined) {
+        this.#options.state.history = history;
+      }
       const focusedRun = this.#results.ownerDocument.activeElement?.closest<HTMLElement>(
         "[data-inkbook-import-run]",
       )?.dataset.inkbookImportRun;
@@ -151,10 +169,14 @@ export class ImportHistory {
             .find((button) => button.dataset.inkbookImportRun === focusedRun)
             ?.focus({ preventScroll: true });
         }
-        if (retryFocused === true) this.#disclosure.trigger.focus({ preventScroll: true });
+        if (retryFocused === true) {
+          this.#disclosure.trigger.focus({ preventScroll: true });
+        }
       });
     } catch {
-      if (this.#current(request)) this.#failure();
+      if (this.#current(request)) {
+        this.#failure();
+      }
     } finally {
       if (this.#request === request) {
         this.#request = undefined;
@@ -173,10 +195,14 @@ export class ImportHistory {
   }
 
   #open = (journal: InkImportJournal): void => {
-    if (this.#opening || this.#disposed || !this.#expanded) return;
+    if (this.#opening || this.#disposed || !this.#expanded) {
+      return;
+    }
     this.#opening = true;
     this.#selectedId = journal.id;
-    if (this.#options.state !== undefined) this.#options.state.selectedId = journal.id;
+    if (this.#options.state !== undefined) {
+      this.#options.state.selectedId = journal.id;
+    }
     void this.#options.access
       .open(this.#results.ownerDocument.defaultView, journal, this.#lifetime.signal)
       .catch(() => this.#failure(journal))
@@ -186,7 +212,9 @@ export class ImportHistory {
   };
 
   #failure(journal?: InkImportJournal): void {
-    if (this.#disposed || !this.#expanded) return;
+    if (this.#disposed || !this.#expanded) {
+      return;
+    }
     const showError = (): void => {
       this.#status.textContent = this.#options.localization.t(
         journal === undefined ? "import.historyFailure" : "import.historyOpenFailure",
@@ -206,7 +234,9 @@ export class ImportHistory {
       });
       retry.type = "button";
       retry.addEventListener("click", () => {
-        if (!this.#opening && this.#request === undefined) this.#retry?.();
+        if (!this.#opening && this.#request === undefined) {
+          this.#retry?.();
+        }
       });
     });
   }
@@ -218,7 +248,9 @@ export class ImportHistory {
   };
 
   public dispose = (): void => {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#retry = undefined;
     this.#lifetime.abort();

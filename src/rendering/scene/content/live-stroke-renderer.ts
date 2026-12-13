@@ -4,19 +4,19 @@ import {
   type StrokeElementV1,
   type StrokeStyleV1,
 } from "../../../domain/schema/public";
-import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
-import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
-import { SVG_NAMESPACE } from "../constants";
-import {
-  liveStrokePresentation,
-  PRESENTATION_ATTRIBUTES,
-  type PathPresentation,
-} from "./element-presentation";
 import type {
   MutableSceneInstrumentation,
   SceneLiveStrokeChunk,
   SceneLiveStrokePreview,
 } from "../types";
+import {
+  PRESENTATION_ATTRIBUTES,
+  type PathPresentation,
+  liveStrokePresentation,
+} from "./element-presentation";
+import { SVG_NAMESPACE } from "../constants";
+import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
+import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure-paint";
 
 // Every finalized chunk consumes at least 64 input samples; tails stay separately bounded.
 const MAX_LIVE_STROKE_CHUNKS = Math.ceil(MAX_STROKE_POINTS / 64);
@@ -81,7 +81,9 @@ export class SceneLiveStrokeRenderer {
 
   public commit(id: string, parent: (band: "content" | "highlight") => SVGGElement): void {
     this.assertActive();
-    if (this.#style === undefined) return;
+    if (this.#style === undefined) {
+      return;
+    }
     if (this.#committed.has(id) || this.#committed.size >= FILE_SCHEMA_LIMITS.elements) {
       throw new RangeError("Live stroke handoffs must have unique, document-bounded IDs.");
     }
@@ -103,10 +105,12 @@ export class SceneLiveStrokeRenderer {
 
   public settleCommits(isComplete: (id: string) => boolean): void {
     for (const [id, entry] of this.#committed) {
-      if (!isComplete(id)) continue;
+      if (!isComplete(id)) {
+        continue;
+      }
       entry.group.remove();
       this.#instrumentation.liveChunkNodesRemoved += entry.chunks;
-      this.#instrumentation.liveTailNodesRemoved += Number(entry.tail);
+      this.#instrumentation.liveTailNodesRemoved += entry.tail;
       this.#committed.delete(id);
     }
   }
@@ -121,7 +125,9 @@ export class SceneLiveStrokeRenderer {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.clear();
     this.settleCommits(() => true);
     this.#group.remove();
@@ -131,7 +137,9 @@ export class SceneLiveStrokeRenderer {
   private appendChunks(preview: SceneLiveStrokePreview): void {
     for (let index = this.#chunkNodes.length; index < preview.finalizedChunks.length; index += 1) {
       const chunk = preview.finalizedChunks[index];
-      if (chunk === undefined) continue;
+      if (chunk === undefined) {
+        continue;
+      }
       const nodes = chunk.geometry.map((part) => this.createPath(part));
       for (const node of nodes) {
         this.#group.insertBefore(node, this.#tailNodes[0] ?? null);
@@ -152,10 +160,14 @@ export class SceneLiveStrokeRenderer {
     node.setAttribute("d", part.d);
     this.#instrumentation.attributeWrites += 1;
     const presentation = this.#presentation;
-    if (presentation === undefined) throw new Error("Live stroke paint is not initialized.");
+    if (presentation === undefined) {
+      throw new Error("Live stroke paint is not initialized.");
+    }
     for (const attribute of PRESENTATION_ATTRIBUTES) {
       const value = presentation[attribute];
-      if (value === null) continue;
+      if (value === null) {
+        continue;
+      }
       node.setAttribute(attribute, value);
       this.#instrumentation.attributeWrites += 1;
     }
@@ -233,17 +245,23 @@ export class SceneLiveStrokeRenderer {
   }
 
   private updateTailAttribute(node: SVGPathElement, name: string, value: string): void {
-    if (node.getAttribute(name) === value) return;
+    if (node.getAttribute(name) === value) {
+      return;
+    }
     node.setAttribute(name, value);
     this.#instrumentation.attributeWrites += 1;
   }
 
   private removeAllNodes(): void {
-    for (const node of this.#tailNodes) node.remove();
+    for (const node of this.#tailNodes) {
+      node.remove();
+    }
     this.#instrumentation.liveTailNodesRemoved += this.#tailNodes.length;
     this.#tailNodes = [];
     for (const nodes of this.#chunkNodes) {
-      for (const node of nodes) node.remove();
+      for (const node of nodes) {
+        node.remove();
+      }
       this.#instrumentation.liveChunkNodesRemoved += nodes.length;
     }
     this.#chunkNodes.length = 0;
@@ -264,7 +282,9 @@ export class SceneLiveStrokeRenderer {
   }
 
   private assertActive(): void {
-    if (this.#disposed) throw new Error("The live stroke renderer has been disposed.");
+    if (this.#disposed) {
+      throw new Error("The live stroke renderer has been disposed.");
+    }
   }
 }
 

@@ -20,28 +20,38 @@ export class SceneTextReadiness {
   ) {}
 
   public watch(): void {
-    if (this.#watching || this.#released) return;
+    if (this.#watching || this.#released) {
+      return;
+    }
     this.#watching = true;
     this.context()[1].onTextElementStateChanged = (id, state) => {
       if (state === "removed") {
         this.onRemoved(id);
-        if (this.#pending?.id === id) this.cancel("The text element was removed.");
+        if (this.#pending?.id === id) {
+          this.cancel("The text element was removed.");
+        }
       } else if (this.#pending?.id === id && this.context()[1].textReady(id)) {
         const pending = this.#pending;
         this.#pending = undefined;
         pending.cleanup();
         pending.resolve();
       }
-      if (state === "published") this.onPublished?.(id);
+      if (state === "published") {
+        this.onPublished?.(id);
+      }
     };
   }
 
   public readonly wait = async (id: string, signal?: AbortSignal): Promise<void> => {
     signal?.throwIfAborted();
-    if (this.#released) throw new Error("The text scene has been released.");
+    if (this.#released) {
+      throw new Error("The text scene has been released.");
+    }
     this.watch();
     const [dom, content] = this.context();
-    if (content.textReady(id)) return;
+    if (content.textReady(id)) {
+      return;
+    }
     this.cancel("A newer text readiness request replaced this request.");
     return new Promise<void>((resolve, reject) => {
       const abort = () => this.cancel("The text readiness request was aborted.");
@@ -60,7 +70,9 @@ export class SceneTextReadiness {
   public release(): void {
     this.cancel("The text scene has been released.");
     this.#released = true;
-    if (this.#watching) this.context()[1].onTextElementStateChanged = () => undefined;
+    if (this.#watching) {
+      this.context()[1].onTextElementStateChanged = () => undefined;
+    }
   }
 
   private cancel(message: string): void {

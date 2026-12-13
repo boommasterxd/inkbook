@@ -1,131 +1,120 @@
-import * as InputConnections from "./controller-input-connections";
-import { createControllerTextBindings } from "./controller-text-bindings";
-import type { NavigationCursorLayout as CursorLayout } from "./navigation/navigation-layout";
-import type { GestureController, GesturePreviewStart } from "../../../editor/gestures/public";
-import * as EditorInput from "../../../editor/input/index";
-import { SelectionFrameSession } from "../../../editor/selection/public";
-import type { ToolbarAction, ToolbarLayoutStage, ToolbarState } from "../../../rendering/ui/index";
-import type { ContextMenuAction } from "../../menus/index";
-import * as Scrolling from "../../scrolling/index";
-import type { ActiveEditorActions } from "./controller-actions";
-import type { ActiveEditorControllerOptions } from "./controller-types";
-import type { CoalescedPointerInput } from "./input/coalesced-input";
 import * as Chrome from "./controller-chrome";
-import { applyInputAction, cancelHandle, configureInputTool } from "./input/controller-dispatch";
-import type { ActiveEditorMenuController } from "./controller-menu";
-import * as Interactions from "./controller-interactions";
+import * as EditorInput from "../../../editor/input/index";
 import * as Helpers from "./controller-helpers";
-import { createActiveEditorPreview } from "./previews/controller-previews";
-import type { ActiveEditorHistory } from "./history";
-import type { ActiveEditorHistoryTraversal } from "./history-traversal";
-import type { ActiveEditorHandleInteraction } from "./previews/handle-interaction";
-import { ActiveEditorNavigation, type ActiveEditorViewState } from "./navigation/navigation";
-import type { ActiveEditorBackgroundSession } from "./background-session";
-import { ActiveEditorLongPressScheduler } from "./input/long-press";
-import type { PreparedElementHistory } from "./prepared-element-history";
-import type { ActiveEditorResizeUpdate } from "./layout/layout";
-import type { SynchronousClipboardData as ClipboardData } from "./clipboard-reader";
-import type { ActiveEditorKeyboardController } from "./input/controller-keyboard";
-import { ActiveEditorPointerController } from "./input/controller-pointer";
-import * as ControllerTouch from "./input/controller-touch";
-import { ActiveEditorTouchMode, createActiveEditorTouchMode } from "./input/controller-touch-mode";
-import { createActiveEditorSelectionEdgeDrag } from "./previews/controller-selection-edge";
-import { ActiveEditorAvailability } from "./controller-availability";
-import { ActiveEditorChromeState } from "./controller-chrome-state";
-import { ActivePointerCaptureOwner } from "./input/pointer-capture";
-import { resolveSnappingPointerOverride } from "./previews/snapping-settings";
+import * as InputConnections from "./controller-input-connections";
+import * as Interactions from "./controller-interactions";
+import * as Scrolling from "../../scrolling/index";
 import * as ToolCursor from "./input/tool-cursor-controller";
+import { ActiveEditorNavigation, type ActiveEditorViewState } from "./navigation/navigation";
+import { ActiveEditorTouchMode, createActiveEditorTouchMode } from "./input/controller-touch-mode";
+import type { GestureController, GesturePreviewStart } from "../../../editor/gestures/public";
+import type { ToolbarAction, ToolbarLayoutStage, ToolbarState } from "../../../rendering/ui/index";
+import { applyInputAction, cancelHandle, configureInputTool } from "./input/controller-dispatch";
+import { ActiveEditorAvailability } from "./controller-availability";
+import type { ActiveEditorBackgroundSession } from "./background-session";
+import { ActiveEditorChromeState } from "./controller-chrome-state";
+import type { ActiveEditorControllerOptions } from "./controller-types";
+import type { ActiveEditorHistoryTraversal } from "./history-traversal";
+import type { ActiveEditorKeyboardController } from "./input/controller-keyboard";
+import { ActiveEditorLongPressScheduler } from "./input/long-press";
+import { ActiveEditorPointerController } from "./input/controller-pointer";
+import type { ActiveEditorResizeUpdate } from "./layout/layout";
+import { ActivePointerCaptureOwner } from "./input/pointer-capture";
+import type { SynchronousClipboardData as ClipboardData } from "./clipboard-reader";
+import type { ContextMenuAction } from "../../menus/index";
+import type { NavigationCursorLayout as CursorLayout } from "./navigation/navigation-layout";
 import { PendingSelection } from "./previews/pending-selection";
+import { SelectionFrameSession } from "../../../editor/selection/public";
+import { createActiveEditorPreview } from "./previews/controller-previews";
+import { createActiveEditorSelectionEdgeDrag } from "./previews/controller-selection-edge";
+import { createControllerTextBindings } from "./controller-text-bindings";
+import { resolveSnappingPointerOverride } from "./previews/snapping-settings";
 import { textPastePoint } from "./controller-text";
 export class ActiveEditorController {
+  readonly #interactions: ReturnType<typeof Interactions.createActiveEditorInteractions>;
   readonly #textBindings: ReturnType<typeof createControllerTextBindings>;
   readonly #onboarding: ReturnType<typeof Chrome.createActiveEditorChrome>;
   readonly #pendingSelection = new PendingSelection();
   readonly #cursor: ToolCursor.ActiveToolCursorController;
-  readonly #actions: ActiveEditorActions;
   readonly #availability: ActiveEditorAvailability;
   readonly #background: ActiveEditorBackgroundSession;
   readonly #captures: ActivePointerCaptureOwner;
   readonly #chromeState: ActiveEditorChromeState;
-  readonly #coalesced: CoalescedPointerInput;
   readonly #gestures: GestureController;
-  readonly #handles: ActiveEditorHandleInteraction;
-  readonly #history: ActiveEditorHistory;
   readonly #historyTraversal: ActiveEditorHistoryTraversal;
-  readonly #interruptLayoutForInput: () => void;
   readonly #keyboard: ActiveEditorKeyboardController;
   readonly #pointer: ActiveEditorPointerController;
-  readonly #preparedHistory: PreparedElementHistory;
+  readonly #routing: ReturnType<typeof InputConnections.createControllerInputRouter>;
   #input: EditorInput.InputState;
   readonly #longPress: ActiveEditorLongPressScheduler;
-  readonly #menus: ActiveEditorMenuController;
-  readonly #model: ActiveEditorControllerOptions["model"];
-  readonly #onLock: () => void;
   readonly #onStateChanged: () => void;
   readonly #ownerWindow: Window;
   readonly #penGuard: Scrolling.PenScrollGuard<Scrolling.BrowserScrollElement>;
-  readonly #renderIcon: ActiveEditorControllerOptions["renderIcon"];
-  readonly #renderer: ActiveEditorControllerOptions["renderer"];
-  readonly #workScheduler: ActiveEditorControllerOptions["workScheduler"];
-  readonly #sceneStore: ActiveEditorControllerOptions["sceneStore"];
   #snapping: ActiveEditorControllerOptions["snapping"];
   #holdToShape: ActiveEditorControllerOptions["holdToShape"];
   #snappingInversion: { readonly inverted: boolean; readonly pointerId: number } | undefined;
   #scrollOwner: Scrolling.BrowserScrollElement;
   readonly #toolbarAction = this.handleToolbarAction.bind(this);
   readonly #selectionEdgeDrag: ReturnType<typeof createActiveEditorSelectionEdgeDrag>;
-  readonly #selectionFrames = new SelectionFrameSession(() => this.#handles.renderSelection());
+  readonly #selectionFrames = new SelectionFrameSession(() =>
+    this.#interactions.handles.renderSelection(),
+  );
   readonly #navigation: ActiveEditorNavigation;
   #selection: ReadonlySet<string> = new Set();
   readonly #touchMode: ActiveEditorTouchMode;
   #leftHanded: boolean;
   readonly #resetForDisable = (): void => {
     this.#keyboard?.cancelSelection();
-    this.#preparedHistory?.cancel();
+    this.#interactions?.preparedHistory.cancel();
     this.#cursor?.clear();
     this.#snappingInversion = undefined;
     Interactions.resetActiveEditorForDisable(
-      [this.#chromeState, this.#menus, this.#handles, this.#captures, this.#gestures],
-      [this.#model, this.#navigation, this.#penGuard],
+      [
+        this.#chromeState,
+        this.#interactions.menus,
+        this.#interactions.handles,
+        this.#captures,
+        this.#gestures,
+      ],
+      [this.options.model, this.#navigation, this.#penGuard],
       [() => this.#dispatch({ type: "reset" }), (pointerId) => this.#captures.release(pointerId)],
     );
   };
-  public constructor(options: ActiveEditorControllerOptions) {
-    [this.#model, this.#interruptLayoutForInput] = [options.model, options.interruptLayoutForInput];
-    this.#onLock = options.onLock;
+  public constructor(private readonly options: ActiveEditorControllerOptions) {
     this.#onStateChanged = () =>
-      Chrome.refreshActiveEditorChrome([this.#cursor, this.#menus], options.onStateChanged);
+      Chrome.refreshActiveEditorChrome(
+        [this.#cursor, this.#interactions?.menus],
+        options.onStateChanged,
+      );
     this.#chromeState = new ActiveEditorChromeState(this.#onStateChanged);
     this.#ownerWindow = Helpers.activeEditorWindow(options.container);
     this.#longPress = new ActiveEditorLongPressScheduler(this.#ownerWindow);
-    [this.#renderIcon, this.#workScheduler] = [options.renderIcon, options.workScheduler];
-    [this.#renderer, this.#sceneStore] = [options.renderer, options.sceneStore];
     this.#captures = new ActivePointerCaptureOwner(options.renderer.inputSurface);
     [this.#scrollOwner, this.#snapping] = [options.scrollOwner, structuredClone(options.snapping)];
     this.#holdToShape = structuredClone(options.holdToShape);
     this.#availability = new ActiveEditorAvailability({
-      inputSurface: this.#renderer.inputSurface,
+      inputSurface: this.options.renderer.inputSurface,
       onDisabled: this.#resetForDisable,
       onStateChanged: this.#onStateChanged,
     });
-    this.#history = options.history;
     [this.#background, this.#historyTraversal] = Interactions.createControllerHistorySessions({
       controller: options,
-      history: this.#history,
+      history: this.options.history,
       onPendingChanged: (pending) => this.#availability.setPending(pending),
     });
     this.#touchMode = createActiveEditorTouchMode(options);
     this.#leftHanded = options.deviceSettings.leftHandedToolbar;
     this.#input = Interactions.createControllerInputState(options);
-    if (Helpers.isShapeTool(options.startupTool))
+    if (Helpers.isShapeTool(options.startupTool)) {
       this.#chromeState.selectShape(options.startupTool);
-    this.#penGuard = Interactions.createControllerPenGuard(this.#workScheduler);
+    }
+    this.#penGuard = Interactions.createControllerPenGuard(this.options.workScheduler);
     this.#navigation = Interactions.createControllerNavigation({
       controller: options,
       getInput: () => this.#input,
       onCancelPinch: () => this.#cancelActiveGesture(),
       isSelectionMoveActive: () => this.#input.interaction?.phase === "element-move",
-      renderSelection: () => this.#handles.renderCameraSelection(),
+      renderSelection: () => this.#interactions.handles.renderCameraSelection(),
       adoptCursorLayout: (layout) => this.#cursor?.adoptNavigationLayout(layout),
       scrollOwner: this.#scrollOwner,
       setInput: (input) => (this.#input = input),
@@ -134,30 +123,23 @@ export class ActiveEditorController {
       layout: options.selectionMoveLayout,
       navigation: this.#navigation,
       ownerWindow: this.#ownerWindow,
-      workScheduler: this.#workScheduler,
+      workScheduler: this.options.workScheduler,
       scrollOwner: () => this.#scrollOwner,
     });
-    const interactions = this.#createInteractions(options);
-    [this.#actions, this.#coalesced, this.#handles, this.#menus, this.#preparedHistory] = [
-      interactions.actions,
-      interactions.coalesced,
-      interactions.handles,
-      interactions.menus,
-      interactions.preparedHistory,
-    ];
+    this.#interactions = this.#createInteractions(options);
     this.#textBindings = createControllerTextBindings(options, {
-      handles: this.#handles,
+      handles: this.#interactions.handles,
       captures: this.#captures,
       pointer: () => this.#pointer,
-      menus: this.#menus,
+      menus: this.#interactions.menus,
       navigation: this.#navigation,
       selection: () => this.#selection,
       setSelection: (selection) => this.#setSelection(selection),
       selectionFrames: this.#selectionFrames,
-      preparedHistory: this.#preparedHistory,
+      preparedHistory: this.#interactions.preparedHistory,
       isEnabled: () => this.#availability.acceptsInput,
       onStateChanged: this.#onStateChanged,
-      onSelectionGeometryChanged: () => this.#handles.renderSelection(),
+      onSelectionGeometryChanged: () => this.#interactions.handles.renderSelection(),
       onFinished: () => this.#configureTool("select"),
     });
     const inputBindings = this.#inputBindings(options);
@@ -166,16 +148,32 @@ export class ActiveEditorController {
       inputBindings,
     );
     this.#cursor = ToolCursor.createActiveToolCursorController(
-      [options.container, this.#renderer],
+      [options.container, this.options.renderer],
       [() => this.#input, () => this.#textBindings.styles.defaults],
-      [this.#availability, this.#menus, this.#handles, this.#navigation],
+      [this.#availability, this.#interactions.menus, this.#interactions.handles, this.#navigation],
       () => this.#scrollOwner.getBoundingClientRect(),
     );
     this.#pointer = InputConnections.createControllerPointerController(inputBindings);
+    this.#routing = InputConnections.createControllerInputRouter(
+      inputBindings,
+      this.#keyboard,
+      this.#pointer,
+    );
     this.#onboarding = Chrome.createActiveEditorChrome(
-      [this.#actions, this.#background, this.#chromeState, this.#textBindings.styles, options],
+      [
+        this.#interactions.actions,
+        this.#background,
+        this.#chromeState,
+        this.#textBindings.styles,
+        options,
+      ],
       [() => this.#input.activeTool, (tool) => this.#configureTool(tool)],
-      [this.#menus, this.#model, () => this.#selection.size, this.#renderIcon],
+      [
+        this.#interactions.menus,
+        this.options.model,
+        () => this.#selection.size,
+        this.options.renderIcon,
+      ],
       () => this.#scrollOwner,
     );
   }
@@ -186,7 +184,7 @@ export class ActiveEditorController {
       leftHanded: this.#leftHanded,
       onToolbarAction: this.#toolbarAction,
       ownerDocument: this.#ownerWindow.document,
-      renderIcon: this.#renderIcon,
+      renderIcon: this.options.renderIcon,
       toolbarState: this.#onboarding.withTourPreview(this.toolbarState()),
       onboarding: this.#onboarding.invitation,
     });
@@ -199,23 +197,25 @@ export class ActiveEditorController {
     this.#cursor.dispose();
     this.#textBindings.styles.dispose();
     this.#availability.setEnabled(false);
-    this.#actions.dispose();
+    this.#interactions.actions.dispose();
     this.#longPress.dispose();
-    this.#menus.dispose();
+    this.#interactions.menus.dispose();
     this.#keyboard.dispose();
-    this.#handles.dispose();
-    this.#preparedHistory.dispose();
+    this.#interactions.handles.dispose();
+    this.#interactions.preparedHistory.dispose();
     this.#historyTraversal.dispose();
     this.#penGuard.stop();
     this.#navigation.dispose();
-    this.#model.setGestureActive(false);
+    this.options.model.setGestureActive(false);
   }
   readonly handleContextMenu = (event: MouseEvent): void => this.#pointer.handleContextMenu(event);
   public handleKeyDown(event: KeyboardEvent): void {
     const handled = this.#availability.acceptsInput
       ? this.#keyboard.handleKeyDown(event)
       : this.#keyboard.handlePendingClipboardKeyDown(event);
-    if (!handled) return;
+    if (!handled) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
   }
@@ -225,91 +225,68 @@ export class ActiveEditorController {
   public readonly handlePointerBoundary = (pointerOver: boolean): void =>
     this.#keyboard.setPointerOver(pointerOver);
   readonly handlePointerDown = (event: PointerEvent): void => {
-    if (!this.#textBindings.pointerDown(event)) this.#pointer.handlePointerDown(event);
+    if (!this.#textBindings.pointerDown(event)) {
+      this.#pointer.handlePointerDown(event);
+    }
   };
   readonly handlePointerMove = (event: PointerEvent) => this.#pointer.handlePointerMove(event);
   readonly handlePointerUp = (event: PointerEvent): void => this.#pointer.handlePointerUp(event);
-  public preparePrimaryTouchStart(): void {
-    this.#navigation.cancelNavigation();
-    if (ControllerTouch.isTouchInteraction(this.#input.interaction))
-      this.#dispatch({ type: "reset" });
-  }
-  public readonly blocksNativeTouchScrolling = (): boolean =>
-    this.#handles.activePointerType === "touch" ||
-    ControllerTouch.touchInteractionBlocksNativeScroll(this.#input.interaction);
-  public recoverInterruptedTouch(): void {
-    this.preparePrimaryTouchStart();
-    if (this.#input.consumedPointerIds.length > 0) this.#dispatch({ type: "reset" });
-    this.#captures.releaseAll();
-    this.#penGuard.stop();
-  }
-  public recoverTouchTerminal(pointerId: number): void {
-    if (ControllerTouch.touchTerminalNeedsRecovery(this.#input, pointerId))
-      this.#pointer.cancelPointer(pointerId);
-  }
+  public preparePrimaryTouchStart = () => this.#routing.preparePrimaryTouchStart();
+  public blocksNativeTouchScrolling = () => this.#routing.blocksNativeTouchScrolling();
+  public recoverInterruptedTouch = () => this.#routing.recoverInterruptedTouch();
+  public recoverTouchTerminal = (id: number) => this.#routing.recoverTouchTerminal(id);
   public handleToolbarAction(action: ToolbarAction, trigger?: HTMLButtonElement): void {
     InputConnections.dispatchControllerToolbarAction(action, trigger, {
       text: this.#textBindings.session,
-      actions: this.#actions,
+      actions: this.#interactions.actions,
       availability: this.#availability,
       chromeState: this.#chromeState,
-      menus: this.#menus,
+      menus: this.#interactions.menus,
       historyTraversal: this.#historyTraversal,
       configureTool: (tool) => this.#configureTool(tool),
       toggleFingerDrawing: () => {
         this.#input = this.#touchMode.toggle(this.#input);
       },
       onStateChanged: this.#onStateChanged,
-      onLock: this.#onLock,
+      onLock: this.options.onLock,
     });
   }
   readonly handleLostPointerCapture = (event: PointerEvent) =>
     this.#captures.runIfOwned(event.pointerId, () => this.#pointer.handleLostPointerCapture(event));
-  public handleNativeScroll(): void {
-    if (this.#availability.acceptsInput) this.#navigation.notifyScroll();
-  }
+  public handleNativeScroll = () => this.#routing.handleNativeScroll();
   public adoptSceneLayout = (layout: CursorLayout): void =>
     InputConnections.publishSceneLayout(layout, this.#cursor, this.#textBindings.session);
-  public handleWheel(event: WheelEvent): void {
-    if (!this.#availability.acceptsInput) return;
-    if (Interactions.hasStableGeometryGesture(this.#input, this.#handles)) {
-      this.#navigation.cancelPanMomentum();
-      if (event.cancelable) event.preventDefault();
-      return;
-    }
-    if (this.#navigation.updateWheel(event, this.#keyboard.hasWheelModifier(event)))
-      event.preventDefault();
-  }
+  public handleWheel = (event: WheelEvent) => this.#routing.handleWheel(event);
   public readonly handlePaste = (data: ClipboardData | null, surfaceOwned = false): boolean =>
     this.#keyboard.handlePaste(data, surfaceOwned);
   public readonly isActionAvailable = (action: ContextMenuAction): boolean =>
-    this.#actions.isAvailable(action);
+    this.#interactions.actions.isAvailable(action);
   public readonly executeAction = (action: ContextMenuAction): void =>
-    InputConnections.executeAction(action, this.#textBindings.session, this.#actions);
+    InputConnections.executeAction(action, this.#textBindings.session, this.#interactions.actions);
   public setEnabled(enabled: boolean): void {
     this.#onboarding.setEnabled(enabled);
-    if (!enabled) this.#actions.cancelPendingConfirmation();
+    if (!enabled) {
+      this.#interactions.actions.cancelPendingConfirmation();
+    }
     this.#availability.setEnabled(enabled);
   }
   public readonly setLayout = (mode: ToolbarLayoutStage): void => this.#chromeState.setLayout(mode);
   public readonly setZoom = (zoom: number): void => this.#navigation.setZoom(zoom);
-  public applyResize(update: ActiveEditorResizeUpdate): boolean {
-    if (Interactions.hasStableGeometryGesture(this.#input, this.#handles))
-      this.#cancelActiveGesture();
-    return this.#navigation.applyResize(update);
-  }
+  public applyResize = (update: ActiveEditorResizeUpdate) => this.#routing.applyResize(update);
   public readonly getViewState = (): ActiveEditorViewState => this.#navigation.getViewState();
   public readonly readResizeAnchor: ActiveEditorNavigation["readResizeAnchor"] = (box) =>
     this.#navigation.readResizeAnchor(box);
-  public recordMarkdownHistory(): void {
-    if (this.#availability.acceptsInput) this.#keyboard.recordMarkdownHistory();
-  }
+  public recordMarkdownHistory = () => this.#routing.recordMarkdownHistory();
   public readonly restoreViewState = (state: ActiveEditorViewState): boolean =>
     this.#navigation.restoreViewState(state);
   public transferScrollOwner(scrollOwner: Scrolling.BrowserScrollElement): boolean {
-    if (scrollOwner === this.#scrollOwner) return false;
+    if (scrollOwner === this.#scrollOwner) {
+      return false;
+    }
     this.#penGuard.stop();
-    if (!this.#navigation.transferScrollOwner(scrollOwner)) return false;
+    if (!this.#navigation.transferScrollOwner(scrollOwner)) {
+      return false;
+    }
     this.#scrollOwner = scrollOwner;
     return true;
   }
@@ -325,46 +302,50 @@ export class ActiveEditorController {
       type: "configure",
       deviceFingerDrawingEnabled: settings.fingerDrawingEnabled,
     }).state;
-    if (changed) this.#onStateChanged();
+    if (changed) {
+      this.#onStateChanged();
+    }
   }
   public updateDrawingPreferences(settings: Helpers.DrawingPreferences): void {
     this.#snapping = structuredClone(settings.snapping);
     this.#holdToShape = structuredClone(settings.holdToShape);
-    this.#actions.updateTextCopyPreference(settings.copyTextFieldsAsText);
+    this.#interactions.actions.updateTextCopyPreference(settings.copyTextFieldsAsText);
   }
   public readonly toolbarState = (): ToolbarState =>
     Chrome.createActiveEditorToolbarState(
-      [this.#actions, this.#availability, this.#history],
+      [this.#interactions.actions, this.#availability, this.options.history],
       [this.#touchMode, this.#chromeState],
       [this.#input.activeTool, this.#selection.size > 0],
     );
   #beginPreview(start: GesturePreviewStart, options: ActiveEditorControllerOptions) {
     this.#pendingSelection.cancel();
-    if (this.#chromeState.closeFlyout()) this.#menus.closeToolbar();
+    if (this.#chromeState.closeFlyout()) {
+      this.#interactions.menus.closeToolbar();
+    }
     const pageStart = { ...start, pointer: this.#navigation.pageSample(start.pointer) };
-    return this.#coalesced.wrapProjected(
+    return this.#interactions.coalesced.wrapProjected(
       createActiveEditorPreview(pageStart, {
         createText: (box) => {
           void this.#textBindings.session.create(box);
         },
         selectionSignal: this.#pendingSelection.signal,
-        selectionGeometry: () => this.#handles.selectionGeometry(),
-        editableSelection: () => this.#handles.editableSelection(),
+        selectionGeometry: () => this.#interactions.handles.selectionGeometry(),
+        editableSelection: () => this.#interactions.handles.editableSelection(),
         defaults: this.#textBindings.styles.defaults,
         ...(this.#holdToShape === undefined ? {} : { holdToShape: this.#holdToShape }),
         screenStart: start.pointer,
         isCurrent: () => this.#availability.attached,
-        history: this.#history,
-        model: this.#model,
+        history: this.options.history,
+        model: this.options.model,
         ownerWindow: this.#ownerWindow,
-        workScheduler: this.#workScheduler,
+        workScheduler: this.options.workScheduler,
         onFeedback: options.onFeedback,
         pageToScreen: (point) => this.#navigation.localPointFromPage(point),
         pageToViewport: (point) => this.#navigation.screenPoint(point),
         viewportToPage: ({ x, y }) => this.#navigation.pagePoint({ clientX: x, clientY: y }),
-        preparedHistory: this.#preparedHistory,
-        renderer: this.#renderer,
-        sceneStore: this.#sceneStore,
+        preparedHistory: this.#interactions.preparedHistory,
+        renderer: this.options.renderer,
+        sceneStore: this.options.sceneStore,
         selection: () => this.#selection,
         selectionFrames: this.#selectionFrames,
         selectionEdgeDrag: this.#selectionEdgeDrag,
@@ -380,8 +361,12 @@ export class ActiveEditorController {
     const changed = this.#input.activeTool !== tool;
     this.#input = configureInputTool(this.#input, tool);
     const closedFlyout = this.#chromeState.closeFlyout();
-    if (closedFlyout) this.#menus.closeToolbar();
-    if (changed && !closedFlyout) this.#onStateChanged();
+    if (closedFlyout) {
+      this.#interactions.menus.closeToolbar();
+    }
+    if (changed && !closedFlyout) {
+      this.#onStateChanged();
+    }
   }
   #cancelActiveGesture(): boolean {
     this.#pendingSelection.cancel();
@@ -390,13 +375,18 @@ export class ActiveEditorController {
       this.#dispatch({ type: "reset" });
       return true;
     }
-    return cancelHandle(this.#handles, this.#captures, this.#navigation, this.#penGuard);
+    return cancelHandle(
+      this.#interactions.handles,
+      this.#captures,
+      this.#navigation,
+      this.#penGuard,
+    );
   }
   #interruptForInput(): void {
     this.#pendingSelection.cancel();
-    this.#interruptLayoutForInput();
+    this.options.interruptLayoutForInput();
     this.#chromeState.closeFlyout();
-    this.#menus.closeToolbar();
+    this.#interactions.menus.closeToolbar();
   }
   #createInteractions(options: ActiveEditorControllerOptions) {
     return Interactions.createActiveEditorInteractions({
@@ -412,8 +402,9 @@ export class ActiveEditorController {
           false,
         ),
       controller: options,
-      dispatchMove: (pointer) => this.#dispatch(this.#coalesced.moveAction(pointer, this.#input)),
-      history: this.#history,
+      dispatchMove: (pointer) =>
+        this.#dispatch(this.#interactions.coalesced.moveAction(pointer, this.#input)),
+      history: this.options.history,
       isAttached: () => this.#availability.attached,
       isEnabled: () => this.#availability.acceptsInput,
       lastSessionPointer: () => this.#cursor.lastPagePointer,
@@ -430,9 +421,14 @@ export class ActiveEditorController {
   }
   #inputBindings(options: ActiveEditorControllerOptions): InputConnections.ControllerInputBindings {
     return {
+      ...this.options,
+      ...this.#interactions,
       activateElement: this.#textBindings.activateElement,
-      geometry: [this.#handles, this.#selectionFrames, this.#preparedHistory],
-      actions: this.#actions,
+      geometry: [
+        this.#interactions.handles,
+        this.#selectionFrames,
+        this.#interactions.preparedHistory,
+      ],
       availability: this.#availability,
       beginPreview: (start) => this.#beginPreview(start, options),
       cancelActiveGesture: () => this.#cancelActiveGesture(),
@@ -440,26 +436,19 @@ export class ActiveEditorController {
       chromeState: this.#chromeState,
       dispatch: (action) => this.#dispatch(action),
       hasStableGeometryGesture: () =>
-        Interactions.hasStableGeometryGesture(this.#input, this.#handles),
-      history: this.#history,
+        Interactions.hasStableGeometryGesture(this.#input, this.#interactions.handles),
       longPress: this.#longPress,
       longPressTarget: (pointerId) => this.#pointer.longPressTarget(pointerId),
-      menus: this.#menus,
-      model: this.#model,
       navigation: this.#navigation,
       onStateChanged: this.#onStateChanged,
       selection: () => this.#selection,
       setSelection: (selection) => this.#setSelection(selection),
       penGuard: this.#penGuard,
       scrollOwner: () => this.#scrollOwner,
-      coalesced: this.#coalesced,
       cursor: () => this.#cursor,
       getInput: () => this.#input,
-      handles: this.#handles,
       interruptForInput: () => this.#interruptForInput(),
       ownerWindow: this.#ownerWindow,
-      renderer: this.#renderer,
-      sceneStore: this.#sceneStore,
       selectionFrames: this.#selectionFrames,
       setSnappingInverted: (pointerId, inverted) => {
         this.#snappingInversion = resolveSnappingPointerOverride(
@@ -471,12 +460,14 @@ export class ActiveEditorController {
     };
   }
   #dispatch(action: EditorInput.InputAction): void {
-    if (action.type === "reset") this.#pendingSelection.cancel();
+    if (action.type === "reset") {
+      this.#pendingSelection.cancel();
+    }
     const input = applyInputAction(
       this.#input,
       action,
       this.#gestures,
-      this.#model,
+      this.options.model,
       this.#penGuard,
       this.#navigation,
     );
@@ -486,15 +477,19 @@ export class ActiveEditorController {
   }
   #setSelection(selection: ReadonlySet<string>): void {
     this.#pendingSelection.cancel();
-    if (selection === this.#selection) return;
+    if (selection === this.#selection) {
+      return;
+    }
     this.#keyboard?.cancelSelection();
-    this.#preparedHistory.cancel();
+    this.#interactions.preparedHistory.cancel();
     const same = Helpers.sameSelectionMembers(selection, this.#selection);
-    if (!same) this.#selectionFrames.reset();
+    if (!same) {
+      this.#selectionFrames.reset();
+    }
     this.#selection = same ? this.#selection : selection;
     this.#textBindings.styles.invalidateSelection();
     this.#input = { ...this.#input, hasSelection: selection.size > 0 };
-    this.#handles.renderSelection();
+    this.#interactions.handles.renderSelection();
     this.#onStateChanged();
   }
 }

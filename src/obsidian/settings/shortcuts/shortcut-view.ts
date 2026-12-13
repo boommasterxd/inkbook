@@ -1,13 +1,13 @@
-import type { Keymap } from "obsidian";
 import type { InkbookSettingsStore } from "../storage";
-import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { isReducedMotion } from "../../../rendering/motion/transitions";
+import type { Keymap } from "obsidian";
 import type { ObsidianHotkeyAccess } from "./obsidian-hotkey-conflicts";
-import { ShortcutRecordingView } from "./shortcut-recording-view";
-import { ShortcutReferenceView } from "./shortcut-reference-view";
-import { createSettingsDisclosure } from "../settings-disclosure";
 import { SettingsPanelMotion } from "../settings-panel-motion";
 import { SettingsViewState } from "../settings-view-state";
+import { ShortcutRecordingView } from "./shortcut-recording-view";
+import { ShortcutReferenceView } from "./shortcut-reference-view";
+import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { createSettingsDisclosure } from "../settings-disclosure";
+import { isReducedMotion } from "../../../rendering/motion/transitions";
 import { refreshSettingsView } from "../settings-view-refresh";
 
 type ShortcutSectionId = "canvas" | "commands" | "fixed" | "gestures";
@@ -38,13 +38,17 @@ export class ShortcutSettingsView {
     this.#container = container;
     this.#store = store;
     this.#viewState = viewState;
-    if (workScheduler === undefined) throw new Error("Shortcut settings require a work scheduler.");
+    if (workScheduler === undefined) {
+      throw new Error("Shortcut settings require a work scheduler.");
+    }
     this.#recordingView = new ShortcutRecordingView(container, store, hostHotkeys, keymap);
     this.#referenceView = new ShortcutReferenceView(hostHotkeys, store.localization.t);
     let shortcuts = JSON.stringify(store.getDeviceSettings().keyboardShortcuts);
     this.#unsubscribe = store.subscribeDeviceSettings((settings) => {
       const next = JSON.stringify(settings.keyboardShortcuts);
-      if (next === shortcuts) return;
+      if (next === shortcuts) {
+        return;
+      }
       shortcuts = next;
       this.render();
     });
@@ -53,7 +57,9 @@ export class ShortcutSettingsView {
   }
 
   public dispose(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     this.#disposed = true;
     this.#unsubscribe();
     this.#unsubscribeLocale();
@@ -63,7 +69,9 @@ export class ShortcutSettingsView {
   }
 
   public render(): void {
-    if (this.#disposed) return;
+    if (this.#disposed) {
+      return;
+    }
     refreshSettingsView(this.#container, () => this.#renderContent());
   }
 
@@ -146,8 +154,11 @@ export class ShortcutSettingsView {
           panel.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches,
         ),
       );
-      if (nextExpanded) this.#viewState.expandedSections.add(stateKey);
-      else this.#viewState.expandedSections.delete(stateKey);
+      if (nextExpanded) {
+        this.#viewState.expandedSections.add(stateKey);
+      } else {
+        this.#viewState.expandedSections.delete(stateKey);
+      }
       motion.setExpanded(nextExpanded);
     };
     trigger.addEventListener("click", toggle);
@@ -194,9 +205,13 @@ export class ShortcutSettingsView {
   }
 
   #disposePanelMotions(): void {
-    for (const motion of this.#panelMotions) motion.dispose();
+    for (const motion of this.#panelMotions) {
+      motion.dispose();
+    }
     this.#panelMotions = [];
-    for (const dispose of this.#disposeDisclosures) dispose();
+    for (const dispose of this.#disposeDisclosures) {
+      dispose();
+    }
     this.#disposeDisclosures = [];
   }
 }

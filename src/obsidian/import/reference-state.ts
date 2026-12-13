@@ -14,13 +14,13 @@ function decodedReferenceText(text: string): string {
       }
     })
     .replace(
-      /&#(?:(\d+)|x([\da-f]+));/giu,
+      /&#(?:(?<decimal>\d+)|x(?<hex>[\da-f]+));/giu,
       (entity, decimal: string | undefined, hex: string | undefined) => {
         const code = Number.parseInt(decimal ?? hex ?? "", decimal === undefined ? 16 : 10);
         return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
       },
     )
-    .replace(/\\([ !"#$%&'()*+,./:;<=>?@[\]^_`{|}~-])/gu, "$1")
+    .replace(/\\(?<punctuation>[ !"#$%&'()*+,./:;<=>?@[\]^_`{|}~-])/gu, "$1")
     .toLowerCase();
 }
 
@@ -34,19 +34,27 @@ export async function inkImportReferenceState(
   let bytes = 0;
   for (const file of ports.listFiles()) {
     signal?.throwIfAborted();
-    if (file.path.startsWith("inkbook-imports/") || !/\.(?:md|canvas|base)$/iu.test(file.path))
+    if (file.path.startsWith("inkbook-imports/") || !/\.(?:md|canvas|base)$/iu.test(file.path)) {
       continue;
+    }
     bytes += file.size;
-    if (file.size > MAX_REFERENCE_FILE_BYTES || bytes > MAX_REFERENCE_BYTES) return "unknown";
+    if (file.size > MAX_REFERENCE_FILE_BYTES || bytes > MAX_REFERENCE_BYTES) {
+      return "unknown";
+    }
     let text: string;
     try {
+      // oxlint-disable-next-line no-await-in-loop -- Enforce the remaining byte budget and stop at the first reference.
       text = await ports.read(file.path);
     } catch {
       return "unknown";
     }
     bytes += Math.max(0, text.length * 4 - file.size);
-    if (text.length > MAX_REFERENCE_FILE_BYTES || bytes > MAX_REFERENCE_BYTES) return "unknown";
-    if (decodedReferenceText(text).includes(basename)) return "referenced";
+    if (text.length > MAX_REFERENCE_FILE_BYTES || bytes > MAX_REFERENCE_BYTES) {
+      return "unknown";
+    }
+    if (decodedReferenceText(text).includes(basename)) {
+      return "referenced";
+    }
     try {
       const count = countMarkdownFileReferences(text, {
         sourcePath: file.path,
@@ -56,15 +64,24 @@ export async function inkImportReferenceState(
           return resolved === undefined ? null : { path: resolved };
         },
       });
-      if (count.references > 0) return "referenced";
-      if (!count.complete) return "unknown";
+      if (count.references > 0) {
+        return "referenced";
+      }
+      if (!count.complete) {
+        return "unknown";
+      }
     } catch {
       return "unknown";
     }
     // Escaped JSON/YAML or HTML references cannot be disproved by a lexical scan.
-    if (/\\u[\da-f]{4}|&[a-z]+;/iu.test(text)) return "unknown";
+    if (/\\u[\da-f]{4}|&[a-z]+;/iu.test(text)) {
+      return "unknown";
+    }
     const pending = ports.workScheduler.checkpoint(signal);
-    if (pending !== undefined) await pending;
+    if (pending !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
+      await pending;
+    }
   }
   return "unreferenced";
 }

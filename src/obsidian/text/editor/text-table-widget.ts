@@ -1,16 +1,16 @@
-import type { Text } from "@codemirror/state";
 import type { EditorView, WidgetType } from "@codemirror/view";
-import type { TextMarkdownBlock, TextSourceRange } from "../../../domain/text/text-types";
-import type { TextMathWidgetPorts, TextTableRenderResult } from "./text-field-editor-types";
-import { TextPreviewWidget } from "./text-preview-widget";
 import {
+  type PreparedTextTableViewport,
   TextTableViewport,
   prepareTextTableViewport,
-  type PreparedTextTableViewport,
 } from "./text-table-viewport";
-import { textTableSemanticsSteps } from "./text-table-semantics";
+import type { TextMarkdownBlock, TextSourceRange } from "../../../domain/text/text-types";
+import type { TextMathWidgetPorts, TextTableRenderResult } from "./text-field-editor-types";
+import type { Text } from "@codemirror/state";
+import { TextPreviewWidget } from "./text-preview-widget";
 import { setTextTableSource } from "./text-table-mode";
 import { textTableFollowingGap } from "../../../domain/text/text-layout-style";
+import { textTableSemanticsSteps } from "./text-table-semantics";
 
 const mountState = Symbol("inkbookTableMount");
 interface TableNode extends HTMLElement {
@@ -70,7 +70,9 @@ export class TextTableWidget extends TextPreviewWidget {
 
   public override updateDOM(dom: HTMLElement, _view: EditorView): boolean {
     const state = (dom as TableNode)[mountState];
-    if (!state || state.lifetime.signal.aborted) return false;
+    if (!state || state.lifetime.signal.aborted) {
+      return false;
+    }
     state.widget = this;
     this.#updateGap(dom);
     this.#prepare(state);
@@ -80,7 +82,9 @@ export class TextTableWidget extends TextPreviewWidget {
   public override destroy(dom: HTMLElement): void {
     const node = dom as TableNode;
     const state = node[mountState];
-    if (!state) return;
+    if (!state) {
+      return;
+    }
     state.lifetime.abort();
     state.render.abort();
     state.pending?.abort();
@@ -106,13 +110,19 @@ export class TextTableWidget extends TextPreviewWidget {
       return;
     }
     const prepare = this.ports.renderTable;
-    if (!prepare) return;
+    if (!prepare) {
+      return;
+    }
     node.setAttribute("aria-busy", "true");
     void prepare(this.block, render.signal, { availableWidth: this.width })
       .then((result) => this.#mount(state, render, result))
       .catch((error: unknown) => {
-        if (render.signal.aborted) return;
-        if (!state.result) node.append(this.#staticTable(node.ownerDocument, { from: 0, to: 1 }));
+        if (render.signal.aborted) {
+          return;
+        }
+        if (!state.result) {
+          node.append(this.#staticTable(node.ownerDocument, { from: 0, to: 1 }));
+        }
         this.#settled(state);
         this.ports.onError?.(error);
       });
@@ -123,12 +133,16 @@ export class TextTableWidget extends TextPreviewWidget {
     render: AbortController,
     result: TextTableRenderResult,
   ): Promise<void> {
-    const signal = render.signal;
-    if (signal.aborted) return;
+    const { signal } = render;
+    if (signal.aborted) {
+      return;
+    }
     const viewport = result.renderRows
       ? await prepareTextTableViewport(this.#viewportOptions(state, result, signal))
       : undefined;
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      return;
+    }
     this.#commit(state, render, { result, ...(viewport ? { viewport } : {}) });
   }
 
@@ -136,7 +150,9 @@ export class TextTableWidget extends TextPreviewWidget {
     const result = await this.ports.renderTable?.(this.block, signal, {
       availableWidth: this.width,
     });
-    if (!result) return;
+    if (!result) {
+      return;
+    }
     signal.throwIfAborted();
     const node =
       view.contentDOM.querySelector<HTMLElement>(
@@ -154,8 +170,10 @@ export class TextTableWidget extends TextPreviewWidget {
     result: TextTableRenderResult,
     signal: AbortSignal,
   ) {
-    const scheduler = this.ports.scheduler;
-    if (!scheduler) throw new Error("Windowed table previews require the owned work scheduler.");
+    const { scheduler } = this.ports;
+    if (!scheduler) {
+      throw new Error("Windowed table previews require the owned work scheduler.");
+    }
     return {
       view: state.view,
       node: state.node,
@@ -236,8 +254,9 @@ export class TextTableWidget extends TextPreviewWidget {
           previous.range?.start === range?.start &&
           previous.range?.end === range?.end &&
           previous.height === height
-        )
+        ) {
           return;
+        }
         state.editing = { range, height };
         state.result?.setEditingCell?.(range, height);
         state.viewport?.refresh();
@@ -252,7 +271,9 @@ export class TextTableWidget extends TextPreviewWidget {
     delete state.viewport;
     delete state.rowTops;
     delete state.editing;
-    for (const child of [...state.node.children]) if (child.tagName === "TABLE") child.remove();
+    for (const table of state.node.querySelectorAll(":scope > table")) {
+      table.remove();
+    }
   }
 
   #settled(state: TableMountState): void {
@@ -272,21 +293,29 @@ export class TextTableWidget extends TextPreviewWidget {
       range,
     );
     let step = steps.next();
-    while (!step.done) step = steps.next();
+    while (!step.done) {
+      step = steps.next();
+    }
     return step.value;
   }
 
   #bindSourceActivation(state: TableMountState): void {
     const { node, view } = state;
-    const activate = (event: Event) => {
-      if (event.type === "click" && (event as MouseEvent).detail > 0) return;
-      const target = (event.target as Element | null)?.closest<HTMLElement>(
-        "button[data-inkbook-source]",
-      );
-      if (!target || !node.contains(target)) return;
+    const activate = (event: MouseEvent | KeyboardEvent, point?: { x: number; y: number }) => {
+      if (event.type === "click" && event.detail > 0) {
+        return;
+      }
+      const ownerWindow = node.ownerDocument.defaultView;
+      const target =
+        ownerWindow !== null && event.target instanceof ownerWindow.Element
+          ? event.target.closest<HTMLElement>("button[data-inkbook-source]")
+          : null;
+      if (!target || !node.contains(target)) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      if ((event as MouseEvent).shiftKey) {
+      if (event.shiftKey) {
         view.dispatch({
           selection: {
             anchor: view.state.selection.main.anchor,
@@ -297,39 +326,43 @@ export class TextTableWidget extends TextPreviewWidget {
         return;
       }
       const editing = state.widget.ports.tableEditing;
-      if (editing && state.result)
+      if (editing && state.result) {
         editing.activate(
           node,
           Number(target.getAttribute("data-inkbook-table-row")),
           Number(target.getAttribute("data-inkbook-table-column")),
-          event.type === "pointerdown"
-            ? { x: (event as PointerEvent).clientX, y: (event as PointerEvent).clientY }
-            : undefined,
+          point,
         );
-      else if (editing) {
-        const block = state.widget.block;
+      } else if (editing) {
+        const { block } = state.widget;
         view.dispatch({
           selection: { anchor: Number(target.getAttribute("data-inkbook-source")) },
           effects: setTextTableSource.of({ start: block.start, end: block.end, source: true }),
         });
         view.focus();
-      } else state.widget.ports.activate(view, Number(target.getAttribute("data-inkbook-source")));
+      } else {
+        state.widget.ports.activate(view, Number(target.getAttribute("data-inkbook-source")));
+      }
     };
-    const signal = state.lifetime.signal;
+    const { signal } = state.lifetime;
     node.addEventListener(
       "pointerdown",
       (event) => {
-        if (event.button === 0) activate(event);
+        if (event.button === 0) {
+          activate(event, { x: event.clientX, y: event.clientY });
+        }
       },
       { signal },
     );
     node.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "Enter" || event.key === " ") activate(event);
+        if (event.key === "Enter" || event.key === " ") {
+          activate(event);
+        }
       },
       { signal },
     );
-    node.addEventListener("click", activate, { signal });
+    node.addEventListener("click", (event) => activate(event), { signal });
   }
 }
