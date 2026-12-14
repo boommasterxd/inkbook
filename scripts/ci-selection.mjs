@@ -117,6 +117,13 @@ function globalChange(filename) {
   );
 }
 
+export function selectionPath(changes, forceFull) {
+  if (forceFull || !changes.length || changes.some(globalChange)) {
+    return "full";
+  }
+  return changes.every(documentationPath) ? "docs" : "graph";
+}
+
 function mappedTests(changes, tests) {
   const mapped = new Set();
   for (const filename of changes) {
@@ -197,23 +204,19 @@ export async function createSelection({
     ...comparison,
     tests: [],
   };
-  if (
-    !forceFull &&
-    !historyError &&
-    comparison.changes.length &&
-    comparison.changes.every(documentationPath)
-  ) {
+  const route = selectionPath(comparison.changes, forceFull);
+  if (route === "docs") {
     return validateSelection({ ...plan, mode: "docs", reason: "Only root docs/ content changed" });
   }
   const files = await readHeadFiles(root);
   const tests = [...files.keys()].filter((file) => testFile.test(file)).toSorted(compareStrings);
   plan.tests = tests;
   validateSelection(plan);
-  const global = comparison.changes.find(globalChange);
-  if (forceFull || historyError || !comparison.changes.length || global) {
+  if (route === "full") {
     if (historyError != null) {
       plan.reason = historyError;
     } else if (!forceFull) {
+      const global = comparison.changes.find(globalChange);
       plan.reason = global ? `Global or unknown change: ${global}` : "Empty comparison diff";
     }
     return validateSelection(plan);

@@ -60,7 +60,6 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
       shared: ${{ steps.plan.outputs.shared }}
       cadence: ${{ steps.plan.outputs.cadence }}
-      audit: ${{ steps.audit.outcome }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,19 +72,15 @@ jobs:
           node-version: "26.x"
           check-latest: true
           package-manager-cache: false
-      - name: Detect documentation-only changes
+      - name: Determine whether selection needs the dependency graph
         id: preflight
         run: node scripts/ci-plan.mjs --preflight
       - name: Require documentation-only preflight on Slim
-        if: needs.route.outputs.docs == 'true' && steps.preflight.outputs.docs != 'true'
+        if: needs.route.outputs.docs == 'true' && steps.preflight.outputs.route != 'docs'
         run: exit 1
       - name: Install dependencies
-        if: steps.preflight.outputs.docs != 'true'
+        if: steps.preflight.outputs.route == 'graph'
         uses: ./.github/actions/install-dependencies
-      - name: Check dependency vulnerabilities before fan-out
-        id: audit
-        if: steps.preflight.outputs.docs != 'true'
-        run: npm run audit
       - name: Plan and validate affected checks
         id: plan
         run: node scripts/ci-plan.mjs
@@ -93,6 +88,8 @@ jobs:
   quality:
     name: Quality gates (${{ matrix.suite }})
     needs: select
+    outputs:
+      audit: ${{ steps.report.outputs.audit }}
     strategy:
       fail-fast: false
       matrix:
@@ -100,7 +97,7 @@ jobs:
     runs-on: ${{ needs.select.outputs.mode == 'docs' && 'ubuntu-slim' || 'ubuntu-latest' }}
     timeout-minutes: ${{ needs.select.outputs.mode == 'docs' && 5 || 20 }}
     env:
-      EXPECTED_AUDIT: ${{ needs.select.outputs.audit }}
+      EXPECTED_SELECTION: ${{ needs.select.result }}
       EXPECTED_MODE: ${{ needs.select.outputs.mode }}
       EXPECTED_SHARED: ${{ needs.select.outputs.shared }}
       EXPECTED_CADENCE: ${{ needs.select.outputs.cadence }}
@@ -121,6 +118,14 @@ jobs:
       - name: Install dependencies
         if: needs.select.outputs.mode != 'docs'
         uses: ./.github/actions/install-dependencies
+      - name: Check production dependencies
+        id: audit
+        if: matrix.suite != 'static' && needs.select.outputs.mode != 'docs'
+        run: npm run audit
+      - name: Report the single audit outcome
+        id: report
+        if: matrix.suite != 'static'
+        run: echo "audit=${{ steps.audit.outcome }}" >> "$GITHUB_OUTPUT"
       - name: Run quality gate
         if: needs.select.outputs.mode != 'docs'
         run: node scripts/run-ci.mjs "${{ matrix.suite }}"
@@ -143,7 +148,7 @@ jobs:
           - label: refresh profiles
             suite: cadence
     env:
-      EXPECTED_AUDIT: ${{ needs.select.outputs.audit }}
+      EXPECTED_SELECTION: ${{ needs.select.result }}
       EXPECTED_MODE: ${{ needs.select.outputs.mode }}
       EXPECTED_SHARED: ${{ needs.select.outputs.shared }}
       EXPECTED_CADENCE: ${{ needs.select.outputs.cadence }}
@@ -187,7 +192,7 @@ jobs:
           MODE: ${{ needs.select.outputs.mode }}
           SHARED: ${{ needs.select.outputs.shared }}
           CADENCE: ${{ needs.select.outputs.cadence }}
-          AUDIT: ${{ needs.select.outputs.audit }}
+          AUDIT: ${{ needs.quality.outputs.audit }}
         shell: bash
         run: |
           test "$SELECT_RESULT" = success
