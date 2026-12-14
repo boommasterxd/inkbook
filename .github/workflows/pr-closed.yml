@@ -1,0 +1,11 @@
+name: PR closed
+on:
+  pull_request:
+    types: [closed]
+permissions: {}
+jobs:
+  signal:
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - run: echo "Reconcile closed pull requests after this run"

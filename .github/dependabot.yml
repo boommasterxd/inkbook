@@ -11,10 +11,25 @@ updates:
     labels:
       - "dependencies"
     groups:
-      minor-patch:
-        update-types:
-          - "minor"
-          - "patch"
+      reviewed-host:
+        patterns: ["obsidian", "@codemirror/*", "moment"]
+      routine-libraries:
+        patterns:
+          [
+            "@mathjax/mathjax-newcm-font",
+            "@mathjax/src",
+            "@types/node",
+            "@types/react",
+            "@types/react-dom",
+            "brotli-dec-wasm",
+            "happy-dom",
+            "motion",
+            "react",
+            "react-dom",
+          ]
+        update-types: ["minor", "patch"]
+      reviewed-updates:
+        patterns: ["*"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -28,7 +43,16 @@ updates:
       - "dependencies"
       - "github-actions"
     groups:
-      minor-patch:
-        update-types:
-          - "minor"
-          - "patch"
+      routine-actions:
+        patterns:
+          [
+            "actions/checkout",
+            "actions/setup-node",
+            "actions/upload-artifact",
+            "actions/cache",
+            "actions/cache/restore",
+            "actions/cache/save",
+          ]
+        update-types: ["minor", "patch"]
+      reviewed-actions:
+        patterns: ["*"]

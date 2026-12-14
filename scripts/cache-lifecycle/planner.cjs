@@ -11,7 +11,7 @@ function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** @param {unknown} value @returns {Record<string, unknown>} */
+/** @param {unknown} value */
 function object(value) {
   if (!isRecord(value)) {
     throw new Error("Expected an object");
@@ -54,49 +54,49 @@ function producerInputs(value) {
 
 /** @param {unknown} value @returns {Policy} */
 function policy(value) {
-  const candidate = object(value);
-  assertPolicy(candidate);
-  return candidate;
+  validatePolicy(value);
+  return value;
 }
 
-/** @param {Record<string, unknown>} p @returns {asserts p is Record<string, unknown> & Policy} */
-function assertPolicy(p) {
-  if (p.schemaVersion !== 1 || !/^[\w.-]+\/[\w.-]+$/.test(text(p.repository))) {
+/** @param {unknown} value @returns {asserts value is Policy} */
+function validatePolicy(value) {
+  const settings = object(value);
+  if (settings.schemaVersion !== 1 || !/^[\w.-]+\/[\w.-]+$/.test(text(settings.repository))) {
     throw new Error("Invalid lifecycle policy");
   }
-  if (!/^[\w./-]+$/.test(text(p.defaultBranch))) {
+  if (!/^[\w./-]+$/.test(text(settings.defaultBranch))) {
     throw new Error("Invalid default branch");
   }
-  producerInputs(p.producerInputs);
+  producerInputs(settings.producerInputs);
   for (const field of ["producerWorkflows", "codeqlWorkflows"]) {
-    if (!Array.isArray(p[field])) {
+    if (!Array.isArray(settings[field])) {
       throw new Error("Missing workflow allowlist");
     }
-    for (const raw of p[field]) {
-      const w = object(raw);
-      text(w.name);
-      if (field === "producerWorkflows") {
-        text(w.job);
+    for (const raw of settings[field]) {
+      const workflow = object(raw);
+      text(workflow.name);
+      if (field === "producerWorkflows" || workflow.job !== undefined) {
+        text(workflow.job);
       }
       if (
         !/^(?:\.github\/workflows\/[\w.-]+\.ya?ml|dynamic\/github-code-scanning\/codeql)$/.test(
-          text(w.path),
+          text(workflow.path),
         )
       ) {
         throw new Error("Invalid trusted workflow path");
       }
     }
   }
-  const families = object(p.families);
+  const families = object(settings.families);
   for (const [name, prefix] of Object.entries(families)) {
     if (!/^[\w-]+$/.test(name) || !/^[\w.-]{4,}-$/.test(text(prefix))) {
       throw new Error("Unbounded cache family");
     }
   }
-  if (!Array.isArray(p.retiredPrefixes)) {
+  if (!Array.isArray(settings.retiredPrefixes)) {
     throw new Error("Missing retired-prefix policy");
   }
-  for (const raw of p.retiredPrefixes) {
+  for (const raw of settings.retiredPrefixes) {
     const retired = object(raw);
     if (!/^[\w.-]{8,}-$/.test(text(retired.prefix)) || !families[text(retired.replacement)]) {
       throw new Error("Invalid retired namespace mapping");
@@ -106,54 +106,55 @@ function assertPolicy(p) {
 
 /** @param {unknown} value @returns {Cache} */
 function cache(value) {
-  const c = object(value);
-  const id = identifier(c.id);
-  const key = text(c.key),
-    ref = text(c.ref),
-    version = text(c.version);
+  validateCache(value);
+  return value;
+}
+
+/** @param {unknown} value @returns {asserts value is Cache} */
+function validateCache(value) {
+  const cacheEntry = object(value);
+  identifier(cacheEntry.id);
+  for (const field of ["key", "ref", "version"]) {
+    text(cacheEntry[field]);
+  }
   for (const field of ["created_at", "last_accessed_at"]) {
-    if (!Number.isFinite(Date.parse(text(c[field])))) {
+    if (!Number.isFinite(Date.parse(text(cacheEntry[field])))) {
       throw new Error("Invalid cache timestamp");
     }
   }
-  if (!Number.isSafeInteger(c.size_in_bytes) || Number(c.size_in_bytes) < 0) {
+  if (!Number.isSafeInteger(cacheEntry.size_in_bytes) || Number(cacheEntry.size_in_bytes) < 0) {
     throw new Error("Invalid cache size");
   }
-  return {
-    id,
-    key,
-    ref,
-    version,
-    created_at: text(c.created_at),
-    last_accessed_at: text(c.last_accessed_at),
-    size_in_bytes: Number(c.size_in_bytes),
-  };
 }
 
 /** @param {unknown} value @returns {Run} */
 function run(value) {
-  const r = object(value);
-  const head_sha = text(r.head_sha);
-  if (!/^[a-f0-9]{40}$/.test(head_sha)) {
+  validateRun(value);
+  return value;
+}
+
+/** @param {unknown} value @returns {asserts value is Run} */
+function validateRun(value) {
+  const workflowRun = object(value);
+  identifier(workflowRun.id);
+  identifier(workflowRun.run_attempt);
+  for (const field of ["name", "path", "head_branch", "event", "status"]) {
+    text(workflowRun[field]);
+  }
+  if (!/^[a-f0-9]{40}$/.test(text(workflowRun.head_sha))) {
     throw new Error("Invalid workflow revision");
   }
-  if (r.pull_requests != null && !Array.isArray(r.pull_requests)) {
-    throw new Error("Invalid workflow pull requests");
+  if (workflowRun.conclusion !== null) {
+    text(workflowRun.conclusion);
   }
-  return {
-    id: identifier(r.id),
-    run_attempt: identifier(r.run_attempt),
-    head_sha,
-    name: text(r.name),
-    path: text(r.path),
-    head_branch: text(r.head_branch),
-    event: text(r.event),
-    status: text(r.status),
-    conclusion: r.conclusion === null ? null : text(r.conclusion),
-    pull_requests: (r.pull_requests ?? []).map((item) => ({
-      number: identifier(object(item).number),
-    })),
-  };
+  if (workflowRun.pull_requests !== undefined) {
+    if (!Array.isArray(workflowRun.pull_requests)) {
+      throw new Error("Invalid pull requests");
+    }
+    for (const pull of workflowRun.pull_requests) {
+      identifier(object(pull).number);
+    }
+  }
 }
 
 /** @param {Cache[]} caches @param {Replacement[]} receipts @param {Policy} rules @returns {Candidate[]} */
@@ -161,7 +162,7 @@ function replacements(caches, receipts, rules) {
   /** @type {Candidate[]} */
   const result = [];
   const seen = new Set();
-  const protectedKeys = new Set(receipts.map((r) => r.key));
+  const protectedKeys = new Set(receipts.map((receipt) => receipt.key));
   for (const receipt of receipts) {
     const base = rules.families[text(receipt.family)];
     const prefix = text(receipt.prefix);
@@ -178,27 +179,31 @@ function replacements(caches, receipts, rules) {
     }
     seen.add(receipt.family);
     const matches = caches.filter(
-      (c) => c.ref === `refs/heads/${rules.defaultBranch}` && c.key === receipt.key,
+      (cacheEntry) =>
+        cacheEntry.ref === `refs/heads/${rules.defaultBranch}` && cacheEntry.key === receipt.key,
     );
     if (matches.length !== 1 || matches[0].size_in_bytes === 0) {
       continue;
     }
     const [replacement] = matches;
-    for (const c of caches) {
+    for (const cacheEntry of caches) {
       if (
-        protectedKeys.has(c.key) ||
-        c.ref !== replacement.ref ||
-        Date.parse(c.created_at) >= Date.parse(replacement.created_at)
+        protectedKeys.has(cacheEntry.key) ||
+        cacheEntry.ref !== replacement.ref ||
+        Date.parse(cacheEntry.created_at) >= Date.parse(replacement.created_at)
       ) {
         continue;
       }
-      const obsolete = c.version === replacement.version && c.key.startsWith(prefix);
+      const obsolete =
+        cacheEntry.version === replacement.version && cacheEntry.key.startsWith(prefix);
       const retired = rules.retiredPrefixes.some(
-        (r) => r.replacement === receipt.family && c.key.startsWith(r.prefix),
+        (retiredPrefix) =>
+          retiredPrefix.replacement === receipt.family &&
+          cacheEntry.key.startsWith(retiredPrefix.prefix),
       );
       if (obsolete || retired) {
         result.push({
-          cache: c,
+          cache: cacheEntry,
           replacement,
           reason: retired ? "retired namespace" : "superseded generation",
         });
@@ -208,21 +213,26 @@ function replacements(caches, receipts, rules) {
   return result;
 }
 
-/** @param {Cache} c */
-function codeqlIdentity(c) {
-  const m =
-    /^(?<prefix>codeql-overlay-base-database-\d+-.+)-(?<revision>[a-f0-9]{40})-(?<run>\d+)-(?<attempt>\d+)$/.exec(
-      c.key,
+/** @param {Cache} cacheEntry */
+function codeqlIdentity(cacheEntry) {
+  const match =
+    /^(?<family>codeql-overlay-base-database-\d+-.+)-(?<sha>[a-f0-9]{40})-(?<runId>\d+)-(?<attempt>\d+)$/.exec(
+      cacheEntry.key,
     );
-  return m ? { family: m[1], sha: m[2], runId: Number(m[3]), attempt: Number(m[4]) } : null;
+  return match
+    ? { family: match[1], sha: match[2], runId: Number(match[3]), attempt: Number(match[4]) }
+    : null;
 }
 
-/** @param {Run} r @param {{name:string,path:string}[]} workflows */
-function trustedRun(r, workflows) {
+/** @param {Run} workflowRun @param {{name:string,path:string}[]} workflows */
+function trustedRun(workflowRun, workflows) {
   return (
-    r.status === "completed" &&
-    r.conclusion === "success" &&
-    workflows.some((w) => w.name === r.name && w.path === r.path.split("@")[0])
+    workflowRun.status === "completed" &&
+    workflowRun.conclusion === "success" &&
+    workflows.some(
+      (workflow) =>
+        workflow.name === workflowRun.name && workflow.path === workflowRun.path.split("@")[0],
+    )
   );
 }
 
@@ -243,11 +253,11 @@ function codeql(caches, runs, rules, head) {
       continue;
     }
     const proof = runs.find(
-      (r) =>
-        r.id === current.runId &&
-        r.run_attempt === current.attempt &&
-        r.head_sha === head &&
-        r.head_branch === rules.defaultBranch,
+      (workflowRun) =>
+        workflowRun.id === current.runId &&
+        workflowRun.run_attempt === current.attempt &&
+        workflowRun.head_sha === head &&
+        workflowRun.head_branch === rules.defaultBranch,
     );
     if (!proof || !trustedRun(proof, rules.codeqlWorkflows)) {
       continue;
@@ -260,16 +270,16 @@ function codeql(caches, runs, rules, head) {
   }
   for (const replacement of latest.values()) {
     const family = codeqlIdentity(replacement)?.family;
-    for (const c of caches) {
-      const previous = codeqlIdentity(c);
+    for (const cacheEntry of caches) {
+      const previous = codeqlIdentity(cacheEntry);
       if (
         previous?.family === family &&
-        c.ref === replacement.ref &&
-        c.version === replacement.version &&
-        Date.parse(c.created_at) < Date.parse(replacement.created_at) &&
-        c.id !== replacement.id
+        cacheEntry.ref === replacement.ref &&
+        cacheEntry.version === replacement.version &&
+        Date.parse(cacheEntry.created_at) < Date.parse(replacement.created_at) &&
+        cacheEntry.id !== replacement.id
       ) {
-        result.push({ cache: c, replacement, reason: "superseded CodeQL snapshot" });
+        result.push({ cache: cacheEntry, replacement, reason: "superseded CodeQL snapshot" });
       }
     }
   }

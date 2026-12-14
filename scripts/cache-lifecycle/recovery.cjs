@@ -1,6 +1,6 @@
 "use strict";
 
-const { identifier, object, replacements, run, text } = require("./planner.cjs");
+const { identifier, object, replacements, run: parseRun, text } = require("./planner.cjs");
 /** @typedef {import('./types').Policy} Policy */
 /** @typedef {import('./types').Replacement} Replacement */
 /** @typedef {import('./types').Options & {api: import('./types').Api & {readReceipts(runId:number, attempt:number):unknown}}} RecoveryOptions */
@@ -31,20 +31,19 @@ function producerRuns(options, rules, base, head, exact) {
     throw new Error("Invalid producer recovery page");
   }
   const runs = rows
-    .map(run)
+    .map(parseRun)
     .filter(
-      (workflow) =>
-        workflow.status === "completed" &&
-        workflow.conclusion === "success" &&
-        (!exact || workflow.head_sha === head) &&
-        workflow.head_branch === rules.defaultBranch &&
-        ["push", "workflow_dispatch"].includes(workflow.event) &&
+      (run) =>
+        run.status === "completed" &&
+        run.conclusion === "success" &&
+        (!exact || run.head_sha === head) &&
+        run.head_branch === rules.defaultBranch &&
+        ["push", "workflow_dispatch"].includes(run.event) &&
         rules.producerWorkflows.some(
-          (w) => w.name === workflow.name && w.path === workflow.path.split("@")[0],
+          (workflow) => workflow.name === run.name && workflow.path === run.path.split("@")[0],
         ),
     );
-  runs.sort((a, b) => b.id - a.id);
-  return runs;
+  return runs.toSorted((left, right) => right.id - left.id);
 }
 
 /** @param {RecoveryOptions} options @param {Policy} rules @param {string} base @param {string} source @param {string} head */
@@ -102,7 +101,7 @@ function recoverReceipts(options, rules, base, head) {
   }
   const attempt = identifier(object(latest).run_attempt);
   const producer = rules.producerWorkflows.find(
-    (w) => w.name === latest.name && w.path === latest.path.split("@")[0],
+    (workflow) => workflow.name === latest.name && workflow.path === latest.path.split("@")[0],
   );
   const jobs = options.api
     .list(`${base}/actions/runs/${latest.id}/attempts/${attempt}/jobs?per_page=100`, "jobs")

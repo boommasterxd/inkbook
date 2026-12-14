@@ -1,7 +1,7 @@
 "use strict";
 
 const {
-  cache,
+  cache: parseCache,
   codeql,
   codeqlIdentity,
   identifier,
@@ -20,7 +20,7 @@ const { recoverReceipts } = require("./recovery.cjs");
 
 /** @param {Api} api @param {string} base */
 function inventory(api, base) {
-  return api.list(`${base}/actions/caches?per_page=100`, "actions_caches").map(cache);
+  return api.list(`${base}/actions/caches?per_page=100`, "actions_caches").map(parseCache);
 }
 
 /** @param {Api} api @param {string} base @param {number} self */
@@ -29,7 +29,7 @@ function activeRuns(api, base, self) {
     .flatMap((status) =>
       api.list(`${base}/actions/runs?status=${status}&per_page=100`, "workflow_runs").map(run),
     )
-    .filter((r) => r.id !== self);
+    .filter((workflowRun) => workflowRun.id !== self);
 }
 
 /** @param {Options} options @param {Policy} rules @param {string} base */
@@ -53,13 +53,6 @@ function context(options, rules, base) {
     producerContext(options, rules, base, head);
     return { head, producer: true };
   }
-  if (options.eventName === "pull_request_target") {
-    if (options.event.action !== "closed") {
-      throw new Error("Cleanup accepts only closed PR events");
-    }
-    identifier(object(options.event.pull_request).number);
-    return { head, producer: false };
-  }
   if (options.eventName !== "workflow_run" || options.event.action !== "completed") {
     throw new Error("Unsupported cleanup event");
   }
@@ -75,7 +68,7 @@ function context(options, rules, base) {
 function producerContext(options, rules, base, head) {
   const source = run(options.api.read(`${base}/actions/runs/${identifier(options.runId)}`));
   const producer = rules.producerWorkflows.find(
-    (w) => w.name === source.name && w.path === source.path.split("@")[0],
+    (workflow) => workflow.name === source.name && workflow.path === source.path.split("@")[0],
   );
   if (
     options.ref !== `refs/heads/${rules.defaultBranch}` ||
@@ -120,7 +113,10 @@ function closedPullRequests(caches, api, base, active) {
   const result = [];
   const numbers = new Set(
     caches
-      .map((c) => /^refs\/pull\/(?<pull>\d+)\/(?:merge|head)$/.exec(c.ref)?.[1])
+      .map(
+        (cacheEntry) =>
+          /^refs\/pull\/(?<pullNumber>\d+)\/(?:merge|head)$/.exec(cacheEntry.ref)?.[1],
+      )
       .filter(Boolean),
   );
   if (numbers.size > 100) {
@@ -130,18 +126,18 @@ function closedPullRequests(caches, api, base, active) {
     const number = Number(raw);
     const pr = pullRequest(api, base, number);
     const busy = active.some(
-      (r) =>
-        r.head_sha === pr.sha ||
-        r.head_branch === pr.branch ||
-        r.pull_requests?.some((q) => q.number === number),
+      (workflowRun) =>
+        workflowRun.head_sha === pr.sha ||
+        workflowRun.head_branch === pr.branch ||
+        workflowRun.pull_requests?.some((pull) => pull.number === number),
     );
     if (pr.state !== "closed" || busy) {
       continue;
     }
-    for (const entry of caches.filter((c) =>
-      [`refs/pull/${number}/merge`, `refs/pull/${number}/head`].includes(c.ref),
+    for (const cache of caches.filter((cacheEntry) =>
+      [`refs/pull/${number}/merge`, `refs/pull/${number}/head`].includes(cacheEntry.ref),
     )) {
-      result.push({ cache: entry, reason: "closed PR without active runs" });
+      result.push({ cache, reason: "closed PR without active runs" });
     }
   }
   return result;
@@ -151,10 +147,14 @@ function closedPullRequests(caches, api, base, active) {
 function codeqlProofs(caches, options, head, base) {
   const ids = new Set(
     caches
-      .filter((c) => c.ref === `refs/heads/${options.policy.defaultBranch}` && c.size_in_bytes > 0)
+      .filter(
+        (cacheEntry) =>
+          cacheEntry.ref === `refs/heads/${options.policy.defaultBranch}` &&
+          cacheEntry.size_in_bytes > 0,
+      )
       .map(codeqlIdentity)
-      .filter((c) => c?.sha === head)
-      .map((c) => c?.runId),
+      .filter((identity) => identity?.sha === head)
+      .map((identity) => identity?.runId),
   );
   if (ids.size > 25) {
     throw new Error("Too many CodeQL proofs");
@@ -164,7 +164,7 @@ function codeqlProofs(caches, options, head, base) {
 
 /** @param {Candidate} candidate @param {Cache[]} fresh @param {Options} options @param {string} base @param {import('./types').Run[]} running */
 function stillValid(candidate, fresh, options, base, running) {
-  const current = fresh.find((c) => c.id === candidate.cache.id);
+  const current = fresh.find((cacheEntry) => cacheEntry.id === candidate.cache.id);
   if (
     !current ||
     current.key !== candidate.cache.key ||
@@ -175,7 +175,7 @@ function stillValid(candidate, fresh, options, base, running) {
     return false;
   }
   if (candidate.replacement) {
-    const replacement = fresh.find((c) => c.id === candidate.replacement?.id);
+    const replacement = fresh.find((cacheEntry) => cacheEntry.id === candidate.replacement?.id);
     return Boolean(
       replacement &&
       replacement.key === candidate.replacement.key &&
@@ -183,15 +183,15 @@ function stillValid(candidate, fresh, options, base, running) {
       replacement.size_in_bytes > 0,
     );
   }
-  const number = Number(/^refs\/pull\/(?<pull>\d+)\//.exec(current.ref)?.[1]);
+  const number = Number(/^refs\/pull\/(?<pullNumber>\d+)\//.exec(current.ref)?.[1]);
   const pr = pullRequest(options.api, base, number);
   return (
     pr.state === "closed" &&
     !running.some(
-      (r) =>
-        r.head_sha === pr.sha ||
-        r.head_branch === pr.branch ||
-        r.pull_requests?.some((q) => q.number === number),
+      (workflowRun) =>
+        workflowRun.head_sha === pr.sha ||
+        workflowRun.head_branch === pr.branch ||
+        workflowRun.pull_requests?.some((pull) => pull.number === number),
     )
   );
 }
@@ -204,20 +204,15 @@ function runLifecycle(options) {
   const caches = inventory(options.api, base);
   const active = activeRuns(options.api, base, options.runId);
   const candidates = closedPullRequests(caches, options.api, base, active);
-  /** @type {Options["replacements"]} */
-  let receipts;
-  if (producer) {
-    receipts = options.replacements;
-  } else {
-    if (options.eventName === "workflow_run") {
-      receipts = recoverReceipts(options, rules, base, head);
-    } else {
-      receipts = [];
-    }
+  let receipts = producer ? options.replacements : [];
+  if (!producer && options.eventName === "workflow_run") {
+    receipts = recoverReceipts(options, rules, base, head);
   }
   candidates.push(...replacements(caches, receipts, rules));
   candidates.push(...codeql(caches, codeqlProofs(caches, options, head, base), rules, head));
-  const unique = [...new Map(candidates.map((c) => [c.cache.id, c])).values()];
+  const unique = [
+    ...new Map(candidates.map((candidate) => [candidate.cache.id, candidate])).values(),
+  ];
   if (unique.length > 100) {
     throw new Error("Cleanup deletion budget exceeded; no caches deleted");
   }
@@ -230,7 +225,9 @@ function runLifecycle(options) {
   }
   const running = activeRuns(options.api, base, options.runId);
   const eligible = unique.filter(
-    (c) => (!c.replacement || !running.length) && stillValid(c, fresh, options, base, running),
+    (candidate) =>
+      (!candidate.replacement || !running.length) &&
+      stillValid(candidate, fresh, options, base, running),
   );
   const deleted = [];
   for (const candidate of eligible) {
@@ -244,7 +241,12 @@ function runLifecycle(options) {
     });
   }
   const remaining = inventory(options.api, base);
-  if (!options.dryRun && deleted.some((c) => remaining.some((r) => r.id === c.id))) {
+  if (
+    !options.dryRun &&
+    deleted.some((deletedCache) =>
+      remaining.some((remainingCache) => remainingCache.id === deletedCache.id),
+    )
+  ) {
     throw new Error("Cache deletion readback failed");
   }
   return {
@@ -253,7 +255,7 @@ function runLifecycle(options) {
     deferred: unique.length - eligible.length,
     activeRuns: running.length,
     remainingCount: remaining.length,
-    remainingBytes: remaining.reduce((sum, c) => sum + c.size_in_bytes, 0),
+    remainingBytes: remaining.reduce((sum, cacheEntry) => sum + cacheEntry.size_in_bytes, 0),
   };
 }
 

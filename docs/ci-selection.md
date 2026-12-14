@@ -61,6 +61,16 @@ The independent [`gitleaks` job](../.github/workflows/gitleaks.yml) runs for pul
 
 Manual dispatch uses the selected revision's scanner pin and rules and scans the worktree and history reachable from all fetched refs. The [version updater](../.github/workflows/update-gitleaks.yml) proposes a new pin for review. The proposed pin becomes active when it is part of a later scan's PR base or selected manual revision.
 
+## Guarded dependency updates
+
+[Dependabot](../.github/dependabot.yml) groups weekly version updates at the repository root on Mondays at 02:00 Europe/Berlin. First-match groups separate the Obsidian host, CodeMirror and Moment override from routine libraries and other reviewed npm updates. The remaining review group includes tooling, majors and unknown packages. Actions have separate routine and review groups. Security updates remain independent of weekly batching.
+
+The [merge policy](../.github/dependabot-policy.json) is authoritative even for grouped and security updates. Keep the routine patterns aligned with its explicit library and Action lists. Every library in the signed metadata must be a stable patch or minor update (patch only before 1.0). Changes are limited to the root npm manifest and lockfile. For Actions, the complete patch must change only full commit pins and their version comments at permitted paths. Each old and new pin must resolve to its upstream version tag and advance within the same major. Cache restore and save are checked separately even when grouped by repository. Attestation and title validation changes require review.
+
+After successful pull request CI, [Dependabot auto-merge](../.github/workflows/dependabot-auto-merge.yml) checks out the trusted main revision without installing dependencies or consuming PR artifacts. A read-only inspection requires one matching same-repository PR and one verified GitHub-signed bot commit. After a two-minute review window the merge job repeats inspection, requires current strict protection and checks CI, both performance jobs, gitleaks and title validation. Only the intentional Dependabot title skip is accepted. Review requests, reviews, comments, reactions, stale revisions or ambiguous evidence defer the update to manual review.
+
+Only the merge job can squash the exact checked head. It verifies the returned merge commit and leaves no pending auto-merge. Token-authored merges can suppress push and close events, so a separate Actions-write job dispatches only the main cache producer after confirmation. Neither quality CI nor release runs again for that squash.
+
 ## Shared dependency cache
 
 CI selection, quality, both performance shards, and releases use the same [dependency installation action](../.github/actions/install-dependencies/action.yml). Automatic `setup-node` caching is disabled. Only the npm content store at `~/.npm/_cacache` is transferred; credentials, npm logs, installed modules, and build output are excluded. Its versioned key binds runner OS/architecture, Node and npm major versions, `.npmrc`, and `package-lock.json`. A fallback can reuse another lockfile's downloads only within the same platform, tool, and install-configuration boundary. Runtime patch updates and unrelated source changes do not split the store.
@@ -85,6 +95,8 @@ unknown families and unproven replacements remain protected. The project-owned p
 and portable GitHub plugin runtime in `scripts/cache-lifecycle` recheck main, cache versions,
 PR state and active runs before deleting numeric cache IDs, cap each run at 100 deletions
 and verify the remaining inventory. API failures preserve uncertain caches.
+
+The [PR closed signal](../.github/workflows/pr-closed.yml) has no token permissions, checkout or artifacts. [Cache lifecycle](../.github/workflows/cache-lifecycle.yml) serializes cleanup with the producer follow-up and listens to completed runs regardless of conclusion, including this signal, Dependabot auto-merge and cache warmup. It checks out current main and reconciles every PR cache against GitHub API state. A later completion can therefore recover a missed close signal.
 
 Deferred main rotation resumes on completion events using only a verified successful
 main producer and its exact run attempt. An earlier main revision is accepted only
