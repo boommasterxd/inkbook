@@ -1,0 +1,45 @@
+{
+  "repository": "boommasterxd/inkbook",
+  "ci": ".github/workflows/ci.yml",
+  "required": [
+    "CI",
+    "Performance (shared)",
+    "Performance (refresh profiles)",
+    "Validate PR Title",
+    "gitleaks"
+  ],
+  "skipTitle": true,
+  "files": {
+    "npm_and_yarn": ["package.json", "package-lock.json"],
+    "github_actions": [
+      ".github/actions/install-dependencies/action.yml",
+      ".github/workflows/cache-lifecycle.yml",
+      ".github/workflows/ci.yml",
+      ".github/workflows/dependabot-auto-merge.yml",
+      ".github/workflows/dependency-cache.yml",
+      ".github/workflows/gitleaks.yml",
+      ".github/workflows/release.yml",
+      ".github/workflows/update-gitleaks.yml"
+    ]
+  },
+  "exclude": ["^obsidian$", "^@codemirror/", "^moment$"],
+  "actions": [
+    "actions/checkout",
+    "actions/setup-node",
+    "actions/upload-artifact",
+    "actions/cache/restore",
+    "actions/cache/save"
+  ],
+  "libraries": [
+    "@mathjax/mathjax-newcm-font",
+    "@mathjax/src",
+    "@types/node",
+    "@types/react",
+    "@types/react-dom",
+    "brotli-dec-wasm",
+    "happy-dom",
+    "motion",
+    "react",
+    "react-dom"
+  ]
+}

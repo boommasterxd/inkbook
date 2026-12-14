@@ -48,7 +48,23 @@ describe("cache lifecycle integration", () => {
     }
     expect(warm.split("\njobs:\n")[0]).not.toContain("actions: write");
     expect(metadata.split("\njobs:\n")[0]).not.toContain("actions: write");
-    expect(metadata).toContain("pull_request_target:\n    types: [closed]");
+    const signal = readFileSync(
+      new URL("../../../.github/workflows/pr-closed.yml", import.meta.url),
+      "utf8",
+    );
+    expect(signal).toContain("pull_request:\n    types: [closed]");
+    expect(signal).toContain("permissions: {}");
+    expect(signal).not.toMatch(/uses:|secrets|github\.event|pull_request_target/);
+    expect(metadata).not.toContain("pull_request_target");
+    for (const name of [
+      "PR closed",
+      "Dependabot auto-merge",
+      "Warm dependency cache",
+      "CI",
+      "CodeQL",
+    ]) {
+      expect(metadata).toContain("      - " + name + "\n");
+    }
     expect(metadata).toContain("types: [completed]");
     expect(metadata).not.toContain("schedule:");
   });

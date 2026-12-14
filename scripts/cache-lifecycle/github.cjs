@@ -4,14 +4,17 @@ const { execFileSync } = require("node:child_process");
 const { identifier, object } = require("./planner.cjs");
 const fs = require("node:fs");
 const os = require("node:os");
-const nodePath = require("node:path");
+const { join } = require("node:path");
+
+const MAX_RECEIPT_BYTES = 131072;
+const GH_TIMEOUT_MS = 30000;
 
 /** @param {string[]} args @returns {string} */
 function invoke(args) {
   try {
     return execFileSync("gh", args, {
       encoding: "utf8",
-      timeout: 30000,
+      timeout: GH_TIMEOUT_MS,
       maxBuffer: 16 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -74,11 +77,11 @@ function downloadReceipts(api, repository, runId, attempt) {
     artifacts.length !== 1 ||
     artifacts[0].expired !== false ||
     !Number.isSafeInteger(artifacts[0].size_in_bytes) ||
-    Number(artifacts[0].size_in_bytes) > 131072
+    Number(artifacts[0].size_in_bytes) > MAX_RECEIPT_BYTES
   ) {
     throw new Error("Invalid or ambiguous producer receipt artifact");
   }
-  const directory = fs.mkdtempSync(nodePath.join(os.tmpdir(), "cache-lifecycle-receipts-"));
+  const directory = fs.mkdtempSync(join(os.tmpdir(), "cache-lifecycle-receipts-"));
   try {
     invoke([
       "run",
@@ -91,7 +94,7 @@ function downloadReceipts(api, repository, runId, attempt) {
       "--repo",
       repository,
     ]);
-    const file = nodePath.join(directory, "replacements.json");
+    const file = join(directory, "replacements.json");
     if (fs.statSync(file).size > 65536) {
       throw new Error("Producer receipt exceeds size budget");
     }

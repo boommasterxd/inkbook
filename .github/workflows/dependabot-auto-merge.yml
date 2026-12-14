@@ -1,61 +1,89 @@
 name: Dependabot auto-merge
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
+
+concurrency:
+  group: dependabot-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+env:
+  RUNTIME: .github/scripts/dependabot/run.cjs
 
 jobs:
   inspect:
-    name: Inspect Dependabot update
     if: >-
-      github.event_name == 'pull_request_target' &&
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.base.repo.full_name == github.repository &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.repo.fork == false
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-slim
-    timeout-minutes: 10
-    outputs:
-      ecosystem: ${{ steps.metadata.outputs.package-ecosystem }}
-      dependency_names: ${{ steps.metadata.outputs.dependency-names }}
-      update_type: ${{ steps.metadata.outputs.update-type }}
-    steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-  merge:
-    name: Enable Dependabot auto-merge
-    needs: inspect
-    if: >-
-      needs.inspect.result == 'success' &&
-      github.event_name == 'pull_request_target' &&
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.base.repo.full_name == github.repository &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.repo.fork == false &&
-      needs.inspect.outputs.ecosystem == 'npm_and_yarn' &&
-      needs.inspect.outputs.dependency_names != '' &&
-      !contains(needs.inspect.outputs.dependency_names, '@codemirror/') &&
-      !contains(format(', {0}, ', needs.inspect.outputs.dependency_names), ', obsidian, ') &&
-      (needs.inspect.outputs.update_type == 'version-update:semver-minor' ||
-      needs.inspect.outputs.update_type == 'version-update:semver-patch')
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: write
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.guard.outputs.eligible }}
     steps:
-      - name: Enable auto-merge for npm minor and patch updates
-        run: gh pr merge --auto --squash --repo "$GITHUB_REPOSITORY" "$PR_URL"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.x"
+          check-latest: true
+          package-manager-cache: false
+      - id: guard
+        run: node "$RUNTIME" .github/dependabot-policy.json inspect
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
+      - name: Allow initial review to start
+        if: steps.guard.outputs.eligible == 'true'
+        run: sleep 120
+
+  merge:
+    outputs:
+      merged: ${{ steps.squash.outputs.merged }}
+    needs: inspect
+    if: needs.inspect.outputs.eligible == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      pull-requests: write
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.x"
+          check-latest: true
+          package-manager-cache: false
+      - id: squash
+        run: node "$RUNTIME" .github/dependabot-policy.json merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  warm:
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Refresh the trusted store after a token-authored squash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run dependency-cache.yml --repo "$GITHUB_REPOSITORY" --ref main

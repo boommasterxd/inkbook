@@ -1,11 +1,10 @@
 name: Cache lifecycle
 
 on:
-  pull_request_target:
-    types: [closed]
   workflow_run:
     workflows:
       - CI
+      - PR closed
       - Commit Style Check
       - Dependabot auto-merge
       - Dependabot Updates

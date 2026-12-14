@@ -86,6 +86,7 @@
     {
       "files": [
         "scripts/**/*.{mjs,cjs}",
+        ".github/scripts/dependabot/*.cjs",
         "test/unit/scripts/**/*.mjs",
         "vitest.config.ts",
         "stylelint.config.mjs"
