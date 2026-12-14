@@ -1,6 +1,6 @@
 "use strict";
 
-/** @typedef {{files: Record<string,string[]>, libraries:string[], exclude:string[], actions:string[], required:string[], skipTitle?:boolean, ci:string, repository:string}} Policy */
+/** @typedef {{files: Record<string,string[]>, libraries:string[], exclude:string[], excludePrefixes?:string[], actions:string[], required:string[], skipTitle?:boolean, ci:string, repository:string}} Policy */
 /** @typedef {{filename:string,status:string,patch?:string, additions?:number, deletions?:number}} File */
 
 const excluded =
@@ -154,10 +154,22 @@ function actionAllowed(old, next, resolve) {
   );
 }
 
-/** @param {string} name @param {string[]} exclusions */
-function needsReview(name, exclusions) {
+/** @param {string} name @param {Policy} policy */
+function needsReview(name, { exclude, excludePrefixes = [] }) {
   const normalized = name.toLowerCase();
-  return exclusions.some((entry) => {
+  if (
+    !Array.isArray(excludePrefixes) ||
+    excludePrefixes.some(
+      (prefix) =>
+        typeof prefix !== "string" ||
+        !prefix ||
+        /\s/.test(prefix) ||
+        normalized.startsWith(prefix.toLowerCase()),
+    )
+  ) {
+    return true;
+  }
+  return exclude.some((entry) => {
     const rule = entry.toLowerCase();
     return rule.endsWith("/") ? normalized.startsWith(rule) : normalized === rule;
   });
@@ -189,7 +201,7 @@ function eligible(policy, branch, message, files, resolve) {
         item &&
         policy.libraries.includes(item.name) &&
         (item.name === "@types/node" || !excluded.test(item.name)) &&
-        !needsReview(item.name, policy.exclude),
+        !needsReview(item.name, policy),
     )
   );
 }
