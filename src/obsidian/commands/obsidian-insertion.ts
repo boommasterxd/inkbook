@@ -69,7 +69,7 @@ export function createObsidianInsertionController(
           settings.getVaultSettings().filePlacement,
           sourcePath,
           new Date(),
-          { fill: (bytes) => fillRandomBytes(app, bytes) },
+          { fillRandomBytes: (bytes) => fillRandomBytes(app, bytes) },
         );
         notifyPlacementFallback(resolved.fallback, placementFeedback);
         const serialized = serializeInkbookDocument(emptySnapshot(settings));

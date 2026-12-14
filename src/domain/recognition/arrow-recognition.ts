@@ -31,7 +31,9 @@ export function* recognizeArrowSteps(
   if (points.length < 5) {
     return null;
   }
-  const starts = yield* heads([...points].reverse(), zoom);
+  const reversed = [...points];
+  reversed.reverse();
+  const starts = yield* heads(reversed, zoom);
   const ends = yield* heads(points, zoom);
   const absent: Head = { cut: points.length - 1, node: "none", error: 0 };
   let best: { result: RecognizedLinear; error: number; heads: number; sides: number } | null = null;
