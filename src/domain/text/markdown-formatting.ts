@@ -313,10 +313,8 @@ function* toggleCaretMark(
   const nested = [...active];
   nested.sort((a, b) => b.start - a.start);
   const closing = nested.map((span) => source.slice(span.contentEnd, span.end)).join("");
-  const opening = nested
-    .reverse()
-    .map((span) => source.slice(span.start, span.contentStart))
-    .join("");
+  nested.reverse();
+  const opening = nested.map((span) => source.slice(span.start, span.contentStart)).join("");
   const change = { ...selection, insert: closing + opening };
   const result = yield* applyFormatChanges(source, selection, [change], 0);
   const position = selection.start + closing.length;
@@ -479,7 +477,8 @@ function* applyFormatChanges(
     yield;
   }
   pieces.push(source.slice(0, right));
-  const formatted = pieces.reverse().join("");
+  pieces.reverse();
+  const formatted = pieces.join("");
   if (formatted.length > MAX_TEXT_SOURCE_LENGTH) {
     throw new RangeError("Text source capacity exceeded.");
   }

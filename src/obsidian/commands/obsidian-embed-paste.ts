@@ -69,7 +69,10 @@ export function createObsidianEmbedPasteController(
           settings.getVaultSettings().filePlacement,
           sourcePath,
           new Date(),
-          { fill: (bytes) => activeMarkdownOwnerWindow(app).crypto.getRandomValues(bytes) },
+          {
+            fillRandomBytes: (bytes) =>
+              activeMarkdownOwnerWindow(app).crypto.getRandomValues(bytes),
+          },
         );
         notifyPlacementFallback(resolved.fallback, placementFeedback);
         return resolved.path;

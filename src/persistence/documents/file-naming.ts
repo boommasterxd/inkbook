@@ -19,12 +19,12 @@ function formatLocalTimestamp(date: Date): string {
 }
 
 export interface RandomBytesSource {
-  fill(bytes: Uint8Array<ArrayBuffer>): void;
+  fillRandomBytes(bytes: Uint8Array<ArrayBuffer>): void;
 }
 
 export function createInkbookFilename(date: Date, random: RandomBytesSource): string {
   const suffixBytes = new Uint8Array(HEX_SUFFIX_BYTES);
-  random.fill(suffixBytes);
+  random.fillRandomBytes(suffixBytes);
   const suffix = Array.from(suffixBytes, (value) => value.toString(16).padStart(2, "0")).join("");
   return `inkbook-${formatLocalTimestamp(date)}-${suffix}.svg`;
 }

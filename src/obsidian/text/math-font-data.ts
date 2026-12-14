@@ -39,8 +39,8 @@ import "@mathjax/mathjax-newcm-font/js/svg/dynamic/shapes.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/symbols-b-i.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/symbols.js";
 import "@mathjax/mathjax-newcm-font/js/svg/dynamic/variants.js";
+import type { DynamicFile, Font } from "@mathjax/src/js/output/common/FontData.js";
 import type { FrameCancellation, WorkScheduler } from "../../domain/scheduling/work-scheduler";
-import type { DynamicFile } from "@mathjax/src/js/output/common/FontData.js";
 import { MathJaxNewcmFont } from "@mathjax/mathjax-newcm-font/js/svg.js";
 
 /** Dynamic ranges are already bundled; MathJax's normal setup needs no loader or global mutation. */
@@ -54,7 +54,10 @@ export class OfflineMathFont extends MathJaxNewcmFont {
     this.#signal = signal;
   }
 
-  public override async loadDynamicFile(dynamic: DynamicFile): Promise<void> {
+  public override async loadDynamicFile(
+    this: Font & OfflineMathFont,
+    dynamic: DynamicFile,
+  ): Promise<void> {
     const handoff = this.#scheduler.checkpoint(this.#signal, "frame");
     if (handoff) {
       await handoff;

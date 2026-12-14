@@ -76,10 +76,7 @@ class TestNoticeElement {
     readonly length: number;
     item(index: number): TestNoticeElement | null;
   } {
-    const matches = this.children.flatMap((child) => [
-      ...(child.tagName === tag ? [child] : []),
-      ...child.collectByTagName(tag),
-    ]);
+    const matches = this.collectByTagName(tag);
     return { length: matches.length, item: (index) => matches[index] ?? null };
   }
 
