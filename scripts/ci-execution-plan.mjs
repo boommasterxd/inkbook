@@ -64,11 +64,11 @@ export function qualitySuite(commands, suite) {
   return commands.filter(({ label }) => {
     const functional =
       label === "test" || label === "test (affected)" || label.startsWith("typecheck:");
-    return label === "docs:check" || functional === (suite === "functional");
+    return functional === (suite === "functional");
   });
 }
 
-export async function qualityCommands(plan, root, npmEntry, auditVerified = false) {
+export async function qualityCommands(plan, root, npmEntry, selectionVerified = false) {
   if (plan.mode === "docs") {
     throw new Error("Documentation plans have no application checks.");
   }
@@ -79,7 +79,7 @@ export async function qualityCommands(plan, root, npmEntry, auditVerified = fals
   const { createCheckCommandPlan } = await import("./check-command-plan.mjs");
   const commands = createCheckCommandPlan("ci:quality", [], npmEntry);
   return commands.flatMap((command) => {
-    if (command.label === "audit" && auditVerified) {
+    if (selectionVerified && ["audit", "docs:check"].includes(command.label)) {
       return [];
     }
     if (command.label !== "test" || plan.mode === "full") {

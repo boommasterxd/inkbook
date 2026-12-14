@@ -45,9 +45,8 @@ try {
       throw new Error("Unsupported CI planner arguments.");
     }
     const plan = await createExecutionSelection(options);
-    if (plan.mode === "docs") {
-      await validateDocumentation(checkProjectRoot);
-    } else {
+    await validateDocumentation(checkProjectRoot);
+    if (plan.mode !== "docs") {
       await collectPerformanceTestPlan();
     }
     const outputs = selectionOutputs(plan);

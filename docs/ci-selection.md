@@ -8,11 +8,11 @@ A nonempty pull request whose changed paths are exclusively Markdown files under
 
 A lightweight Git comparison on Slim chooses the selection runner. It treats renames as deletions and additions. Only a nonempty docs-only diff selects Slim, where the independent planner must confirm the classification before documentation validation. All other changes, unavailable comparison history, empty diffs and manual runs use a standard Ubuntu runner for selection. The routing decision never authorizes skipping checks.
 
-For full and affected selections, two standard runners validate documentation first. One runs type checks and the selected Unit and Integration tests. The other runs the remaining quality commands, including build followed by package verification. Both must succeed. No-impact and documentation-only selections retain a single quality job. Performance runs on its own two jobs.
+For full and affected selections, two standard runners split the checks. One runs type checks and the selected Unit and Integration tests. The other runs the remaining quality commands, including build followed by package verification. Both must succeed. No-impact and documentation-only selections retain a single quality job. Performance runs on its own two jobs.
 
-Each active hosted quality job holds one check guard. After documentation and any dependency checks, it runs at most two command groups at once. The static job overlaps read-only checks with the build, which alone writes to `dist/`. The functional job pairs runtime and cache-lifecycle type checks with test and worker type checks. No-impact runs combine these groups on one runner. Each group stops at its first failure. Both groups settle and report failures before the guard is released. Package verification and the selected tests start only after both groups succeed in their respective jobs. Local npm checks and release commands keep their sequential order.
+Each active hosted quality job holds one check guard. After documentation and any dependency checks, it runs at most two command groups at once. The static job overlaps lint and analysis with a sequence of formatting verification and the build, which alone writes to `dist/`. The functional job pairs runtime and cache-lifecycle type checks with test and worker type checks. No-impact runs combine these groups on one runner. Each group stops at its first failure. Both groups settle and report failures before the guard is released. Package verification and the selected tests start only after both groups succeed in their respective jobs. Local npm checks and release commands keep their sequential order.
 
-The regular quality gate starts with the same documentation validation on every non-documentation run, including mixed code/documentation changes and root `README.md` or `AGENTS.md` changes. Invalid documentation fails before application checks. Local `npm run ci:quality`, `npm run ci`, and release quality gates include this check; `npm run docs:check` runs it independently.
+Selection validates documentation once before starting quality and performance jobs on every non-documentation run, including mixed code/documentation changes and root `README.md` or `AGENTS.md` changes. Invalid documentation fails before application checks. Local `npm run ci:quality`, `npm run ci`, and release quality gates include this check; `npm run docs:check` runs it independently.
 
 The [validator](../scripts/ci-documentation.mjs) checks the recursive index in [docs/README.md](README.md#documentation-index). It checks fences, relative Markdown and HTML link targets, and heading or explicit anchors in `docs/` Markdown and the root `AGENTS.md`, `README.md`, `CONTRIBUTING.md` and `SECURITY.md`. Verify the meaning and currency of edited links during the content review, including external destinations and anchors in other file types.
 
@@ -42,7 +42,7 @@ consumer recomputes the plan once and validates `EXPECTED_MODE`,
   also select the full suite. Releases run the complete local commands.
 
 Embedded worker, chrome, plugin, math, and import-gallery entry points use explicit
-mappings. Recognized bundled font and license assets must resolve in both
+mappings. The graph includes GitHub automation scripts. The cache lifecycle and Dependabot policy JSON files and recognized bundled font and license assets must resolve in both
 snapshots and enter the graph as non-code leaves. The embedded WASM import must
 resolve in the installed package. CSS and other non-code source changes
 conservatively select all tests. Filesystem and dynamic loading boundaries need
@@ -51,7 +51,7 @@ explicit mappings. Uncertain relationships take the full fallback.
 For non-documentation runs, selection installs dependencies and runs
 `npm audit --omit=dev --audit-level=high` before quality and performance fan-out.
 High or critical production findings and audit execution errors fail selection.
-The hosted quality runner omits its duplicate audit only if
+The hosted quality runner omits the audit and documentation checks only if
 `EXPECTED_AUDIT=success` accompanies all matching selection outputs. Local
 quality checks retain the audit. The final gate requires the documented
 `skipped` audit outcome on the documentation-only path.

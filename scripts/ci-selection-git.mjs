@@ -9,6 +9,8 @@ const execute = promisify(execFile);
 export const codeFile = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 export const testFile = /^test\/(?:unit|integration|performance)\/.+\.test\.(?:ts|tsx|mjs)$/;
 const fontAsset = /^src\/persistence\/fonts\/assets\/[a-zA-Z0-9-]+(?:\.(?:ttf|woff2)|-OFL\.txt)$/;
+const policies = new Set(["scripts/cache-lifecycle/policy.json", ".github/dependabot-policy.json"]);
+const graphAsset = (file) => policies.has(file) || fontAsset.test(file);
 
 async function git(root, args) {
   const result = await execute("git", args, {
@@ -116,7 +118,7 @@ async function collectFiles(root, directory, files) {
     if (entry.isDirectory()) {
       // oxlint-disable-next-line no-await-in-loop -- Traverse depth first to bound pending directory reads.
       await collectFiles(root, filename, files);
-    } else if (entry.isFile() && (codeFile.test(filename) || fontAsset.test(filename))) {
+    } else if (entry.isFile() && (codeFile.test(filename) || graphAsset(filename))) {
       files.push(filename);
     }
   }
@@ -126,7 +128,7 @@ export async function readHeadFiles(root) {
   const filenames = (await readdir(root, { withFileTypes: true }))
     .filter((entry) => entry.isFile() && codeFile.test(entry.name))
     .map((entry) => entry.name);
-  for (const directory of ["src", "test", "scripts"]) {
+  for (const directory of ["src", "test", "scripts", ".github"]) {
     // oxlint-disable-next-line no-await-in-loop -- Finish each source tree before appending the next to the inventory.
     await collectFiles(root, directory, filenames);
   }
@@ -136,7 +138,7 @@ export async function readHeadFiles(root) {
         .toSorted(compareStrings)
         .map(async (file) => [
           file,
-          fontAsset.test(file) ? null : await readFile(path.join(root, file), "utf8"),
+          graphAsset(file) ? null : await readFile(path.join(root, file), "utf8"),
         ]),
     ),
   );
@@ -185,8 +187,9 @@ export async function readBaseFiles(root, revision) {
     })
     .filter(
       ({ file }) =>
-        fontAsset.test(file) ||
-        (codeFile.test(file) && (!file.includes("/") || /^(?:src|test|scripts)\//.test(file))),
+        graphAsset(file) ||
+        (codeFile.test(file) &&
+          (!file.includes("/") || /^(?:src|test|scripts|\.github)\//.test(file))),
     );
   if (!entries.length) {
     return new Map();
@@ -195,7 +198,7 @@ export async function readBaseFiles(root, revision) {
     throw new Error("Unsupported base graph file");
   }
   const files = new Map(
-    entries.filter(({ file }) => fontAsset.test(file)).map(({ file }) => [file, null]),
+    entries.filter(({ file }) => graphAsset(file)).map(({ file }) => [file, null]),
   );
   const sources = entries.filter(({ file }) => !files.has(file));
   if (!sources.length) {
