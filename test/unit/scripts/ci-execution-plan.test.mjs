@@ -9,12 +9,47 @@ import {
 import { createCheckCommandPlan } from "../../../scripts/check-command-plan.mjs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { readdir } from "node:fs/promises";
+import { runQualityChecks } from "../../../scripts/ci-quality.mjs";
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const npmEntry = "/npm-cli.js";
 const testFile = "test/unit/domain/core.test.ts";
 
 afterEach(cleanupRepositories);
+
+function fixtureCommand(label, status) {
+  return {
+    label,
+    command: process.execPath,
+    args: [
+      "-e",
+      'require("node:fs").writeFileSync(process.argv[1], "done"); process.exitCode = Number(process.argv[2])',
+      label,
+      String(status),
+    ],
+  };
+}
+
+it.each([
+  [7, 0],
+  [0, 9],
+  [7, 9],
+])(
+  "waits for both quality groups and blocks successors on exits %i and %i",
+  async (lint, build) => {
+    const { root: cwd } = await createRepository({ "input.txt": "fixture" });
+    const commands = [
+      fixtureCommand("lint", lint),
+      fixtureCommand("build", build),
+      fixtureCommand("test", 0),
+    ];
+    expect(await runQualityChecks(commands, { cwd, port: 0 })).toBe(lint || build);
+    const files = await readdir(cwd);
+    expect(files).toEqual(expect.arrayContaining(["lint", "build"]));
+    expect(files).not.toContain("test");
+  },
+);
 
 it.each(["full", "affected"])("partitions %s quality work without losing gates", async (mode) => {
   const commands = await qualityCommands({ mode, tests: [testFile] }, root, npmEntry, true);

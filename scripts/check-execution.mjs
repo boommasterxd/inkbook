@@ -7,7 +7,14 @@ import { spawn } from "node:child_process";
 
 const DEFAULT_CHECK_PORT = 47839;
 
-export async function runExclusiveChecks(commands, options = {}) {
+export function runExclusiveChecks(commands, options = {}) {
+  return withCheckGuard(
+    () => executeCommands(commands, options.cwd ?? process.cwd(), options),
+    options,
+  );
+}
+
+export async function withCheckGuard(run, options = {}) {
   const server = createServer((socket) => socket.destroy());
   const port = options.port ?? DEFAULT_CHECK_PORT;
   try {
@@ -21,7 +28,7 @@ export async function runExclusiveChecks(commands, options = {}) {
     return error.code === "EADDRINUSE" ? 75 : 1;
   }
   try {
-    return await executeCommands(commands, options.cwd ?? process.cwd(), options);
+    return await run();
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
