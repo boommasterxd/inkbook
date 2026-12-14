@@ -1,6 +1,7 @@
-import { Visitor, parseSync } from "oxc-parser";
 import { readFile, readdir } from "node:fs/promises";
+import { Visitor } from "oxc-parser";
 import { fileURLToPath } from "node:url";
+import { parseSource } from "./parse-source.mjs";
 import path from "node:path";
 import { validateWorkScheduling } from "./verify-work-scheduling.mjs";
 
@@ -101,7 +102,7 @@ function physicalLineCount(content) {
 }
 
 function containsExecutableTest(content, filePath) {
-  const { errors, program } = parseSync(filePath, content, {
+  const { errors, program } = parseSource(filePath, content, {
     lang: filePath.endsWith(".tsx") ? "tsx" : "ts",
   });
   if (errors.length > 0) {

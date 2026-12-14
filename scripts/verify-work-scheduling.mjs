@@ -1,6 +1,7 @@
-import { Visitor, parseSync, visitorKeys } from "oxc-parser";
+import { Visitor, visitorKeys } from "oxc-parser";
 import { checkRenderingSyntax } from "./verify-scene.mjs";
 import { dynamicDependency } from "./embedded-entries.mjs";
+import { parseSource } from "./parse-source.mjs";
 
 const NATIVE_APIS = new Set([
   "MessageChannel",
@@ -99,7 +100,7 @@ export function validateWorkScheduling(files, nativeAdapters = NATIVE_WORK_ADAPT
     if (!/^src\/.*\.tsx?$/u.test(path)) {
       continue;
     }
-    const { errors, program } = parseSync(path, file.content);
+    const { errors, program } = parseSource(path, file.content);
     if (errors.length > 0) {
       throw new Error(`${path}: ${errors[0].message}`);
     }

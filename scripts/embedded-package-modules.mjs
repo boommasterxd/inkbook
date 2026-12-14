@@ -1,13 +1,14 @@
-import { Visitor, parseSync } from "oxc-parser";
 import { readFile, readdir } from "node:fs/promises";
 import { IMPORT_EXAMPLE_IMAGES } from "../src/obsidian/settings/import/import-example-images.ts";
+import { Visitor } from "oxc-parser";
 import { compareStrings } from "./compare-strings.mjs";
 import { createHash } from "node:crypto";
 import { decodeEmbeddedSource } from "../src/persistence/worker/runtime/embedded-source.ts";
 import { gunzipSync } from "node:zlib";
+import { parseSource } from "./parse-source.mjs";
 
 function parseModule(source) {
-  const { program, errors } = parseSync("embedded.js", source);
+  const { program, errors } = parseSource("embedded.js", source);
   if (errors.length > 0) {
     throw new Error("Embedded package JavaScript is malformed.");
   }
