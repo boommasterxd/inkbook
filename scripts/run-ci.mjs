@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { checkProjectRoot } from "./check-command-plan.mjs";
 import { realpath } from "node:fs/promises";
 import { runExclusiveChecks } from "./check-execution.mjs";
+import { runQualityChecks } from "./ci-quality.mjs";
 
 function validatedPlan() {
   return createExecutionSelection({
@@ -35,7 +36,9 @@ async function quality(plan, suite) {
     npmEntry,
     process.env["EXPECTED_AUDIT"] === "success",
   );
-  return runExclusiveChecks(qualitySuite(commands, suite), {
+  const run =
+    suite === "quality" && plan.mode !== "no-impact" ? runExclusiveChecks : runQualityChecks;
+  return run(qualitySuite(commands, suite), {
     cwd: checkProjectRoot,
   });
 }
