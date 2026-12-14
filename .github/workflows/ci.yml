@@ -19,9 +19,42 @@ env:
   CI_EVENT: ${{ github.event_name }}
 
 jobs:
+  route:
+    name: Classify documentation changes
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.paths.outputs.docs }}
+    steps:
+      - name: Check out comparison history
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose runner for selection
+        id: paths
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          # Disabling rename detection checks both paths. Only a nonempty
+          # docs-only diff qualifies. The planner independently verifies it.
+          docs=false
+          if base=$(git merge-base "$CI_BASE" "$CI_HEAD") &&
+             git diff --no-renames --quiet "$base" "$CI_HEAD" -- ':(exclude)docs/*.md'; then
+            if git diff --quiet "$base" "$CI_HEAD" --; then
+              docs=false
+            elif [[ $? == 1 ]]; then
+              docs=true
+            fi
+          fi
+          echo "docs=$docs" >> "$GITHUB_OUTPUT"
+
   select:
     name: Select affected checks
-    runs-on: ubuntu-slim
+    needs: route
+    runs-on: ${{ needs.route.outputs.docs == 'true' && 'ubuntu-slim' || 'ubuntu-latest' }}
     timeout-minutes: 15
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -43,6 +76,9 @@ jobs:
       - name: Detect documentation-only changes
         id: preflight
         run: node scripts/ci-plan.mjs --preflight
+      - name: Require documentation-only preflight on Slim
+        if: needs.route.outputs.docs == 'true' && steps.preflight.outputs.docs != 'true'
+        run: exit 1
       - name: Install dependencies
         if: steps.preflight.outputs.docs != 'true'
         uses: ./.github/actions/install-dependencies
