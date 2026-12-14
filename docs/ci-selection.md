@@ -6,6 +6,8 @@ Pull request checks run against GitHub's simulated merge result, and the pull re
 
 A nonempty pull request whose changed paths are exclusively Markdown files under `docs/` is documentation-only. This path runs documentation validation, then skips application checks and npm installation while the required checks and final `CI` result still succeed. Root documentation changes such as `AGENTS.md` and `README.md` do not qualify for this fast path.
 
+A lightweight Git comparison on Slim chooses the selection runner. It treats renames as deletions and additions. Only a nonempty docs-only diff selects Slim, where the independent planner must confirm the classification before documentation validation. All other changes, unavailable comparison history, empty diffs and manual runs use a standard Ubuntu runner for selection. The routing decision never authorizes skipping checks.
+
 For full and affected selections, two standard runners validate documentation first. One runs type checks and the selected Unit and Integration tests. The other runs the remaining quality commands, including build followed by package verification. Both must succeed. No-impact and documentation-only selections retain a single quality job. Performance runs on its own two jobs.
 
 The regular quality gate starts with the same documentation validation on every non-documentation run, including mixed code/documentation changes and root `README.md` or `AGENTS.md` changes. Invalid documentation fails before application checks. Local `npm run ci:quality`, `npm run ci`, and release quality gates include this check; `npm run docs:check` runs it independently.
