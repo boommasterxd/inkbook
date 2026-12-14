@@ -98,7 +98,7 @@ it("rejects an incomplete, stale, or failed classifier result", async () => {
     EXPECTED_MODE: "affected",
     EXPECTED_SHARED: "false",
     EXPECTED_CADENCE: "false",
-    EXPECTED_AUDIT: "success",
+    EXPECTED_SELECTION: "success",
   };
 
   expect((await createExecutionSelection(context, expected)).tests).toEqual([testFile]);
@@ -109,6 +109,6 @@ it("rejects an incomplete, stale, or failed classifier result", async () => {
     createExecutionSelection(context, { ...expected, EXPECTED_MODE: "no-impact" }),
   ).rejects.toThrow("Selection output mode changed");
   await expect(
-    createExecutionSelection(context, { ...expected, EXPECTED_AUDIT: "failure" }),
-  ).rejects.toThrow("audit did not complete");
+    createExecutionSelection(context, { ...expected, EXPECTED_SELECTION: "failure" }),
+  ).rejects.toThrow("Selection did not complete");
 });

@@ -34,7 +34,7 @@ async function quality(plan, suite) {
     plan,
     checkProjectRoot,
     npmEntry,
-    process.env["EXPECTED_AUDIT"] === "success",
+    process.env["EXPECTED_SELECTION"] === "success",
   );
   const run =
     suite === "quality" && plan.mode !== "no-impact" ? runExclusiveChecks : runQualityChecks;

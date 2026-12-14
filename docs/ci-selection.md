@@ -48,13 +48,18 @@ resolve in the installed package. CSS and other non-code source changes
 conservatively select all tests. Filesystem and dynamic loading boundaries need
 explicit mappings. Uncertain relationships take the full fallback.
 
-For non-documentation runs, selection installs dependencies and runs
-`npm audit --omit=dev --audit-level=high` before quality and performance fan-out.
-High or critical production findings and audit execution errors fail selection.
-The hosted quality runner omits the audit and documentation checks only if
-`EXPECTED_AUDIT=success` accompanies all matching selection outputs. Local
-quality checks retain the audit. The final gate requires the documented
-`skipped` audit outcome on the documentation-only path.
+Selection installs dependencies only when it needs both import graphs. Manual
+runs, global changes, empty comparisons and unavailable history can select the
+full suite without loading Oxc. The planner still validates the checkout,
+documentation and performance manifest. Installed jobs retain native test discovery.
+
+The functional job (or the single no-impact quality job) runs
+`npm audit --omit=dev --audit-level=high` after installation. High or critical
+production findings and audit errors fail that job. Only this matrix member
+reports the audit outcome to the final gate, which requires success for every
+application plan and `skipped` for documentation. Hosted runners verify
+`EXPECTED_SELECTION=success` and matching plan outputs before reusing completed
+selection work. Local quality checks retain their own audit and documentation checks.
 
 Every active quality run executes `npm ls --all`. Invalid or missing required
 dependencies and incompatible peers fail. The same check runs in complete local
@@ -85,7 +90,7 @@ Only the merge job can squash the exact checked head. It verifies the returned m
 
 CI selection, quality, both performance shards, and releases use the same [dependency installation action](../.github/actions/install-dependencies/action.yml). Automatic `setup-node` caching is disabled. Only the npm content store at `~/.npm/_cacache` is transferred; credentials, npm logs, installed modules, and build output are excluded. Its versioned key binds runner OS/architecture, Node and npm major versions, `.npmrc`, and `package-lock.json`. A fallback can reuse another lockfile's downloads only within the same platform, tool, and install-configuration boundary. Runtime patch updates and unrelated source changes do not split the store.
 
-Every consumer runs `npm ci --include=dev --prefer-offline --no-audit` with the same npm cache directory, regardless of restoration. Missing packages can still download normally. Cache transfers are best effort; installation and required checks remain blocking. The separate production audit remains required before CI fan-out. Documentation-only jobs and no-work performance jobs skip package restore and installation.
+Every dependency consumer runs `npm ci --include=dev --prefer-offline --no-audit` with the same npm cache directory, regardless of restoration. Missing packages can still download normally. Cache transfers are best effort. Installation and required checks remain blocking. Documentation-only jobs and no-work performance jobs skip package restore and installation.
 
 The repository's [npm configuration](../.npmrc) enables strict dependency lifecycle-script checking. Keep the explicit [package script policy](../package.json) alongside its lockfile: esbuild's approved setup may run, and the optional fsevents install hook is explicitly denied. An unclassified dependency hook fails installation instead of opening a default permission.
 
@@ -159,7 +164,7 @@ To reproduce a pull request plan locally, check out the simulated merge result c
 CI_BASE=<base-sha> CI_HEAD=<head-sha> CI_EVENT=pull_request node scripts/ci-plan.mjs
 ```
 
-For an affected, no-impact, or full plan, run the quality runner. Run a performance runner only when the corresponding printed output is `true`; an intentional empty shard has no runner invocation. A documentation-only plan has no application runners. Each runner computes and validates its plan once from the checkout; it neither reads nor writes `.ci-selection.json` and needs no separate consumer planning command. Leave `EXPECTED_AUDIT` unset for local reproduction so the quality runner performs its own audit. Existing npm commands keep their full local behavior; `npm run ci`, `npm run ci:quality`, and `npm run benchmark` are not changed by pull request selection.
+For an affected, no-impact, or full plan, run the quality runner. Run a performance runner only when the corresponding printed output is `true`; an intentional empty shard has no runner invocation. A documentation-only plan has no application runners. Each runner computes and validates its plan once from the checkout; it neither reads nor writes `.ci-selection.json` and needs no separate consumer planning command. Leave `EXPECTED_SELECTION` unset for local reproduction so the quality runner performs its own audit. Existing npm commands keep their full local behavior; `npm run ci`, `npm run ci:quality`, and `npm run benchmark` are not changed by pull request selection.
 
 ```sh
 CI_BASE=<base-sha> CI_HEAD=<head-sha> CI_EVENT=pull_request node scripts/run-ci.mjs quality

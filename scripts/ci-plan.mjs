@@ -1,9 +1,9 @@
 import { createExecutionSelection, selectionOutputs } from "./ci-execution-plan.mjs";
+import { inspectChanges, selectionPath } from "./ci-selection.mjs";
 
 import { appendRunnerCommand } from "./ci-runner-output.mjs";
 import { collectPerformanceTestPlan } from "./performance-test-runner.mjs";
 import { fileURLToPath } from "node:url";
-import { inspectChanges } from "./ci-selection.mjs";
 import { validateDocumentation } from "./ci-documentation.mjs";
 
 const checkProjectRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -17,16 +17,16 @@ async function publishOutputs(outputs) {
 }
 
 async function preflight(options) {
-  let docs = false;
+  let route = "full";
   if (!options.forceFull) {
     try {
       const { changes } = await inspectChanges(options);
-      docs = changes.length > 0 && changes.every((file) => /^docs\/.*\.md$/.test(file));
+      route = selectionPath(changes, false);
     } catch {
-      // The installed planner will record missing history and request the full gate.
+      // The planner rechecks history and rejects a mismatched checkout.
     }
   }
-  await publishOutputs({ docs: String(docs) });
+  await publishOutputs({ route });
 }
 
 try {

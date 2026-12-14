@@ -15,8 +15,8 @@ export function selectionOutputs(plan) {
 function validateExpectedOutputs(outputs, environment) {
   for (const [name, value] of Object.entries(outputs)) {
     const expected = environment[`EXPECTED_${name.toUpperCase()}`];
-    if (environment["EXPECTED_AUDIT"] === "success" && expected === undefined) {
-      throw new Error("Selection audit requires complete expected selection outputs.");
+    if (environment["EXPECTED_SELECTION"] === "success" && expected === undefined) {
+      throw new Error("Hosted execution requires complete expected selection outputs.");
     }
     if (expected !== undefined && value !== expected) {
       throw new Error(`Selection output ${name} changed: expected ${expected}, got ${value}.`);
@@ -25,9 +25,9 @@ function validateExpectedOutputs(outputs, environment) {
 }
 
 export async function createExecutionSelection(options, environment = process.env) {
-  const audit = environment["EXPECTED_AUDIT"];
-  if (audit !== undefined && audit !== "success") {
-    throw new Error("Selection audit did not complete successfully.");
+  const selection = environment["EXPECTED_SELECTION"];
+  if (selection !== undefined && selection !== "success") {
+    throw new Error("Selection did not complete successfully.");
   }
   const plan = await createSelection(options);
   validateExpectedOutputs(selectionOutputs(plan), environment);

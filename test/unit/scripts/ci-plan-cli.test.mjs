@@ -69,7 +69,7 @@ function run(context, args = [], overrides = {}) {
       EXPECTED_MODE: undefined,
       EXPECTED_SHARED: undefined,
       EXPECTED_CADENCE: undefined,
-      EXPECTED_AUDIT: undefined,
+      EXPECTED_SELECTION: undefined,
       CI_BASE: context.base,
       CI_HEAD: "HEAD",
       CI_MERGE: undefined,
@@ -86,10 +86,10 @@ it("publishes a validated docs-only plan without installing dependencies", async
   const context = await fixture();
   await commit(context.root, { "docs/example.md": "# Updated\n\n[Readme](../README.md)\n" });
 
-  expect((await run(context, ["--preflight"])).stdout).toContain("docs=true");
+  expect((await run(context, ["--preflight"])).stdout).toContain("route=docs");
   expect((await run(context)).stdout).toContain("mode=docs");
   expect(await readFile(context.output, "utf8")).toBe(
-    "existing=retained\ndocs=true\nmode=docs\nshared=false\ncadence=false\n",
+    "existing=retained\nroute=docs\nmode=docs\nshared=false\ncadence=false\n",
   );
 });
 
@@ -98,7 +98,7 @@ it("executes the full path for a manual run even when only documentation changed
   await commit(context.root, { "docs/example.md": "# Updated\n" });
   const environment = { CI_EVENT: "workflow_dispatch" };
 
-  expect((await run(context, ["--preflight"], environment)).stdout).toContain("docs=false");
+  expect((await run(context, ["--preflight"], environment)).stdout).toContain("route=full");
   expect((await run(context, [], environment)).stdout).toContain("mode=full");
 });
 
@@ -117,6 +117,7 @@ it("rejects a performance test missing from the manifest", async () => {
   const context = await fixture();
   await commit(context.root, { "test/performance/unclassified.test.ts": "export {};" });
 
+  expect((await run(context, ["--preflight"])).stdout).toContain("route=graph");
   await expect(run(context)).rejects.toMatchObject({
     code: 1,
     stderr: expect.stringContaining("Unclassified performance tests"),
