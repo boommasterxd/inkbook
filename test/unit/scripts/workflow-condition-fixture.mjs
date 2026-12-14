@@ -16,11 +16,11 @@ function property(object, key) {
 function binary({ left: leftNode, right: rightNode, operator }, context, depth) {
   const left = evaluate(leftNode, context, depth + 1);
   const right = evaluate(rightNode, context, depth + 1);
-  if (operator === "==") {
+  if (operator === "==" || operator === "!=") {
     if (!["string", "boolean"].includes(typeof left) || typeof left !== typeof right) {
       throw new Error("Workflow comparisons require matching string or boolean operands.");
     }
-    return left === right;
+    return operator === "==" ? left === right : left !== right;
   }
   if (typeof left !== "boolean" || typeof right !== "boolean") {
     throw new Error("Workflow logical operands must be boolean.");

@@ -9,7 +9,8 @@
     "src/obsidian/text/portable-math-entry.ts!",
     "src/persistence/worker/runtime/document-worker-entry.ts!",
     "src/rendering/ui/editor-chrome-entry.ts!",
-    "scripts/*.mjs"
+    "scripts/*.mjs",
+    "scripts/cache-lifecycle/run.cjs"
   ],
   "project": [
     "src/**/*.{ts,tsx}!",

@@ -196,12 +196,47 @@ function stillValid(candidate, fresh, options, base, running) {
   );
 }
 
+/** Only rule out impossible deletions. A match never authorizes one.
+ * @param {Cache[]} caches @param {Policy} rules
+ */
+function mayNeedCleanup(caches, rules) {
+  const main = caches.filter((entry) => entry.ref === `refs/heads/${rules.defaultBranch}`);
+  if (caches.some((entry) => /^refs\/pull\/\d+\/(?:merge|head)$/.test(entry.ref))) {
+    return true;
+  }
+  if (main.length < 2) {
+    return false;
+  }
+  if (
+    rules.retiredPrefixes.some(({ prefix }) => main.some((entry) => entry.key.startsWith(prefix)))
+  ) {
+    return true;
+  }
+  if (main.filter((entry) => entry.key.startsWith("codeql-")).length > 1) {
+    return true;
+  }
+  return Object.values(rules.families).some(
+    (prefix) => main.filter((entry) => entry.key.startsWith(prefix)).length > 1,
+  );
+}
+
 /** @param {Options} options */
 function runLifecycle(options) {
   const rules = policy(options.policy);
   const base = `repos/${rules.repository}`;
   const { head, producer } = context(options, rules, base);
   const caches = inventory(options.api, base);
+  if (!producer && !mayNeedCleanup(caches, rules)) {
+    return {
+      dryRun: Boolean(options.dryRun),
+      deleted: [],
+      deferred: 0,
+      activeRuns: null,
+      quietRunIds: [],
+      remainingCount: caches.length,
+      remainingBytes: caches.reduce((sum, entry) => sum + entry.size_in_bytes, 0),
+    };
+  }
   const active = activeRuns(options.api, base, options.runId);
   const candidates = closedPullRequests(caches, options.api, base, active);
   let receipts = producer ? options.replacements : [];

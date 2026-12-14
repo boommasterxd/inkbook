@@ -50,6 +50,7 @@ jobs:
   merge:
     outputs:
       merged: ${{ steps.squash.outputs.merged }}
+      warm: ${{ steps.squash.outputs.warm }}
     needs: inspect
     if: needs.inspect.outputs.eligible == 'true'
     runs-on: ubuntu-slim
@@ -77,7 +78,7 @@ jobs:
 
   warm:
     needs: merge
-    if: needs.merge.outputs.merged == 'true'
+    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.warm == 'true'
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:

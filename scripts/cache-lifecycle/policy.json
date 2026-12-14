@@ -7,10 +7,8 @@
     "package-lock.json",
     ".npmrc",
     ".nvmrc",
-    ".github/actions/",
-    ".github/workflows/dependency-cache.yml",
-    ".github/workflows/ci.yml",
-    ".github/workflows/release.yml"
+    ".github/actions/install-dependencies/action.yml",
+    ".github/workflows/dependency-cache.yml"
   ],
   "producerWorkflows": [
     {
