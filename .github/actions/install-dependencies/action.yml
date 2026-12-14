@@ -7,6 +7,9 @@ inputs:
     default: "false"
 
 outputs:
+  save-succeeded:
+    description: Whether the explicit save step ran successfully. Verify the key separately.
+    value: ${{ steps.save.outcome == 'success' }}
   cache-primary-key:
     description: The exact native key used for the trusted replacement cache.
     value: ${{ steps.restore.outputs.cache-primary-key }}
@@ -45,6 +48,7 @@ runs:
       shell: bash
       run: npm ci --include=dev --prefer-offline --no-audit --cache "$HOME/.npm"
     - name: Save trusted npm downloads
+      id: save
       if: >-
         inputs.save-cache == 'true' &&
         github.ref == 'refs/heads/main' &&
