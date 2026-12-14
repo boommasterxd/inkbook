@@ -2,17 +2,7 @@ name: Cache lifecycle
 
 on:
   workflow_run:
-    workflows:
-      # Dependabot auto-merge completes after every CI result, including skipped jobs.
-      - PR closed
-      - Commit Style Check
-      - Dependabot auto-merge
-      - Dependabot Updates
-      - CodeQL
-      - Release
-      - Secret scan
-      - Update gitleaks
-      - Warm dependency cache
+    workflows: [PR closed]
     types: [completed]
 
 permissions: {}

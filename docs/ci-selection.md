@@ -97,7 +97,7 @@ The repository uses GitHub's [cache limits](https://docs.github.com/en/actions/r
 
 The operational target is at least 95% confirmed successful restores for unchanged compatible PR inputs after a successful trusted seed. Use the first 30 days after that seed as the observation window and count one opportunity for every active CI selection, quality, or performance install. Report the sample count, exact restores, confirmed compatible fallback restores, misses, service failures, and unknown outcomes from the native restore step outputs/logs. Exact and confirmed fallback restores form the numerator; all eligible opportunities, including unknown outcomes, form the denominator. Report initial seeding and dependency/setup-changing runs separately. Missing samples leave the target unverified; it is not a merge gate. Compare restore/install durations and total warmup overhead separately from wall time, summed runner time, and billed usage, without duplicate measurement installs.
 
-Both cleanup paths use the runner's Node 24 JavaScript action runtime without installing Node or packages. Project checks and warmup still use Node 26. The producer's follow-up cleanup runs after successful installation and cache post-save unless the npm restore confirmed an exact hit. The completion workflow still checks for deferred work using the preserved receipt.
+Both cleanup paths use the runner's Node 24 JavaScript action runtime without installing Node or packages. Project checks and warmup still use Node 26. An exact restore skips the save and follow-up. After an explicit save reports success, a lookup without downloading must confirm the exact native key. Only a successful main warmup with that confirmation and a nonempty receipt starts the separate cleanup job. Before any cleanup, that job requires a unique nonempty main cache created within the successful warm job's GitHub time window. A skipped save, lost race or uncertain result cannot authorize deletion on its own.
 It retires only older compatible main generations with a uniquely identified nonempty
 replacement. The metadata-only `cache-lifecycle.yml` also removes closed-PR caches once
 associated runs finish, and retires replaced CodeQL snapshots per configuration and tool version. Current keys, open PRs, active consumers,
@@ -106,16 +106,15 @@ and portable GitHub plugin runtime in `scripts/cache-lifecycle` recheck main, ca
 PR state and active runs before deleting numeric cache IDs, cap each run at 100 deletions
 and verify the remaining inventory. API failures preserve uncertain caches.
 
-The [PR closed signal](../.github/workflows/pr-closed.yml) has no token permissions, checkout or artifacts. [Cache lifecycle](../.github/workflows/cache-lifecycle.yml) coalesces interchangeable pending signals before its job joins the shared cleanup queue. The queue retains producer follow-ups with unique receipts. Dependabot auto-merge completes after every CI result, even when its jobs are skipped, so its completion replaces the direct CI trigger. Other completions, including title checks, secret scans, CodeQL, PR closure and warmup, can retry deferred work regardless of conclusion.
+The [PR closed signal](../.github/workflows/pr-closed.yml) has no token permissions, checkout or artifacts. [Cache lifecycle](../.github/workflows/cache-lifecycle.yml) listens only for completion of this signal, regardless of conclusion. It coalesces interchangeable pending signals before joining the shared cleanup queue, which retains producer follow-ups with unique receipts. Both paths revisit all PR refs in the verified inventory. Active runs defer affected work until the next eligible cleanup. Finishing a blocking run does not trigger a retry. There is no scheduled cleanup.
 
 Cleanup checks out the trusted event SHA and verifies it against the current default branch. After validating the inventory, a non-producer run can return early when no PR ref or potential replacement exists. Multiple CodeQL keys, retired prefixes and possible dependency replacements retain the full checks. No trigger or inventory shortcut authorizes deletion.
 
-Deferred main rotation resumes on completion events using only a verified successful
+Deferred main rotation resumes at PR closure using only a verified successful
 main producer and its exact run attempt. An earlier main revision is accepted only
 after a complete bounded ancestor comparison proves that all declared native key,
 setup and install-hook inputs remain unchanged, including rename sources. Producer
-input paths also trigger the warmup. Completion triggers include the GitHub-managed
-CodeQL and Dependabot Updates workflows. Recovery considers at most 20 successful main runs, 100 commits and fewer
+input paths also trigger the warmup. Recovery considers at most 20 successful main runs, 100 commits and fewer
 than 300 changed files. Missing or expired proof preserves caches until another
 authorized warmup establishes a replacement. Its tiny
 `cache-lifecycle-receipts-<attempt>` artifact contains only `replacements.json`, retained

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 
+import policy from "../../../scripts/cache-lifecycle/policy.json" with { type: "json" };
+import { readFileSync } from "node:fs";
+import { runLifecycle } from "../../../scripts/cache-lifecycle/core.cjs";
 import { workflowCondition } from "./workflow-condition-fixture.mjs";
 
 const warm = readFileSync(
@@ -13,22 +15,123 @@ const metadata = readFileSync(
 );
 const [, cleanup] = warm.split("\n  cleanup:\n");
 
+function lifecycleFixture() {
+  const sha = "a".repeat(40);
+  const prefix = "npm-v1-Linux-X64-";
+  const key = prefix + "new";
+  const ref = "refs/heads/main";
+  const started_at = "2026-01-01T00:00:00Z";
+  const completed_at = "2026-01-01T00:00:10Z";
+  const [producer] = policy.producerWorkflows;
+  const run = {
+    ...producer,
+    id: 1,
+    run_attempt: 1,
+    head_sha: sha,
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+  };
+  const job = { ...run, name: producer.job, started_at, completed_at };
+  const entry = {
+    id: 1,
+    key,
+    ref,
+    version: "v1",
+    size_in_bytes: 10,
+    created_at: "2026-01-01T00:00:10.500Z",
+    last_accessed_at: completed_at,
+  };
+  const caches = [
+    entry,
+    { ...entry, id: 2, key: prefix + "old", created_at: started_at },
+    { ...entry, id: 3, ref: "refs/pull/42/merge" },
+  ];
+  const active = [];
+  const api = {
+    read(path) {
+      if (path.endsWith("/main")) {
+        return { object: { sha } };
+      }
+      if (path.endsWith("/runs/1")) {
+        return run;
+      }
+      if (path.endsWith("/pulls/42")) {
+        return { state: "closed", head: { sha, ref: "feature" } };
+      }
+      if (path.includes("/runs?")) {
+        return { workflow_runs: [] };
+      }
+      return { full_name: policy.repository, default_branch: "main" };
+    },
+    list(path, field) {
+      if (field === "jobs") {
+        return [job];
+      }
+      if (field === "actions_caches") {
+        return caches;
+      }
+      return path.includes("status=in_progress") ? active : [];
+    },
+  };
+  const options = {
+    policy,
+    repository: policy.repository,
+    sha,
+    checkoutSha: sha,
+    ref,
+    api,
+    dryRun: true,
+    workflow: producer.name,
+    eventName: "push",
+    runId: run.id,
+    replacements: [{ family: "npm", key, prefix }],
+  };
+  return { options, entry, active, run };
+}
+
 describe("cache lifecycle integration", () => {
+  it("requires a fresh replacement before producer cleanup and revisits busy PRs on closure", () => {
+    const { options, entry, active, run } = lifecycleFixture();
+    const planned = () => runLifecycle(options).deleted.map(({ id }) => id);
+    expect(planned()).toEqual([3, 2]);
+    entry.size_in_bytes = 0;
+    expect(planned()).toEqual([]);
+    entry.size_in_bytes = 10;
+    for (const date of ["2025-12-31T23:59:59Z", "2026-01-01T00:00:11Z"]) {
+      entry.created_at = date;
+      expect(planned()).toEqual([]);
+    }
+    options.eventName = "workflow_run";
+    options.event = { action: "completed", workflow_run: { id: run.id } };
+    options.runId = 2;
+    options.replacements = [];
+    active.push({ ...run, id: 3, status: "in_progress", conclusion: null });
+    expect(planned()).toEqual([]);
+    active.pop();
+    expect(planned()).toEqual([3]);
+  });
+
   it("admits dependency pruning only after successful trusted main production", () => {
     const condition = cleanup.match(/if: >-\n(?<condition>(?: {6}.+\n)+)/)?.[1].trim();
     expect(condition).toBeTruthy();
     const context = {
-      needs: { warm: { result: "success", outputs: { all_hits: "false" } } },
+      needs: { warm: { result: "success", outputs: { saved: "true", replacements: "[{}]" } } },
       github: { ref: "refs/heads/main", event: { repository: { default_branch: "main" } } },
     };
-    for (const [value, expected] of [
-      ["true", false],
-      ["", true],
-      ["false", true],
-    ]) {
-      context.needs.warm.outputs.all_hits = value;
-      expect(workflowCondition(condition, context)).toBe(expected);
+    const { outputs } = context.needs.warm;
+    expect(workflowCondition(condition, context)).toBe(true);
+    for (const saved of ["", "false"]) {
+      outputs.saved = saved;
+      expect(workflowCondition(condition, context)).toBe(false);
     }
+    outputs.saved = "true";
+    for (const replacements of ["", "[]"]) {
+      outputs.replacements = replacements;
+      expect(workflowCondition(condition, context)).toBe(false);
+    }
+    outputs.replacements = "[{}]";
     for (const result of ["failure", "cancelled", "skipped"]) {
       context.needs.warm.result = result;
       expect(workflowCondition(condition, context)).toBe(false);
@@ -64,23 +167,12 @@ describe("cache lifecycle integration", () => {
     expect(signal).toContain("permissions: {}");
     expect(signal).not.toMatch(/uses:|secrets|github\.event|pull_request_target/);
     expect(metadata).not.toContain("pull_request_target");
-    for (const name of [
-      "PR closed",
-      "Dependabot auto-merge",
-      "Warm dependency cache",
-      "Commit Style Check",
-      "Secret scan",
-      "CodeQL",
-    ]) {
-      expect(metadata).toContain("      - " + name + "\n");
-    }
-    expect(metadata).toContain("types: [completed]");
-    expect(metadata).not.toContain("      - CI\n");
-    const downstream = readFileSync(
-      new URL("../../../.github/workflows/dependabot-auto-merge.yml", import.meta.url),
-      "utf8",
+    expect(metadata.split("\non:\n")[1].split("\npermissions:")[0].trim()).toBe(
+      "workflow_run:\n    workflows: [PR closed]\n    types: [completed]",
     );
-    expect(downstream).toContain("workflows: [CI]\n    types: [completed]");
-    expect(metadata).not.toContain("schedule:");
+    expect(warm).toContain("steps.install.outputs.cache-hit != 'true'");
+    expect(warm).toContain("steps.install.outputs.save-succeeded == 'true'");
+    expect(warm).toContain("lookup-only: true");
+    expect(warm).toContain("saved: ${{ steps.verify.outputs.cache-hit == 'true' }}");
   });
 });

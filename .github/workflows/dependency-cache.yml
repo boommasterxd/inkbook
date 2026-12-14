@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       replacements: ${{ steps.receipt.outputs.replacements }}
-      all_hits: ${{ steps.install.outputs.cache-hit == 'true' }}
+      saved: ${{ steps.verify.outputs.cache-hit == 'true' }}
     steps:
       - name: Require the trusted default branch
         env:
@@ -46,6 +46,18 @@ jobs:
         uses: ./.github/actions/install-dependencies
         with:
           save-cache: "true"
+      - name: Confirm the exact key after saving
+        id: verify
+        if: >-
+          steps.install.outputs.cache-hit != 'true' &&
+          steps.install.outputs.save-succeeded == 'true' &&
+          steps.install.outputs.cache-primary-key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ~/.npm/_cacache
+          key: ${{ steps.install.outputs.cache-primary-key }}
+          lookup-only: true
       - name: Publish native replacement identity
         id: receipt
         env:
@@ -55,7 +67,9 @@ jobs:
           node --input-type=module <<'NODE'
           import { appendFileSync, writeFileSync } from 'node:fs';
           import { join } from 'node:path';
-          const replacements = [{ family: 'npm', key: process.env.CACHE_PRIMARY_KEY, prefix: process.env.CACHE_PREFIX }];
+          const { CACHE_PRIMARY_KEY: key, CACHE_PREFIX: prefix } = process.env;
+          const replacements = key && prefix && key.startsWith(prefix) && key.length > prefix.length
+            ? [{ family: 'npm', key, prefix }] : [];
           writeFileSync(join(process.env.RUNNER_TEMP, 'replacements.json'), JSON.stringify(replacements));
           appendFileSync(process.env.GITHUB_OUTPUT, `replacements=${JSON.stringify(replacements)}\n`);
           NODE
@@ -70,10 +84,11 @@ jobs:
   cleanup:
     name: Retire replaced dependency caches
     needs: warm
-    # Completion still reconciles deferred work after an exact hit.
     if: >-
       needs.warm.result == 'success' &&
-      needs.warm.outputs.all_hits != 'true' &&
+      needs.warm.outputs.saved == 'true' &&
+      needs.warm.outputs.replacements != '' &&
+      needs.warm.outputs.replacements != '[]' &&
       github.ref == 'refs/heads/main' &&
       github.event.repository.default_branch == 'main'
     runs-on: ubuntu-slim
