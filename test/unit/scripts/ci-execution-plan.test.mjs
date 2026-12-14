@@ -1,6 +1,10 @@
 import { afterEach, expect, it } from "vitest";
 import { cleanupRepositories, commit, createRepository } from "./ci-selection-fixtures.mjs";
-import { createExecutionSelection, qualityCommands } from "../../../scripts/ci-execution-plan.mjs";
+import {
+  createExecutionSelection,
+  qualityCommands,
+  qualitySuite,
+} from "../../../scripts/ci-execution-plan.mjs";
 
 import { createCheckCommandPlan } from "../../../scripts/check-command-plan.mjs";
 import { fileURLToPath } from "node:url";
@@ -11,6 +15,19 @@ const npmEntry = "/npm-cli.js";
 const testFile = "test/unit/domain/core.test.ts";
 
 afterEach(cleanupRepositories);
+
+it.each(["full", "affected"])("partitions %s quality work without losing gates", async (mode) => {
+  const commands = await qualityCommands({ mode, tests: [testFile] }, root, npmEntry, true);
+  const checks = qualitySuite(commands, "static");
+  const functional = qualitySuite(commands, "functional");
+  expect(checks[0].label).toBe("docs:check");
+  expect(functional[0]).toBe(checks[0]);
+  const combined = [...checks, ...functional.slice(1)];
+  expect(combined).toHaveLength(commands.length);
+  expect(new Set(combined)).toEqual(new Set(commands));
+  expect(functional.at(-1).label).toBe(mode === "full" ? "test" : "test (affected)");
+  expect(checks.slice(-2).map(({ label }) => label)).toEqual(["build", "package:verify"]);
+});
 
 it("runs selected tests once with the native runner alongside build and package checks", async () => {
   const plan = { mode: "affected", tests: [testFile] };

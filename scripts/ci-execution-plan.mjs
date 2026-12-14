@@ -54,6 +54,20 @@ export function selectedPerformancePlan(plan, manifestPlan, root) {
   );
 }
 
+export function qualitySuite(commands, suite) {
+  if (suite === "quality") {
+    return commands;
+  }
+  if (suite !== "static" && suite !== "functional") {
+    throw new Error("Unsupported quality suite.");
+  }
+  return commands.filter(({ label }) => {
+    const functional =
+      label === "test" || label === "test (affected)" || label.startsWith("typecheck:");
+    return label === "docs:check" || functional === (suite === "functional");
+  });
+}
+
 export async function qualityCommands(plan, root, npmEntry, auditVerified = false) {
   if (plan.mode === "docs") {
     throw new Error("Documentation plans have no application checks.");

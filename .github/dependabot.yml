@@ -10,6 +10,22 @@ updates:
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
+    # Obsidian pins these peers exactly. Review them with the host SDK.
+    ignore:
+      - dependency-name: "@codemirror/view"
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
+      - dependency-name: "@codemirror/state"
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
     groups:
       reviewed-host:
         patterns: ["obsidian", "@codemirror/*", "moment"]

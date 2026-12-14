@@ -55,8 +55,12 @@ jobs:
         run: node scripts/ci-plan.mjs
 
   quality:
-    name: Quality gates
+    name: Quality gates (${{ matrix.suite }})
     needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON((needs.select.outputs.mode == 'full' || needs.select.outputs.mode == 'affected') && '["static","functional"]' || '["quality"]') }}
     runs-on: ${{ needs.select.outputs.mode == 'docs' && 'ubuntu-slim' || 'ubuntu-latest' }}
     timeout-minutes: ${{ needs.select.outputs.mode == 'docs' && 5 || 20 }}
     env:
@@ -83,7 +87,7 @@ jobs:
         uses: ./.github/actions/install-dependencies
       - name: Run quality gate
         if: needs.select.outputs.mode != 'docs'
-        run: node scripts/run-ci.mjs quality
+        run: node scripts/run-ci.mjs "${{ matrix.suite }}"
       - name: Confirm documentation checks completed
         if: needs.select.outputs.mode == 'docs'
         run: echo "Documentation was validated by the selection job."
