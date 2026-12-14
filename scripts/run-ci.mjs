@@ -7,6 +7,7 @@ import {
 import {
   createExecutionSelection,
   qualityCommands,
+  qualitySuite,
   selectedPerformancePlan,
 } from "./ci-execution-plan.mjs";
 
@@ -25,7 +26,7 @@ function validatedPlan() {
   });
 }
 
-async function quality(plan) {
+async function quality(plan, suite) {
   const npmEntry =
     process.env["npm_execpath"] ?? (await realpath(join(dirname(process.execPath), "npm")));
   const commands = await qualityCommands(
@@ -34,14 +35,14 @@ async function quality(plan) {
     npmEntry,
     process.env["EXPECTED_AUDIT"] === "success",
   );
-  return runExclusiveChecks(commands, {
+  return runExclusiveChecks(qualitySuite(commands, suite), {
     cwd: checkProjectRoot,
   });
 }
 
 try {
   const [suite, ...extra] = process.argv.slice(2);
-  if (!["quality", "shared", "cadence"].includes(suite) || extra.length) {
+  if (!["quality", "static", "functional", "shared", "cadence"].includes(suite) || extra.length) {
     throw new Error("Unsupported CI suite.");
   }
   const plan = await validatedPlan();
@@ -50,8 +51,8 @@ try {
   }
   // Always verify exhaustive classification, even when only a subset will run.
   const manifest = await collectPerformanceTestPlan();
-  if (suite === "quality") {
-    process.exitCode = await quality(plan);
+  if (["quality", "static", "functional"].includes(suite)) {
+    process.exitCode = await quality(plan, suite);
   } else {
     const selected = selectedPerformancePlan(plan, manifest, checkProjectRoot);
     const runs = selectPerformanceRuns(selected, suite);

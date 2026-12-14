@@ -6,6 +6,8 @@ Pull request checks run against GitHub's simulated merge result, and the pull re
 
 A nonempty pull request whose changed paths are exclusively Markdown files under `docs/` is documentation-only. This path runs documentation validation, then skips application checks and npm installation while the required checks and final `CI` result still succeed. Root documentation changes such as `AGENTS.md` and `README.md` do not qualify for this fast path.
 
+For full and affected selections, two standard runners validate documentation first. One runs type checks and the selected Unit and Integration tests. The other runs the remaining quality commands, including build followed by package verification. Both must succeed. No-impact and documentation-only selections retain a single quality job. Performance runs on its own two jobs.
+
 The regular quality gate starts with the same documentation validation on every non-documentation run, including mixed code/documentation changes and root `README.md` or `AGENTS.md` changes. Invalid documentation fails before application checks. Local `npm run ci:quality`, `npm run ci`, and release quality gates include this check; `npm run docs:check` runs it independently.
 
 The [validator](../scripts/ci-documentation.mjs) checks the recursive index in [docs/README.md](README.md#documentation-index). It checks fences, relative Markdown and HTML link targets, and heading or explicit anchors in `docs/` Markdown and the root `AGENTS.md`, `README.md`, `CONTRIBUTING.md` and `SECURITY.md`. Verify the meaning and currency of edited links during the content review, including external destinations and anchors in other file types.
@@ -64,6 +66,8 @@ Manual dispatch uses the selected revision's scanner pin and rules and scans the
 ## Guarded dependency updates
 
 [Dependabot](../.github/dependabot.yml) groups weekly version updates at the repository root on Mondays at 02:00 Europe/Berlin. First-match groups separate the Obsidian host, CodeMirror and Moment override from routine libraries and other reviewed npm updates. The remaining review group includes tooling, majors and unknown packages. Actions have separate routine and review groups. Security updates remain independent of weekly batching.
+
+Update `@codemirror/state` and `@codemirror/view` manually with the exact peer versions required by the Obsidian SDK. Weekly version updates exclude these two peers. Security updates remain enabled. Regenerate the lockfile when the pins change and verify with `npm ci` and `npm ls --all`.
 
 The [merge policy](../.github/dependabot-policy.json) is authoritative even for grouped and security updates. Keep the routine patterns aligned with its explicit library and Action lists. Every library in the signed metadata must be a stable patch or minor update (patch only before 1.0). Changes are limited to the root npm manifest and lockfile. For Actions, the complete patch must change only full commit pins and their version comments at permitted paths. Each old and new pin must resolve to its upstream version tag and advance within the same major. Cache restore and save are checked separately even when grouped by repository. Attestation and title validation changes require review.
 
