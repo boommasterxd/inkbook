@@ -79,7 +79,7 @@ For npm, `exclude` matches exact names and treats a trailing `/` as a scope pref
 
 After successful pull request CI, [Dependabot auto-merge](../.github/workflows/dependabot-auto-merge.yml) checks out the trusted main revision without installing dependencies or consuming PR artifacts. A read-only inspection requires one matching same-repository PR and one verified GitHub-signed bot commit. After a two-minute review window the merge job repeats inspection, requires current strict protection and checks CI, both performance jobs, gitleaks and title validation. Only the intentional Dependabot title skip is accepted. Review requests, reviews, comments, reactions, stale revisions or ambiguous evidence defer the update to manual review.
 
-Only the merge job can squash the exact checked head. It verifies the returned merge commit and leaves no pending auto-merge. Token-authored merges can suppress push and close events, so a separate Actions-write job dispatches only the main cache producer after confirmation. Neither quality CI nor release runs again for that squash.
+Only the merge job can squash the exact checked head. It verifies the returned merge commit and leaves no pending auto-merge. Token-authored merges can suppress push and close events. A separate Actions-write job dispatches the main cache producer only after a confirmed squash that changes a producer input. Neither quality CI nor release runs again for that squash.
 
 ## Shared dependency cache
 
@@ -89,7 +89,7 @@ Every consumer runs `npm ci --include=dev --prefer-offline --no-audit` with the 
 
 The repository's [npm configuration](../.npmrc) enables strict dependency lifecycle-script checking. Keep the explicit [package script policy](../package.json) alongside its lockfile: esbuild's approved setup may run, and the optional fsevents install hook is explicitly denied. An unclassified dependency hook fails installation instead of opening a default permission.
 
-The [cache warmup](../.github/workflows/dependency-cache.yml) is the sole cache writer. It accepts only the verified default branch `main`, installs the complete root lockfile including development dependencies, and saves the content store after a successful install. Main-branch pushes affecting dependency manifests, runtime selectors, or cache/setup workflows refresh the store; ordinary source changes do not. There is no periodic refresh or duplicate quality/test/build pipeline. Consumers never save PR or tag caches into the shared store. Install hooks must remain reviewed and public packages must remain safe for fork PRs to read.
+The [cache warmup](../.github/workflows/dependency-cache.yml) is the sole cache writer. It accepts only the verified default branch `main`, installs the complete root lockfile including development dependencies, and saves the content store after a successful install. The [producer inputs](../scripts/cache-lifecycle/policy.json) cover the npm manifest, lockfile, npm configuration, Node selector, installation action and warmup workflow. Changes confined to consumers or cleanup do not refresh the store. There is no periodic refresh or duplicate quality/test/build pipeline. Consumers never save PR or tag caches into the shared store. Install hooks must remain reviewed and public packages must remain safe for fork PRs to read.
 
 To seed or recover an evicted store after this workflow is available on `main`, explicitly dispatch `dependency-cache.yml` on `main`. Manual runs on other refs fail. Cache entries are immutable; a format or completeness correction requires a cache-schema version change. A successful restore proves neither package completeness nor faster installation.
 
@@ -97,7 +97,7 @@ The repository uses GitHub's [cache limits](https://docs.github.com/en/actions/r
 
 The operational target is at least 95% confirmed successful restores for unchanged compatible PR inputs after a successful trusted seed. Use the first 30 days after that seed as the observation window and count one opportunity for every active CI selection, quality, or performance install. Report the sample count, exact restores, confirmed compatible fallback restores, misses, service failures, and unknown outcomes from the native restore step outputs/logs. Exact and confirmed fallback restores form the numerator; all eligible opportunities, including unknown outcomes, form the denominator. Report initial seeding and dependency/setup-changing runs separately. Missing samples leave the target unverified; it is not a merge gate. Compare restore/install durations and total warmup overhead separately from wall time, summed runner time, and billed usage, without duplicate measurement installs.
 
-The producer's follow-up cleanup runs after successful installation and cache post-save.
+Both cleanup paths use the runner's Node 24 JavaScript action runtime without installing Node or packages. Project checks and warmup still use Node 26. The producer's follow-up cleanup runs after successful installation and cache post-save unless the npm restore confirmed an exact hit. The completion workflow still checks for deferred work using the preserved receipt.
 It retires only older compatible main generations with a uniquely identified nonempty
 replacement. The metadata-only `cache-lifecycle.yml` also removes closed-PR caches once
 associated runs finish, and retires replaced CodeQL snapshots per configuration and tool version. Current keys, open PRs, active consumers,
@@ -106,7 +106,9 @@ and portable GitHub plugin runtime in `scripts/cache-lifecycle` recheck main, ca
 PR state and active runs before deleting numeric cache IDs, cap each run at 100 deletions
 and verify the remaining inventory. API failures preserve uncertain caches.
 
-The [PR closed signal](../.github/workflows/pr-closed.yml) has no token permissions, checkout or artifacts. [Cache lifecycle](../.github/workflows/cache-lifecycle.yml) serializes cleanup with the producer follow-up and listens to completed runs regardless of conclusion, including this signal, Dependabot auto-merge and cache warmup. It checks out current main and reconciles every PR cache against GitHub API state. A later completion can therefore recover a missed close signal.
+The [PR closed signal](../.github/workflows/pr-closed.yml) has no token permissions, checkout or artifacts. [Cache lifecycle](../.github/workflows/cache-lifecycle.yml) coalesces interchangeable pending signals before its job joins the shared cleanup queue. The queue retains producer follow-ups with unique receipts. Dependabot auto-merge completes after every CI result, even when its jobs are skipped, so its completion replaces the direct CI trigger. Other completions, including title checks, secret scans, CodeQL, PR closure and warmup, can retry deferred work regardless of conclusion.
+
+Cleanup checks out the trusted event SHA and verifies it against the current default branch. After validating the inventory, a non-producer run can return early when no PR ref or potential replacement exists. Multiple CodeQL keys, retired prefixes and possible dependency replacements retain the full checks. No trigger or inventory shortcut authorizes deletion.
 
 Deferred main rotation resumes on completion events using only a verified successful
 main producer and its exact run attempt. An earlier main revision is accepted only

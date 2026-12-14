@@ -50,7 +50,8 @@ function main(env = process.env, args = process.argv.slice(2)) {
 module.exports = { main };
 if (require.main === module) {
   try {
-    main();
+    const policy = process.env.CACHE_POLICY;
+    main(process.env, policy && process.argv.length === 2 ? [policy] : process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Cache cleanup failed");
     process.exitCode = 1;

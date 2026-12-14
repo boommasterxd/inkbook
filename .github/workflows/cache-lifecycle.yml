@@ -3,7 +3,7 @@ name: Cache lifecycle
 on:
   workflow_run:
     workflows:
-      - CI
+      # Dependabot auto-merge completes after every CI result, including skipped jobs.
       - PR closed
       - Commit Style Check
       - Dependabot auto-merge
@@ -15,8 +15,12 @@ on:
       - Warm dependency cache
     types: [completed]
 
-permissions:
-  contents: read
+permissions: {}
+
+# Coalesce equivalent signals before joining the shared producer queue.
+concurrency:
+  group: cache-reconciliation-signals
+  cancel-in-progress: false
 
 jobs:
   cleanup:
@@ -30,19 +34,15 @@ jobs:
     concurrency:
       group: cache-lifecycle
       cancel-in-progress: false
+      queue: max
     steps:
       - name: Check out trusted default-branch code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/heads/main
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Set up Node.js without a dependency cache
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26.x"
-          check-latest: true
-          package-manager-cache: false
       - name: Retire inactive caches from verified metadata
+        uses: ./scripts/cache-lifecycle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/cache-lifecycle/run.cjs scripts/cache-lifecycle/policy.json
+          CACHE_POLICY: scripts/cache-lifecycle/policy.json

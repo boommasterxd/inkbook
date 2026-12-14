@@ -8,11 +8,8 @@ on:
       - package-lock.json
       - .npmrc
       - .nvmrc
-      - .github/actions/**
+      - .github/actions/install-dependencies/action.yml
       - .github/workflows/dependency-cache.yml
-      - .github/workflows/ci.yml
-      - .github/workflows/release.yml
-      - scripts/cache-lifecycle/**
   workflow_dispatch:
 
 concurrency:
@@ -28,6 +25,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       replacements: ${{ steps.receipt.outputs.replacements }}
+      all_hits: ${{ steps.install.outputs.cache-hit == 'true' }}
     steps:
       - name: Require the trusted default branch
         env:
@@ -72,8 +70,10 @@ jobs:
   cleanup:
     name: Retire replaced dependency caches
     needs: warm
+    # Completion still reconciles deferred work after an exact hit.
     if: >-
       needs.warm.result == 'success' &&
+      needs.warm.outputs.all_hits != 'true' &&
       github.ref == 'refs/heads/main' &&
       github.event.repository.default_branch == 'main'
     runs-on: ubuntu-slim
@@ -85,20 +85,16 @@ jobs:
     concurrency:
       group: cache-lifecycle
       cancel-in-progress: false
+      queue: max
     steps:
       - name: Check out trusted default-branch code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/heads/main
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Set up Node.js without a dependency cache
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26.x"
-          check-latest: true
-          package-manager-cache: false
       - name: Retire caches with a verified replacement
+        uses: ./scripts/cache-lifecycle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CACHE_POLICY: scripts/cache-lifecycle/policy.json
           CACHE_REPLACEMENTS: ${{ needs.warm.outputs.replacements }}
-        run: node scripts/cache-lifecycle/run.cjs scripts/cache-lifecycle/policy.json

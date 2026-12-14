@@ -120,7 +120,9 @@ function inspect(policy, run) {
   ) {
     return null;
   }
-  return { base, path, number };
+  const { producerInputs } = require("../../../scripts/cache-lifecycle/policy.json");
+  const warm = files.some((file) => producerInputs.includes(file.filename));
+  return { base, path, number, warm };
 }
 
 /** @param {string} base @param {string[]} required */
@@ -201,7 +203,7 @@ function merge(policy, run) {
   ) {
     throw new Error("Squash merge not confirmed");
   }
-  process.stdout.write("merged=true\n");
+  process.stdout.write(`merged=true\nwarm=${target.warm}\n`);
   console.error("Verified protected squash of #" + number);
 }
 
