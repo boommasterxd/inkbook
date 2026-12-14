@@ -7,7 +7,7 @@ function phase({ label }) {
   if (["test", "test (affected)", "package:verify"].includes(label)) {
     return "after";
   }
-  if (["build", "typecheck:runtime", "typecheck:cache-lifecycle"].includes(label)) {
+  if (["format:check", "build", "typecheck:runtime", "typecheck:cache-lifecycle"].includes(label)) {
     return "second";
   }
   return "first";

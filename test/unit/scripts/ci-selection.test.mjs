@@ -19,11 +19,16 @@ afterEach(cleanupRepositories);
 
 function repository() {
   return createRepository({
+    "scripts/cache-lifecycle/policy.json": "{}",
+    ".github/dependabot-policy.json": "{}",
+    ".github/scripts/dependabot/policy.cjs":
+      'module.exports = require("../../dependabot-policy.json");',
     [value]: "export const value = 1;",
     [unrelated]: "export const unrelated = 1;",
     [fixture]: 'export { value } from "../../src/domain/value";',
     [consumer]: 'import { value } from "../../fixtures/consumer"; void value;',
-    [other]: 'import { unrelated } from "../../../src/domain/unrelated"; void unrelated;',
+    [other]:
+      'import "../../../scripts/cache-lifecycle/policy.json"; import "../../../.github/scripts/dependabot/policy.cjs"; import { unrelated } from "../../../src/domain/unrelated"; void unrelated;',
     "src/domain/appearance.ts": "export const color = 'red';",
     "docs/previous.md": "# Feature\n",
   });
