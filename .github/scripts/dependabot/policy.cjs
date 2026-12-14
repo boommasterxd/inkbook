@@ -154,6 +154,15 @@ function actionAllowed(old, next, resolve) {
   );
 }
 
+/** @param {string} name @param {string[]} exclusions */
+function needsReview(name, exclusions) {
+  const normalized = name.toLowerCase();
+  return exclusions.some((entry) => {
+    const rule = entry.toLowerCase();
+    return rule.endsWith("/") ? normalized.startsWith(rule) : normalized === rule;
+  });
+}
+
 /** @param {Policy} policy @param {string} branch @param {string} message @param {File[]} files @param {(repo:string,tag:string)=>string} resolve */
 function eligible(policy, branch, message, files, resolve) {
   const [, ecosystem] = branch.split("/");
@@ -180,7 +189,7 @@ function eligible(policy, branch, message, files, resolve) {
         item &&
         policy.libraries.includes(item.name) &&
         (item.name === "@types/node" || !excluded.test(item.name)) &&
-        !policy.exclude.some((pattern) => new RegExp(pattern, "i").test(item.name)),
+        !needsReview(item.name, policy.exclude),
     )
   );
 }

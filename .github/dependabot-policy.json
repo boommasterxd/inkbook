@@ -22,7 +22,7 @@
       ".github/workflows/update-gitleaks.yml"
     ]
   },
-  "exclude": ["^obsidian$", "^@codemirror/", "^moment$"],
+  "exclude": ["obsidian", "@codemirror/", "moment"],
   "actions": [
     "actions/checkout",
     "actions/setup-node",

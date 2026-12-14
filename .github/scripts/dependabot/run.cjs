@@ -201,13 +201,13 @@ function merge(policy, run) {
   ) {
     throw new Error("Squash merge not confirmed");
   }
-  fs.appendFileSync(process.env.GITHUB_OUTPUT || "", "merged=true\n");
-  console.log("Verified protected squash of #" + number);
+  process.stdout.write("merged=true\n");
+  console.error("Verified protected squash of #" + number);
 }
 
 function main() {
   const { env } = process;
-  const policy = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const policy = JSON.parse(fs.readFileSync(".github/dependabot-policy.json", "utf8"));
   if (
     env.GITHUB_EVENT_NAME !== "workflow_run" ||
     env.GITHUB_REPOSITORY !== policy.repository ||
@@ -215,7 +215,7 @@ function main() {
   ) {
     throw new Error("Unexpected execution context");
   }
-  const { workflow_run: run } = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH || "", "utf8"));
+  const { workflow_run: run } = JSON.parse(fs.readFileSync(0, "utf8"));
   if (!Number.isSafeInteger(run.id)) {
     throw new Error("Missing workflow run identity");
   }
@@ -230,16 +230,16 @@ function main() {
   ) {
     return;
   }
-  if (process.argv[3] === "inspect") {
+  if (process.argv[2] === "inspect") {
     const target = inspect(policy, run);
     if (!target) {
-      console.log("Deferred to dependency review");
+      console.error("Deferred to dependency review");
       return;
     }
-    fs.appendFileSync(env.GITHUB_OUTPUT || "", "eligible=true\n");
+    process.stdout.write("eligible=true\n");
     return;
   }
-  if (process.argv[3] !== "merge") {
+  if (process.argv[2] !== "merge") {
     throw new Error("Unknown mode");
   }
   merge(policy, run);

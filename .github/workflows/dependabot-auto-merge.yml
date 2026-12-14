@@ -40,7 +40,7 @@ jobs:
           check-latest: true
           package-manager-cache: false
       - id: guard
-        run: node "$RUNTIME" .github/dependabot-policy.json inspect
+        run: node "$RUNTIME" inspect < "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Allow initial review to start
@@ -71,7 +71,7 @@ jobs:
           check-latest: true
           package-manager-cache: false
       - id: squash
-        run: node "$RUNTIME" .github/dependabot-policy.json merge
+        run: node "$RUNTIME" merge < "$GITHUB_EVENT_PATH" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
