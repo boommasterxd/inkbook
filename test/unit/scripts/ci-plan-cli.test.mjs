@@ -18,6 +18,7 @@ const scripts = [
   "ci-selection-git",
   "ci-selection-graph",
   "embedded-entries",
+  "parse-source",
   "performance-test-runner",
   "performance-gate",
   "performance-batch",

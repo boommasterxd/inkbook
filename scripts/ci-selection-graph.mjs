@@ -1,8 +1,9 @@
-import { Visitor, parseSync } from "oxc-parser";
 import { createRequire, isBuiltin } from "node:module";
 import { dynamicDependency, embeddedEntries, moduleLiteral, named } from "./embedded-entries.mjs";
 import { ResolverFactory } from "oxc-resolver";
+import { Visitor } from "oxc-parser";
 import { codeFile } from "./ci-selection-git.mjs";
+import { parseSource } from "./parse-source.mjs";
 import path from "node:path";
 
 const wasmModule = "brotli-dec-wasm/web/bg.wasm";
@@ -85,7 +86,7 @@ function urlDependency(filename, node) {
 }
 
 function dependencies(filename, content) {
-  const source = parseSync(filename, content);
+  const source = parseSource(filename, content);
   if (source.errors.length) {
     throw new Error(`Cannot parse ${filename}`);
   }
