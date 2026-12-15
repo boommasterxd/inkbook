@@ -410,7 +410,7 @@ export class VaultDocumentSession implements Session.DocumentSessionPort {
         active: () => !this.#disposedOrUnloading(),
         documentId: this.#identity.documentId,
         lockedAspectRatio: () => lockedDocumentAspectRatio(this.#page, store),
-        persisted: this.#hooks.persisted,
+        hooks: this.#hooks,
       }),
       statusChanged: (status) => {
         if (this.#autosave) {

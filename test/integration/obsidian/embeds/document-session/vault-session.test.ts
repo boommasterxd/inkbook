@@ -22,6 +22,7 @@ import type { EditableDocumentModel } from "../../../../../src/obsidian/embeds/d
 import type { ObsidianFileVault } from "../../../../../src/obsidian/vault/file-adapter";
 import type { PastePlan } from "../../../../../src/persistence/clipboard/public";
 import type { TFile } from "obsidian";
+import { TrustedDocumentHeadLedger } from "../../../../../src/obsidian/storage/trusted-document-head-ledger";
 import { immediateWorkScheduler } from "../../../../fixtures/obsidian/immediate-work-scheduler";
 import { parseInkbookDocumentForTest } from "../../../../fixtures/persistence/parse-document";
 
@@ -80,6 +81,39 @@ describe("vault-backed document session", () => {
     await unload;
     const parsed = await parseInkbookDocumentForTest(content());
     expect(parsed.ok && parsed.value.snapshot.revision).toBe(8);
+  });
+
+  it("retries a failed device confirmation without rewriting the SVG during unload", async () => {
+    let stored: unknown;
+    let writable = true;
+    const storage = {
+      loadLocalStorage: () => stored,
+      saveLocalStorage: (_key: string, value: unknown) => {
+        if (writable) {
+          stored = value;
+        }
+      },
+    };
+    const persisted = vi.fn();
+    const harness = persistenceHarness(emptySnapshot(), {
+      trustedHeads: new TrustedDocumentHeadLedger(storage),
+      persisted,
+    });
+    const current = harness.content();
+    const svg = current.replace("svg{overflow:hidden}", "");
+    harness.replaceExternal({ svg, bytes: new TextEncoder().encode(svg) });
+    await expect(harness.session.unlock(operation())).resolves.toMatchObject({ status: "active" });
+    writable = false;
+    await expect(harness.session.prepareForUnload()).rejects.toThrow();
+    expect(harness.content()).toBe(current);
+    writable = true;
+    await harness.session.prepareForUnload();
+    expect(harness.process).toHaveBeenCalledOnce();
+    expect(persisted).not.toHaveBeenCalled();
+    const reopened = persistenceHarness(emptySnapshot(), {
+      trustedHeads: new TrustedDocumentHeadLedger(storage),
+    });
+    await expect(reopened.session.unlock(operation())).resolves.toMatchObject({ status: "active" });
   });
 
   it("rejects an oversized file before reading bytes", async () => {

@@ -6,17 +6,16 @@ import { refreshCleanupIssues } from "./cleanup-issues";
 async function reconcileSource(
   ports: InkImportPorts,
   source: InkImportSourceRecord,
-  files: ReadonlySet<string>,
 ): Promise<void> {
   if (source.cleanupIntent === true) {
-    if (!files.has(source.path)) {
+    if (!ports.hasFile(source.path)) {
       source.status = "cleaned";
     } else if ((await ports.hash(await ports.read(source.path))) !== source.hash) {
       source.status = "conflict";
     }
     delete source.cleanupIntent;
   }
-  if (source.status !== "intent" || !files.has(source.targetPath)) {
+  if (source.status !== "intent" || !ports.hasFile(source.targetPath)) {
     return;
   }
   source.status =
@@ -47,19 +46,20 @@ function reconcileUndo(note: InkImportNoteRecord, hash: string): void {
 export async function reconcileJournal(
   ports: InkImportPorts,
   store: ImportJournalStore,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const files = new Set(ports.listFiles().map((file) => file.path));
+  signal?.throwIfAborted();
   const before = JSON.stringify(store.journal);
   for (const source of store.journal.sources) {
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
-    await ports.workScheduler.checkpoint(undefined, "background");
+    await ports.workScheduler.checkpoint(signal, "background");
     // oxlint-disable-next-line no-await-in-loop -- Recover one source at a time to bound retained file content.
-    await reconcileSource(ports, source, files);
+    await reconcileSource(ports, source);
   }
   for (const note of store.journal.notes) {
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
-    await ports.workScheduler.checkpoint(undefined, "background");
-    if (!files.has(note.path)) {
+    await ports.workScheduler.checkpoint(signal, "background");
+    if (!ports.hasFile(note.path)) {
       note.status = "conflict";
       continue;
     }
@@ -83,6 +83,7 @@ export async function reconcileJournal(
       note.status = "conflict";
     }
   }
+  signal?.throwIfAborted();
   if (store.journal.status === "running") {
     store.journal.status = "cancelled";
   }

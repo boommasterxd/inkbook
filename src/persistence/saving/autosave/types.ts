@@ -30,7 +30,7 @@ export interface AutosaveSessionBaseOptions {
   readonly waitForBackground?: () => Promise<void> | undefined;
   readonly beforeExistingWrite?: (expectedContent: string) => Promise<void>;
   readonly clock: AutosaveClock;
-  readonly confirmed: (persistence: ConfirmedPersistence) => void;
+  readonly confirmed: (persistence: ConfirmedPersistence) => boolean;
   readonly statusChanged?: (status: AutosaveStatus) => void;
   readonly createFallback?: (workerEpoch: number) => DocumentRuntimePort;
   readonly createReplacement?: (workerEpoch: number) => Promise<DocumentRuntimePort>;
@@ -66,7 +66,7 @@ export interface ConfirmedPersistence {
 }
 
 export interface AutosaveObserver {
-  confirmed?(persistence: ConfirmedPersistence): void;
+  confirmed?(persistence: ConfirmedPersistence): boolean;
   statusChanged(status: AutosaveStatus): void;
 }
 

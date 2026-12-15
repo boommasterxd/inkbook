@@ -65,7 +65,7 @@ interface MotionVisualTarget {
 
 export function createMotionVisual(
   ownerDocument: Document,
-  parent: SVGGElement,
+  parent: SVGGElement | DocumentFragment,
   elements: readonly InkElementV1[],
   remainingPaths: number,
   remainingBytes: number,
@@ -102,6 +102,8 @@ export function createMotionVisual(
     let group: SVGGElement | undefined;
     if (grouped) {
       group = ownerDocument.createElementNS(SVG_NAMESPACE, "g");
+      group.setAttribute("pointer-events", "none");
+      group.setAttribute("aria-hidden", "true");
       const { opacity } = normalizeStrokePaint(element.style);
       group.setAttribute("opacity", String(opacity));
       setPathMotionOrigin(group, motionBounds.bounds);
@@ -126,7 +128,7 @@ function appendMotionPaths(
   parts: readonly SvgPathPart[],
   context: {
     readonly ownerDocument: Document;
-    readonly parent: SVGGElement;
+    readonly parent: SVGGElement | DocumentFragment;
     readonly localBounds: Bounds | undefined;
     readonly canonical: boolean;
     readonly nodes: SVGElement[];
@@ -161,7 +163,7 @@ function motionGeometryBounds(
 }
 
 function appendTextVisual(
-  parent: SVGGElement,
+  parent: SVGGElement | DocumentFragment,
   element: InkElementV1,
   context: {
     readonly reader: GeometryReader | undefined;
@@ -183,6 +185,8 @@ function appendTextVisual(
     return 0;
   }
   parent.append(snapshot.root);
+  snapshot.root.setAttribute("pointer-events", "none");
+  snapshot.root.setAttribute("aria-hidden", "true");
   context.nodes.push(...("nodes" in snapshot ? snapshot.nodes : [snapshot.root]));
   if ("release" in snapshot) {
     context.releases.push(snapshot.release);
@@ -197,7 +201,7 @@ function appendTextVisual(
 
 function appendMotionPath(
   ownerDocument: Document,
-  parent: SVGGElement,
+  parent: SVGGElement | DocumentFragment,
   element: InkElementV1,
   part: ReturnType<typeof buildElementPathParts>[number],
   canonical: boolean,

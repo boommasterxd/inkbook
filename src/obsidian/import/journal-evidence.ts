@@ -18,7 +18,7 @@ function relativePath(path: string, notePath: string): string {
 }
 
 interface EvidenceLinks {
-  readonly paths: ReadonlySet<string>;
+  readonly hasFile: InkImportPorts["hasFile"];
   readonly resolve: InkImportPorts["resolveLink"];
 }
 
@@ -30,7 +30,7 @@ function matchesSource(
   unchangedOriginal = false,
 ): boolean {
   const resolved = links.resolve(link, note);
-  if (!unchangedOriginal && resolved !== undefined && links.paths.has(path)) {
+  if (!unchangedOriginal && resolved !== undefined && links.hasFile(path)) {
     return resolved === path;
   }
   return (
@@ -57,15 +57,17 @@ async function hasUnchangedOriginal(
 export async function verifyJournalEvidence(
   ports: InkImportPorts,
   journal: InkImportJournal,
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
   const sources = new Map(journal.sources.map((source) => [source.path, source]));
   const links: EvidenceLinks = {
-    paths: new Set(ports.listFiles().map((file) => file.path)),
+    hasFile: ports.hasFile.bind(ports),
     resolve: ports.resolveLink.bind(ports),
   };
   for (const note of journal.notes) {
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
-    await ports.workScheduler.checkpoint(undefined, "background");
+    await ports.workScheduler.checkpoint(signal, "background");
     let original: string;
     try {
       // oxlint-disable-next-line no-await-in-loop -- Retain one original note and its derived evidence at a time.
@@ -83,9 +85,10 @@ export async function verifyJournalEvidence(
     // oxlint-disable-next-line no-await-in-loop -- Resolve the current note only while validating its backup.
     const unchangedOriginal = await hasUnchangedOriginal(ports, note);
     for (const patch of note.patches) {
+      signal?.throwIfAborted();
       const source = sources.get(patch.sourcePath);
       // oxlint-disable-next-line no-await-in-loop -- Reuse one scheduler slice and reject at the first invalid patch.
-      const candidates = await findInkCandidates(patch.before, ports.workScheduler);
+      const candidates = await findInkCandidates(patch.before, ports.workScheduler, signal);
       const [candidate] = candidates;
       if (
         source === undefined ||

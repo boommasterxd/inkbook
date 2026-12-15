@@ -1,4 +1,4 @@
-import type { InkImportJournal } from "../../import/types";
+import type { InkImportHistoryEntry } from "../../import/types";
 import type { InkImportSettingsAccess } from "./import-access";
 import type { Localization } from "../../../domain/localization";
 
@@ -14,7 +14,7 @@ export interface ImportHistoryState {
   expanded?: boolean;
   selectedId?: string;
   page?: number;
-  history?: readonly InkImportJournal[];
+  history?: readonly InkImportHistoryEntry[];
 }
 
 export interface ImportHistoryOptions extends NativeControlFeedbackOptions {
@@ -194,7 +194,7 @@ export class ImportHistory {
     );
   }
 
-  #open = (journal: InkImportJournal): void => {
+  #open = (journal: InkImportHistoryEntry): void => {
     if (this.#opening || this.#disposed || !this.#expanded) {
       return;
     }
@@ -211,7 +211,7 @@ export class ImportHistory {
       });
   };
 
-  #failure(journal?: InkImportJournal): void {
+  #failure(journal?: InkImportHistoryEntry): void {
     if (this.#disposed || !this.#expanded) {
       return;
     }

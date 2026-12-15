@@ -16,6 +16,7 @@ import { sha256Hex } from "../../../../src/persistence/serialization/sha256";
 function vaultPorts(files: Map<string, string>): InkImportPorts {
   return {
     workScheduler: immediateWorkScheduler(),
+    hasFile: (path) => files.has(path),
     listFiles: () => [...files].map(([path, content]) => ({ path, size: content.length })),
     read: (path) => {
       const content = files.get(path);
@@ -23,7 +24,7 @@ function vaultPorts(files: Map<string, string>): InkImportPorts {
         ? Promise.reject(new Error(`Missing vault file: ${path}`))
         : Promise.resolve(content);
     },
-    create: (path, content) => {
+    createVerified: (path, content) => {
       if (files.has(path)) {
         return Promise.reject(new Error(`File already exists: ${path}`));
       }

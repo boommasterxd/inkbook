@@ -44,6 +44,7 @@ export class SceneContentRenderer {
   public onTextElementStateChanged: (id: string, state: "published" | "removed") => void = () =>
     undefined;
   #pinnedTextId: string | undefined;
+  #motionViewport: Bounds | undefined;
   readonly #dom: SceneDom;
   readonly #committedIds = createSceneBands<readonly (string | undefined)[]>(() => EMPTY_IDS);
   readonly #committedCounts = createSceneBands(() => 0);
@@ -189,6 +190,9 @@ export class SceneContentRenderer {
     return mountedPreviewIds(this.#mounted, this.#visibility, context);
   }
   public readonly hasMounted = (id: string): boolean => this.#mounted.has(id);
+  public mountedElement(id: string): MountedSceneElement | undefined {
+    return this.#mounted.get(id);
+  }
   public mountedText(id: string) {
     return this.#mounted.get(id)?.text;
   }
@@ -401,8 +405,12 @@ export class SceneContentRenderer {
     }
   }
   public setMembershipViewport(bounds: Bounds | undefined): void {
+    this.#motionViewport = bounds;
     this.#textViewport.set(bounds);
     this.#fades.setViewport(bounds);
+  }
+  public get motionViewport(): Bounds | undefined {
+    return this.#motionViewport;
   }
   public setMembershipFade(
     id: string,

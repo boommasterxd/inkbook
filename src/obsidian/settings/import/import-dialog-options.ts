@@ -8,7 +8,7 @@ export interface InkImportDialogOptions {
   readonly localization: Localization;
   readonly service: Pick<
     ObsidianInkImportService,
-    "scan" | "apply" | "history" | "undo" | "cleanup"
+    "scan" | "apply" | "history" | "details" | "undo" | "cleanup"
   >;
   readonly readMotion: () => MotionPreference;
   readonly observeMotion?: (listener: () => void) => () => void;

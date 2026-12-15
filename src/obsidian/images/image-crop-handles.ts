@@ -1,8 +1,12 @@
 import { ImageCropDraft, type ImageCropEdge } from "./image-crop-draft";
-import type { ImageCropV3 } from "../../domain/schema/public";
+import { type ImageCropV3, canonicalizeGeometryNumber } from "../../domain/schema/public";
 import type { Translator } from "../../domain/localization";
 
 type CropHandle = "move" | readonly ImageCropEdge[];
+
+function isHorizontalEdge(edge: ImageCropEdge): boolean {
+  return edge === "left" || edge === "right";
+}
 
 interface CropDrag {
   readonly pointer: number;
@@ -28,6 +32,7 @@ export class ImageCropHandles {
         y: number;
       };
       readonly update: () => void;
+      readonly announce: (message: string) => void;
     },
   ) {
     const move = this.#handle("move");
@@ -94,6 +99,7 @@ export class ImageCropHandles {
         : t("images.handle", { edges: handle.map((edge) => t(`images.${edge}`)).join(", ") }),
     );
     this.#bindPointer(button, button, handle);
+    this.#listen(button, "focus", () => this.#announcePosition(handle));
     this.#listen(button, "keydown", (event) => this.#key(handle, event));
     return button;
   }
@@ -134,8 +140,7 @@ export class ImageCropHandles {
       draft.move(dx, dy);
     } else {
       for (const edge of handle) {
-        const horizontal = edge === "left" || edge === "right";
-        draft.set(edge, draft.edge(edge) + (horizontal ? dx : dy));
+        draft.set(edge, draft.edge(edge) + (isHorizontalEdge(edge) ? dx : dy));
       }
     }
     this.options.update();
@@ -171,7 +176,42 @@ export class ImageCropHandles {
     event.preventDefault();
     event.stopPropagation();
     const step = event.shiftKey ? 10 : 1;
-    this.#apply(handle, delta[0] * step, delta[1] * step);
+    const dx = delta[0] * step;
+    const dy = delta[1] * step;
+    const horizontal = dx !== 0;
+    const before = this.#axisPosition(handle, horizontal);
+    this.#apply(handle, dx, dy);
+    const after = this.#axisPosition(handle, horizontal);
+    if (before !== undefined && after !== undefined) {
+      const requested = before + (horizontal ? dx : dy);
+      const limited = canonicalizeGeometryNumber(after) !== canonicalizeGeometryNumber(requested);
+      this.#announcePosition(handle, limited);
+    }
+  }
+
+  #axisPosition(handle: CropHandle, horizontal: boolean): number | undefined {
+    const { draft } = this.options;
+    if (handle === "move") {
+      return horizontal ? draft.crop.x : draft.crop.y;
+    }
+    const edge = handle.find((candidate) => isHorizontalEdge(candidate) === horizontal);
+    return edge === undefined ? undefined : draft.edge(edge);
+  }
+
+  #announcePosition(handle: CropHandle, limited = false): void {
+    const { announce, draft, t } = this.options;
+    const position =
+      handle === "move"
+        ? t("images.cropPosition", { x: draft.crop.x, y: draft.crop.y })
+        : handle
+            .map((edge) =>
+              t("images.cropEdgePosition", {
+                edge: t(`images.${edge}`),
+                pixels: draft.edge(edge),
+              }),
+            )
+            .join(" ");
+    announce(limited ? `${t("images.cropLimit")} ${position}` : position);
   }
 
   #terminal(event: PointerEvent, cancelled: boolean): void {

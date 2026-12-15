@@ -200,10 +200,12 @@ function interpolatedColumnOffsets(
 }
 
 function base<T extends InkElementV1>(from: T, to: T, progress: number): T {
+  const delta = (to.rotation - from.rotation) % 360;
+  const rotation = Math.abs(delta) <= 180 ? delta : delta - Math.sign(delta) * 360;
   return {
     ...to,
     pivot: point(from.pivot, to.pivot, progress),
-    rotation: number(from.rotation, to.rotation, progress),
+    rotation: from.rotation + rotation * progress,
   };
 }
 

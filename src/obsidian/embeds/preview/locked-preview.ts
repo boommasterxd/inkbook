@@ -7,11 +7,12 @@ import {
   loadValidatedPreviewSvg,
   samePreviewContentIdentity,
 } from "./safe-preview-svg";
+import { PreviewTextAlternative, type PreviewTextFallback } from "./preview-text-alternative";
 import type { InkbookColorScheme } from "../../theme/color-scheme";
 import type { InkbookDocumentRecognitionPort } from "./document-recognition";
 import { Platform } from "obsidian";
 import { PreviewIdleScheduler } from "./preview-idle-scheduler";
-import { PreviewTextAlternative } from "./preview-text-alternative";
+import { PreviewStructuredText } from "./preview-structured-text";
 import { StaticPreviewSurface } from "../../../rendering/scene";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { createPreviewSvgAsync } from "./safe-preview-builder";
@@ -33,7 +34,7 @@ interface PreparedPreview {
   readonly generation: number;
   readonly signal: AbortSignal;
   readonly svg: SVGSVGElement;
-  readonly text: HTMLElement | undefined;
+  readonly text: PreviewTextFallback;
 }
 
 export function createInkbookLockedPreview(
@@ -58,7 +59,7 @@ class LockedPreview implements InkbookLockedPreviewSurface {
   #generation = 0;
   #disposed = false;
   #prepared: PreparedPreview | undefined;
-  #publishedText: HTMLElement | undefined;
+  readonly #text: PreviewStructuredText;
   #pending: Promise<void> | undefined;
   #preparationAbort: AbortController | undefined;
   #mountAbort: AbortController | undefined;
@@ -81,6 +82,7 @@ class LockedPreview implements InkbookLockedPreviewSurface {
     this.#media.dataset.inkbookScheme = "light";
     this.#layoutVisible = sourceLoader?.waitForLayout !== true;
     this.#scheduler = new PreviewIdleScheduler(workScheduler);
+    this.#text = new PreviewStructuredText(element, this.#scheduler);
     this.#loadOnDemand = descriptor.safeSvg === undefined;
     this.#descriptor = descriptor;
     this.#mountedIdentity = undefined;
@@ -143,9 +145,8 @@ class LockedPreview implements InkbookLockedPreviewSurface {
     ) {
       return;
     }
-    const source = this.sourceLoader;
     const identity = this.#descriptor.contentIdentity;
-    if (source?.documents.canPublishPreview?.(source.documentId, identity) === false) {
+    if (!this.#canPublish(identity)) {
       this.#prepared = undefined;
       this.#failure = new Error("The Inkbook preview source changed while preparing its display.");
       this.#mountAbort?.abort();
@@ -156,15 +157,20 @@ class LockedPreview implements InkbookLockedPreviewSurface {
       return;
     }
     this.setAspectRatio(this.#descriptor.aspectRatio);
-    this.#publishedText?.remove();
-    if (prepared.text !== undefined) {
-      // Insert after the persistent label so the handoff keeps its original sibling anchor.
-      parent.append(prepared.text);
-    }
-    this.#publishedText = prepared.text;
     this.#prepared = undefined;
     this.#mountedIdentity = identity;
+    this.#text.publish({
+      identity,
+      fallback: prepared.text,
+      canPublish: () => this.#matchesMounted(identity) && this.#canPublish(identity),
+      loadMarkup: (signal) => this.#descriptor.safeSvg ?? this.#loadMarkup(identity, signal),
+    });
   };
+
+  #canPublish(identity: PreviewContentIdentity): boolean {
+    const source = this.sourceLoader;
+    return source?.documents.canPublishPreview?.(source.documentId, identity) !== false;
+  }
 
   public readonly setBackgroundWait = (
     wait: (() => Promise<void> | undefined) | undefined,
@@ -242,8 +248,7 @@ class LockedPreview implements InkbookLockedPreviewSurface {
     this.#mountAbort?.abort();
     this.#mountAbort = undefined;
     this.#prepared = undefined;
-    this.#publishedText?.remove();
-    this.#publishedText = undefined;
+    this.#text.release();
     this.#mountedIdentity = undefined;
     this.#surface?.dispose();
     this.#surface = undefined;
@@ -331,8 +336,7 @@ class LockedPreview implements InkbookLockedPreviewSurface {
     this.#mountAbort?.abort();
     this.#mountAbort = undefined;
     this.#prepared = undefined;
-    this.#publishedText?.remove();
-    this.#publishedText = undefined;
+    this.#text.dispose();
     this.#sourceGeneration += 1;
     this.#scheduler.dispose();
     this.#surface?.dispose();
@@ -375,6 +379,7 @@ class LockedPreview implements InkbookLockedPreviewSurface {
     this.#descriptor = this.#loadOnDemand
       ? { aspectRatio: descriptor.aspectRatio, contentIdentity: descriptor.contentIdentity }
       : descriptor;
+    this.#text.cancel();
     if (!this.#layoutVisible) {
       this.setAspectRatio(descriptor.aspectRatio);
     }

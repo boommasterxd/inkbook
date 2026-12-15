@@ -239,16 +239,23 @@ export class CanvasKeyboardSelection {
     const next = additive ? new Set(this.#options.selection()) : new Set<string>();
     next.add(id);
     this.#options.setSelection(next);
-    const record = this.#store.get(id)!;
-    this.#options.navigation.revealBounds(record.bounds);
-    this.#status.announce(
-      this.#localization.t("canvas.selected_object", {
-        kind: this.#localization.t(`canvas.kind_${record.element.kind}`),
-        position: bounded + 1,
-        total: this.#store.size,
-        count: next.size,
-      }),
-    );
+    const { bounds, element } = this.#store.get(id)!;
+    this.#options.navigation.revealBounds(bounds);
+    const { t } = this.#localization;
+    const selection = t("canvas.selected_object", {
+      kind: t(`canvas.kind_${element.kind}`),
+      position: bounded + 1,
+      total: this.#store.size,
+      count: next.size,
+    });
+    const announcement = [selection];
+    if (element.kind === "text") {
+      if (element.locked) {
+        announcement.push(t("canvas.object_locked"));
+      }
+      announcement.push(element.source.trim());
+    }
+    this.#status.announce(announcement.join(" ").trimEnd());
   }
 
   #cycleHandle(direction: number): void {

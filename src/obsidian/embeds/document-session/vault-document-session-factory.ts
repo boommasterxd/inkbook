@@ -22,13 +22,7 @@ export class VaultDocumentSessionFactory implements SessionFactory {
   ) {
     this.#fileManager = fileManager;
     this.#runtimes = runtimes;
-    this.#hooks = {
-      ...hooks,
-      persisted: (event) => {
-        hooks.trustedHeads?.recordConfirmed(event);
-        hooks.persisted?.(event);
-      },
-    };
+    this.#hooks = hooks;
     this.#files = new ObsidianVaultFileAdapter(
       vault,
       { file: TFile, folder: TFolder },

@@ -64,19 +64,46 @@ class OwnedWorkerEndpoint implements WorkerBridgeEndpoint {
   }
 }
 
+/** Share only immutable script bytes across isolated models in one import dialog. */
+export function createBatchRuntimeFactory(owningWindow: Window) {
+  let script: Blob | undefined;
+  return async (sessionId: string, options: WorkerDocumentRuntimePortOptions) => {
+    const owner = requireWorkerWindow(owningWindow);
+    script ??= await documentWorkerScript(owner);
+    return startDocumentWorker(sessionId, 1, { owner, script }, options);
+  };
+}
+
+async function documentWorkerScript(owner: WorkerWindow): Promise<Blob> {
+  const source = await decodeEmbeddedSource(DOCUMENT_WORKER_GZIP, owner);
+  return new owner.Blob([source], { type: "text/javascript" });
+}
+
 export async function createDocumentRuntime(
   sessionId: string,
   workerEpoch: number,
   owningWindow: Window | WorkerWindow,
   options: WorkerDocumentRuntimePortOptions,
 ): Promise<DocumentRuntimePort> {
-  const workerWindow = requireWorkerWindow(owningWindow);
+  const owner = requireWorkerWindow(owningWindow);
+  return startDocumentWorker(
+    sessionId,
+    workerEpoch,
+    { owner, script: await documentWorkerScript(owner) },
+    options,
+  );
+}
+
+function startDocumentWorker(
+  sessionId: string,
+  workerEpoch: number,
+  { owner: workerWindow, script }: { owner: WorkerWindow; script: Blob },
+  options: WorkerDocumentRuntimePortOptions,
+): DocumentRuntimePort {
   let objectUrl: string | undefined;
   let endpoint: OwnedWorkerEndpoint | undefined;
   try {
-    const workerSource = await decodeDocumentWorkerSource(workerWindow);
-    const source = new workerWindow.Blob([workerSource], { type: "text/javascript" });
-    objectUrl = workerWindow.URL.createObjectURL(source);
+    objectUrl = workerWindow.URL.createObjectURL(script);
     const worker = new workerWindow.Worker(objectUrl, {
       name: "inkbook-document-worker",
     });
@@ -107,10 +134,6 @@ export async function createDocumentRuntime(
     }
     throw error;
   }
-}
-
-async function decodeDocumentWorkerSource(workerWindow: WorkerWindow): Promise<string> {
-  return decodeEmbeddedSource(DOCUMENT_WORKER_GZIP, workerWindow);
 }
 
 function requireWorkerWindow(value: unknown): WorkerWindow {

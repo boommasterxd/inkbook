@@ -20,7 +20,7 @@ export function createImportTrash(
   files: ObsidianVaultFileAdapter,
   managed: ObsidianManagedFileAdapter,
 ): InkImportPorts["trash"] {
-  return async (path, expected) => {
+  return async (path, expected, signal) => {
     if (hasOpenFile(app, path)) {
       throw new Error("Close the original file before cleanup.");
     }
@@ -46,6 +46,7 @@ export function createImportTrash(
       ) {
         return false;
       }
+      signal?.throwIfAborted();
       await managed.trash(path);
       return !app.vault.getFileByPath(path);
     } finally {

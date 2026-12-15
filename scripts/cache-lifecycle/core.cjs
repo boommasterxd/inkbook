@@ -1,5 +1,6 @@
 "use strict";
 
+const { trapCandidates } = require("./codeql-trap.cjs");
 const {
   cache: parseCache,
   codeql,
@@ -25,11 +26,13 @@ function inventory(api, base) {
 
 /** @param {Api} api @param {string} base @param {number} self */
 function activeRuns(api, base, self) {
-  return ["queued", "in_progress", "waiting", "requested", "pending"]
-    .flatMap((status) =>
-      api.list(`${base}/actions/runs?status=${status}&per_page=100`, "workflow_runs").map(run),
-    )
-    .filter((workflowRun) => workflowRun.id !== self);
+  const active = ["queued", "in_progress", "waiting", "requested", "pending"].flatMap((status) =>
+    api.list(`${base}/actions/runs?status=${status}&per_page=100`, "workflow_runs").map(run),
+  );
+  if (new Set(active.map(({ id }) => id)).size !== active.length) {
+    throw new Error("Workflow changed status during GitHub inventory; no caches deleted");
+  }
+  return active.filter((workflowRun) => workflowRun.id !== self);
 }
 
 /** @param {Options} options @param {Policy} rules @param {string} base */
@@ -182,26 +185,36 @@ function codeqlProofs(caches, options, head, base) {
   return [...ids].map((id) => run(options.api.read(`${base}/actions/runs/${identifier(id)}`)));
 }
 
-/** @param {Candidate} candidate @param {Cache[]} fresh @param {Options} options @param {string} base @param {import('./types').Run[]} running */
-function stillValid(candidate, fresh, options, base, running) {
-  const current = fresh.find((cacheEntry) => cacheEntry.id === candidate.cache.id);
+/** @param {Cache[]} fresh @param {Cache} expected @param {boolean} [uniqueKey] */
+function findUnchangedCache(fresh, expected, uniqueKey) {
+  const current = fresh.find((entry) => entry.id === expected.id);
   if (
     !current ||
-    current.key !== candidate.cache.key ||
-    current.ref !== candidate.cache.ref ||
-    current.version !== candidate.cache.version ||
-    current.last_accessed_at !== candidate.cache.last_accessed_at
+    current.key !== expected.key ||
+    current.ref !== expected.ref ||
+    current.version !== expected.version ||
+    current.created_at !== expected.created_at ||
+    current.size_in_bytes !== expected.size_in_bytes
   ) {
+    return null;
+  }
+  const ambiguous =
+    uniqueKey &&
+    fresh.some(
+      (entry) => entry.id !== current.id && entry.key === current.key && entry.ref === current.ref,
+    );
+  return ambiguous ? null : current;
+}
+
+/** @param {Candidate} candidate @param {Cache[]} fresh @param {Options} options @param {string} base @param {import('./types').Run[]} running */
+function stillValid(candidate, fresh, options, base, running) {
+  const { cache, replacement, requireUniqueKeys } = candidate;
+  const current = findUnchangedCache(fresh, cache, requireUniqueKeys);
+  if (!current || current.last_accessed_at !== cache.last_accessed_at) {
     return false;
   }
-  if (candidate.replacement) {
-    const replacement = fresh.find((cacheEntry) => cacheEntry.id === candidate.replacement?.id);
-    return Boolean(
-      replacement &&
-      replacement.key === candidate.replacement.key &&
-      replacement.version === candidate.replacement.version &&
-      replacement.size_in_bytes > 0,
-    );
+  if (replacement) {
+    return Boolean(findUnchangedCache(fresh, replacement, requireUniqueKeys));
   }
   const number = Number(/^refs\/pull\/(?<pullNumber>\d+)\//.exec(current.ref)?.[1]);
   const pr = pullRequest(options.api, base, number);
@@ -269,6 +282,9 @@ function runLifecycle(options) {
   }
   candidates.push(...replacements(caches, receipts, rules));
   candidates.push(...codeql(caches, codeqlProofs(caches, options, head, base), rules, head));
+  if (!active.length) {
+    candidates.push(...trapCandidates(caches, options, head, base));
+  }
   const unique = [
     ...new Map(candidates.map((candidate) => [candidate.cache.id, candidate])).values(),
   ];

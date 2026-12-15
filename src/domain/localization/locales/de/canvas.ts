@@ -10,6 +10,7 @@ export const canvas = {
   "canvas.editing_closed": "Geometriebearbeitung beendet.",
   "canvas.empty": "Die Zeichnung ist leer.",
   "canvas.selected_object": "{kind}, Objekt {position} von {total}. {count} ausgewählt.",
+  "canvas.object_locked": "Gesperrt.",
   "canvas.coordinates":
     "Erstes ausgewähltes Objekt: X {x}, Y {y}, Breite {width}, Höhe {height}, Drehung {rotation} Grad.",
   "canvas.move": "Verschieben",

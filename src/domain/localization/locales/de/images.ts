@@ -69,6 +69,11 @@ export const images = {
     "Zuschnittkanten ziehen oder den Ausschnitt verschieben. Pfeiltasten ändern einen Pixel, mit Umschalt zehn. Pos1 stellt das vollständige Bild wieder her. Eingabe übernimmt; Escape bricht ab.",
   "images.moveCrop": "Ausschnitt verschieben. Ziehen oder Pfeiltasten verwenden.",
   "images.handle": "Zuschnittgriff: {edges}. Ziehen oder Pfeiltasten verwenden.",
+  "images.cropPosition": "Position des Ausschnitts: X {x}, Y {y} Pixel.",
+  "images.cropEdgePosition": "{edge}: {pixels} Pixel.",
+  "images.cropLimit": "Zuschnittgrenze erreicht.",
+  "images.cropRestored":
+    "Vollständiges Bild wiederhergestellt. Breite {width}, Höhe {height} Pixel.",
   "images.left": "Linke Kante",
   "images.top": "Obere Kante",
   "images.right": "Rechte Kante",

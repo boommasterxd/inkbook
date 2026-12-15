@@ -55,17 +55,17 @@ function recordScanFinding(state: ScanState, finding: InkImportScanFinding): voi
   state.scanFindings.push(finding);
 }
 
-function retainReference(
+function canRetainReference(
   ref: InkImportReference & { readonly legacy: boolean },
   state: ScanState,
-): void {
+): boolean {
   if (
     state.referenceCount >= MAX_IMPORT_REFERENCES ||
     ref.original.length > MAX_IMPORT_EMBED_CHARS ||
     state.retained + ref.original.length > MAX_IMPORT_PREVIEW_CHARS
   ) {
     state.truncated = true;
-    return;
+    return false;
   }
   if (!state.reserved.has(ref.sourcePath)) {
     recordScanFinding(state, {
@@ -75,18 +75,27 @@ function retainReference(
       sources: [ref.sourcePath],
       notes: [ref.notePath],
     });
-    return;
+    return false;
   }
-  state.referenceCount += 1;
-  state.retained += ref.original.length;
+  if (!state.sources.has(ref.sourcePath) && state.sources.size >= MAX_IMPORT_SOURCES) {
+    state.truncated = true;
+    return false;
+  }
+  return true;
+}
+
+function retainReference(
+  ref: InkImportReference & { readonly legacy: boolean },
+  state: ScanState,
+): void {
   const group = state.sources.get(ref.sourcePath);
   if (group !== undefined) {
     group.references.push(ref);
-  } else if (state.sources.size < MAX_IMPORT_SOURCES) {
-    state.sources.set(ref.sourcePath, { legacy: ref.legacy, references: [ref] });
   } else {
-    state.truncated = true;
+    state.sources.set(ref.sourcePath, { legacy: ref.legacy, references: [ref] });
   }
+  state.referenceCount += 1;
+  state.retained += ref.original.length;
 }
 
 async function scanNote(
@@ -122,12 +131,15 @@ async function scanNote(
   if (refs.length >= MAX_IMPORT_REFERENCES) {
     state.truncated = true;
   }
-  if (refs.length === 0) {
+  const first = refs.findIndex((ref) => canRetainReference(ref, state));
+  if (first < 0) {
     return;
   }
   state.notes[file.path] = await ports.hash(note);
-  for (const ref of refs) {
-    retainReference(ref, state);
+  for (const [index, ref] of refs.entries()) {
+    if (index === first || (index > first && canRetainReference(ref, state))) {
+      retainReference(ref, state);
+    }
   }
 }
 

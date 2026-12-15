@@ -49,10 +49,14 @@ export class ActiveSaveFlow {
     this.#active = null;
   }
 
-  public dispose(): void {
+  public retainProof(): void {
     if (this.#active !== null) {
       this.#active.result = null;
     }
+  }
+
+  public dispose(): void {
+    this.retainProof();
     this.clear();
   }
 

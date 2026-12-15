@@ -69,6 +69,7 @@ class CanvasImageCrop {
   readonly #root: HTMLDivElement;
   readonly #outline: HTMLDivElement;
   readonly #actions: HTMLDivElement;
+  readonly #status: HTMLDivElement;
   readonly #layout: ImageCropLayout;
   readonly #viewport: EditorChromeViewport;
   readonly #release: Array<() => void> = [];
@@ -93,6 +94,9 @@ class CanvasImageCrop {
     hint.id = `inkbook-crop-${options.image.id}`;
     hint.textContent = options.localization.t("images.cropHint");
     this.#root.setAttribute("aria-describedby", hint.id);
+    this.#status = this.#root.createDiv({ cls: "inkbook-menu-visually-hidden" });
+    this.#status.setAttribute("role", "status");
+    this.#status.setAttribute("aria-atomic", "true");
     this.#actions = this.#root.createDiv({ cls: "inkbook-image-crop-actions" });
     this.#actions.setAttribute("role", "toolbar");
     this.#actions.setAttribute("aria-label", options.localization.t("images.crop"));
@@ -129,6 +133,9 @@ class CanvasImageCrop {
       t: options.localization.t,
       sourcePoint: this.#layout.sourcePoint,
       update: () => this.#schedule(false),
+      announce: (message) => {
+        this.#status.textContent = message;
+      },
     });
     for (const type of ["pointerdown", "mousedown", "click", "dblclick"] as const) {
       this.#listen(this.#root, type, (event) => event.stopPropagation());
@@ -232,6 +239,11 @@ class CanvasImageCrop {
     } else if (event.key === "Home") {
       this.#draft.reset();
       this.#schedule(false);
+      const { width, height } = this.#draft.crop;
+      this.#status.textContent = this.options.localization.t("images.cropRestored", {
+        width,
+        height,
+      });
     } else {
       return;
     }

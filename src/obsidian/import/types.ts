@@ -10,10 +10,18 @@ export interface InkImportFile {
 export interface InkImportPorts {
   readonly workScheduler: WorkScheduler;
   listFiles(): readonly InkImportFile[];
+  hasFile(path: string): boolean;
   read(path: string): Promise<string>;
-  create(path: string, content: string): Promise<void>;
-  compareAndWrite(path: string, expected: string, content: string): Promise<boolean>;
-  trash(path: string, expected: string): Promise<boolean>;
+  /** Resolve only after verifying the newly created file against the exact content. */
+  createVerified(path: string, content: string, signal?: AbortSignal): Promise<void>;
+  /** Success includes an exact vault read-back. Include the current editor buffer for open notes. */
+  compareAndWrite(
+    path: string,
+    expected: string,
+    content: string,
+    signal?: AbortSignal,
+  ): Promise<boolean>;
+  trash(path: string, expected: string, signal?: AbortSignal): Promise<boolean>;
   resolveLink(link: string, notePath: string): string | undefined;
   generateEmbed(targetPath: string, notePath: string, description?: string): string;
   referenceState(
@@ -117,6 +125,13 @@ export interface InkImportJournal {
   readonly issues: string[];
   issueDetails?: (ImportDiagnostic | null)[];
   readonly unreadable?: true;
+}
+
+export interface InkImportHistoryEntry extends Pick<
+  InkImportJournal,
+  "id" | "createdAt" | "status" | "unreadable"
+> {
+  readonly sourceCount: number;
 }
 
 export interface InkImportResult {

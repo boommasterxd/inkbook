@@ -42,12 +42,14 @@ export interface Run {
 export interface Api {
   read(path: string): unknown;
   list(path: string, field: string): unknown[];
+  readJobLog?(jobId: number): string;
   remove(id: number): void;
   readReceipts(runId: number, attempt: number): unknown[];
 }
 export interface Candidate {
   cache: Cache;
   replacement?: Cache;
+  requireUniqueKeys?: boolean;
   reason: string;
 }
 export interface Options {

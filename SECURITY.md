@@ -28,7 +28,13 @@ Eine Meldung ist freiwillig. Es besteht keine gesetzliche oder vertragliche Pfli
 
 Die Meldungen bleiben im Postfach. Für die Bearbeitung habe nur ich Zugriff. Hostinger International Ltd., 61 Lordou Vironos Street, 6023 Larnaca, Zypern, empfängt, speichert und versendet E-Mails in meinem Auftrag. Dabei verarbeitet Hostinger Nachrichten, Anhänge und technische Zustelldaten. Mit Hostinger besteht ein [Vertrag über Auftragsverarbeitung](https://www.hostinger.com/legal/dpa).
 
-Hostinger gibt an, das Postfach und seine Sicherungskopien in Deutschland und Frankreich zu speichern. Zur Bereitstellung und Absicherung des E-Mail-Dienstes setzt Hostinger Cloudflare, MailChannels und Proofpoint als Unterauftragsverarbeiter ein. Hostinger prüft eingehende Nachrichten auf Spam und kann die Filterung anhand des Umgangs mit Spam-Nachrichten im Postfach verbessern. Dabei können Daten außerhalb des Europäischen Wirtschaftsraums verarbeitet werden. Für Übermittlungen in Länder ohne Angemessenheitsbeschluss sieht der Vertrag mit Hostinger EU-Standardvertragsklauseln nach Art. 46 DSGVO vor. Der [Vertrag über Auftragsverarbeitung](https://www.hostinger.com/legal/dpa) verweist auf den Wortlaut der Klauseln. Weitere Angaben finden Sie in der [Datenschutzerklärung von Hostinger](https://www.hostinger.com/legal/privacy-policy).
+Hostinger gibt an, das Postfach und seine Sicherungskopien in Deutschland und Frankreich zu speichern.
+
+Zur Bereitstellung und Absicherung des E-Mail-Dienstes setzt Hostinger Cloudflare, MailChannels und Proofpoint als Unterauftragsverarbeiter ein.
+
+Hostinger prüft eingehende Nachrichten auf Spam und kann die Filterung anhand des Umgangs mit Spam-Nachrichten im Postfach verbessern.
+
+Dabei können Daten außerhalb des Europäischen Wirtschaftsraums verarbeitet werden. Für Übermittlungen in Länder ohne Angemessenheitsbeschluss sieht der Vertrag mit Hostinger EU-Standardvertragsklauseln nach Art. 46 DSGVO vor. Der Vertrag über Auftragsverarbeitung verweist auf den Wortlaut der Klauseln. Weitere Angaben finden Sie in der [Datenschutzerklärung von Hostinger](https://www.hostinger.com/legal/privacy-policy).
 
 ### Speicherdauer und Zustellprotokolle
 
@@ -36,7 +42,7 @@ Ich lösche Meldungen einschließlich ihrer Anhänge, sobald sie für die Bearbe
 
 Hostinger löscht Nachrichten im Spamordner und Papierkorb nach eigenen Angaben automatisch nach 30 Tagen. Bei regulärer Löschung des gesamten Postfachs kann Hostinger dessen Nachrichten nach eigenen Angaben bis zu 30 Tage wiederherstellen.
 
-Hostinger protokolliert bei eingehenden und ausgehenden E-Mails die Adressen von Absendern und Empfängern, den Zeitpunkt, den Zustellstatus und gegebenenfalls technische Rückmeldungen des Mailservers. Diese Angaben dienen dazu, Zustellprobleme zu erkennen. Mein berechtigtes Interesse ist die zuverlässige Bearbeitung von Meldungen per E-Mail nach Art. 6 Abs. 1 lit. f DSGVO. Hostinger stellt mir die Zustellprotokolle nach eigenen Angaben 30 Tage lang zur Verfügung.
+Hostinger protokolliert bei eingehenden und ausgehenden E-Mails die Adressen von Absendern und Empfängern, den Zeitpunkt, den Zustellstatus und gegebenenfalls technische Rückmeldungen des Mailservers. Diese Angaben dienen dazu, Zustellprobleme zu erkennen. Mein berechtigtes Interesse ist die zuverlässige Bearbeitung von Meldungen per E-Mail nach Art. 6 Abs. 1 lit. f DSGVO. Laut [Hostinger](https://www.hostinger.com/support/6404796-how-to-check-delivery-logs-for-hostinger-email/) sind Zustellprotokolle 180 Tage lang einsehbar. Daraus geht nicht hervor, wann Hostinger die Protokolle löscht.
 
 ### Ihre Rechte
 
