@@ -70,7 +70,7 @@ without browser, container, or external-service setup.
 
 The independent [`gitleaks` job](../.github/workflows/gitleaks.yml) runs for pull requests targeting `main`, subject to GitHub's approval policy for external contributors. It scans the simulated merge worktree and the full `base..head` commit range with findings redacted. The scanner version, archive checksum, and rule configuration come from the exact PR base commit. The job verifies the archive before extracting it. Inkbook has no project-specific fingerprint or inline exceptions. The job disables inline suppressions and clears the runner checkout's root `.gitleaksignore` before scanning. Git history still covers changes to that file. GitHub uses the pull request's workflow definition, so edits to the workflow itself remain subject to review.
 
-Manual dispatch uses the selected revision's scanner pin and rules and scans the worktree and history reachable from all fetched refs. The [version updater](../.github/workflows/update-gitleaks.yml) proposes a new pin for review. The proposed pin becomes active when it is part of a later scan's PR base or selected manual revision.
+Manual dispatch uses the selected revision's scanner pin and rules and scans the worktree and history reachable from all fetched refs. The [version updater](../.github/workflows/update-gitleaks.yml) is scheduled for 06:17 UTC on the first day of each month and can also be dispatched on `main`. It proposes a new pin for review. The proposed pin becomes active when it is part of a later scan's PR base or selected manual revision.
 
 ## Guarded dependency updates
 
@@ -104,12 +104,21 @@ The operational target is at least 95% confirmed successful restores for unchang
 
 Both cleanup paths use the runner's Node 24 JavaScript action runtime without installing Node or packages. Project checks and warmup still use Node 26. An exact restore skips the save and follow-up. After an explicit save reports success, a lookup without downloading must confirm the exact native key. Only a successful main warmup with that confirmation and a nonempty receipt starts the separate cleanup job. Before any cleanup, that job requires a unique nonempty main cache created within the successful warm job's GitHub time window. A skipped save, lost race or uncertain result cannot authorize deletion on its own.
 It retires only older compatible main generations with a uniquely identified nonempty
-replacement. The metadata-only `cache-lifecycle.yml` also removes closed-PR caches once
+replacement. The `cache-lifecycle.yml` workflow also removes closed-PR caches once
 associated runs finish, and retires replaced CodeQL snapshots per configuration and tool version. Current keys, open PRs, active consumers,
 unknown families and unproven replacements remain protected. The project-owned policy
 and portable GitHub plugin runtime in `scripts/cache-lifecycle` recheck main, cache versions,
 PR state and active runs before deleting numeric cache IDs, cap each run at 100 deletions
-and verify the remaining inventory. API failures preserve uncertain caches.
+and verify the remaining inventory. Paginated API inventories must agree on the reported
+count and contain each numeric ID exactly once. API failures preserve uncertain caches.
+
+CodeQL TRAP cleanup supports the provider's JavaScript snapshot key, which identifies
+the cache schema, CodeQL CLI version, extractor and commit. The older and replacement
+entries each need an unambiguous successful default-branch CodeQL run and analysis
+job. The job log must account for the exact key and uploaded size before the cache is
+created within that analysis step. Both entries must share a cache version and compatible key family,
+and the replacement must belong to current `main`. Ambiguous or unavailable proof,
+other extractors and active workflows defer TRAP cleanup.
 
 The [PR closed signal](../.github/workflows/pr-closed.yml) has no token permissions, checkout or artifacts. [Cache lifecycle](../.github/workflows/cache-lifecycle.yml) listens only for completion of this signal, regardless of conclusion. It coalesces interchangeable pending signals before joining the shared cleanup queue, which retains producer follow-ups with unique receipts. Both paths revisit all PR refs in the verified inventory. Active runs defer affected work until the next eligible cleanup. Finishing a blocking run does not trigger a retry. There is no scheduled cleanup.
 

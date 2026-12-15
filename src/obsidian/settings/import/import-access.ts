@@ -1,19 +1,19 @@
 import type { App } from "obsidian";
 import { InkImportDialog } from "./ink-import-dialog";
 import type { InkImportDialogOptions } from "./import-dialog-options";
-import type { InkImportJournal } from "../../import/types";
+import type { InkImportHistoryEntry } from "../../import/types";
 
 export interface InkImportSettingsAccess {
   readonly open: (
     ownerWindow: Window | null,
-    journal?: InkImportJournal,
+    journal?: InkImportHistoryEntry,
     signal?: AbortSignal,
     closeOwnerOnNoteOpen?: () => void,
   ) => Promise<void>;
   readonly history: (
     ownerWindow: Window | null,
     signal: AbortSignal,
-  ) => Promise<readonly InkImportJournal[]>;
+  ) => Promise<readonly InkImportHistoryEntry[]>;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
@@ -42,7 +42,7 @@ export class InkImportAccess implements InkImportSettingsAccess {
 
   public async open(
     ownerWindow: Window | null,
-    journal?: InkImportJournal,
+    journal?: InkImportHistoryEntry,
     signal?: AbortSignal,
     closeOwnerOnNoteOpen?: () => void,
   ): Promise<void> {
@@ -62,8 +62,15 @@ export class InkImportAccess implements InkImportSettingsAccess {
       if (this.#options.signal.aborted || signal?.aborted) {
         return;
       }
+      const service = this.#options.createService(ownerWindow);
+      const lifetime = signal
+        ? AbortSignal.any([signal, this.#options.signal])
+        : this.#options.signal;
+      const initialJournal =
+        journal === undefined ? undefined : await service.details(journal, lifetime);
+      lifetime.throwIfAborted();
       const dialog = new InkImportDialog(this.#options.app, {
-        service: this.#options.createService(ownerWindow),
+        service,
         localization: this.#options.localization,
         signal: this.#options.signal,
         closeOwnerOnNoteOpen,
@@ -72,7 +79,7 @@ export class InkImportAccess implements InkImportSettingsAccess {
         ...(this.#options.observeMotion === undefined
           ? {}
           : { observeMotion: this.#options.observeMotion }),
-        ...(journal === undefined ? {} : { initialJournal: journal }),
+        initialJournal,
         onClose: () => {
           if (this.#dialog !== dialog) {
             return;
@@ -93,7 +100,7 @@ export class InkImportAccess implements InkImportSettingsAccess {
   public history(
     ownerWindow: Window | null,
     signal: AbortSignal,
-  ): Promise<readonly InkImportJournal[]> {
+  ): Promise<readonly InkImportHistoryEntry[]> {
     const operation = this.#historyTail.then(async () => {
       signal.throwIfAborted();
       this.#options.signal.throwIfAborted();

@@ -6,7 +6,7 @@ import {
   renderImportFindings,
   renderImportIcon,
 } from "./import-findings";
-import type { InkImportJournal, InkImportPreview } from "../../import/types";
+import type { InkImportHistoryEntry, InkImportJournal, InkImportPreview } from "../../import/types";
 import { buildImportPreviewFindings, prepareImportPreviewFindings } from "./preview-findings";
 import { createImportExamplePreloader, renderImportExamples } from "./import-examples";
 import { createPreviewFindingsView, renderPreviewFindings } from "./import-review-findings";
@@ -146,8 +146,8 @@ function renderScanLimit(
 
 export function renderImportHistory(
   container: HTMLElement,
-  history: readonly InkImportJournal[],
-  select: (journal: InkImportJournal) => void,
+  history: readonly InkImportHistoryEntry[],
+  select: (journal: InkImportHistoryEntry) => void,
   options: {
     readonly mutate: (update: () => void) => void;
     readonly localization: Localization;
@@ -184,7 +184,7 @@ export function renderImportHistory(
         text:
           journal.unreadable === true
             ? journal.id
-            : `${importStatusLabel(journal.status, context.localization)} · ${quantity(journal.sources.length, "file", context.localization)}`,
+            : `${importStatusLabel(journal.status, context.localization)} · ${quantity(journal.sourceCount, "file", context.localization)}`,
         cls: "inkbook-import-history-meta",
       });
       const icon = button.createSpan({ cls: "inkbook-import-history-chevron" });
@@ -227,7 +227,10 @@ export function renderImportJournal(
   renderJournalIssues(container, journal, context);
 }
 
-export function formatImportDate(journal: InkImportJournal, localization: Localization): string {
+export function formatImportDate(
+  journal: Pick<InkImportJournal, "createdAt">,
+  localization: Localization,
+): string {
   const date = new Date(journal.createdAt);
   if (!Number.isFinite(date.getTime())) {
     return localization.t("import.undated");

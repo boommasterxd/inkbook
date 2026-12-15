@@ -7,6 +7,7 @@ async function cleanupSource(options: {
   readonly ports: InkImportPorts;
   readonly store: ImportJournalStore;
   readonly source: InkImportSourceRecord;
+  readonly signal: AbortSignal | undefined;
   readonly diagnose: (code: ImportDiagnosticCode) => void;
 }): Promise<string | undefined> {
   const { ports, store, source } = options;
@@ -19,27 +20,34 @@ async function cleanupSource(options: {
     options.diagnose("cleanupChanged");
     return `Cleanup skipped changed source or backup: ${source.path}`;
   }
-  if ((await ports.referenceState(source.path)) !== "unreferenced") {
+  options.signal?.throwIfAborted();
+  if ((await ports.referenceState(source.path, options.signal)) !== "unreferenced") {
     options.diagnose("cleanupReferenced");
     return `Cleanup skipped referenced or unverified source: ${source.path}`;
   }
-  await ports.convert(backup, { legacyWriting: /\.writing$/iu.test(source.path) });
+  options.signal?.throwIfAborted();
+  await ports.convert(backup, {
+    legacyWriting: /\.writing$/iu.test(source.path),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  options.signal?.throwIfAborted();
   source.cleanupIntent = true;
   await store.save();
   if (
     (await ports.hash(await ports.read(source.path))) !== source.hash ||
     (await ports.hash(await ports.read(source.targetPath))) !== source.outputHash ||
-    (await ports.referenceState(source.path)) !== "unreferenced"
+    (await ports.referenceState(source.path, options.signal)) !== "unreferenced"
   ) {
     delete source.cleanupIntent;
     await store.save();
     options.diagnose("cleanupRace");
     return `Cleanup source changed before removal: ${source.path}`;
   }
-  if (!(await ports.trash(source.path, backup))) {
+  options.signal?.throwIfAborted();
+  if (!(await ports.trash(source.path, backup, options.signal))) {
     throw new Error("Source changed before removal.");
   }
-  if (ports.listFiles().some((file) => file.path === source.path)) {
+  if (ports.hasFile(source.path)) {
     throw new Error("Source removal readback failed.");
   }
   source.status = "cleaned";
@@ -72,7 +80,7 @@ export async function cleanupInkImport(
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
-    await ports.workScheduler.checkpoint(undefined, "background");
+    await ports.workScheduler.checkpoint(signal, "background");
     if (stopped()) {
       break;
     }
@@ -82,10 +90,12 @@ export async function cleanupInkImport(
         ports,
         store,
         source,
+        signal,
         diagnose: (code) => details.set(source.path, { code, path: source.path }),
       });
       checked.set(source.path, issue);
     } catch {
+      signal?.throwIfAborted();
       const issue = `Cleanup read or removal failure: ${source.path}`;
       checked.set(source.path, issue);
       const diagnostic: ImportDiagnostic = { code: "cleanupFailure", path: source.path };

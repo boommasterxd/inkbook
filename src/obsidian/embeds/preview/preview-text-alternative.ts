@@ -1,9 +1,21 @@
 // The two run starts and the previous run length each have at most 0.0005 rounding error.
 const RUN_GAP_ROUNDING_TOLERANCE = 0.0015;
 
+export interface PreviewTextFallback {
+  readonly content: HTMLElement | undefined;
+  readonly paragraphs: readonly (HTMLParagraphElement | undefined)[];
+}
+
+export function createPreviewTextContainer(document: Document): HTMLElement {
+  const content = document.createElement("div");
+  content.className = "inkbook-locked-preview-text";
+  return content;
+}
+
 /** Collects paintable text from the already validated static content band. */
 export class PreviewTextAlternative {
-  #field: Element | undefined;
+  readonly #paragraphs: (HTMLParagraphElement | undefined)[] = [];
+  #fieldStarted = false;
   #baseline: string | null = null;
   #runEnd: number | undefined;
   #runs: string[] = [];
@@ -12,6 +24,13 @@ export class PreviewTextAlternative {
   #content: HTMLElement | undefined;
 
   public constructor(private readonly document: Document) {}
+
+  public beginField(): void {
+    if (this.#fieldStarted) {
+      this.#finishField();
+    }
+    this.#fieldStarted = true;
+  }
 
   public append(parents: readonly Element[], text: string): void {
     const [root, band, field, span] = parents;
@@ -24,10 +43,6 @@ export class PreviewTextAlternative {
       span?.localName !== "tspan"
     ) {
       return;
-    }
-    if (field !== this.#field) {
-      this.#finishField();
-      this.#field = field;
     }
     this.#appendSpan(span, text);
   }
@@ -59,22 +74,23 @@ export class PreviewTextAlternative {
     this.#hasText ||= /\S/u.test(text);
   }
 
-  public finish(): HTMLElement | undefined {
-    this.#finishField();
-    return this.#content;
+  public finish(): PreviewTextFallback {
+    if (this.#fieldStarted) {
+      this.#finishField();
+      this.#fieldStarted = false;
+    }
+    return { content: this.#content, paragraphs: this.#paragraphs };
   }
 
   #finishField(): void {
+    let paragraph: HTMLParagraphElement | undefined;
     if (this.#hasText) {
-      if (this.#content === undefined) {
-        this.#content = this.document.createElement("div");
-        this.#content.className = "inkbook-locked-preview-text";
-      }
-      const paragraph = this.document.createElement("p");
+      this.#content ??= createPreviewTextContainer(this.document);
+      paragraph = this.document.createElement("p");
       paragraph.textContent = this.#runs.join("");
       this.#content.append(paragraph);
     }
-    this.#field = undefined;
+    this.#paragraphs.push(paragraph);
     this.#baseline = null;
     this.#runEnd = undefined;
     this.#runs = [];

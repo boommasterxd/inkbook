@@ -1,7 +1,7 @@
 import { type ImportDiagnostic, filterImportIssues, recordImportIssue } from "./diagnostics";
-import { type ImportJournalStore, createVerified } from "./journal";
 import type { InkImportNoteRecord, InkImportPorts } from "./types";
 import { applyImportPatches, reverseImportPatches, withImportedContexts } from "./patches";
+import type { ImportJournalStore } from "./journal";
 import { refreshCleanupIssues } from "./cleanup-issues";
 import { resolveInkReferences } from "./references";
 
@@ -25,11 +25,12 @@ function clearRestoredNoteIssues(store: ImportJournalStore): void {
 async function restoreCleanedSources(
   ports: InkImportPorts,
   store: ImportJournalStore,
+  signal?: AbortSignal,
 ): Promise<Set<string>> {
   const blocked = new Set<string>();
-  const files = new Set(ports.listFiles().map((file) => file.path));
   for (const source of store.journal.sources) {
-    if (files.has(source.path)) {
+    signal?.throwIfAborted();
+    if (ports.hasFile(source.path)) {
       // oxlint-disable-next-line no-await-in-loop -- Bound restoration validation to one original at a time.
       const current = await ports.read(source.path);
       // oxlint-disable-next-line no-await-in-loop -- Finish this original's validation before advancing.
@@ -45,9 +46,10 @@ async function restoreCleanedSources(
       blocked.add(source.path);
       continue;
     }
+    signal?.throwIfAborted();
     try {
       // oxlint-disable-next-line no-await-in-loop -- Complete this restoration before recording it in the shared journal.
-      await createVerified(ports, source.path, backup);
+      await ports.createVerified(source.path, backup, signal);
       source.status = "created";
       // oxlint-disable-next-line no-await-in-loop -- Persist this restoration before starting another vault write.
       await store.save();
@@ -71,11 +73,13 @@ async function undoNote(options: {
   readonly ports: InkImportPorts;
   readonly store: ImportJournalStore;
   readonly note: InkImportNoteRecord;
+  readonly signal: AbortSignal | undefined;
   readonly blocked: ReadonlySet<string>;
 }): Promise<void> {
   const { ports, store, note, blocked } = options;
   const current = await ports.read(note.path);
-  if ((await ports.hash(current)) === note.originalHash) {
+  const currentHash = await ports.hash(current);
+  if (currentHash === note.originalHash) {
     note.status = "undone";
     for (const patch of note.patches) {
       patch.status = "undone";
@@ -131,16 +135,14 @@ async function undoNote(options: {
   // Journal evidence requires non-overlapping, nonempty originals, so each start is unique.
   const indexByStart = new Map(note.patches.map((patch, index) => [patch.start, index]));
   const patchIndexes = changed.map((patch) => indexByStart.get(patch.start) ?? -1);
+  options.signal?.throwIfAborted();
   note.undoIntent = {
-    expectedHash: await ports.hash(current),
+    expectedHash: currentHash,
     resultHash: await ports.hash(next),
     patchIndexes,
   };
   await store.save();
-  if (
-    !(await ports.compareAndWrite(note.path, current, next)) ||
-    (await ports.read(note.path)) !== next
-  ) {
+  if (!(await ports.compareAndWrite(note.path, current, next, options.signal))) {
     note.status = "conflict";
     recordIssue(
       store,
@@ -170,7 +172,7 @@ export async function undoInkImport(
   if (stopped()) {
     return;
   }
-  const blocked = await restoreCleanedSources(ports, store);
+  const blocked = await restoreCleanedSources(ports, store, signal);
   for (const note of store.journal.notes) {
     if (stopped()) {
       break;
@@ -179,11 +181,15 @@ export async function undoInkImport(
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
-    await ports.workScheduler.checkpoint(undefined, "background");
+    await ports.workScheduler.checkpoint(signal, "background");
+    if (stopped()) {
+      break;
+    }
     try {
       // oxlint-disable-next-line no-await-in-loop -- Undo writes share a journal and must finish in sequence.
-      await undoNote({ ports, store, note, blocked });
+      await undoNote({ ports, store, note, blocked, signal });
     } catch {
+      signal?.throwIfAborted();
       note.status = "conflict";
       recordIssue(
         store,

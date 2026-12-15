@@ -2,7 +2,7 @@ import {
   type DocumentRuntimePort,
   DocumentWorkerRuntime,
   GestureAwareSliceScheduler,
-  createDocumentRuntime,
+  createBatchRuntimeFactory,
 } from "../../persistence/worker/runtime/public";
 import {
   type ObsidianInkWarningCode,
@@ -25,6 +25,7 @@ interface ImportConversionOptions {
 export function createInkImportConverter(
   options: ImportConversionOptions,
 ): InkImportPorts["convert"] {
+  const createRuntime = createBatchRuntimeFactory(options.ownerWindow);
   return async (content, request) => {
     const signal = request.signal ?? new AbortController().signal;
     signal.throwIfAborted();
@@ -35,7 +36,7 @@ export function createInkImportConverter(
     signal.addEventListener("abort", abort, { once: true });
     try {
       try {
-        runtime = await createDocumentRuntime(sessionId, 1, options.ownerWindow, {
+        runtime = await createRuntime(sessionId, {
           workScheduler: options.workScheduler,
           frameIntervalMilliseconds: options.frameIntervalMilliseconds,
           requestTimeoutMilliseconds: 30_000,

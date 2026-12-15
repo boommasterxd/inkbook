@@ -80,6 +80,24 @@ describe("autosave conflicts and read-back recovery", () => {
     expect(harness.vault.processCount).toBe(0);
   });
 
+  it("preserves external changes made between preflight and the atomic write", async () => {
+    const harness = await createHarness();
+    let release!: () => void;
+    harness.vault.processGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    recordRectangleCommit(harness, 1, 160);
+    const started = harness.vault.waitForProcessCount(1);
+    const flush = harness.coordinator.flush("retry");
+    await started;
+    harness.vault.content = "external-version";
+    release();
+    await expect(flush).resolves.toBe("conflict");
+    expect(harness.vault.content).toBe("external-version");
+    expect(harness.vault.writtenContents).toEqual([]);
+    expect(harness.coordinator.dirty).toBe(true);
+  });
+
   it("proves an indeterminate post-write result before clearing dirty state", async () => {
     const harness = await createHarness();
     harness.vault.failAfterWrite = true;

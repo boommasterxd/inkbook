@@ -257,7 +257,9 @@ export class SceneVisibilityCoordinator {
     const mountedIds = this.#content.takeNewlyMountedIds();
     this.#transforms.applyMounted(mountedIds);
     motion.bindMountedEntrances(mountedIds, frameTime);
-    motion.finishEntranceBatch();
+    if (!this.#dirty && !this.#queryPending && !this.#content.hasVisibilityWork) {
+      motion.finishEntranceBatch();
+    }
     this.#elements.applyMounted(mountedIds);
     const settled = (id: string) =>
       this.#content.hasMounted(id) || (!this.#queryPending && !this.#visibility.contains(id));

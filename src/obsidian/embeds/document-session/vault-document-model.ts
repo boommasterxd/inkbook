@@ -27,7 +27,7 @@ import { RENDER_BANDS } from "../../../domain/commands/render-bands";
 import { SessionClipboardCoordinator } from "./session-clipboard";
 import type { SessionIdentity } from "../../../editor/session/session-port";
 import { SessionScenePaths } from "./session-scene-paths";
-import type { VaultDocumentPersistedEvent } from "./vault-document-recovery";
+import type { VaultDocumentSessionHooks } from "./vault-document-recovery";
 import { attachEditableDocumentState } from "./editable-document-state";
 import { createAutosaveSession } from "../../../persistence/saving/autosave/session-coordinator";
 import { derivePageExtent } from "../../../domain/geometry/public";
@@ -186,19 +186,23 @@ export function createConfirmedPersistenceObserver(options: {
   readonly active: () => boolean;
   readonly documentId: string;
   readonly lockedAspectRatio: () => number;
-  readonly persisted: ((event: VaultDocumentPersistedEvent) => void) | undefined;
-}): (persistence: ConfirmedPersistence) => void {
+  readonly hooks: VaultDocumentSessionHooks;
+}): (persistence: ConfirmedPersistence) => boolean {
   return ({ outputHash, revision, readBack }) => {
-    if (!options.active()) {
-      return;
+    const head = { documentId: options.documentId, outputHash, revision };
+    const result = options.hooks.trustedHeads?.recordConfirmed(head);
+    if (result?.status === "storage-error" || result?.status === "external-version") {
+      return false;
     }
-    options.persisted?.({
-      documentId: options.documentId,
+    if (!options.active()) {
+      return true;
+    }
+    options.hooks.persisted?.({
+      ...head,
       lockedAspectRatio: options.lockedAspectRatio(),
-      outputHash,
-      revision,
       ...(readBack === undefined ? {} : { readBack }),
     });
+    return true;
   };
 }
 

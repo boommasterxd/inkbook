@@ -16,10 +16,13 @@ import {
   writeMotionStyle,
   writeMotionVisual,
 } from "./motion-visual";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import type { SceneContentRenderer } from "../content-renderer";
 import type { SceneDom } from "../scene-dom";
 import { SceneOverlayMotion } from "./scene-overlay-motion";
 import { TRANSITION_DURATIONS } from "../../motion/transitions";
+import { firstPath } from "../content/mounted-element";
+import { intersects } from "../visibility/visibility-bounds";
 import { mix } from "motion";
 export class SceneMotionController {
   readonly #content: SceneContentRenderer;
@@ -104,7 +107,10 @@ export class SceneMotionController {
       return;
     }
     for (const id of ids) {
-      if (!this.#pendingEntrances.delete(id)) {
+      if (
+        !this.#pendingEntrances.delete(id) ||
+        !this.entranceVisible(this.#content.mountedBounds(id))
+      ) {
         continue;
       }
       this.startEntrance([id], frameTime);
@@ -120,7 +126,7 @@ export class SceneMotionController {
     this.refreshCacheSize();
   }
   public cacheMemoryUsage(): number {
-    return this.#cacheBytes;
+    return this.#cacheBytes + this.#pendingEntrances.size * 48;
   }
   public setReducedMotion(reduced: boolean): void {
     if (reduced === this.#reducedMotion) {
@@ -272,10 +278,15 @@ export class SceneMotionController {
     });
     this.#instrumentation.motionGeometryTransitions += visibleTo.length;
   }
-  private startCrossfade(elements: readonly InkElementV1[], previous?: CrossfadeMotion): void {
+  private startCrossfade(element: InkElementV1, previous?: CrossfadeMotion): void {
+    const mounted = this.#content.mountedElement(element.id);
+    const anchor = mounted === undefined ? undefined : firstPath(mounted);
     const next = createCrossfadeMotion(
-      { id: ++this.#nextId, elements, content: this.#content },
-      (entries, retaining) => this.createVisual(entries, retaining),
+      { id: ++this.#nextId, element, content: this.#content },
+      (entry, retaining) =>
+        mounted !== undefined && anchor?.parentNode === this.#dom.group(mounted.band)
+          ? this.createVisual([entry], retaining, anchor)
+          : undefined,
       previous,
     );
     if (next === undefined) {
@@ -357,18 +368,23 @@ export class SceneMotionController {
     return rendered;
   }
 
-  private createVisual(elements: readonly InkElementV1[], retaining = false) {
+  private createVisual(elements: readonly InkElementV1[], retaining = false, anchor?: SVGElement) {
     if (!retaining && this.#cacheEntries >= MAX_MOTION_PATHS) {
       this.evictOldestVisual();
     }
-    return createMotionVisual(
+    const fragment = anchor?.ownerDocument.createDocumentFragment();
+    const visual = createMotionVisual(
       this.#dom.ownerDocument,
-      this.#dom.motionGroup,
+      fragment ?? this.#dom.motionGroup,
       elements,
       MAX_MOTION_PATHS - this.#cacheEntries,
       MAX_MOTION_BYTES - this.#cacheBytes,
       sceneMotionGeometryReader(this.#dom, this.#content, this.#instrumentation),
     );
+    if (fragment !== undefined) {
+      anchor?.before(fragment);
+    }
+    return visual;
   }
 
   private evictOldestVisual(): void {
@@ -417,7 +433,7 @@ export class SceneMotionController {
     const current = this.#entries.get(this.#entryByElementId.get(change.id) ?? -1);
     const retarget = crossfadeRetarget(change, current, !this.motionDisabled(suppressBatch));
     if (retarget !== undefined) {
-      this.startCrossfade([retarget.element], retarget.entry);
+      this.startCrossfade(retarget.element, retarget.entry);
       return;
     }
     const rendered = this.cancelId(change.id);
@@ -429,7 +445,9 @@ export class SceneMotionController {
       return;
     }
     if (before === null && after !== null && after !== undefined) {
-      this.#pendingEntrances.add(after.id);
+      if (this.entranceVisible(change.afterBounds)) {
+        this.#pendingEntrances.add(after.id);
+      }
       return;
     }
     if (before != null && after === null) {
@@ -442,11 +460,15 @@ export class SceneMotionController {
     if (interpolation.hasGeometryMotion(change)) {
       this.startGeometry([rendered ?? before], [after]);
     } else if (interpolation.hasPaintMotion(change)) {
-      this.startCrossfade([before]);
+      this.startCrossfade(before);
     }
   }
   private motionDisabled(suppressBatch: boolean): boolean {
     return this.#reducedMotion || this.#resourceConstrained || suppressBatch;
+  }
+  private entranceVisible(bounds: Bounds | null | undefined): boolean {
+    const viewport = this.#content.motionViewport;
+    return bounds == null || viewport === undefined || intersects(bounds, viewport);
   }
 
   private takeMatchingSuppression(

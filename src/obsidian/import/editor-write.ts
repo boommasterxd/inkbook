@@ -56,6 +56,7 @@ async function changedRange(expected: string, next: string, scheduler: WorkSched
 /** Returns undefined only when no live editor owns this Markdown document. */
 export async function writeOpenImportNote(options: {
   readonly app: App;
+  readonly signal: AbortSignal | undefined;
   readonly path: string;
   readonly expected: string;
   readonly next: string;
@@ -69,6 +70,7 @@ export async function writeOpenImportNote(options: {
     return false;
   }
   const change = await changedRange(options.expected, options.next, options.workScheduler);
+  options.signal?.throwIfAborted();
   const currentViews = importNoteViews(options.app, options.path);
   if (currentViews.length !== views.length || views.some((view) => !currentViews.includes(view))) {
     return false;

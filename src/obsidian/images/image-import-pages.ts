@@ -1,11 +1,12 @@
+import { type MotionPreference, TRANSITION_DURATIONS } from "../../rendering/motion/transitions";
+import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
 import { IMAGE_LIMITS } from "../../domain/images/image-limits";
 import { ImageImportThumbnails } from "./image-import-thumbnails";
 import type { Localization } from "../../domain/localization";
-import type { MotionPreference } from "../../rendering/motion/transitions";
-import type { ObserveMotion } from "../runtime/effective-motion";
 import type { PdfImageSource } from "./pdf-image-source";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { parsePdfPages } from "./image-import";
+import { playMenuMotion } from "../menus/feedback/menu-motion";
 import { setIcon } from "obsidian";
 
 interface PdfPagesOptions {
@@ -16,7 +17,6 @@ interface PdfPagesOptions {
   readonly observeMotion?: ObserveMotion | undefined;
   readonly displayedRaster: (page: number) => HTMLImageElement | undefined;
   readonly changed: (previewPage?: number) => void;
-  readonly mutate: (update: () => void) => void;
 }
 
 /** Keeps explicit import selection separate from freely browsable, validated previews. */
@@ -25,8 +25,8 @@ export class ImageImportPages {
   public readonly navigation: HTMLElement;
   readonly #range: HTMLInputElement;
   readonly #page: HTMLInputElement;
-  readonly #rangeError: HTMLElement;
-  readonly #pageError: HTMLElement;
+  readonly #rangeError: PdfFieldError;
+  readonly #pageError: PdfFieldError;
   readonly #previous: HTMLButtonElement;
   readonly #next: HTMLButtonElement;
   readonly #total: HTMLElement;
@@ -37,6 +37,7 @@ export class ImageImportPages {
   #previewPage = 1;
   #validPage = true;
   #busy = false;
+  #reduced = true;
 
   public constructor(
     parent: HTMLElement,
@@ -58,7 +59,7 @@ export class ImageImportPages {
     this.#range = label.createEl("input", { type: "text" });
     this.#range.maxLength = 256;
     this.#range.placeholder = "1, 3-5";
-    this.#rangeError = this.#error(this.element, this.#range);
+    this.#rangeError = new PdfFieldError(this.element, this.#range);
     this.element.createEl("p", {
       cls: "inkbook-image-import-pages-hint",
       text: t("images.pagesHint"),
@@ -73,7 +74,30 @@ export class ImageImportPages {
     value.createSpan({ text: "/", attr: { "aria-hidden": "true" } });
     this.#total = value.createSpan();
     this.#next = this.#button(row, "chevron-right", t("images.nextPage"), 1);
-    this.#pageError = this.#error(this.navigation, this.#page);
+    this.#pageError = new PdfFieldError(this.navigation, this.#page);
+    const stopErrors = (): void => {
+      this.#rangeError.settle();
+      this.#pageError.settle();
+    };
+    const releaseMotion = observeEffectiveMotion(
+      parent,
+      options.readMotion,
+      (reduced) => {
+        this.#reduced = reduced;
+        if (reduced) {
+          stopErrors();
+        }
+      },
+      options.observeMotion,
+    );
+    options.signal.addEventListener(
+      "abort",
+      () => {
+        releaseMotion();
+        stopErrors();
+      },
+      { once: true },
+    );
     this.#listen(this.#range, "input", () => this.#readSelection(false));
     this.#listen(this.#range, "change", () => this.#changeSelection());
     this.#listen(this.#page, "input", () => this.#readPage(false));
@@ -108,8 +132,8 @@ export class ImageImportPages {
     this.navigation.hidden = this.element.hidden;
     this.#total.textContent = this.options.localization.number(pageCount ?? 1);
     this.#page.style.setProperty("--inkbook-page-digits", `${this.#page.max.length}ch`);
-    this.#showError(this.#range, this.#rangeError, "");
-    this.#showError(this.#page, this.#pageError, "");
+    this.#rangeError.show("", true);
+    this.#pageError.show("", true);
     this.#updateNavigation();
   }
 
@@ -131,15 +155,11 @@ export class ImageImportPages {
   #readSelection(report: boolean): boolean {
     try {
       this.#selection = parsePdfPages(this.#range.value, this.#pageCount ?? 1);
-      this.#showError(this.#range, this.#rangeError, "");
+      this.#rangeError.show("", this.#reduced);
     } catch {
       this.#selection = undefined;
       if (report) {
-        this.#showError(
-          this.#range,
-          this.#rangeError,
-          this.options.localization.t("images.failurePages"),
-        );
+        this.#rangeError.show(this.options.localization.t("images.failurePages"), this.#reduced);
       }
     }
     this.#updateNavigation();
@@ -164,14 +184,13 @@ export class ImageImportPages {
     const page = Number(this.#page.value);
     this.#validPage = Number.isInteger(page) && page >= 1 && page <= (this.#pageCount ?? 1);
     if (this.#validPage || report) {
-      this.#showError(
-        this.#page,
-        this.#pageError,
+      this.#pageError.show(
         this.#validPage
           ? ""
           : this.options.localization.t("images.failurePreviewPage", {
               count: this.#pageCount ?? 1,
             }),
+        this.#reduced,
       );
     }
     this.options.changed();
@@ -237,32 +256,6 @@ export class ImageImportPages {
     return button;
   }
 
-  #error(parent: HTMLElement, field: HTMLInputElement): HTMLElement {
-    const error = parent.createEl("p", {
-      cls: "inkbook-settings-control-error inkbook-image-import-field-error",
-    });
-    error.id = `inkbook-pdf-error-${crypto.randomUUID()}`;
-    error.setAttribute("role", "alert");
-    error.hidden = true;
-    field.setAttribute("aria-describedby", error.id);
-    return error;
-  }
-
-  #showError(field: HTMLInputElement, error: HTMLElement, text: string): void {
-    if (error.textContent === text) {
-      return;
-    }
-    this.options.mutate(() => {
-      error.textContent = text;
-      error.hidden = text === "";
-      if (text === "") {
-        field.removeAttribute("aria-invalid");
-      } else {
-        field.setAttribute("aria-invalid", "true");
-      }
-    });
-  }
-
   #listen(target: HTMLElement, type: string, callback: () => void): void {
     target.addEventListener(
       type,
@@ -273,5 +266,74 @@ export class ImageImportPages {
       },
       { signal: this.options.signal },
     );
+  }
+}
+
+class PdfFieldError {
+  readonly #error: HTMLElement;
+  #message = "";
+  #cancel: (() => void) | undefined;
+
+  public constructor(
+    parent: HTMLElement,
+    private readonly field: HTMLInputElement,
+  ) {
+    this.#error = parent.createEl("p", {
+      cls: "inkbook-settings-control-error inkbook-image-import-field-error",
+    });
+    this.#error.id = `inkbook-pdf-error-${crypto.randomUUID()}`;
+    this.#error.setAttribute("role", "alert");
+    this.#error.hidden = true;
+  }
+
+  public show(message: string, reduced: boolean): void {
+    if (message === this.#message) {
+      if (reduced) {
+        this.settle();
+      }
+      return;
+    }
+    const error = this.#error;
+    const visible = message !== "";
+    const opacity =
+      this.#cancel === undefined || error.hidden
+        ? undefined
+        : error.ownerDocument.defaultView?.getComputedStyle(error).opacity;
+    this.settle();
+    this.#message = message;
+    if (visible) {
+      error.hidden = false;
+      error.removeAttribute("aria-hidden");
+      this.field.setAttribute("aria-describedby", error.id);
+      this.field.setAttribute("aria-invalid", "true");
+      error.textContent = message;
+    } else {
+      error.setAttribute("aria-hidden", "true");
+      this.field.removeAttribute("aria-describedby");
+      this.field.removeAttribute("aria-invalid");
+    }
+    if (reduced) {
+      this.settle();
+      return;
+    }
+    this.#cancel = playMenuMotion(
+      error,
+      { opacity: [opacity ?? (visible ? 0 : 1), visible ? 1 : 0] },
+      TRANSITION_DURATIONS.fallback,
+      () => {
+        this.#cancel = undefined;
+        this.settle();
+      },
+    );
+  }
+
+  public settle(): void {
+    this.#cancel?.();
+    this.#cancel = undefined;
+    this.#error.style.removeProperty("opacity");
+    if (this.#message === "") {
+      this.#error.textContent = "";
+      this.#error.hidden = true;
+    }
   }
 }

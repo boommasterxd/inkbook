@@ -1,7 +1,7 @@
 import { type ImageResourceV3, canonicalizeGeometryNumber } from "../../domain/schema/public";
+import { MOTION_TOKENS, TRANSITION_DURATIONS } from "../../rendering/motion/transitions";
 import { initialImageSize, initialImageX } from "../../domain/images/image-insertion-size";
 import type { ImageImportDialogOptions } from "./image-dialog";
-import { MOTION_TOKENS } from "../../rendering/motion/transitions";
 import { observeEffectiveMotion } from "../runtime/effective-motion";
 import { playMenuMotion } from "../menus/feedback/menu-motion";
 import { setIcon } from "obsidian";
@@ -14,6 +14,7 @@ export class ImagePlacementPreview {
   readonly #lock: HTMLElement;
   readonly #releaseMotion: () => void;
   #cancelMotion: (() => void) | undefined;
+  #cancelRasterMotion: (() => void) | undefined;
   #reduced = true;
   #resource: ImageResourceV3 | undefined;
   #source: "image" | "pdf" = "image";
@@ -56,6 +57,7 @@ export class ImagePlacementPreview {
         this.#reduced = reduced;
         if (reduced) {
           this.#stop();
+          this.#stopRaster();
         }
       },
       options.observeMotion,
@@ -64,12 +66,15 @@ export class ImagePlacementPreview {
 
   public show(resource: ImageResourceV3, source: "image" | "pdf", locked: boolean): void {
     this.#stop();
+    const previous = this.#resource;
     this.#resource = resource;
     this.#source = source;
     this.#stage.hidden = false;
     this.#image.width = resource.width;
     this.#image.height = resource.height;
-    this.#image.src = `data:${resource.mimeType};base64,${resource.data}`;
+    if (previous?.id !== resource.id) {
+      this.#replaceRaster(resource, previous !== undefined);
+    }
     const { innerWidth, margin } = this.options.page;
     const fullHeight = (innerWidth * resource.height) / resource.width;
     const ratio = (innerWidth + margin * 2) / (fullHeight + margin * 2);
@@ -107,6 +112,7 @@ export class ImagePlacementPreview {
 
   public clear(): void {
     this.#stop();
+    this.#stopRaster();
     this.#resource = undefined;
     this.#image.removeAttribute("src");
     this.#stage.hidden = true;
@@ -115,6 +121,40 @@ export class ImagePlacementPreview {
   public dispose(): void {
     this.clear();
     this.#releaseMotion();
+  }
+
+  #replaceRaster(resource: ImageResourceV3, animate: boolean): void {
+    this.#stopRaster();
+    const image = this.#image;
+    if (animate && !this.#reduced) {
+      const loaded = (): void => {
+        if (!image.complete || image.naturalWidth === 0) {
+          return;
+        }
+        this.#stopRaster();
+        const clear = (): void => {
+          image.style.removeProperty("opacity");
+        };
+        const cancel = playMenuMotion(
+          image,
+          { opacity: [0, 1] },
+          TRANSITION_DURATIONS.fallback,
+          clear,
+        );
+        this.#cancelRasterMotion = () => {
+          cancel();
+          clear();
+        };
+      };
+      image.addEventListener("load", loaded);
+      this.#cancelRasterMotion = () => image.removeEventListener("load", loaded);
+    }
+    image.src = `data:${resource.mimeType};base64,${resource.data}`;
+  }
+
+  #stopRaster(): void {
+    this.#cancelRasterMotion?.();
+    this.#cancelRasterMotion = undefined;
   }
 
   #stop(): void {

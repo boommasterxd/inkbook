@@ -4,6 +4,7 @@ import * as integrity from "./export-integrity";
 import { ACTIVE_GESTURE_RETRY_MS, AUTOSAVE_DELAY_MS, AutosaveTimer } from "./timer";
 import type { DocumentRuntimeResult, ModelSyncRuntimeRequest } from "../../worker/runtime/public";
 import type { ExportSuccess, PurposeOperationIdentity, VaultBase } from "../../worker/protocol";
+import { type SavedIdentity, confirmPersistence } from "./confirmed-persistence";
 import { isAutosaveSuspended, resolveAutosaveWaiters, terminalAutosaveOutcome } from "./status";
 import { ActiveSaveFlow } from "./active-save";
 import { AutosaveExecutorRecovery } from "./executor-recovery";
@@ -17,7 +18,6 @@ import { executeAutosaveModelSynchronization } from "./model-sync-recovery";
 import { inspectAutosaveExternalChange } from "./external-change";
 import { inspectIndeterminateSave } from "./indeterminate-save";
 import { nextSafeCounter } from "../../worker/identity";
-import { notifyConfirmedPersistence } from "./confirmed-persistence";
 import { readGuardedFileWithinLimit } from "../bounded-file-read";
 export class AutosaveCoordinator {
   #canonicalRewritePending: boolean;
@@ -77,10 +77,7 @@ export class AutosaveCoordinator {
       currentRevision: () => this.#document.currentRevision(),
       disposed: () => this.#disposed,
       confirmed: (saved) => {
-        this.#confirmSavedOutput(
-          { outputHash: saved.outputHash, revision: saved.revision, type: "confirmed" },
-          saved.readBack,
-        );
+        this.#confirmSavedOutput(saved, saved.readBack);
         this.#resolveWaiters();
       },
       failed: (error) => this.#handleSaveFailure(error),
@@ -198,10 +195,8 @@ export class AutosaveCoordinator {
     if (!(await this.#switchToFallback())) {
       return false;
     }
-    if (!resumePersistence) {
-      return true;
-    }
-    if (this.#saveFlow.settlement === null && (this.#forced || !this.#timer.hasPending)) {
+    const ready = this.#forced || !this.#timer.hasPending;
+    if (resumePersistence && this.#saveFlow.settlement === null && ready) {
       this.#kick();
     }
     return true;
@@ -413,6 +408,7 @@ export class AutosaveCoordinator {
     const prepared = this.#prepared;
     if (
       this.#disposed ||
+      isAutosaveSuspended(this.#status) ||
       prepared === null ||
       this.#saveFlow.settlement !== null ||
       prepared.modelRevision !== this.#document.currentRevision() ||
@@ -447,11 +443,16 @@ export class AutosaveCoordinator {
     }
     this.#resolveWaiters();
   }
-  #confirmSavedOutput(base: Autosave.ConfirmedBase, readBack?: MetadataGuardedFileRead): void {
+  #confirmSavedOutput(saved: SavedIdentity, readBack?: MetadataGuardedFileRead): void {
+    const base = confirmPersistence(this.#observer, this.#path, saved, readBack);
+    if (!base) {
+      this.#exportInFlight = null;
+      this.#saveFlow.retainProof();
+      return this.#setStatus("verification-required");
+    }
     this.#confirmedBase = base;
     this.#canonicalRewritePending = false;
     this.#saveFlow.clear();
-    notifyConfirmedPersistence(this.#observer, this.#path, base, readBack);
     this.#recovery.executor.requestPrewarm?.();
     this.#setStatus(this.dirty ? "debouncing" : "clean");
   }
@@ -460,10 +461,9 @@ export class AutosaveCoordinator {
       return;
     }
     this.#exportInFlight = null;
-    if (!(await this.#switchToFallback())) {
-      return;
+    if (await this.#switchToFallback()) {
+      this.#kick();
     }
-    this.#kick();
   }
   #requireFullSnapshot(): void {
     this.#workerModel.requireFull(

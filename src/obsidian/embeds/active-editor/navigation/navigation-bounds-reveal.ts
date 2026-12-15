@@ -19,7 +19,12 @@ interface RevealOptions {
 
 /** Samples full Motion values on the existing navigation frame, without owning a clock. */
 export class NavigationBoundsReveal {
-  #target: { cameraX: number; scrollTop: number } | undefined;
+  #target:
+    | (Pick<RevealOptions, "container" | "ownerWindow"> & {
+        cameraX: number;
+        scrollTop: number;
+      })
+    | undefined;
   #tween: ReturnType<typeof keyframes<number>> | undefined;
   #started: number | undefined;
   #progress = 0;
@@ -51,6 +56,8 @@ export class NavigationBoundsReveal {
       return undefined;
     }
     this.#target = {
+      container: options.container,
+      ownerWindow: options.ownerWindow,
       cameraX: options.camera.x + plan.panX / options.camera.zoom,
       scrollTop: layout.scrollTop - plan.panY,
     };
@@ -67,13 +74,17 @@ export class NavigationBoundsReveal {
     const sample = this.#tween.next(timestamp - this.#started);
     // Retarget from the actual position using only the remaining eased fraction.
     // The original settle deadline survives repeated input and host-height corrections.
-    const ratio = sample.done ? 1 : (sample.value - this.#progress) / (1 - this.#progress);
+    const finished =
+      sample.done ||
+      effectiveTransitionDuration(target.container, target.ownerWindow, "automaticPageGrowth") ===
+        0;
+    const ratio = finished ? 1 : (sample.value - this.#progress) / (1 - this.#progress);
     this.#progress = sample.value;
     const delta = {
       panX: (target.cameraX - cameraX) * zoom * ratio,
       panY: (scrollTop - target.scrollTop) * ratio,
     };
-    if (sample.done) {
+    if (finished) {
       this.cancel();
     }
     return delta;

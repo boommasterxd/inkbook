@@ -36,6 +36,7 @@ export function createObsidianInkImportPorts(options: {
   });
   const ports: InkImportPorts = {
     workScheduler,
+    hasFile: (path) => app.vault.getFileByPath(normalizeVaultPath(path, normalizePath)) !== null,
     listFiles: () =>
       app.vault.getFiles().map((file) => ({ path: file.path, size: file.stat.size })),
     read: async (path) => {
@@ -43,8 +44,9 @@ export function createObsidianInkImportPorts(options: {
       const current = /\.md$/iu.test(normalized) ? currentImportNote(app, normalized) : undefined;
       return current ?? files.read(normalized);
     },
-    create: async (path, content) => {
+    createVerified: async (path, content, signal) => {
       await ensureParents(path, folders);
+      signal?.throwIfAborted();
       const created = await files.createOwnedAndReadBack(
         path,
         content,
@@ -54,21 +56,27 @@ export function createObsidianInkImportPorts(options: {
         throw new Error("Import write verification failed.");
       }
     },
-    compareAndWrite: async (path, expected, content) => {
+    compareAndWrite: async (path, expected, content, signal) => {
+      signal?.throwIfAborted();
+      const verified = async () =>
+        (await files.read(path)) === content &&
+        (!/\.md$/iu.test(path) || (currentImportNote(app, path) ?? content) === content);
       if (/\.md$/iu.test(path)) {
         const result = await writeOpenImportNote({
           app,
           path,
           expected,
           next: content,
+          signal,
           workScheduler,
         });
         if (result !== undefined) {
-          return result && (await files.read(path)) === content;
+          return result && verified();
         }
       }
       let applied = false;
       const processed = await files.process(path, (current) => {
+        signal?.throwIfAborted();
         if (current !== expected) {
           return current;
         }
@@ -78,7 +86,7 @@ export function createObsidianInkImportPorts(options: {
         applied = true;
         return content;
       });
-      return applied && processed === content && (await files.read(path)) === content;
+      return applied && processed === content && verified();
     },
     trash: createImportTrash(app, files, managed),
     resolveLink: (link, notePath) => {

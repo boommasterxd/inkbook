@@ -1,18 +1,19 @@
-import type { AutosaveObserver } from "./types";
+import type { AutosaveObserver, ConfirmedBase } from "./types";
 import type { MetadataGuardedFileRead } from "../save-ports";
 
-import type { VaultBase } from "../../worker/protocol";
+export type SavedIdentity = Pick<ConfirmedBase, "outputHash" | "revision">;
 
-export function notifyConfirmedPersistence(
+export function confirmPersistence(
   observer: AutosaveObserver | undefined,
   path: string,
-  base: Extract<VaultBase, { type: "confirmed" }>,
+  { outputHash, revision }: SavedIdentity,
   readBack?: MetadataGuardedFileRead,
-): void {
-  observer?.confirmed?.({
-    outputHash: base.outputHash,
+): ConfirmedBase | undefined {
+  const confirmed = observer?.confirmed?.({
+    outputHash,
     path,
-    revision: base.revision,
+    revision,
     ...(readBack === undefined ? {} : { readBack }),
   });
+  return confirmed === false ? undefined : { type: "confirmed", outputHash, revision };
 }

@@ -1,4 +1,4 @@
-import { ImportJournalStore, createVerified, runFolder, safeImportPath } from "./journal";
+import { ImportJournalStore, runFolder, safeImportPath } from "./journal";
 import type {
   InkImportNoteRecord,
   InkImportPorts,
@@ -61,7 +61,7 @@ async function importSource(options: {
     throw new Error("Converted writing exceeds the safe size limit.");
   }
   const backupPath = `${runFolder(store.journal.id)}/source-${store.journal.sources.length}.txt`;
-  await createVerified(ports, backupPath, original);
+  await ports.createVerified(backupPath, original, signal);
   const record = {
     path: source.path,
     backupPath,
@@ -84,7 +84,7 @@ async function importSource(options: {
     await store.save();
     return;
   }
-  await createVerified(ports, source.targetPath, svg);
+  await ports.createVerified(source.targetPath, svg, signal);
   saved.status = "created";
   await store.save();
 }
@@ -139,6 +139,7 @@ async function importNote(options: {
   readonly ports: InkImportPorts;
   readonly store: ImportJournalStore;
   readonly path: string;
+  readonly signal: AbortSignal | undefined;
   readonly previewHash: string | undefined;
   readonly references: NoteReferences | undefined;
   readonly importedSources: ReadonlyMap<string, InkImportSourceRecord>;
@@ -170,11 +171,11 @@ async function importNote(options: {
   }
   const next = applyImportPatches(note, patches);
   const backupPath = `${runFolder(store.journal.id)}/note-${store.journal.notes.length}.md`;
-  await createVerified(ports, backupPath, note);
+  await ports.createVerified(backupPath, note, options.signal);
   const record: InkImportNoteRecord = {
     path,
     backupPath,
-    originalHash: await ports.hash(note),
+    originalHash: previewHash,
     importedHash: await ports.hash(next),
     patches: withImportedContexts(next, patches),
     status: "intent",
@@ -195,10 +196,7 @@ async function importNote(options: {
   if (!(await referenceTargetsMatch(ports, note, record))) {
     record.status = "conflict";
     issue(store, path);
-  } else if (
-    !(await ports.compareAndWrite(path, note, next)) ||
-    (await ports.read(path)) !== next
-  ) {
+  } else if (!(await ports.compareAndWrite(path, note, next, options.signal))) {
     record.status = "conflict";
     issue(store, path);
   } else {
@@ -246,11 +244,15 @@ async function importNotes(
         ports,
         store,
         path,
+        signal,
         previewHash,
         references: notes.get(path),
         importedSources,
       });
     } catch {
+      if (signal?.aborted) {
+        break;
+      }
       issue(store, path);
       // oxlint-disable-next-line no-await-in-loop -- Persist this failure before the next note changes the shared journal.
       await store.save();
@@ -283,6 +285,9 @@ export async function applyInkImport(
       // oxlint-disable-next-line no-await-in-loop -- Source writes share the journal and its backup sequence.
       await importSource({ ports, store, source, ...(signal === undefined ? {} : { signal }) });
     } catch {
+      if (signal?.aborted) {
+        break;
+      }
       issue(store, source.path);
       // oxlint-disable-next-line no-await-in-loop -- Persist this failure before the next source changes the shared journal.
       await store.save();

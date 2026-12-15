@@ -166,6 +166,9 @@ function* buildPreviewSteps(
     }
     const element = appendElement(ownerDocument, markup, parents, configure);
     root ??= requirePreviewRoot(element);
+    if (element.localName === "text" && parents[1]?.getAttribute("id") === "inkbook-content") {
+      options.textAlternative?.beginField();
+    }
     if (exhausted()) {
       yield;
     }

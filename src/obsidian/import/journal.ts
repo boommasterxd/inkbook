@@ -180,9 +180,12 @@ function validateJournalRelations(journal: InkImportJournal): void {
       throw new Error("Import note backup is invalid.");
     }
     for (const patch of note.patches) {
-      const source = journal.sources.find((candidate) => candidate.path === patch.sourcePath);
       const parsed = findMarkdownInkbookEmbeds(patch.after);
-      if (source === undefined || parsed.length !== 1 || parsed[0]?.markdown !== patch.after) {
+      if (
+        !sourcePaths.has(patch.sourcePath) ||
+        parsed.length !== 1 ||
+        parsed[0]?.markdown !== patch.after
+      ) {
         throw new Error("Import replacement history is inconsistent.");
       }
     }
@@ -207,12 +210,9 @@ export class ImportJournalStore {
     }
     const path = journalPath(this.journal.id);
     if (this.#saved === undefined) {
-      await this.#ports.create(path, next);
+      await this.#ports.createVerified(path, next);
     } else if (!(await this.#ports.compareAndWrite(path, this.#saved, next))) {
       throw new Error("Import history changed externally; the operation stopped.");
-    }
-    if ((await this.#ports.read(path)) !== next) {
-      throw new Error("Import history readback failed.");
     }
     this.#saved = next;
   }
@@ -221,15 +221,4 @@ export class ImportJournalStore {
 export async function readJournal(ports: InkImportPorts, id: string): Promise<ImportJournalStore> {
   const content = await ports.read(journalPath(id));
   return new ImportJournalStore(ports, parseJournal(content, id), content);
-}
-
-export async function createVerified(
-  ports: InkImportPorts,
-  path: string,
-  content: string,
-): Promise<void> {
-  await ports.create(path, content);
-  if ((await ports.read(path)) !== content) {
-    throw new Error("Import backup or output readback failed.");
-  }
 }

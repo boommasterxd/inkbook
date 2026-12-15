@@ -8,19 +8,58 @@ const { join } = require("node:path");
 
 const MAX_RECEIPT_BYTES = 131072;
 const GH_TIMEOUT_MS = 30000;
+const PAGE_SIZE = 100;
+const MAX_PAGES = 50;
+const GET = ["--method", "GET"];
 
-/** @param {string[]} args @returns {string} */
-function invoke(args) {
+/** @param {string[]} args @param {number} [maxBuffer] @returns {string} */
+function invoke(args, maxBuffer = 16 * 1024 * 1024) {
   try {
     return execFileSync("gh", args, {
       encoding: "utf8",
       timeout: GH_TIMEOUT_MS,
-      maxBuffer: 16 * 1024 * 1024,
+      maxBuffer,
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch {
     throw new Error("GitHub cache API request failed; no unchecked deletion will be retried");
   }
+}
+
+/** @param {unknown} value @param {string} field @returns {unknown[]} */
+function completeInventory(value, field) {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_PAGES) {
+    throw new Error("Incomplete or oversized GitHub inventory");
+  }
+  const total = object(value[0]).total_count;
+  if (
+    typeof total !== "number" ||
+    !Number.isSafeInteger(total) ||
+    total < 0 ||
+    // GitHub caps filtered workflow run searches at 1,000 results.
+    (field === "workflow_runs" && total >= 1000) ||
+    value.length !== Math.max(1, Math.ceil(total / PAGE_SIZE))
+  ) {
+    throw new Error("Incomplete or oversized GitHub inventory");
+  }
+  /** @type {Set<number>} */
+  const ids = new Set();
+  return value.flatMap((raw, index) => {
+    const page = object(raw);
+    const rows = page[field];
+    const expected = Math.min(PAGE_SIZE, total - index * PAGE_SIZE);
+    if (page.total_count !== total || !Array.isArray(rows) || rows.length !== expected) {
+      throw new Error("Incomplete or inconsistent GitHub inventory page");
+    }
+    for (const row of rows) {
+      const id = identifier(object(row).id);
+      if (ids.has(id)) {
+        throw new Error("Duplicate GitHub inventory identifier");
+      }
+      ids.add(id);
+    }
+    return rows;
+  });
 }
 
 /** @param {string} repository @returns {import('./types').Api} */
@@ -29,29 +68,20 @@ function createGhApi(repository) {
     throw new Error("Invalid repository");
   }
   const base = `repos/${repository}/`;
-  /** @param {string} path @param {string[]} flags */
-  const request = (path, flags) => {
+  /** @param {string} path @param {string[]} flags @param {number} [maxBuffer] */
+  const request = (path, flags, maxBuffer) => {
     if ((path !== base.slice(0, -1) && !path.startsWith(base)) || /[\r\n\0]/.test(path)) {
       throw new Error("API request outside target repository");
     }
-    return invoke(["api", "-H", "X-GitHub-Api-Version: 2026-03-10", ...flags, path]);
+    return invoke(["api", "-H", "X-GitHub-Api-Version: 2026-03-10", ...flags, path], maxBuffer);
   };
   /** @type {import('./types').Api} */
   const api = {
-    read: (path) => JSON.parse(request(path, ["--method", "GET"])),
-    list: (path, field) => {
-      const pages = JSON.parse(request(path, ["--method", "GET", "--paginate", "--slurp"]));
-      if (!Array.isArray(pages) || pages.length > 50) {
-        throw new Error("Incomplete or oversized GitHub inventory");
-      }
-      return pages.flatMap((page) => {
-        const rows = Array.isArray(page) ? page : page[field];
-        if (!Array.isArray(rows)) {
-          throw new Error("Malformed paginated GitHub inventory");
-        }
-        return rows;
-      });
-    },
+    read: (path) => JSON.parse(request(path, GET)),
+    list: (path, field) =>
+      completeInventory(JSON.parse(request(path, [...GET, "--paginate", "--slurp"])), field),
+    readJobLog: (jobId) =>
+      request(`${base}actions/jobs/${identifier(jobId)}/logs`, GET, 4 * 1024 * 1024),
     remove: (id) => {
       request(`${base}actions/caches/${identifier(id)}`, ["--method", "DELETE"]);
     },

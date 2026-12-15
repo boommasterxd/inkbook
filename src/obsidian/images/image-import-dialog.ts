@@ -110,7 +110,6 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
           : undefined,
       ...(this.options.observeMotion ? { observeMotion: this.options.observeMotion } : {}),
       signal: this.abort.signal,
-      mutate: (update) => update(),
       changed: (page) => {
         this.#updateInsert();
         if (page !== undefined) {
