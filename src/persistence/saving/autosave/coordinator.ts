@@ -87,11 +87,7 @@ export class AutosaveCoordinator {
           this.#setStatus("debouncing");
         }
       },
-      settled: () => {
-        if (!this.#disposed && this.dirty && !isAutosaveSuspended(this.#status)) {
-          this.#kick();
-        }
-      },
+      settled: () => this.#kick(),
     });
   }
   public get dirty(): boolean {
@@ -446,7 +442,10 @@ export class AutosaveCoordinator {
   #confirmSavedOutput(saved: SavedIdentity, readBack?: MetadataGuardedFileRead): void {
     const base = confirmPersistence(this.#observer, this.#path, saved, readBack);
     if (!base) {
-      this.#exportInFlight = null;
+      if (this.#exportInFlight !== null) {
+        this.#exportInFlight = null;
+        this.#requireFullSnapshot();
+      }
       this.#saveFlow.retainProof();
       return this.#setStatus("verification-required");
     }

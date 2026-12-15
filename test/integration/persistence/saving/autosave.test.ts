@@ -17,6 +17,7 @@ interface Harness {
 
 async function createHarness(
   options: {
+    readonly confirm?: () => boolean;
     readonly gesture?: boolean;
     readonly vaultContent?: string;
   } = {},
@@ -37,20 +38,24 @@ async function createHarness(
   const documentSource = new AutosaveDocumentFixture();
   documentSource.gestureActive = options.gesture ?? false;
   const vault = new MemoryVault(options.vaultContent ?? initial.svg);
-  const coordinator = createCoordinator({ clock, documentSource, initial, vault }, executor);
+  const coordinator = createCoordinator(
+    { clock, documentSource, initial, vault },
+    executor,
+    options.confirm,
+  );
   return { clock, coordinator, documentSource, initial, vault };
 }
 
 function createCoordinator(
   harness: Omit<Harness, "coordinator">,
   executor: DocumentRuntimePort,
-  createFallback?: (workerEpoch: number) => DocumentRuntimePort,
+  confirmed = () => true,
 ): AutosaveCoordinator {
   const coordinator = new AutosaveCoordinator({
     workScheduler: createTestWorkScheduler(),
     clock: harness.clock,
     confirmedBase: { outputHash: harness.initial.hash, revision: 0, type: "confirmed" },
-    ...(createFallback === undefined ? {} : { createFallback }),
+    observer: { confirmed, statusChanged: () => undefined },
     documentSource: harness.documentSource,
     executor,
     initialRevision: 0,
@@ -115,6 +120,29 @@ describe("autosave conflicts and read-back recovery", () => {
 });
 
 describe("autosave backpressure and recovery", () => {
+  it("saves the in-flight successor after retrying a rejected confirmation", async () => {
+    let first = true;
+    const harness = await createHarness({
+      confirm: (): boolean => {
+        if (!first) {
+          return true;
+        }
+        first = false;
+        recordRectangleCommit(harness, 2, 220);
+        harness.clock.advance(1_000);
+        return false;
+      },
+    });
+    recordRectangleCommit(harness, 1, 180);
+    const earlier = serializeSnapshot(harness.documentSource.value);
+    await expect(harness.coordinator.flush("retry")).resolves.toBe("verification-required");
+    expect(harness.vault.writtenContents).toEqual([earlier.svg]);
+    await harness.coordinator.retryVerification();
+    await expect(harness.coordinator.flush("retry")).resolves.toBe("clean");
+    const latest = serializeSnapshot(harness.documentSource.value);
+    expect(harness.vault.writtenContents).toEqual([earlier.svg, latest.svg]);
+  });
+
   it("rejects a stale started save and writes its coalesced successor without starvation", async () => {
     const harness = await createHarness();
     let releaseFirstWrite!: () => void;
