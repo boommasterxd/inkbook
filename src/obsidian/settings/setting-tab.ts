@@ -13,8 +13,8 @@ import {
   createBuiltInSettings,
 } from "../../domain/settings";
 import { type SettingsControlKey, SettingsControlValues } from "./control-values";
+import type { ToolSavedListener, ToolSectionValues } from "./definitions/tool-section";
 import { appearanceGroup, generalGroup } from "./definitions/general-definitions";
-
 import { drawingToolsGroup, shapesAndStructuresGroup } from "./definitions/tool-definitions";
 import {
   resetAction,
@@ -30,7 +30,6 @@ import { InkbookSettingsStore } from "./storage";
 import type { PluginFontLibrary } from "../fonts/plugin-font-library";
 import { ReadableLineWidthWarning } from "./readable-line-width-warning";
 import { SettingsViewState } from "./settings-view-state";
-import type { ToolSectionValues } from "./definitions/tool-section";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { bindElementLanguage } from "../../rendering/localization/element-language";
 import { confirmInkbookAction } from "../dialogs/action-dialog";
@@ -67,6 +66,7 @@ export class InkbookSettingTab extends PluginSettingTab {
   private readonly nativeViewState = new SettingsViewState();
   private readonly importHistoryState: ImportHistoryState = {};
   private readonly updateListeners = new Set<() => void>();
+  private readonly toolSavedListeners = new Set<ToolSavedListener>();
   private readonly widthWarning: ReadableLineWidthWarning;
   readonly settingsFeedback = {
     t: (
@@ -254,7 +254,17 @@ export class InkbookSettingTab extends PluginSettingTab {
       getMotion: () => this.store.getDeviceSettings().motion,
       observeMotion: (listener: () => void) => this.store.subscribeDeviceSettings(listener),
       workScheduler: (ownerWindow: Window | null) => this.scheduler(ownerWindow),
-      set: (key: SettingsControlKey, value: unknown) => this.controls.set(key, value),
+      observeSaved: (listener) => {
+        this.toolSavedListeners.add(listener);
+        return () => this.toolSavedListeners.delete(listener);
+      },
+      set: async (tool, key, value) => {
+        await this.controls.set(key, value);
+        const defaults = this.store.getVaultSettings().toolDefaults;
+        for (const listener of this.toolSavedListeners) {
+          listener(tool, defaults);
+        }
+      },
     };
   }
 

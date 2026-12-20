@@ -3,14 +3,11 @@ import {
   setThumbnailControlDisabled,
 } from "./image-import-thumbnail-card";
 import { PDF_THUMBNAIL_EDGE, type PdfImageSource, copyPdfThumbnail } from "./pdf-image-source";
-import { Platform, setIcon } from "obsidian";
 import { BoundedVersionLru } from "../../domain/cache/bounded-version-lru";
 import { IMAGE_LIMITS } from "../../domain/images/image-limits";
 import type { Localization } from "../../domain/localization";
-import type { MotionPreference } from "../../rendering/motion/transitions";
-import type { ObserveMotion } from "../runtime/effective-motion";
-import { SettingsPanelMotion } from "../settings/settings-panel-motion";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
+import { setIcon } from "obsidian";
 
 const VISIBLE_PAGES = 4;
 const RETAINED_PAGES = VISIBLE_PAGES * 2;
@@ -19,8 +16,6 @@ interface ThumbnailOptions {
   readonly localization: Localization;
   readonly scheduler: WorkScheduler;
   readonly signal: AbortSignal;
-  readonly readMotion: () => MotionPreference;
-  readonly observeMotion?: ObserveMotion | undefined;
   readonly displayedRaster: (page: number) => HTMLImageElement | undefined;
   readonly select: (page: number, selected: boolean) => void;
 }
@@ -29,8 +24,6 @@ interface ThumbnailOptions {
 export class ImageImportThumbnails {
   readonly #options: ThumbnailOptions;
   readonly #section: HTMLElement;
-  readonly #panel: HTMLElement;
-  readonly #trigger: HTMLButtonElement | undefined;
   readonly #strip: HTMLElement;
   readonly #track: HTMLElement;
   readonly #visibility: IntersectionObserver | undefined;
@@ -45,7 +38,6 @@ export class ImageImportThumbnails {
     (_key, canvas) => releaseCanvas(canvas),
   );
   readonly #failed = new Set<number>();
-  #motion: SettingsPanelMotion | undefined;
   #source: PdfImageSource | undefined;
   #firstPage = 1;
   #lastPage = 0;
@@ -56,49 +48,27 @@ export class ImageImportThumbnails {
   #selection: readonly number[] | undefined;
   readonly #cards: ImageImportThumbnailCard[] = [];
   #active: { readonly controller: AbortController; readonly page: number } | undefined;
-  #expanded: boolean;
+  #expanded = false;
   #visible = false;
   #busy = false;
   #previewPreparing = false;
 
   public constructor(parent: HTMLElement, options: ThumbnailOptions) {
     this.#options = options;
-    this.#expanded = !Platform.isPhone;
     const { t } = options.localization;
     this.#section = parent.createDiv({ cls: "inkbook-image-import-thumbnails" });
     this.#section.hidden = true;
-    if (!this.#expanded) {
-      this.#trigger = this.#section.createEl("button", {
-        type: "button",
-        cls: "inkbook-image-import-thumbnails-disclosure",
-        text: t("images.choosePages"),
-      });
-      this.#trigger.setAttribute("aria-expanded", "false");
-      const icon = this.#trigger.createSpan({ attr: { "aria-hidden": "true" } });
-      setIcon(icon, "chevron-right");
-      this.#listen(this.#trigger, "click", () => this.#toggle());
-      for (const event of ["pointerenter", "pointerdown", "focus"]) {
-        this.#listen(this.#trigger, event, () => this.#prepareDisclosure());
-      }
-    }
-    this.#panel = this.#section.createDiv({ cls: "inkbook-image-import-thumbnails-panel" });
-    this.#panel.id = `inkbook-pdf-thumbnails-${crypto.randomUUID()}`;
-    this.#panel.hidden = !this.#expanded;
-    this.#panel.inert = !this.#expanded;
-    this.#trigger?.setAttribute("aria-controls", this.#panel.id);
-    const header = this.#panel.createDiv({ cls: "inkbook-image-import-thumbnails-header" });
-    if (this.#trigger === undefined) {
-      header.createSpan({
-        cls: "inkbook-image-import-thumbnails-title",
-        text: t("images.choosePages"),
-      });
-    }
+    const header = this.#section.createDiv({ cls: "inkbook-image-import-thumbnails-header" });
+    header.createSpan({
+      cls: "inkbook-image-import-thumbnails-title",
+      text: t("images.choosePages"),
+    });
     this.#navigation = header.createDiv({ cls: "inkbook-image-import-thumbnails-navigation" });
     this.#navigation.hidden = true;
     this.#previous = this.#pager(this.#navigation, "chevron-left", t("images.previousPages"), -1);
     this.#position = this.#navigation.createSpan({ attr: { "aria-live": "polite" } });
     this.#next = this.#pager(this.#navigation, "chevron-right", t("images.nextPages"), 1);
-    this.#strip = this.#panel.createDiv({ cls: "inkbook-image-import-thumbnails-strip" });
+    this.#strip = this.#section.createDiv({ cls: "inkbook-image-import-thumbnails-strip" });
     this.#strip.setAttribute("role", "group");
     this.#strip.setAttribute("aria-label", t("images.choosePages"));
     this.#strip.dir = "ltr";
@@ -140,11 +110,8 @@ export class ImageImportThumbnails {
     this.#previewPage = 1;
     const pages = source?.pageCount ?? 1;
     this.#slots = Math.ceil(pages / VISIBLE_PAGES) * VISIBLE_PAGES;
-    this.#trailingInset = Platform.isPhone ? (this.#slots - pages) / 2 : 0;
+    this.#trailingInset = (this.#slots - pages) / 2;
     this.#track.style.inlineSize = `${(this.#slots / VISIBLE_PAGES) * 100}%`;
-    if (this.#trigger !== undefined && this.#expanded) {
-      this.#toggle();
-    }
     this.#section.hidden = source === undefined || source.pageCount < 2;
     this.#navigation.hidden = this.#slots === VISIBLE_PAGES;
     if (this.#expanded && !this.#section.hidden) {
@@ -155,9 +122,6 @@ export class ImageImportThumbnails {
   public update(preview: number, selection: readonly number[] | undefined, busy: boolean): void {
     this.#selection = selection;
     this.#busy = busy;
-    if (this.#trigger !== undefined) {
-      setThumbnailControlDisabled(this.#trigger, busy);
-    }
     if (busy) {
       this.#active?.controller.abort();
     }
@@ -180,26 +144,16 @@ export class ImageImportThumbnails {
     }
   }
 
-  #prepareDisclosure(): void {
-    this.#motion ??= new SettingsPanelMotion(
-      this.#panel,
-      this.#options.readMotion,
-      this.#options.observeMotion,
-    );
-  }
-
-  #toggle(): void {
-    this.#prepareDisclosure();
-    this.#expanded = !this.#expanded;
-    this.#trigger?.setAttribute("aria-expanded", String(this.#expanded));
-    if (this.#expanded) {
-      this.#showPages(this.#firstPage, this.#firstPage + VISIBLE_PAGES - 1);
-      this.#motion?.setExpanded(true);
+  public setExpanded(expanded: boolean): void {
+    if (this.#expanded === expanded) {
+      return;
+    }
+    this.#expanded = expanded;
+    if (expanded) {
       this.#activateStrip();
     } else {
       this.#stopObserving();
       this.#active?.controller.abort();
-      this.#motion?.setExpanded(false, () => this.#clearCards());
     }
   }
 
@@ -220,15 +174,16 @@ export class ImageImportThumbnails {
   }
 
   #readScroll(): void {
-    const width = this.#width || this.#strip.clientWidth;
+    // A replacement PDF can restore the old scroll offset before its first resize.
+    const width = this.#resize ? this.#width : this.#strip.clientWidth;
     if (!this.#expanded || width === 0) {
       return;
     }
     const pageWidth = width / VISIBLE_PAGES;
     const left = this.#strip.scrollLeft;
-    // Native scroll positions can be rounded to a device pixel.
-    const first = Math.floor((left + 0.5) / pageWidth) + 1;
-    const last = Math.ceil((left + width - 0.5) / pageWidth);
+    // At the scroll limit, track and viewport widths can round in opposite directions.
+    const first = Math.floor((left + 1) / pageWidth) + 1;
+    const last = Math.ceil((left + width - 1) / pageWidth);
     this.#showPages(first, last);
   }
 
@@ -454,19 +409,17 @@ export class ImageImportThumbnails {
   #stopObserving(): void {
     this.#resize?.disconnect();
     this.#width = 0;
-    if (this.#visibility === undefined) {
-      return;
+    if (this.#visibility) {
+      this.#visibility.disconnect();
+      this.#visibility.takeRecords();
+      this.#visible = false;
     }
-    this.#visibility.disconnect();
-    this.#visibility.takeRecords();
-    this.#visible = false;
   }
 
   #dispose(): void {
     this.#stopObserving();
     this.#clearCards();
     this.#cache.clear();
-    this.#motion?.dispose();
     this.#source = undefined;
   }
 }

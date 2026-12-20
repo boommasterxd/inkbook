@@ -10,13 +10,14 @@ import type {
 import type { Keymap, Setting, SettingDefinitionRender } from "obsidian";
 
 import type { StyleChoiceOption, StyleControl } from "../../menus/editor-menu-types";
+import { type Translator, createEnglishLocalization } from "../../../domain/localization";
 import type { NativeControlFeedbackOptions } from "../../menus/feedback/native-control-feedback";
 import type { SettingsControlKey } from "../control-values";
 import { SettingsPanelMotion } from "../settings-panel-motion";
 import { SettingsViewState } from "../settings-view-state";
-import type { Translator } from "../../../domain/localization";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { createSettingsDisclosure } from "../settings-disclosure";
+import { createToolPreview } from "./tool-preview";
 import { createToolStyleControls } from "../../menus/tool-style-controls";
 import { isReducedMotion } from "../../../rendering/motion/transitions";
 import { prepareSettingsControlContent } from "../settings-control-content";
@@ -29,6 +30,8 @@ export interface ToolSectionSpec {
   readonly tool: StartupToolV1;
 }
 
+export type ToolSavedListener = (tool: StartupToolV1, defaults: ToolDefaultsV1) => void;
+
 export interface ToolSectionValues {
   readonly keymap?: Pick<Keymap, "pushScope" | "popScope"> | undefined;
   readonly createFontPreviews?: (document: Document) => FontOptionPreviewPort & { dispose(): void };
@@ -40,17 +43,19 @@ export interface ToolSectionValues {
   readonly getDefaults: () => ToolDefaultsV1;
   readonly getTextFontOptions?: () => readonly StyleChoiceOption[];
   readonly getMotion: () => InkbookDeviceSettingsV2["motion"];
-  readonly set: (key: SettingsControlKey, value: unknown) => Promise<void>;
+  readonly observeSaved: (listener: ToolSavedListener) => () => void;
+  readonly set: (tool: StartupToolV1, key: SettingsControlKey, value: unknown) => Promise<void>;
 }
 
 export function toolSectionDefinition(
   spec: ToolSectionSpec,
   values: ToolSectionValues,
+  defaults: ToolDefaultsV1,
 ): SettingDefinitionRender {
   return {
     name: spec.name,
     desc: spec.description,
-    render: (setting) => renderToolSection(setting, spec, values),
+    render: (setting) => renderToolSection(setting, spec, values, defaults),
   };
 }
 
@@ -58,6 +63,7 @@ function renderToolSection(
   setting: Setting,
   spec: ToolSectionSpec,
   values: ToolSectionValues,
+  defaults: ToolDefaultsV1,
 ): () => void {
   setting.settingEl.replaceChildren();
   setting.settingEl.classList.add("inkbook-settings-tool-row");
@@ -65,14 +71,7 @@ function renderToolSection(
   const viewState = values.viewState ?? new SettingsViewState();
   const stateKey = `tool:${spec.tool}`;
   const initiallyExpanded = viewState.expandedSections.has(stateKey);
-  const controls = createDeferredToolControls(setting.settingEl, spec, values, panelId);
-  const {
-    content: panelContent,
-    panel,
-    trigger,
-    setExpanded,
-    dispose,
-  } = createSettingsDisclosure(setting.settingEl, {
+  const disclosure = createSettingsDisclosure(setting.settingEl, {
     description: spec.description,
     deferDescriptionUntilExpanded: true,
     expanded: initiallyExpanded,
@@ -81,6 +80,21 @@ function renderToolSection(
     ...(values.observeMotion === undefined ? {} : { observeMotion: values.observeMotion }),
     title: spec.name,
     prepareContent: () => controls.prepare(panelContent),
+  });
+  const { content: panelContent, panel, trigger, setExpanded, dispose } = disclosure;
+  const preview = createToolPreview(
+    disclosure,
+    spec.tool,
+    values.t ?? createEnglishLocalization().t,
+    values.getTextFontOptions,
+  );
+  preview(defaults);
+  const controls = createDeferredToolControls(setting.settingEl, spec, values, panelId);
+  const unsubscribe = values.observeSaved((tool, current) => {
+    if (spec.tool === tool) {
+      preview(current);
+      controls.sync(current);
+    }
   });
   if (initiallyExpanded) {
     controls.activate(panelContent);
@@ -106,6 +120,7 @@ function renderToolSection(
   };
   trigger.addEventListener("click", toggle);
   return () => {
+    unsubscribe();
     trigger.removeEventListener("click", toggle);
     controls.dispose();
     dispose();
@@ -158,6 +173,11 @@ function createDeferredToolControls(
     });
   };
   return {
+    sync: (defaults: ToolDefaultsV1): void => {
+      if (active && !disposed) {
+        prepared?.sync(toolSectionControls(spec, values, defaults));
+      }
+    },
     prepare: (container: HTMLElement): void => {
       if (!disposed && !active && prepared === undefined) {
         prepare(container);
@@ -185,9 +205,10 @@ function createDeferredToolControls(
 function toolSectionControls(
   spec: ToolSectionSpec,
   values: ToolSectionValues,
+  defaults = values.getDefaults(),
 ): readonly StyleControl[] {
   return createToolStyleControls(
-    values.getDefaults(),
+    defaults,
     spec.tool,
     values.t,
     spec.tool === "text" ? values.getTextFontOptions?.() : undefined,
@@ -203,5 +224,5 @@ function setToolControl(
   const key = spec.controlKeys[controlId];
   return key === undefined
     ? Promise.reject(new RangeError(`Missing settings key for ${spec.tool}.${controlId}.`))
-    : values.set(key, value);
+    : values.set(spec.tool, key, value);
 }

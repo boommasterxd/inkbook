@@ -1,8 +1,7 @@
 import type { ImportViewContext } from "./import-findings";
 import { animateOwnedElement } from "../../runtime/element-motion";
-import { createImportIllustration } from "./import-illustration";
+import { createImportPaper } from "./import-illustration";
 import { observeEffectiveMotion } from "../../runtime/effective-motion";
-import { renderImportStep } from "./import-journey";
 
 export type PendingImportOperation = "scan" | "import" | "undo" | "cleanup";
 
@@ -14,9 +13,6 @@ export function renderImportStatus(
   context: ImportViewContext,
 ): { stop: () => void } {
   const root = container.createDiv({ cls: "inkbook-import-progress" });
-  if (operation === "scan" || operation === "import") {
-    renderImportStep(root, operation === "scan" ? 1 : 3, context.localization);
-  }
   const graphic = scanIllustration(root);
   const heading = root.createEl("h3", { text: title });
   root.createEl("p", {
@@ -102,33 +98,8 @@ const descriptions = {
 } as const;
 
 function scanIllustration(container: HTMLElement) {
+  const { graphic, lines } = createImportPaper(container);
   const namespace = "http://www.w3.org/2000/svg";
-  const graphic = createImportIllustration(container, "inkbook-import-scan");
-  const paper = container.ownerDocument.createElementNS(namespace, "rect");
-  for (const [name, value] of Object.entries({
-    x: "22",
-    y: "12",
-    width: "52",
-    height: "72",
-    rx: "8",
-  })) {
-    paper.setAttribute(name, value);
-  }
-  paper.classList.add("inkbook-import-scan-paper");
-  graphic.append(paper);
-  const lines = [
-    "M32 33 Q36 26 39 33 T47 33 T55 33 L64 31",
-    "M32 47 Q37 40 41 47 T49 47 L62 45",
-    "M32 61 Q37 54 42 61 T51 61 L57 59",
-  ].map((data) => {
-    const line = container.ownerDocument.createElementNS(namespace, "path");
-    line.setAttribute("d", data);
-    line.setAttribute("pathLength", "1");
-    line.setAttribute("stroke-dasharray", "1");
-    line.classList.add("inkbook-import-scan-ink");
-    graphic.append(line);
-    return line;
-  });
   const beam = container.ownerDocument.createElementNS(namespace, "rect");
   for (const [name, value] of Object.entries({
     x: "16",

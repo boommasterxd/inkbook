@@ -19,9 +19,74 @@
   align-self: center;
 }
 
+.inkbook-setting-toggle:has(:focus-visible) {
+  outline: 2px solid var(--inkbook-control-focus);
+  outline-offset: 3px;
+}
+
+/* Remeasure the selected label when the user changes UI scale with the dialog open. */
+@supports (field-sizing: content) {
+  .inkbook-settings-modal:not(.inkbook-phone-dialog) .inkbook-setting-controls > .dropdown {
+    field-sizing: content;
+    inline-size: auto;
+  }
+}
+
 .inkbook-settings-tool-group .inkbook-settings-tool-row.setting-item {
   display: block;
   padding: 0;
+}
+
+.inkbook-settings-tool-row .inkbook-settings-tool-trigger {
+  gap: var(--size-4-3);
+}
+
+.inkbook-settings-tool-title {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.inkbook-settings-tool-row .inkbook-settings-tool-title {
+  margin-inline-end: auto;
+}
+
+.inkbook-settings-tool-icon,
+.inkbook-settings-tool-icon svg {
+  block-size: 18px;
+  color: var(--text-muted);
+  flex: none;
+  inline-size: 18px;
+}
+
+.inkbook-settings-tool-sample {
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+  max-inline-size: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inkbook-settings-tool-sample:empty {
+  display: none;
+}
+
+.inkbook-settings-tool-sample svg {
+  block-size: 24px;
+  color: var(--text-normal);
+  display: block;
+  inline-size: 60px;
+}
+
+:where(.is-mobile) .inkbook-settings-tool-row .inkbook-settings-tool-trigger {
+  gap: var(--size-4-2);
+}
+
+:where(.is-mobile) .inkbook-settings-tool-sample svg {
+  inline-size: 44px;
 }
 
 .inkbook-settings-visual-row.setting-item {
@@ -38,6 +103,7 @@
   align-items: center;
   appearance: none;
   background: transparent;
+  block-size: auto;
   border: 0;
   border-radius: inherit;
   box-shadow: none;
@@ -62,8 +128,8 @@
 }
 
 .inkbook-settings-tool-section > .inkbook-settings-tool-trigger:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: -2px;
+  outline: 2px solid var(--inkbook-control-focus);
+  outline-offset: -4px;
 }
 
 .inkbook-settings-tool-chevron,
@@ -100,6 +166,17 @@
   --inkbook-menu-choice-size: var(--inkbook-menu-field-height, 36px);
 
   gap: var(--size-4-4);
+}
+
+.inkbook-settings-tool-controls :is(.inkbook-menu-control-header, .inkbook-menu-toggle-heading) {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+}
+
+.inkbook-settings-tool-controls .inkbook-menu-control-value-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
 }
 
 .inkbook-settings-tool-controls .inkbook-menu-control,
@@ -197,6 +274,24 @@
   display: none;
 }
 
+.inkbook-settings-action-icon,
+.inkbook-settings-action-icon svg {
+  block-size: var(--icon-s);
+  color: var(--text-muted);
+  display: block;
+  flex: none;
+  inline-size: var(--icon-s);
+}
+
+.inkbook-settings-action-icon {
+  align-self: center;
+  margin-inline-start: auto;
+}
+
+.inkbook-width-warning-content .setting-item-name {
+  font-weight: var(--font-semibold);
+}
+
 .setting-item.mod-action[data-inkbook-setting-action-tone="neutral"] .setting-item-name {
   color: var(--text-normal);
 }
@@ -227,7 +322,7 @@
 
 .inkbook-settings-background-content .inkbook-menu-background-choices {
   gap: var(--size-4-1);
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr));
 }
 
 .inkbook-settings-background-content
@@ -255,20 +350,20 @@
 }
 
 .inkbook-width-warning-group .inkbook-width-warning-footprint:not([hidden]) {
-  padding-block-end: var(--size-4-8);
+  padding-block-end: var(--size-4-5);
 }
 
 .inkbook-width-warning-group .setting-item.inkbook-width-warning:not([hidden]) {
   align-items: start;
-  background: color-mix(in srgb, var(--color-yellow) 12%, var(--background-primary));
-  border: var(--border-width) solid color-mix(in srgb, var(--color-yellow) 45%, transparent);
+  background: color-mix(in srgb, var(--color-yellow) 9%, var(--modal-background));
+  border: 0;
   border-radius: var(--radius-l);
   display: grid;
   gap: var(--size-4-3);
   grid-template-columns: var(--icon-size) minmax(0, 1fr);
 
   /* The buttons already include vertical space around their visible labels. */
-  padding: var(--size-4-4) var(--size-4-4) var(--size-4-1);
+  padding: var(--size-4-4) var(--size-4-4) var(--size-4-2);
 }
 
 .inkbook-width-warning-icon {
@@ -287,8 +382,9 @@
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--size-4-2);
+  gap: 0 var(--size-4-1);
   margin-block-start: var(--size-4-2);
+  margin-inline-start: calc(-1 * var(--size-4-2));
 }
 
 .inkbook-width-warning-actions > .inkbook-width-warning-button {
@@ -298,7 +394,7 @@
   border: 0;
   border-radius: var(--radius-m);
   box-shadow: none;
-  color: var(--text-normal);
+  color: var(--text-muted);
   display: inline-flex;
   font-size: var(--font-ui-small);
   gap: var(--size-4-2);
@@ -311,13 +407,18 @@
   white-space: normal;
 }
 
+.inkbook-width-warning-button[data-width-action="fix"] {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
 .inkbook-width-warning-button > svg {
   flex-shrink: 0;
 }
 
 .inkbook-width-warning-button:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--inkbook-control-focus);
+  outline-offset: -2px;
 }
 
 @media (width <= 600px) {

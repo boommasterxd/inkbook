@@ -5,11 +5,12 @@ import {
   type OnboardingBounds,
   type OnboardingLayout,
   layoutOnboardingNote,
-  onboardingNoteWidth,
+  onboardingNoteFrame,
 } from "./onboarding-layout";
 import type { BrowserScrollElement } from "../../scrolling/index";
 import { OnboardingInk } from "./onboarding-ink";
 import { OnboardingPresence } from "./onboarding-presence";
+import { OnboardingProgress } from "./onboarding-progress";
 import { OnboardingViewport } from "./onboarding-viewport";
 import type { ToolbarAction } from "../../../rendering/ui/toolbar-types";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
@@ -47,7 +48,7 @@ export class OnboardingCoach extends Component {
   readonly #dialog: HTMLElement;
   readonly #note: HTMLElement;
   readonly #navigation: HTMLElement;
-  readonly #progress: HTMLElement;
+  readonly #progress: OnboardingProgress;
   readonly #back: HTMLButtonElement;
   readonly #next: HTMLButtonElement;
   readonly #presence: OnboardingPresence;
@@ -64,6 +65,7 @@ export class OnboardingCoach extends Component {
   #feedback: ReturnType<typeof mountToolbarButtonFeedback> | undefined;
   #title: SVGSVGElement | undefined;
   #titleInk: DOMRect | undefined;
+  #titleOffset = 0;
   #last = false;
   #revealAllowed = true;
 
@@ -85,7 +87,6 @@ export class OnboardingCoach extends Component {
     this.#note.setAttribute("aria-live", "polite");
     this.#note.setAttribute("aria-atomic", "true");
     this.#navigation = this.#dialog.createDiv({ cls: "inkbook-onboarding-navigation" });
-    this.#progress = this.#navigation.createSpan({ cls: "inkbook-onboarding-progress" });
     const actions = this.#navigation.createDiv({ cls: "inkbook-onboarding-actions" });
     actions.setAttribute("role", "group");
     actions.setAttribute("aria-label", this.#t("editor.tour.navigation"));
@@ -112,6 +113,7 @@ export class OnboardingCoach extends Component {
       icon: "arrow-left",
       action: () => options.onNavigate(-1),
     });
+    this.#progress = new OnboardingProgress(actions);
     this.#next = this.#button(actions, {
       text: this.#t("editor.tour.next"),
       icon: "arrow-right",
@@ -217,7 +219,12 @@ export class OnboardingCoach extends Component {
       observer.observe(toolbar);
       this.register(() => toolbarChanges.disconnect());
     }
-    this.register(observeMenuMotionPreference(root, ownerWindow, () => this.#ink.finish()));
+    this.register(
+      observeMenuMotionPreference(root, ownerWindow, () => {
+        this.#ink.finish();
+        this.#progress.finish();
+      }),
+    );
     this.#feedback = mountToolbarButtonFeedback(this.#navigation, root);
   }
 
@@ -228,8 +235,10 @@ export class OnboardingCoach extends Component {
     this.#ink.dispose();
     this.#ink = new OnboardingInk();
     this.#arrow.replaceChildren();
-    this.#arrowPath = this.#ink.path(this.#arrow, 180, 500);
-    this.#arrowHead = this.#ink.path(this.#arrow, 680, 100);
+    this.#arrowPath = this.#ink.path(this.#arrow, 20, 300);
+    this.#arrowHead = this.#ink.path(this.#arrow, 320, 80);
+    // Two equal subpaths share one dash animation. Both start at the tip.
+    this.#arrowHead.setAttribute("pathLength", "2");
     this.#note.replaceChildren();
     const heading = this.#note.createEl("h2", {
       cls: "inkbook-menu-visually-hidden",
@@ -237,14 +246,16 @@ export class OnboardingCoach extends Component {
     });
     heading.id = `inkbook-coach-${root.ownerDocument.defaultView!.crypto.randomUUID()}`;
     this.#dialog.setAttribute("aria-labelledby", heading.id);
-    this.#title = this.#ink.lettering(this.#note, step.title, true, 780);
+    this.#title = this.#ink.lettering(this.#note, step.title, true, 150);
+    this.#titleOffset = 0;
     this.#titleInk = this.#title.getBBox?.();
     step.lines.forEach((text, line) =>
-      this.#ink.lettering(this.#note, text, false, 1580 + line * 720),
+      this.#ink.lettering(this.#note, text, false, 710 + line * 480),
     );
-    this.#progress.textContent = `${String(index + 1)}/${String(total)}`;
-    this.#progress.setAttribute(
-      "aria-label",
+    this.#progress.update(
+      index + 1,
+      total,
+      this.#t("editor.tour.label"),
       this.#t("editor.tour.step", { step: index + 1, total }),
     );
     this.#back.disabled = index === 0;
@@ -283,6 +294,7 @@ export class OnboardingCoach extends Component {
 
   #stop(): void {
     this.#closed = true;
+    this.#progress.finish();
     this.#ink.dispose();
     this.#feedback?.dispose();
     this.#feedback = undefined;
@@ -367,7 +379,7 @@ export class OnboardingCoach extends Component {
     const left = Math.min(...corners.map((point) => point.x));
     const top = Math.min(...corners.map((point) => point.y));
     return {
-      left: left - note.left,
+      left: left - note.left - this.#titleOffset,
       top: top - note.top,
       width: Math.max(...corners.map((point) => point.x)) - left,
       height: Math.max(...corners.map((point) => point.y)) - top,
@@ -395,7 +407,8 @@ export class OnboardingCoach extends Component {
     const viewport = this.#viewport.read();
     const compact = viewport.height < ONBOARDING_COMPACT_HEIGHT;
     this.#layer.dataset.compact = String(compact);
-    const width = `${String(onboardingNoteWidth(paper, viewport, compact))}px`;
+    const navigationWidth = this.#navigation.offsetWidth;
+    const width = `${String(onboardingNoteFrame(paper, viewport, navigationWidth).width)}px`;
     if (this.#note.style.width !== width) {
       this.#note.style.width = width;
     }
@@ -412,6 +425,7 @@ export class OnboardingCoach extends Component {
       viewport,
       noteHeight,
       navigationHeight,
+      navigationWidth,
       compact,
       ...(title === undefined ? {} : { title }),
       targetVisible:
@@ -457,6 +471,10 @@ export class OnboardingCoach extends Component {
     const layer = this.#layer.getBoundingClientRect();
     this.#note.style.left = `${String(layout.left - layer.left)}px`;
     this.#note.style.top = `${String(layout.top - layer.top)}px`;
+    if (this.#title && this.#titleOffset !== layout.titleOffset) {
+      this.#titleOffset = layout.titleOffset;
+      this.#title.style.translate = `${String(layout.titleOffset)}px 0`;
+    }
     this.#navigation.style.left = `${String(layout.navigationLeft - layer.left)}px`;
     this.#navigation.style.top = `${String(layout.navigationTop - layer.top)}px`;
     this.#arrow.setAttribute(

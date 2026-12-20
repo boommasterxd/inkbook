@@ -18,14 +18,6 @@ export function createMenuColorAnimator(
 ) {
   const active = new Map<HTMLElement, () => void>();
   const originals = new Map<HTMLElement, InlinePaint>();
-  const read = (item: HTMLElement): Paint => {
-    const style = ownerWindow.getComputedStyle(item);
-    return {
-      "background-color": style.backgroundColor,
-      "border-color": style.borderColor,
-      color: style.color,
-    };
-  };
   const restore = (item: HTMLElement): void => restorePaint(item, originals.get(item));
   const remember = (item: HTMLElement): void => {
     if (originals.has(item)) {
@@ -37,7 +29,18 @@ export function createMenuColorAnimator(
     if (item === undefined) {
       return;
     }
-    const current = read(item);
+    if (item.matches(":disabled, [aria-disabled='true']")) {
+      // Preparation can hide a disabled control before a native finish event fires.
+      if (originals.has(item)) {
+        active.get(item)?.();
+        active.delete(item);
+        restore(item);
+        delete item.dataset.inkbookMenuGesture;
+        syncPaintState(item);
+      }
+      return;
+    }
+    const current = readPaint(ownerWindow, item);
     remember(item);
     active.get(item)?.();
     restore(item);
@@ -47,8 +50,7 @@ export function createMenuColorAnimator(
     } else {
       delete item.dataset.inkbookMenuGesture;
     }
-    const target = read(item);
-    writePaint(item, current);
+    const target = readPaint(ownerWindow, item);
     active.set(
       item,
       playMenuMotion(
@@ -115,10 +117,13 @@ function syncPaintState(item: HTMLElement): void {
   }
 }
 
-function writePaint(item: HTMLElement, paint: Paint): void {
-  for (const property of PAINT_PROPERTIES) {
-    item.style.setProperty(property, paint[property]);
-  }
+function readPaint(ownerWindow: Window, item: HTMLElement): Paint {
+  const style = ownerWindow.getComputedStyle(item);
+  return {
+    "background-color": style.backgroundColor,
+    "border-color": style.borderColor,
+    color: style.color,
+  };
 }
 
 function readInlinePaint(item: HTMLElement): InlinePaint {

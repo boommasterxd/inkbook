@@ -7,10 +7,14 @@ import {
 import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
 import { animateOwnedElement } from "../runtime/element-motion";
 
-/** Retargets an owned dialog's intrinsic height around complete synchronous mutations. */
+type DialogSize = Pick<CSSStyleDeclaration, "width" | "height">;
+
+/** Retargets an owned dialog's visible size around complete synchronous mutations. */
 export class DialogHeightMotion {
   readonly #surface: HTMLElement;
   readonly #readMotion: () => MotionPreference;
+  readonly #width: string;
+  readonly #widthPriority: string;
   readonly #height: string;
   readonly #heightPriority: string;
   readonly #releasePreference: () => void;
@@ -26,6 +30,8 @@ export class DialogHeightMotion {
   ) {
     this.#surface = surface;
     this.#readMotion = readMotion;
+    this.#width = surface.style.getPropertyValue("width");
+    this.#widthPriority = surface.style.getPropertyPriority("width");
     this.#height = surface.style.getPropertyValue("height");
     this.#heightPriority = surface.style.getPropertyPriority("height");
     this.#releasePreference = observeEffectiveMotion(
@@ -40,7 +46,7 @@ export class DialogHeightMotion {
     );
   }
 
-  public mutate(update: () => void): void {
+  public mutate(update: () => void, target: "intrinsic" | "measured" = "intrinsic"): void {
     if (this.#disposed) {
       return;
     }
@@ -52,19 +58,19 @@ export class DialogHeightMotion {
     const animate =
       this.#surface.isConnected &&
       ownerWindow !== null &&
-      ownerWindow.CSS?.supports("interpolate-size", "allow-keywords") &&
+      (target === "measured" || ownerWindow.CSS?.supports("interpolate-size", "allow-keywords")) &&
       this.#duration() > 0;
-    const current = animate ? ownerWindow.getComputedStyle(this.#surface).height : undefined;
-    this.#stop();
+    const current = animate ? this.#size(ownerWindow) : undefined;
+    this.#settle();
     this.#depth += 1;
     try {
       update();
     } finally {
       this.#depth -= 1;
       if (current !== undefined && !this.#disposed && !this.#frozen && this.#duration() > 0) {
-        this.#animate(current);
+        this.#animate(current, target === "measured" ? this.#size(ownerWindow!) : undefined);
       } else if (!this.#disposed && !this.#frozen) {
-        this.#restoreHeight();
+        this.#restoreSize();
       }
     }
   }
@@ -76,13 +82,12 @@ export class DialogHeightMotion {
     }
     const ownerWindow = this.#surface.ownerDocument.defaultView;
     const current =
-      this.#surface.isConnected && ownerWindow !== null
-        ? ownerWindow.getComputedStyle(this.#surface).height
-        : undefined;
+      this.#surface.isConnected && ownerWindow !== null ? this.#size(ownerWindow) : undefined;
     this.#frozen = true;
     this.#stop();
     if (current !== undefined) {
-      this.#surface.style.height = current;
+      this.#surface.style.height = current.height;
+      this.#surface.style.width = current.width;
     }
   }
 
@@ -95,23 +100,34 @@ export class DialogHeightMotion {
     this.#settle();
   }
 
-  #animate(current: string): void {
+  #size(owner: Window) {
+    const { width, height } = owner.getComputedStyle(this.#surface);
+    return { width, height };
+  }
+
+  #animate(current: DialogSize, next?: DialogSize): void {
+    const frames: Record<string, string[]> = {};
+    if (next && current.width !== next.width) {
+      frames.width = [current.width, next.width];
+    }
+    if (current.height !== next?.height) {
+      frames.height = [current.height, next?.height ?? "auto"];
+    }
+    if (!frames.width && !frames.height) {
+      return;
+    }
     this.#surface.dataset.inkbookDialogResizing = "";
-    const animation = animateOwnedElement(
-      this.#surface,
-      { height: [current, "auto"] },
-      {
-        duration: this.#duration() / 1000,
-        ease: STANDARD_EASING,
-        onComplete: () => {
-          if (this.#animation !== animation) {
-            return;
-          }
-          this.#animation = undefined;
-          this.#restoreHeight();
-        },
+    const animation = animateOwnedElement(this.#surface, frames, {
+      duration: this.#duration() / 1000,
+      ease: STANDARD_EASING,
+      onComplete: () => {
+        if (this.#animation !== animation) {
+          return;
+        }
+        this.#animation = undefined;
+        this.#restoreSize();
       },
-    );
+    });
     this.#animation = animation;
   }
 
@@ -127,7 +143,7 @@ export class DialogHeightMotion {
 
   #settle(): void {
     this.#stop();
-    this.#restoreHeight();
+    this.#restoreSize();
   }
 
   #stop(): void {
@@ -136,8 +152,9 @@ export class DialogHeightMotion {
     animation?.stop();
   }
 
-  #restoreHeight(): void {
+  #restoreSize(): void {
     delete this.#surface.dataset.inkbookDialogResizing;
+    this.#surface.style.setProperty("width", this.#width, this.#widthPriority);
     if (this.#height === "") {
       this.#surface.style.removeProperty("height");
     } else {

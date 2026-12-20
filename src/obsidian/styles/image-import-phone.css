@@ -1,11 +1,14 @@
 .inkbook-image-dialog-container[data-inkbook-modal-platform="phone"] .inkbook-phone-image-review {
-  block-size: var(--inkbook-image-review-height, var(--inkbook-adaptive-panel-maximum-height));
+  block-size: var(--inkbook-adaptive-panel-maximum-height);
   inline-size: auto;
   max-block-size: var(--inkbook-adaptive-panel-maximum-height);
 }
 
-.inkbook-phone-image-review[data-review="single-page"] {
-  --inkbook-image-review-flex-basis: auto;
+.inkbook-image-import-surface.inkbook-image-dialog-surface[data-review]:has(
+    .inkbook-image-import-figure[hidden]
+  ) {
+  block-size: auto;
+  container-type: inline-size;
 }
 
 .inkbook-phone-image-review
@@ -17,7 +20,7 @@
     .inkbook-adaptive-panel-content
   ) {
   display: flex;
-  flex: 1 1 var(--inkbook-image-review-flex-basis, 0px);
+  flex: 1 1 auto;
   flex-direction: column;
   min-block-size: 0;
 }
@@ -30,116 +33,247 @@
   overflow: hidden;
 }
 
-.inkbook-phone-image-review .inkbook-image-import-review,
-.inkbook-phone-image-review .inkbook-image-import-controls {
-  gap: var(--size-4-3);
-  grid-template-columns: minmax(0, 1fr);
+.inkbook-image-dialog-container[data-inkbook-modal-platform="phone"]
+  :is(.inkbook-image-import-body, .inkbook-image-import-footer) {
+  padding-inline: 0;
 }
 
-.inkbook-phone-image-review[data-review="pdf-pages"] .inkbook-image-import-review,
-.inkbook-phone-image-review[data-review="pdf-pages"] .inkbook-image-import-preview-column {
-  gap: var(--size-4-4);
-}
-
-.inkbook-phone-image-review[data-review="pdf-pages"] .inkbook-image-import-controls {
-  border-block-start: 1px solid var(--background-modifier-border);
-  padding-block-start: var(--size-4-4);
-}
-
-.inkbook-phone-image-review .inkbook-image-import-pdf .inkbook-image-field {
-  align-items: center;
-  column-gap: var(--size-4-3);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.inkbook-phone-image-review .inkbook-image-import-pdf .inkbook-image-import-pages-hint {
-  margin-block: 0;
+.inkbook-image-dialog-container[data-inkbook-modal-platform="phone"] .inkbook-image-import-footer {
+  padding-block: var(--size-4-2) 0;
 }
 
 .inkbook-phone-image-review .inkbook-image-import-stage {
-  block-size: clamp(144px, 20dvh, 200px);
+  padding: var(--size-4-3);
 }
 
-.inkbook-phone-image-review[data-review="pdf-pages"] .inkbook-image-import-figure {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+.inkbook-phone-image-review .inkbook-image-import-resolution .inkbook-image-field select {
+  flex-basis: min(100%, 12em);
 }
 
-.inkbook-phone-image-review[data-review="pdf-pages"] .inkbook-image-import-preview-navigation {
-  align-items: center;
-  margin: var(--size-4-1) var(--size-4-2);
+.inkbook-phone-image-review .inkbook-placement-diagram {
+  block-size: 54px;
+  inline-size: 44px;
 }
 
-.inkbook-phone-image-review[data-review="pdf-pages"] .inkbook-image-import-figure figcaption {
-  justify-content: center;
-  margin: 0 var(--size-4-2) var(--size-4-2);
-  text-align: center;
+.inkbook-phone-image-review .inkbook-image-import-placement {
+  column-gap: var(--size-4-2);
 }
 
-.inkbook-phone-image-review
-  .inkbook-image-import-preview-navigation
-  + figcaption
-  > .inkbook-image-import-preview-metadata {
-  flex-flow: row wrap;
-  justify-content: center;
+@container (width < 44em) {
+  .inkbook-image-import-tools:where(:has(.inkbook-image-import-preview-navigation:not([hidden]))) {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+
+  .inkbook-image-import-page-controls,
+  .inkbook-image-import-tools {
+    gap: 0;
+  }
 }
 
-.inkbook-phone-image-review .inkbook-image-import-preview-metadata > span:last-child {
-  white-space: nowrap;
+@container (width < 28em) {
+  .inkbook-image-import-footer .inkbook-image-import-tool {
+    gap: var(--size-4-1);
+    padding-inline: var(--size-4-1);
+  }
+
+  .inkbook-image-import-footer .inkbook-dialog-actions {
+    flex: 1 1 auto;
+  }
+
+  .inkbook-image-import-footer .inkbook-dialog-actions > button:first-child {
+    flex: 1 0 auto;
+    order: 0;
+  }
+
+  .inkbook-image-import-footer .inkbook-dialog-actions > .mod-cta {
+    flex: 2 0 auto;
+  }
 }
 
-.inkbook-phone-image-review .inkbook-image-import-page-value {
-  align-items: center;
-  background-color: var(--background-modifier-form-field);
-  border-radius: var(--input-radius);
-  display: inline-flex;
-  gap: var(--size-4-1);
-  min-block-size: 44px;
-  padding-inline-end: var(--size-4-3);
+@container (width < 26em) or ((height < 480px) and (width >= 33em)) {
+  .inkbook-image-import-tools:where(:has(.inkbook-image-import-preview-navigation:not([hidden])))
+    > .inkbook-image-import-tool {
+    flex-direction: column;
+    font-size: var(--font-ui-smaller);
+    gap: var(--size-2-1);
+    justify-content: center;
+    min-inline-size: 56px;
+  }
+
+  .inkbook-image-import-preview-navigation[data-long-page-count="true"]
+    .inkbook-image-import-page-value {
+    cursor: text;
+    flex-direction: column;
+    font-size: var(--font-ui-smaller);
+    justify-content: center;
+    line-height: 1;
+    min-block-size: 44px;
+    padding: var(--size-4-1);
+    row-gap: 0;
+  }
+
+  .inkbook-image-import-preview-navigation[data-long-page-count="true"]
+    .inkbook-image-import-page-value
+    > [type="number"] {
+    block-size: 1.3em;
+    inline-size: calc(var(--inkbook-page-digits, 1ch) + var(--size-4-1));
+    min-block-size: 0;
+    padding: 0;
+    text-align: center;
+  }
+
+  .inkbook-image-import-controls {
+    gap: var(--size-4-2);
+    padding-block: var(--size-4-2) var(--size-4-1);
+  }
+
+  .inkbook-image-import-content .inkbook-image-import-pdf .inkbook-image-field input {
+    flex-basis: 45%;
+  }
 }
 
-.inkbook-phone-image-review .inkbook-image-import-page-value > input {
-  background: transparent;
+@container (width < 22em) or ((height < 480px) and (width >= 33em)) {
+  .inkbook-image-import-thumbnails-title {
+    display: none;
+  }
+
+  .inkbook-image-import-thumbnails-header .inkbook-image-import-thumbnails-navigation {
+    margin-inline: auto;
+  }
+
+  .inkbook-image-import-page-value {
+    gap: 0;
+    padding-inline-end: var(--size-4-2);
+  }
+
+  .inkbook-image-import-footer {
+    column-gap: var(--size-4-1);
+  }
+
+  .inkbook-image-import-preview-navigation {
+    flex-shrink: 0;
+  }
+
+  .inkbook-image-import-footer .inkbook-image-import-tool {
+    flex-direction: column;
+    font-size: var(--font-ui-smaller);
+    justify-content: center;
+    min-inline-size: 44px;
+    padding-inline: 0;
+  }
+
+  .inkbook-image-import-footer .inkbook-dialog-actions > button {
+    padding-inline: var(--size-4-3);
+  }
 }
 
-.inkbook-phone-image-review .inkbook-image-import-thumbnails-disclosure {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  color: var(--text-normal);
-  font: inherit;
-  padding-inline: var(--size-4-3);
-  text-align: start;
+/* The sheet keeps one scroll owner. Give open controls priority in short viewports. */
+@container (height < 120px) {
+  .inkbook-image-import-figure .inkbook-image-import-stage {
+    padding: var(--size-4-1);
+  }
 }
 
-.inkbook-phone-image-review
-  .inkbook-image-import-thumbnails-disclosure[aria-expanded="true"]
-  > span {
-  transform: rotate(90deg);
+@container (height < 66px) {
+  .inkbook-image-import-body:has(.inkbook-image-import-panel:not([hidden]))
+    .inkbook-image-import-stage {
+    visibility: hidden;
+  }
 }
 
-.inkbook-phone-image-review .inkbook-image-import-thumbnails-disclosure:focus-visible {
-  outline-offset: -2px;
+@container (height < 480px) and (width >= 33em) {
+  .inkbook-image-import-controls {
+    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    line-height: var(--line-height-tight);
+    padding-block: 0;
+  }
+
+  .inkbook-image-import-resolution {
+    grid-row: span 2;
+  }
+
+  .inkbook-image-import-thumbnail {
+    padding-block: 0;
+    row-gap: var(--size-4-1);
+  }
+
+  .inkbook-image-import-page-controls,
+  .inkbook-image-import-footer .inkbook-image-import-tools {
+    flex: 0 0 auto;
+    gap: 0;
+  }
+
+  .inkbook-image-import-footer .inkbook-dialog-actions > button {
+    font-size: var(--font-ui-small);
+    padding-inline: var(--size-4-2);
+  }
+
+  .inkbook-image-import-content .inkbook-image-import-pdf,
+  .inkbook-image-import-resolution,
+  .inkbook-image-import-content .inkbook-image-field {
+    row-gap: var(--size-4-1);
+  }
 }
 
-.inkbook-phone-image-review .inkbook-image-import-thumbnails {
-  border-block: 1px solid var(--background-modifier-border);
+@container (height < 340px) {
+  .inkbook-phone-image-review .inkbook-phone-dialog-header {
+    margin-block-end: 0;
+  }
+
+  .inkbook-image-dialog-container[data-inkbook-modal-platform="phone"]
+    .inkbook-phone-image-review
+    .inkbook-adaptive-panel-scroll {
+    padding-block-start: 0;
+  }
+
+  .inkbook-image-import-thumbnail-image {
+    block-size: 40px;
+  }
 }
 
-.inkbook-phone-image-review .inkbook-image-import-thumbnails-panel {
-  padding-block-end: var(--size-4-2);
-}
+/* At large text sizes, keep the page field and both labelled tools in reach. */
+@container (width < 18em) {
+  .inkbook-image-import-tools:has(.inkbook-image-import-preview-navigation:not([hidden])) {
+    display: grid;
+    gap: var(--size-4-1);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 
-.inkbook-phone-image-review .inkbook-image-import-footer .inkbook-dialog-actions {
-  flex-direction: row;
-}
+  .inkbook-image-import-tools .inkbook-image-import-preview-navigation {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: center;
+  }
 
-.inkbook-phone-image-review .inkbook-dialog-actions > button:first-child {
-  flex: 1 0 auto;
-  order: 0;
-}
+  .inkbook-image-import-footer .inkbook-image-import-tool {
+    block-size: auto;
+  }
 
-.inkbook-phone-image-review .inkbook-dialog-actions > .mod-cta {
-  flex: 2 0 auto;
+  .inkbook-image-import-controls {
+    overflow-wrap: anywhere;
+  }
+
+  .inkbook-image-import-placement > :is(.inkbook-placement-diagram, .inkbook-menu-switch) {
+    grid-row: 1;
+  }
+
+  .inkbook-image-import-placement .inkbook-image-import-placement-hint {
+    grid-column: 1 / -1;
+  }
+
+  .inkbook-image-import-footer .inkbook-dialog-actions {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .inkbook-image-import-footer .inkbook-dialog-actions > button {
+    block-size: auto;
+    line-height: var(--line-height-tight);
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    padding-block: var(--size-4-1);
+    white-space: normal;
+  }
 }

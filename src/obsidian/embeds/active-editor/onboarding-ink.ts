@@ -32,7 +32,7 @@ export class OnboardingInk {
     svg.setAttribute("height", title ? "64" : "52");
     svg.classList.add(title ? "inkbook-handwriting-title" : "inkbook-handwriting-line");
     for (const stroke of drawing.strokes) {
-      const duration = title ? 760 : 680;
+      const duration = title ? 500 : 440;
       this.path(
         svg,
         delay + duration * stroke.progressStart,

@@ -9,7 +9,8 @@ import { setIcon } from "obsidian";
 
 export interface ImportViewState {
   selection?: Set<string>;
-  example?: ImportExampleId;
+  page?: number;
+  examples?: Map<string, ImportExampleId>;
   exampleSides?: Map<string, "before" | "after">;
   readonly findings: Map<string, { expanded: boolean; page?: number }>;
 }
@@ -52,18 +53,26 @@ export function renderImportFile(
     selection.localization.t("import.fileAria", { path: source.path }),
   );
   input.addEventListener("change", () => selection.change(input.checked));
-  const copy = label.createDiv({ cls: "inkbook-import-file-copy" });
-  copy.createEl("strong", {
-    text: source.path.slice(source.path.lastIndexOf("/") + 1),
+  const copy = label.createSpan({ cls: "inkbook-import-file-copy" });
+  const folder = source.path.slice(0, source.path.lastIndexOf("/") + 1);
+  const original = copy.createSpan({ cls: "inkbook-import-file-original" });
+  if (folder) {
+    original.createSpan({ text: folder, cls: "inkbook-import-file-path" });
+  }
+  original.createEl("strong", {
+    text: source.path.slice(folder.length),
     cls: "inkbook-import-file-name",
   });
-  copy.createSpan({ text: source.path, cls: "inkbook-import-file-path" });
-  const target = copy.createDiv({ cls: "inkbook-import-file-target" });
+  renderImportIcon(copy, "arrow-right", "inkbook-import-file-arrow");
+  const target = copy.createSpan({ cls: "inkbook-import-file-target" });
+  target.id = `inkbook-import-copy-${row.ownerDocument.defaultView!.crypto.randomUUID()}`;
+  input.setAttribute("aria-describedby", target.id);
+  const prefix = source.targetPath.startsWith(folder) ? folder : "";
   target.createSpan({
-    text: selection.localization.t("import.copy"),
-    cls: "inkbook-import-file-target-label",
+    text: selection.localization.t("import.copy") + " " + prefix,
+    cls: "inkbook-menu-visually-hidden",
   });
-  target.createSpan({ text: source.targetPath, cls: "inkbook-import-file-path" });
+  target.createSpan({ text: source.targetPath.slice(prefix.length) });
 }
 
 export function renderImportFinding(
@@ -100,7 +109,6 @@ export function renderImportFindings(
     readonly count: number;
     readonly icon: string;
     readonly entry: (row: HTMLElement, index: number, pageContext: ImportViewContext) => void;
-    readonly before?: (container: HTMLElement) => void;
   },
   context: ImportViewContext,
 ): void {
@@ -112,14 +120,10 @@ export function renderImportFindings(
     container,
     {
       id: options.id ?? icon,
-      title: context.localization.t("import.findingsCount", {
-        label,
-        count: context.localization.number(count),
-      }),
-      description: context.localization.t("import.findingsReview", { label }),
+      title: label,
+      count: context.localization.number(count),
       icon,
       populate: (content, scope) => {
-        options.before?.(content);
         renderPagedItems(content, {
           label,
           localization: context.localization,
@@ -141,9 +145,8 @@ export function renderImportDisclosure(
   options: {
     readonly id: string;
     readonly title: string;
-    readonly description: string;
+    readonly count?: string;
     readonly icon: string;
-    readonly prepare?: () => void;
     readonly populate: (
       content: HTMLElement,
       scope: {
@@ -160,14 +163,12 @@ export function renderImportDisclosure(
   context.state?.findings.set(stateKey, state);
   const disclosure = createSettingsDisclosure(container, {
     title: options.title,
-    description: options.description,
     expanded: state.expanded,
     panelId: `inkbook-import-${container.ownerDocument.defaultView!.crypto.randomUUID()}`,
     sectionClass: "inkbook-import-disclosure",
     contentClass: "inkbook-import-disclosure-content",
     triggerClass: "inkbook-import-disclosure-trigger",
     readMotion: context.readMotion,
-    ...(options.prepare === undefined ? {} : { prepareContent: options.prepare }),
     ...(context.observeMotion === undefined ? {} : { observeMotion: context.observeMotion }),
   });
   const leading = renderImportIcon(
@@ -177,6 +178,9 @@ export function renderImportDisclosure(
   );
   disclosure.trigger.dataset.tone = options.icon === "triangle-alert" ? "caution" : "neutral";
   disclosure.trigger.prepend(leading);
+  if (options.count !== undefined) {
+    disclosure.title.createSpan({ cls: "inkbook-import-count", text: options.count });
+  }
   disclosure.content.replaceChildren();
   const panelMotion = new SettingsPanelMotion(
     disclosure.panel,

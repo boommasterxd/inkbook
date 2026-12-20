@@ -75,6 +75,7 @@ export class OnboardingPageSpace {
         duration: duration / 1000,
         ease: [...STANDARD_EASING],
         onComplete: () => {
+          this.#animation = undefined;
           if (this.#minimum === 0) {
             paper.style.minBlockSize = this.#original;
             this.#stopObserving();
@@ -88,7 +89,9 @@ export class OnboardingPageSpace {
   }
 
   public dispose(): void {
-    this.#animation?.stop();
+    // The host may already have hidden the paper. No intermediate style is needed.
+    this.#animation?.cancel();
+    this.#animation = undefined;
     this.#background.dispose();
     this.#stopObserving();
     if (this.#paper !== undefined) {

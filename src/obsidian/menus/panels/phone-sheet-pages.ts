@@ -93,7 +93,9 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
       this.#page = page;
       scroll.replaceChildren();
       const body = scroll.createDiv({ cls: "inkbook-phone-sheet-page" });
-      this.#createBack(body);
+      if (page.showBackButton !== false) {
+        this.#createBack(body);
+      }
       body.append(prepared.content);
       this.#show(page.kind, page.readLabel?.() ?? page.label);
     }, this.#options.durationMs());
@@ -101,7 +103,8 @@ export class PhoneSheetPages implements PhoneSheetNavigation {
     if (body === null) {
       return;
     }
-    this.#options.observeContent(body);
+    // A disclosure can resize a long dialog without changing the visible sheet.
+    this.#options.observeContent(page.kind === "dialog" ? scroll : body);
     this.#options.refreshFeedback();
     this.#options.position();
     this.#animatePage("forward");

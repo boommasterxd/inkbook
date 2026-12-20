@@ -1,16 +1,17 @@
-import { type MotionPreference, TRANSITION_DURATIONS } from "../../rendering/motion/transitions";
-import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective-motion";
 import { IMAGE_LIMITS } from "../../domain/images/image-limits";
 import { ImageImportThumbnails } from "./image-import-thumbnails";
 import type { Localization } from "../../domain/localization";
+import type { MotionPreference } from "../../rendering/motion/transitions";
+import type { ObserveMotion } from "../runtime/effective-motion";
 import type { PdfImageSource } from "./pdf-image-source";
+import { SettingsPanelMotion } from "../settings/settings-panel-motion";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 import { parsePdfPages } from "./image-import";
-import { playMenuMotion } from "../menus/feedback/menu-motion";
 import { setIcon } from "obsidian";
 
 interface PdfPagesOptions {
   readonly localization: Localization;
+  readonly feedback: HTMLElement;
   readonly signal: AbortSignal;
   readonly scheduler: WorkScheduler;
   readonly readMotion: () => MotionPreference;
@@ -29,6 +30,7 @@ export class ImageImportPages {
   readonly #pageError: PdfFieldError;
   readonly #previous: HTMLButtonElement;
   readonly #next: HTMLButtonElement;
+  readonly #limit: HTMLElement;
   readonly #total: HTMLElement;
   readonly #thumbnails: ImageImportThumbnails;
   #pageCount: number | undefined;
@@ -37,15 +39,13 @@ export class ImageImportPages {
   #previewPage = 1;
   #validPage = true;
   #busy = false;
-  #reduced = true;
 
   public constructor(
     parent: HTMLElement,
-    preview: HTMLElement,
     private readonly options: PdfPagesOptions,
   ) {
     const { t } = options.localization;
-    this.#thumbnails = new ImageImportThumbnails(preview, {
+    this.#thumbnails = new ImageImportThumbnails(parent, {
       ...options,
       select: (page, selected) => this.#togglePage(page, selected),
     });
@@ -59,45 +59,24 @@ export class ImageImportPages {
     this.#range = label.createEl("input", { type: "text" });
     this.#range.maxLength = 256;
     this.#range.placeholder = "1, 3-5";
-    this.#rangeError = new PdfFieldError(this.element, this.#range);
-    this.element.createEl("p", {
+    this.#rangeError = new PdfFieldError(options, this.#range);
+    this.#limit = this.element.createEl("p", {
       cls: "inkbook-image-import-pages-hint",
-      text: t("images.pagesHint"),
+      text: t("images.pagesHint", { count: IMAGE_LIMITS.pdfSelectedPages }),
     });
-    this.navigation = preview.createDiv({ cls: "inkbook-image-import-preview-navigation" });
+    this.#limit.id = `inkbook-pdf-limit-${crypto.randomUUID()}`;
+    this.navigation = parent.createDiv({ cls: "inkbook-image-import-preview-navigation" });
     const row = this.navigation.createDiv({ cls: "inkbook-image-import-page-controls" });
     this.#previous = this.#button(row, "chevron-left", t("images.previousPage"), -1);
-    const value = row.createSpan({ cls: "inkbook-image-import-page-value" });
+    const value = row.createEl("label", { cls: "inkbook-image-import-page-value" });
     this.#page = value.createEl("input", { type: "number", attr: { inputmode: "numeric" } });
     this.#page.min = "1";
     this.#page.setAttribute("aria-label", t("images.previewPage"));
-    value.createSpan({ text: "/", attr: { "aria-hidden": "true" } });
-    this.#total = value.createSpan();
+    const total = value.createSpan({ cls: "inkbook-image-import-total" });
+    total.createSpan({ text: "/ ", attr: { "aria-hidden": "true" } });
+    this.#total = total.createSpan();
     this.#next = this.#button(row, "chevron-right", t("images.nextPage"), 1);
-    this.#pageError = new PdfFieldError(this.navigation, this.#page);
-    const stopErrors = (): void => {
-      this.#rangeError.settle();
-      this.#pageError.settle();
-    };
-    const releaseMotion = observeEffectiveMotion(
-      parent,
-      options.readMotion,
-      (reduced) => {
-        this.#reduced = reduced;
-        if (reduced) {
-          stopErrors();
-        }
-      },
-      options.observeMotion,
-    );
-    options.signal.addEventListener(
-      "abort",
-      () => {
-        releaseMotion();
-        stopErrors();
-      },
-      { once: true },
-    );
+    this.#pageError = new PdfFieldError(options, this.#page);
     this.#listen(this.#range, "input", () => this.#readSelection(false));
     this.#listen(this.#range, "change", () => this.#changeSelection());
     this.#listen(this.#page, "input", () => this.#readPage(false));
@@ -120,25 +99,41 @@ export class ImageImportPages {
   public setSource(pageCount: number | undefined): void {
     this.#thumbnails.setSource(undefined);
     this.#pageCount = pageCount;
-    const lastPage = Math.min(pageCount ?? 1, IMAGE_LIMITS.pdfSelectedPages);
-    this.#range.value = lastPage === 1 ? "1" : `1-${lastPage}`;
-    this.#selection = parsePdfPages(this.#range.value, pageCount ?? 1);
+    this.#selection = this.#initialPages();
+    this.#range.value = pageRanges(this.#selection);
     this.#selectionKey = this.#selection.join(",");
+    this.#limit.hidden = (pageCount ?? 1) <= IMAGE_LIMITS.pdfSelectedPages;
+    this.#rangeError.setHint(this.#limit.hidden ? undefined : this.#limit.id);
     this.#page.value = "1";
     this.#page.max = String(pageCount ?? 1);
+    this.navigation.dataset.longPageCount = String(this.#page.max.length >= 3);
     this.#previewPage = 1;
     this.#validPage = true;
     this.element.hidden = pageCount === undefined || pageCount === 1;
     this.navigation.hidden = this.element.hidden;
     this.#total.textContent = this.options.localization.number(pageCount ?? 1);
     this.#page.style.setProperty("--inkbook-page-digits", `${this.#page.max.length}ch`);
-    this.#rangeError.show("", true);
-    this.#pageError.show("", true);
+    this.#rangeError.show("");
+    this.#pageError.show("");
     this.#updateNavigation();
+  }
+
+  #initialPages(): readonly number[] {
+    const length = Math.min(this.#pageCount ?? 1, IMAGE_LIMITS.pdfSelectedPages);
+    return Array.from({ length }, (_, index) => index + 1);
+  }
+
+  public focusRange(): void {
+    this.#range.focus();
+    this.#range.select();
   }
 
   public setThumbnailSource(source: PdfImageSource): void {
     this.#thumbnails.setSource(source);
+  }
+
+  public setExpanded(expanded: boolean): void {
+    this.#thumbnails.setExpanded(expanded);
   }
 
   public setPreviewPreparing(preparing: boolean): void {
@@ -155,11 +150,11 @@ export class ImageImportPages {
   #readSelection(report: boolean): boolean {
     try {
       this.#selection = parsePdfPages(this.#range.value, this.#pageCount ?? 1);
-      this.#rangeError.show("", this.#reduced);
+      this.#rangeError.show("");
     } catch {
       this.#selection = undefined;
       if (report) {
-        this.#rangeError.show(this.options.localization.t("images.failurePages"), this.#reduced);
+        this.#rangeError.show(this.options.localization.t("images.failurePages"));
       }
     }
     this.#updateNavigation();
@@ -190,7 +185,6 @@ export class ImageImportPages {
           : this.options.localization.t("images.failurePreviewPage", {
               count: this.#pageCount ?? 1,
             }),
-        this.#reduced,
       );
     }
     this.options.changed();
@@ -223,9 +217,14 @@ export class ImageImportPages {
     if (next.length === 0 || next.length > IMAGE_LIMITS.pdfSelectedPages) {
       return;
     }
-    this.#selection = next;
-    this.#selectionKey = next.join(",");
-    this.#range.value = next.join(", ");
+    this.#selectPages(next);
+  }
+
+  #selectPages(pages: readonly number[]): void {
+    this.#selection = pages;
+    this.#selectionKey = pages.join(",");
+    this.#range.value = pageRanges(pages);
+    this.#rangeError.show("");
     this.#updateNavigation();
     this.options.changed();
   }
@@ -269,71 +268,68 @@ export class ImageImportPages {
   }
 }
 
+/** The selection is sorted, unique and bounded by the import batch limit. */
+function pageRanges(pages: readonly number[]): string {
+  const ranges = [];
+  for (let index = 0; index < pages.length; index += 1) {
+    const start = pages[index]!;
+    let end = start;
+    while (pages[index + 1] === end + 1) {
+      index += 1;
+      end += 1;
+    }
+    ranges.push(start === end ? String(start) : `${start}-${end}`);
+  }
+  return ranges.join(", ");
+}
+
 class PdfFieldError {
   readonly #error: HTMLElement;
+  #hintId: string | undefined;
   #message = "";
-  #cancel: (() => void) | undefined;
+  readonly #motion: SettingsPanelMotion;
 
   public constructor(
-    parent: HTMLElement,
+    options: PdfPagesOptions,
     private readonly field: HTMLInputElement,
   ) {
-    this.#error = parent.createEl("p", {
+    this.#error = options.feedback.createEl("p", {
       cls: "inkbook-settings-control-error inkbook-image-import-field-error",
     });
     this.#error.id = `inkbook-pdf-error-${crypto.randomUUID()}`;
     this.#error.setAttribute("role", "alert");
     this.#error.hidden = true;
+    this.#motion = new SettingsPanelMotion(this.#error, options.readMotion, options.observeMotion);
+    options.signal.addEventListener("abort", () => this.#motion.dispose(), { once: true });
   }
 
-  public show(message: string, reduced: boolean): void {
-    if (message === this.#message) {
-      if (reduced) {
-        this.settle();
-      }
-      return;
-    }
-    const error = this.#error;
-    const visible = message !== "";
-    const opacity =
-      this.#cancel === undefined || error.hidden
-        ? undefined
-        : error.ownerDocument.defaultView?.getComputedStyle(error).opacity;
-    this.settle();
-    this.#message = message;
-    if (visible) {
-      error.hidden = false;
-      error.removeAttribute("aria-hidden");
-      this.field.setAttribute("aria-describedby", error.id);
-      this.field.setAttribute("aria-invalid", "true");
-      error.textContent = message;
-    } else {
-      error.setAttribute("aria-hidden", "true");
+  public setHint(id: string | undefined): void {
+    this.#hintId = id;
+    if (id === undefined) {
       this.field.removeAttribute("aria-describedby");
-      this.field.removeAttribute("aria-invalid");
+    } else {
+      this.field.setAttribute("aria-describedby", id);
     }
-    if (reduced) {
-      this.settle();
-      return;
-    }
-    this.#cancel = playMenuMotion(
-      error,
-      { opacity: [opacity ?? (visible ? 0 : 1), visible ? 1 : 0] },
-      TRANSITION_DURATIONS.fallback,
-      () => {
-        this.#cancel = undefined;
-        this.settle();
-      },
-    );
   }
 
-  public settle(): void {
-    this.#cancel?.();
-    this.#cancel = undefined;
-    this.#error.style.removeProperty("opacity");
-    if (this.#message === "") {
-      this.#error.textContent = "";
-      this.#error.hidden = true;
+  public show(message: string): void {
+    if (message === this.#message) {
+      return;
+    }
+    this.#message = message;
+    if (message) {
+      this.#error.removeAttribute("aria-hidden");
+      this.field.setAttribute("aria-describedby", this.#error.id);
+      this.field.setAttribute("aria-invalid", "true");
+      this.#error.textContent = message;
+      this.#motion.setExpanded(true);
+    } else {
+      this.#error.setAttribute("aria-hidden", "true");
+      this.setHint(this.#hintId);
+      this.field.removeAttribute("aria-invalid");
+      this.#motion.setExpanded(false, () => {
+        this.#error.textContent = "";
+      });
     }
   }
 }

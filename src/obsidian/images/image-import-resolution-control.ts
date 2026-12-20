@@ -1,4 +1,5 @@
 import type { Localization, Translator } from "../../domain/localization";
+import { DropdownComponent } from "obsidian";
 import { IMAGE_IMPORT_RESOLUTIONS } from "../../domain/images/image-import-resolution";
 import type { ImageRasterSize } from "../../domain/images/image-raster-size";
 import type { ImageResourceV3 } from "../../domain/schema/public";
@@ -15,7 +16,7 @@ const qualityMessages = {
 export class ImageImportResolutionControl {
   public readonly element: HTMLElement;
   public readonly select: HTMLSelectElement;
-  readonly #label: HTMLElement;
+  readonly #hint: HTMLElement;
 
   public constructor(
     parent: HTMLElement,
@@ -24,21 +25,26 @@ export class ImageImportResolutionControl {
     this.element = parent.createDiv({ cls: "inkbook-image-import-resolution" });
     this.element.hidden = true;
     const label = this.element.createEl("label", { cls: "inkbook-image-field" });
-    this.#label = label.createSpan({ text: localization.t("images.imageQuality") });
-    this.select = label.createEl("select");
+    label.createSpan({ text: localization.t("images.quality") });
+    this.select = new DropdownComponent(label).selectEl;
     for (const profile of IMAGE_IMPORT_RESOLUTIONS) {
       this.select.createEl("option", { value: profile.id });
     }
     this.select.value = "high";
-    const hint = this.element.createEl("p", { text: localization.t("images.resolutionHint") });
-    hint.id = `inkbook-image-resolution-${crypto.randomUUID()}`;
-    this.select.setAttribute("aria-describedby", hint.id);
+    this.#hint = this.element.createEl("p");
+    this.#hint.id = `inkbook-image-resolution-${crypto.randomUUID()}`;
+    this.select.setAttribute("aria-describedby", this.#hint.id);
   }
 
-  public show(pdf: boolean): void {
+  public show(pdfPages: number | undefined): void {
+    if (!this.element.hidden) {
+      return;
+    }
     const { t } = this.localization;
     this.element.hidden = false;
-    this.#label.textContent = t(pdf ? "images.quality" : "images.imageQuality");
+    const pdf = pdfPages !== undefined;
+    const pdfHint = pdfPages === 1 ? "images.singlePageHint" : "images.pdfResolutionHint";
+    this.#hint.textContent = t(pdf ? pdfHint : "images.resolutionHint");
     for (const [index, profile] of IMAGE_IMPORT_RESOLUTIONS.entries()) {
       this.select.options.item(index)!.text = t(
         pdf ? "images.pdfResolutionOption" : "images.imageResolutionOption",

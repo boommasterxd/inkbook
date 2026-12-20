@@ -1,5 +1,5 @@
 import { type MenuLocalizationOptions, menuTranslator } from "./localized-menu-text";
-import { choiceLabel, controlLabel } from "./localized-style-labels";
+import { choiceSummary, controlLabel } from "./localized-style-labels";
 import { formatStyleNumber, valueCharacterWidth } from "./style-number-format";
 import type { StyleControl } from "./editor-menu-types";
 import { isMenuNode } from "./menu-dom";
@@ -63,7 +63,7 @@ export function createStyleControlSync(root: HTMLElement, options: StyleControlS
       }
     }
   });
-  return (controls: readonly StyleControl[]): void => {
+  return (controls: readonly StyleControl[], restoreId?: string): void => {
     if (disposed) {
       return;
     }
@@ -73,10 +73,11 @@ export function createStyleControlSync(root: HTMLElement, options: StyleControlS
         continue;
       }
       slot.current = control;
-      if (!slot.pending && sameControlValue(slot.applied, control)) {
+      const restore = restoreId === control.id;
+      if (!restore && !slot.pending && sameControlValue(slot.applied, control)) {
         continue;
       }
-      slot.pending = !slot.project(control);
+      slot.pending = !slot.project(control, restore);
       if (!slot.pending) {
         slot.applied = control;
       }
@@ -112,13 +113,7 @@ function controlProjection(
       );
     }
     if (valueHeading !== null && control.kind === "choice") {
-      const option = control.options.find(({ value }) => value === control.value);
-      setText(
-        valueHeading,
-        control.mixed === true || option === undefined
-          ? menuTranslator(options)("editor.style.mixed")
-          : choiceLabel(options, control.id, option),
-      );
+      setText(valueHeading, choiceSummary(options, control));
     }
     return project(control, force);
   };

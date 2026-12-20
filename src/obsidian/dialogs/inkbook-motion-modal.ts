@@ -8,6 +8,7 @@ import { type ObserveMotion, observeEffectiveMotion } from "../runtime/effective
 import { type PhoneSheetHostPort, createPhoneSheetHost } from "../menus/panels/phone-sheet-host";
 import { AdaptivePanelSession } from "../menus/panels/adaptive-panel";
 
+import { DialogHeightMotion } from "./dialog-height-motion";
 import type { Localization } from "../../domain/localization";
 import { NativeDialogShell } from "./native-dialog-shell";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
@@ -33,6 +34,7 @@ export class InkbookMotionModal {
   #closing = false;
   #hostClosing = false;
   #opened = false;
+  #sizeMotion: DialogHeightMotion | undefined;
 
   public constructor(
     app: App,
@@ -160,7 +162,22 @@ export class InkbookMotionModal {
     }
   }
 
-  protected onClosing(): void {}
+  protected resizeDialog(update: () => void): void {
+    if (this.#closing || !this.#opened) {
+      update();
+      return;
+    }
+    this.#sizeMotion ??= new DialogHeightMotion(
+      this.modalEl,
+      this.#readMotion,
+      this.#observeMotion,
+    );
+    this.#sizeMotion.mutate(update, "measured");
+  }
+
+  protected onClosing(): void {
+    this.#sizeMotion?.freeze();
+  }
 
   /** Owner disposal and replacement must not retain an invisible dialog or timer. */
   public closeImmediately(): void {
@@ -183,6 +200,8 @@ export class InkbookMotionModal {
   }
 
   public onClose(): void {
+    this.#sizeMotion?.dispose();
+    this.#sizeMotion = undefined;
     this.#releasePreference?.();
     this.#releasePreference = undefined;
     this.#cancelMotion();

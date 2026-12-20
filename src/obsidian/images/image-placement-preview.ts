@@ -6,12 +6,13 @@ import { observeEffectiveMotion } from "../runtime/effective-motion";
 import { playMenuMotion } from "../menus/feedback/menu-motion";
 import { setIcon } from "obsidian";
 
-/** A writing-width section of the page. Switching placement reuses the displayed raster. */
+/** Keep the raster legible and show its relative footprint next to the placement switch. */
 export class ImagePlacementPreview {
   readonly #stage: HTMLElement;
   readonly #paper: HTMLElement;
   readonly #image: HTMLImageElement;
-  readonly #lock: HTMLElement;
+  readonly #footprint: HTMLElement;
+  public readonly diagram: HTMLElement;
   readonly #releaseMotion: () => void;
   #cancelMotion: (() => void) | undefined;
   #cancelRasterMotion: (() => void) | undefined;
@@ -28,8 +29,15 @@ export class ImagePlacementPreview {
     private readonly options: ImageImportDialogOptions,
   ) {
     this.#stage = figure.createDiv({ cls: "inkbook-image-import-stage" });
-    this.#paper = this.#stage.createDiv({ cls: "inkbook-placement-paper" });
-    const writing = this.#paper.createDiv({ cls: "inkbook-placement-writing" });
+    this.#image = this.#stage.createEl("img", {
+      cls: "inkbook-image-import-preview",
+      attr: { alt: options.localization.t("images.preview"), draggable: "false" },
+    });
+    this.diagram = figure.ownerDocument.createElement("span");
+    this.diagram.className = "inkbook-placement-diagram";
+    this.diagram.setAttribute("aria-hidden", "true");
+    this.#paper = this.diagram.createSpan({ cls: "inkbook-placement-paper" });
+    const writing = this.#paper.createSpan({ cls: "inkbook-placement-writing" });
     const { margin, innerWidth, background } = options.page;
     const total = innerWidth + 2 * margin;
     writing.style.insetInline = `${(100 * margin) / total}%`;
@@ -40,16 +48,7 @@ export class ImagePlacementPreview {
         `${(100 * background.spacing) / total}cqw`,
       );
     }
-    this.#image = writing.createEl("img", {
-      cls: "inkbook-image-import-preview",
-      attr: { alt: options.localization.t("images.preview") },
-    });
-    this.#lock = this.#stage.createSpan({
-      cls: "inkbook-placement-lock",
-      attr: { "aria-hidden": "true" },
-    });
-    this.#lock.hidden = true;
-    setIcon(this.#lock, "lock");
+    this.#footprint = writing.createSpan({ cls: "inkbook-placement-footprint" });
     this.#releaseMotion = observeEffectiveMotion(
       figure,
       options.readMotion,
@@ -73,7 +72,9 @@ export class ImagePlacementPreview {
     this.#image.width = resource.width;
     this.#image.height = resource.height;
     if (previous?.id !== resource.id) {
-      this.#replaceRaster(resource, previous !== undefined);
+      this.#replaceRaster(resource);
+      this.#footprint.style.aspectRatio = `${resource.width} / ${resource.height}`;
+      setIcon(this.#footprint, source === "pdf" ? "file-text" : "image");
     }
     const { innerWidth, margin } = this.options.page;
     const fullHeight = (innerWidth * resource.height) / resource.width;
@@ -94,13 +95,12 @@ export class ImagePlacementPreview {
     );
     const x = initialImageX(width, page, centerX, placement) - page.margin;
     const target = `translateX(${(100 * x) / page.innerWidth}%) scale(${width / page.innerWidth})`;
-    const image = this.#image;
+    const image = this.#footprint;
     const previous = this.#cancelMotion
       ? image.ownerDocument.defaultView?.getComputedStyle(image).transform
       : image.style.transform;
     this.#stop();
     image.style.transform = target;
-    this.#lock.hidden = !locked;
     if (animate && !this.#reduced && previous && previous !== target) {
       this.#cancelMotion = playMenuMotion(
         image,
@@ -123,10 +123,10 @@ export class ImagePlacementPreview {
     this.#releaseMotion();
   }
 
-  #replaceRaster(resource: ImageResourceV3, animate: boolean): void {
+  #replaceRaster(resource: ImageResourceV3): void {
     this.#stopRaster();
     const image = this.#image;
-    if (animate && !this.#reduced) {
+    if (!this.#reduced) {
       const loaded = (): void => {
         if (!image.complete || image.naturalWidth === 0) {
           return;

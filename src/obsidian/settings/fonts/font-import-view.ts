@@ -2,6 +2,7 @@ import type { FontImportConflict, FontImportReview } from "../../fonts/font-impo
 import type { Localization, Translator } from "../../../domain/localization";
 import { setIcon, setTooltip } from "obsidian";
 import type { PreparedLibraryFontFace } from "../../fonts/font-import-staging";
+import { bindFileDrop } from "../../dialogs/file-drop";
 
 export interface FontImportViewModel {
   readonly step: 1 | 2 | 3;
@@ -200,57 +201,7 @@ function renderChoose(
   copy.createSpan({ text: t("fonts.dropFiles"), cls: "inkbook-font-import-hint" });
   button.setAttribute("aria-label", `${t("fonts.chooseFiles")} ${t("fonts.dropFiles")}`);
   upload.createEl("p", { text: t("fonts.fileLimit"), cls: "inkbook-font-import-hint" });
-  bindFileDrop(button, callbacks.filesSelected);
-}
-
-function dragsFiles(event: DragEvent): boolean {
-  return event.dataTransfer?.types.includes("Files") === true;
-}
-
-function bindFileDrop(button: HTMLButtonElement, selected: (files: readonly File[]) => void): void {
-  let depth = 0;
-  const clear = () => {
-    depth = 0;
-    delete button.dataset.inkbookDropActive;
-  };
-  button.addEventListener("dragenter", (event) => {
-    event.stopPropagation();
-    if (button.disabled || !dragsFiles(event)) {
-      return;
-    }
-    event.preventDefault();
-    depth += 1;
-    button.dataset.inkbookDropActive = "true";
-  });
-  button.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const allowed = !button.disabled && dragsFiles(event);
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = allowed ? "copy" : "none";
-    }
-    if (allowed) {
-      button.dataset.inkbookDropActive = "true";
-    } else {
-      clear();
-    }
-  });
-  button.addEventListener("dragleave", (event) => {
-    event.stopPropagation();
-    depth = Math.max(0, depth - 1);
-    if (depth === 0) {
-      clear();
-    }
-  });
-  button.addEventListener("drop", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    clear();
-    if (!button.disabled && dragsFiles(event)) {
-      selected([...(event.dataTransfer?.files ?? [])]);
-    }
-  });
-  button.addEventListener("dragend", clear);
+  bindFileDrop(button, (files) => callbacks.filesSelected([...files]));
 }
 
 function renderCheck(

@@ -17,7 +17,6 @@ import { useToolbarOwnerGestures } from "./toolbar-owner-gestures";
 
 const invitationVisible = { opacity: 1 };
 const invitationHidden = { opacity: 0 };
-const actionHovered = { opacity: 0.85 };
 
 export function OnboardingInvitation({
   onStart,
@@ -35,24 +34,25 @@ export function OnboardingInvitation({
       <p className="inkbook-menu-visually-hidden">{t("editor.tour.invitation")}</p>
       <Handwriting
         text={t("editor.tour.invite-first")}
-        duration={700}
+        duration={480}
         reduced={reduced}
         foreignWindow={foreignWindow}
-        className="inkbook-handwriting-title"
+        className="inkbook-handwriting-line"
       />
       <Handwriting
         text={t("editor.tour.invite-second")}
-        delay={700}
-        duration={700}
+        delay={550}
+        duration={640}
+        underline="inkbook"
         reduced={reduced}
         foreignWindow={foreignWindow}
         className="inkbook-handwriting-title"
       />
       <div className="inkbook-onboarding-actions">
         <InvitationAction label={t("editor.tour.start")} onAction={onStart}>
-          <InvitationIcon icon="check" renderIcon={renderIcon} />
+          <InvitationIcon icon="arrow-right" renderIcon={renderIcon} />
         </InvitationAction>
-        <InvitationAction label={t("editor.tour.skip")} onAction={onDismiss}>
+        <InvitationAction label={t("editor.tour.dismiss")} onAction={onDismiss}>
           <InvitationIcon icon="x" renderIcon={renderIcon} />
         </InvitationAction>
       </div>
@@ -177,13 +177,13 @@ function InvitationAction({
   return (
     <Button
       type="button"
-      className="inkbook-onboarding-action inkbook-onboarding-icon-action"
+      className="inkbook-onboarding-action"
       aria-label={label}
       onClick={onAction}
       ref={ref}
       {...(foreignWindow ? {} : { animate, transition: toolbarLayoutTransition(reduced) })}
-      {...(present && foreignWindow !== true ? { whileHover: actionHovered } : {})}
     >
+      <span className="inkbook-onboarding-action-label">{label}</span>
       {children}
     </Button>
   );

@@ -64,6 +64,7 @@ export abstract class ImageDialog<
   }
 
   protected override onClosing(): void {
+    super.onClosing();
     this.abort.abort();
   }
 

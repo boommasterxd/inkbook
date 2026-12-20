@@ -55,6 +55,7 @@ export class InkbookSettingsModalController {
     let content: SettingsModalContent | undefined;
     const page: PhoneSheetPage = {
       kind: "dialog",
+      showBackButton: view !== "settings",
       label: viewTitle(view, this.#store),
       readLabel: () => viewTitle(view, this.#store),
       subscribeLabel: (listener) => this.#store.localization.subscribe(listener),

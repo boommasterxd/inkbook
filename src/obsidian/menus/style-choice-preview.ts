@@ -37,7 +37,10 @@ export function createChoicePreview(
   }
   if (controlId.endsWith("width")) {
     preview.classList.add("inkbook-menu-line-preview");
-    preview.style.setProperty("--inkbook-menu-line-width", `${String(widthPreview(value))}px`);
+    preview.style.setProperty(
+      "--inkbook-menu-line-width",
+      `${String(widthPreviewPixels(value))}px`,
+    );
     return preview;
   }
   if (controlId === "outline-style") {
@@ -73,6 +76,6 @@ function choiceIconId(controlId: string, value: string): string | null {
   return null;
 }
 
-function widthPreview(value: string): number {
+export function widthPreviewPixels(value: string): number {
   return WIDTH_PREVIEW_PIXELS[value] ?? Math.min(8, Math.max(1, Math.log2(Number(value))));
 }

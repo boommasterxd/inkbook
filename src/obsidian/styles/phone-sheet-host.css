@@ -7,6 +7,13 @@
   overflow: visible;
 }
 
+/* Obsidian leaves an inline transform hint on the native modal. At fractional
+   sheet heights that layer softens text even after the sheet has settled. */
+.inkbook-phone-sheet-host
+  .inkbook-phone-sheet-host-surface[data-state="open"]:not([data-presence], [data-swipe-state]) {
+  will-change: auto !important;
+}
+
 .inkbook-font-library-container[data-inkbook-modal-platform="phone"]
   .inkbook-font-library-dialog:has(.inkbook-font-import-review),
 .inkbook-image-dialog-container[data-inkbook-modal-platform="phone"] .inkbook-phone-image-review {

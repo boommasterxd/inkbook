@@ -11,16 +11,24 @@ interface HandwritingDrawing {
   readonly width: number;
   readonly height: number;
   readonly strokes: readonly HandwritingStroke[];
+  readonly underline?: string;
 }
 
 /** Fixed, short onboarding labels only; callers retain the result for their lifetime. */
-export function handwritingDrawing(text: string): HandwritingDrawing {
+export function handwritingDrawing(text: string, underline?: string): HandwritingDrawing {
   if (text.length > 120) {
     throw new RangeError("Handwriting labels must not exceed 120 characters");
   }
-  const paths: { id: string; path: string; weight: number }[] = [];
+  const paths: { id: string; path: string; weight: number; lift: number }[] = [];
+  const accentIndex = underline ? text.indexOf(underline) : -1;
+  const endIndex = accentIndex + (underline?.length ?? 0);
+  let accentStart = 0;
+  let accentEnd = 0;
   let cursor = 4;
   for (const [index, character] of Array.from(text).entries()) {
+    if (index === accentIndex) {
+      accentStart = cursor;
+    }
     if (character === " ") {
       cursor += 4.3;
       continue;
@@ -30,18 +38,30 @@ export function handwritingDrawing(text: string): HandwritingDrawing {
       throw new Error(`Unsupported handwriting glyph: ${character}`);
     }
     for (const [part, source] of glyph.paths.entries()) {
-      paths.push({ id: `${index}:${part}`, ...transformStroke(source, cursor, index) });
+      const lift = part === 0 && text[index - 1] === " " ? 18 : 0;
+      paths.push({ id: `${index}:${part}`, lift, ...transformStroke(source, cursor, index) });
     }
     cursor += glyph.advance + 0.45;
+    if (accentStart > 0 && index + 1 === endIndex) {
+      accentEnd = cursor;
+    }
   }
-  const totalWeight = paths.reduce((total, stroke) => total + stroke.weight, 0);
+  const totalWeight = paths.reduce((total, stroke) => total + stroke.weight + stroke.lift, 0);
   let progress = 0;
-  const strokes = paths.map(({ id, path, weight }) => {
-    const progressStart = progress;
-    progress += weight / totalWeight;
-    return { id, path, progressStart, progressEnd: progress };
+  const strokes = paths.map(({ id, path, weight, lift }) => {
+    const progressStart = (progress + lift) / totalWeight;
+    progress += lift + weight;
+    return { id, path, progressStart, progressEnd: progress / totalWeight };
   });
-  return { width: cursor + 5, height: 20, strokes };
+  const drawing = { width: cursor + 5, height: 20, strokes };
+  if (accentEnd === 0) {
+    return drawing;
+  }
+  const sweep = accentEnd - accentStart;
+  return {
+    ...drawing,
+    underline: `M${accentStart - 1},16 q${sweep * 0.48},-2.5 ${sweep + 2},-0.8 q2.8,0.5 -${sweep * 0.37},1.6`,
+  };
 }
 
 function transformStroke(source: string, cursor: number, index: number) {

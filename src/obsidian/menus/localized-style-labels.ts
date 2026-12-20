@@ -4,6 +4,20 @@ import type { MenuLocalizationOptions as StyleMenuContentOptions } from "./local
 import { editor } from "../../domain/localization/locales/en/editor";
 import { menuTranslator } from "./localized-menu-text";
 
+export function choiceSummary(
+  options: StyleMenuContentOptions,
+  control: Extract<StyleControl, { kind: "choice" }>,
+  selected?: StyleChoiceOption,
+): string {
+  const option = selected ?? control.options.find(({ value }) => value === control.value);
+  if (option === undefined || (selected === undefined && control.mixed === true)) {
+    return menuTranslator(options)("editor.style.mixed");
+  }
+  return option.value === "theme-text"
+    ? menuTranslator(options)("editor.style.auto")
+    : choiceLabel(options, control.id, option);
+}
+
 export function controlLabel(options: StyleMenuContentOptions, control: StyleControl): string {
   const key = `editor.control.${control.id}`;
   return (options.localization === undefined && options.t === undefined) || !isEditorMessage(key)

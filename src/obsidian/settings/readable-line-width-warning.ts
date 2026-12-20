@@ -124,7 +124,7 @@ export class ReadableLineWidthWarning {
     row.replaceChildren();
     row.classList.add("inkbook-width-warning", "inkbook-settings-validation-surface");
     const icon = row.createSpan({ cls: "inkbook-width-warning-icon" });
-    setIcon(icon, "triangle-alert");
+    setIcon(icon, "info");
     icon.setAttribute("aria-hidden", "true");
     const content = row.createDiv({ cls: "inkbook-width-warning-content" });
     const { t } = this.#options.store.localization;
@@ -180,12 +180,10 @@ export class ReadableLineWidthWarning {
     ] as const) {
       const label = t(`settings.readableWidth.${action}`);
       const button = new ButtonComponent(actions);
-      button
-        .setIcon(iconName)
-        .setTooltip(label)
-        .onClick(() => activate(action));
+      button.setIcon(iconName).onClick(() => activate(action));
       button.buttonEl.type = "button";
       button.buttonEl.classList.add("clickable-icon", "inkbook-width-warning-button");
+      button.buttonEl.dataset.widthAction = action;
       button.buttonEl.setAttribute("aria-label", label);
       button.buttonEl.querySelector("svg")?.setAttribute("aria-hidden", "true");
       button.buttonEl.createSpan({ text: label });

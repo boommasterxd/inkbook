@@ -9,7 +9,6 @@ import type { MessageKey } from "../../../domain/localization";
 import { importDiagnosticText } from "./import-diagnostic-text";
 import { quantity } from "./import-quantity";
 import { renderImportCompletion } from "./import-completion-illustration";
-import { renderImportStep } from "./import-journey";
 
 export type ImportOperation = "import" | "undo" | "cleanup";
 type ResultState = "success" | "review" | "stopped";
@@ -43,9 +42,6 @@ export function renderImportResult(
   const presentation = resultPresentation(result, operation, context);
   const hero = container.createDiv({ cls: "inkbook-import-result" });
   hero.dataset.result = presentation.state;
-  if (operation === "import") {
-    renderImportStep(hero, 3, context.localization);
-  }
   if (presentation.state === "success") {
     renderImportCompletion(hero, context);
   } else {

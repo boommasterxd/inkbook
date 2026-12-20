@@ -1,4 +1,4 @@
-import type { Setting, SettingDefinitionGroup } from "obsidian";
+import { type Setting, type SettingDefinitionGroup, type ToggleComponent, setIcon } from "obsidian";
 
 export type InkbookSettingActionTone = "caution" | "danger";
 
@@ -25,10 +25,51 @@ export function settingsGroupIdentity(
   return JSON.stringify([definition.cls ?? null, definition.heading ?? null]);
 }
 
-export function nameSettingToggle(toggleElement: HTMLElement, name: string): void {
-  const label = nativeSettingLabel(toggleElement);
-  const control = label === null ? toggleElement : label.control;
-  control?.setAttribute("aria-label", name);
+/** Keep the tab stop and announced state on the same control, including after a failed save. */
+export function bindSettingToggle(
+  toggle: ToggleComponent,
+  name: string,
+  description: HTMLElement | undefined,
+  commit: (value: boolean) => void,
+): (value: boolean) => void {
+  const label = nativeSettingLabel(toggle.toggleEl);
+  const control = label?.control ?? toggle.toggleEl;
+  control.setAttribute("aria-label", name);
+  if (description?.textContent) {
+    description.id ||= `inkbook-setting-description-${++nextVisualHeading}`;
+    control.setAttribute("aria-describedby", description.id);
+  }
+  // Obsidian can create a control in the main window and adopt it into Settings.
+  const checkbox =
+    "checked" in control && control.matches('input[type="checkbox"]') ? control : null;
+  if (label && checkbox) {
+    label.classList.add("inkbook-setting-toggle");
+    label.tabIndex = -1;
+    checkbox.tabIndex = 0;
+  }
+  // Obsidian can update the visual switch without changing the native checked state.
+  const reflect = (value: boolean): void => {
+    if (checkbox) {
+      checkbox.checked = value;
+    }
+  };
+  // The host also fires onChange during setValue. Restoring is never a user edit.
+  let restoring = false;
+  toggle.onChange((value) => {
+    if (!restoring) {
+      reflect(value);
+      commit(value);
+    }
+  });
+  return (value) => {
+    restoring = true;
+    try {
+      toggle.setValue(value);
+      reflect(value);
+    } finally {
+      restoring = false;
+    }
+  };
 }
 
 export function nativeSettingLabel(element: HTMLElement): HTMLLabelElement | null {
@@ -88,6 +129,11 @@ export function bindSettingsAction(
   element.dataset.inkbookSettingActionTone = tone ?? "neutral";
   element.tabIndex = 0;
   element.setAttribute("role", "button");
+  const icon = element.createSpan({
+    cls: "inkbook-settings-action-icon",
+    attr: { "aria-hidden": "true" },
+  });
+  setIcon(icon, tone === undefined ? "chevron-right" : "rotate-ccw");
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "Enter" && event.key !== " ") {
       return;
@@ -98,6 +144,7 @@ export function bindSettingsAction(
   element.addEventListener("click", activate);
   element.addEventListener("keydown", onKeyDown);
   return () => {
+    icon.remove();
     element.removeEventListener("click", activate);
     element.removeEventListener("keydown", onKeyDown);
   };

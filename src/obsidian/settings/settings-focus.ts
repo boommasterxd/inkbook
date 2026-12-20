@@ -1,11 +1,9 @@
 export function focusedSettingsElement(document: Document): HTMLElement | SVGElement | null {
   const { activeElement, defaultView } = document;
-  if (
-    defaultView !== null &&
-    (activeElement instanceof defaultView.HTMLElement ||
-      activeElement instanceof defaultView.SVGElement)
-  ) {
-    return activeElement;
-  }
-  return null;
+  return defaultView && supportsFocus(activeElement) ? activeElement : null;
+}
+
+/** Adopted settings controls can retain the constructor of their original window. */
+function supportsFocus(element: Element | null): element is HTMLElement | SVGElement {
+  return element !== null && "focus" in element && typeof element.focus === "function";
 }

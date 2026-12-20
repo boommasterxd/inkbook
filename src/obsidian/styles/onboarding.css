@@ -2,6 +2,7 @@
 .inkbook-onboarding-layer {
   --inkbook-guide-ink: #37322f;
   --inkbook-guide-paper: #f6f6f6;
+  --inkbook-guide-accent: color-mix(in srgb, var(--text-accent) 76%, var(--inkbook-guide-ink));
 
   color: var(--inkbook-guide-ink);
 }
@@ -20,9 +21,13 @@
 
 .inkbook-root .inkbook-onboarding-invitation {
   block-size: calc(100% - 16px);
+  box-sizing: border-box;
+  container: inkbook-invitation / inline-size;
+  font-size: var(--font-ui-small);
   inline-size: calc(100% - 40px);
   inset-block-start: 16px;
   inset-inline-start: 50%;
+  padding-block-start: 8px;
   pointer-events: none;
   position: absolute;
   translate: -50% 0;
@@ -84,23 +89,47 @@
 
 .inkbook-handwriting-title {
   block-size: 54px;
-  stroke-width: 0.65px;
+  stroke-width: 0.74px;
 }
 
 .inkbook-handwriting-line {
   block-size: 40px;
-  stroke-width: 0.55px;
+  stroke-width: 0.65px;
+}
+
+.inkbook-onboarding-invitation .inkbook-handwriting-title {
+  block-size: 60px;
+}
+
+.inkbook-handwriting-underline {
+  stroke: var(--inkbook-guide-accent);
+  stroke-width: 0.92px;
 }
 
 .inkbook-onboarding-progress {
-  color: var(--text-muted);
+  color: var(--inkbook-guide-ink);
+  display: grid;
   flex: 0 0 auto;
   font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
-  margin: 8px 0 0;
-  min-inline-size: 24px;
+  gap: 4px;
+  min-inline-size: 48px;
   text-align: center;
   white-space: nowrap;
+}
+
+.inkbook-onboarding-track {
+  background-color: color-mix(in srgb, currentcolor 14%, transparent);
+  block-size: 3px;
+  border-radius: 999px;
+  overflow: clip;
+}
+
+.inkbook-onboarding-track > span {
+  background-color: var(--inkbook-guide-accent);
+  block-size: 100%;
+  display: block;
+  transform-origin: left center;
 }
 
 .inkbook-onboarding-actions {
@@ -113,21 +142,18 @@
   flex-wrap: wrap;
   gap: 0;
   inline-size: max-content;
-  margin-block-start: 12px;
+  margin-block-start: 0;
   margin-inline: auto;
   max-inline-size: 100%;
   padding: 1px;
 }
 
-.inkbook-onboarding-navigation .inkbook-onboarding-actions {
-  margin-block-start: 4px;
-}
-
 .inkbook-onboarding-invitation .inkbook-onboarding-actions {
-  inset-block-end: 16px;
+  inset-block-end: 20px;
   inset-inline-start: 50%;
   margin: 0;
   position: absolute;
+  padding: 3px;
   pointer-events: auto;
   translate: -50% 0;
 }
@@ -169,8 +195,8 @@
 }
 
 .inkbook-onboarding-actions .inkbook-onboarding-action:focus-visible {
-  outline: 2px solid var(--text-normal);
-  outline-offset: 1px;
+  outline: 2px solid color-mix(in srgb, var(--inkbook-guide-accent) 85%, var(--inkbook-guide-paper));
+  outline-offset: -2px;
 }
 
 .inkbook-onboarding-action-icon,
@@ -184,8 +210,52 @@
   position: relative;
 }
 
+.inkbook-onboarding-invitation .inkbook-onboarding-actions .inkbook-onboarding-action {
+  color: var(--inkbook-guide-ink);
+  font-size: var(--font-ui-small);
+  gap: 6px;
+  padding-inline: 14px;
+}
+
+.inkbook-onboarding-invitation .inkbook-onboarding-actions .inkbook-onboarding-action:first-child {
+  background: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+  color: color-mix(in srgb, var(--inkbook-guide-ink) 70%, var(--inkbook-guide-accent));
+  font-weight: var(--font-semibold);
+}
+
+@container inkbook-invitation (width >= 17em) {
+  .inkbook-onboarding-action:last-child .inkbook-onboarding-action-icon {
+    display: none;
+  }
+}
+
+@container inkbook-invitation (width < 21em) {
+  .inkbook-onboarding-invitation .inkbook-onboarding-actions .inkbook-onboarding-action {
+    padding-inline: 9px;
+  }
+}
+
+@container inkbook-invitation (12em <= width < 21em) {
+  .inkbook-onboarding-action:first-child .inkbook-onboarding-action-icon {
+    display: none;
+  }
+}
+
+@container inkbook-invitation (width < 17em) {
+  .inkbook-onboarding-action:last-child .inkbook-onboarding-action-label {
+    display: none;
+  }
+}
+
+@container inkbook-invitation (width < 12em) {
+  .inkbook-onboarding-action-label {
+    display: none;
+  }
+}
+
 .inkbook-onboarding-arrow {
   block-size: 100%;
+  color: var(--inkbook-guide-accent);
   inline-size: 100%;
   inset: 0;
   position: absolute;
@@ -195,27 +265,21 @@
 .inkbook-onboarding-layer[data-compact="true"] .inkbook-onboarding-note {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 12px;
+  column-gap: 4px;
   justify-items: center;
 }
 
 .inkbook-onboarding-layer[data-compact="true"] .inkbook-handwriting-title {
-  block-size: 24px;
+  block-size: 26px;
   grid-column: 1 / -1;
 }
 
 .inkbook-onboarding-layer[data-compact="true"] .inkbook-handwriting-line {
-  block-size: 20px;
+  block-size: 24px;
+  inline-size: auto;
+  justify-self: end;
 }
 
-.inkbook-onboarding-layer[data-compact="true"] .inkbook-onboarding-progress {
-  inset-block-start: 50%;
-  inset-inline-end: calc(100% + 8px);
-  position: absolute;
-  translate: 0 -50%;
-}
-
-.inkbook-onboarding-layer[data-compact="true"] .inkbook-onboarding-progress,
-.inkbook-onboarding-layer[data-compact="true"] .inkbook-onboarding-actions {
-  margin: 0;
+.inkbook-onboarding-layer[data-compact="true"] .inkbook-handwriting-line:last-child {
+  justify-self: start;
 }

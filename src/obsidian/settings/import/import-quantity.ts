@@ -2,7 +2,7 @@ import type { Localization } from "../../../domain/localization";
 
 export function quantity(
   count: number,
-  noun: "handwriting" | "affectedNote" | "copy" | "file" | "note" | "conflict" | "original",
+  noun: "handwriting" | "copy" | "file" | "note" | "conflict" | "original",
   localization: Localization,
 ): string {
   return localization.t(

@@ -16,6 +16,7 @@ import { hover } from "motion";
 const DISCLOSURE_DURATION_SECONDS = MOTION_TOKENS.fast / 1000;
 
 export interface SettingsDisclosure {
+  readonly title: HTMLElement;
   readonly content: HTMLElement;
   readonly panel: HTMLElement;
   readonly trigger: HTMLButtonElement;
@@ -25,7 +26,7 @@ export interface SettingsDisclosure {
 
 export interface SettingsDisclosureOptions {
   readonly contentClass?: string;
-  readonly description: string;
+  readonly description?: string | undefined;
   readonly deferDescriptionUntilExpanded?: boolean;
   readonly expanded: boolean;
   readonly panelId: string;
@@ -55,15 +56,22 @@ export function createSettingsDisclosure(
   const descriptionId = `${options.panelId}-description`;
   trigger.type = "button";
   trigger.setAttribute("aria-controls", options.panelId);
-  trigger.setAttribute("aria-describedby", descriptionId);
   trigger.setAttribute("aria-expanded", String(options.expanded));
-  trigger.createSpan({ cls: "inkbook-settings-tool-title", text: options.title });
-  const accessibleDescription = trigger.createSpan({
-    cls: "inkbook-menu-visually-hidden",
-    text: options.description,
+  const title = trigger.createSpan({ cls: "inkbook-settings-tool-title", text: options.title });
+  title.id = `${options.panelId}-title`;
+  trigger.setAttribute("aria-labelledby", title.id);
+  if (options.description) {
+    trigger.setAttribute("aria-describedby", descriptionId);
+    trigger.createSpan({
+      cls: "inkbook-menu-visually-hidden",
+      text: options.description,
+      attr: { id: descriptionId },
+    });
+  }
+  const chevron = trigger.createSpan({
+    cls: "inkbook-settings-tool-chevron",
+    attr: { "aria-hidden": "true" },
   });
-  accessibleDescription.id = descriptionId;
-  const chevron = trigger.createSpan({ cls: "inkbook-settings-tool-chevron" });
   setIcon(chevron, "chevron-right");
 
   const panel = section.createDiv({ cls: "inkbook-settings-tool-panel" });
@@ -76,7 +84,7 @@ export function createSettingsDisclosure(
   }
   let description: HTMLElement | undefined;
   const initializeDescription = (): void => {
-    if (description !== undefined) {
+    if (description !== undefined || !options.description) {
       return;
     }
     description = content.createEl("p", {
@@ -94,6 +102,7 @@ export function createSettingsDisclosure(
   trigger.addEventListener("focus", prepare);
   trigger.addEventListener("pointerdown", prepare);
   return {
+    title,
     content,
     panel,
     trigger,

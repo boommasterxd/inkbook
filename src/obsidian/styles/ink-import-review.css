@@ -1,19 +1,34 @@
 .inkbook-import-summary-block {
-  margin-block-end: var(--size-4-5);
-}
-
-.inkbook-import-guidance {
-  max-inline-size: 64ch;
+  margin-block-end: var(--size-4-4);
 }
 
 .inkbook-import-summary-copy {
   min-inline-size: 0;
 }
 
-.inkbook-import-body .inkbook-import-step {
+.inkbook-import-body .inkbook-import-guidance {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin: 0 0 var(--size-4-3);
+  text-wrap: pretty;
+}
+
+.inkbook-import-files {
+  background-color: var(--background-modifier-hover);
+  border-radius: var(--radius-l);
+  container-type: inline-size;
+  margin-block-end: var(--size-4-3);
+  padding-inline: var(--size-4-3);
+}
+
+.inkbook-import-files .inkbook-import-pagination {
+  padding-block: var(--size-4-1);
+}
+
+.inkbook-import-selection-count {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
-  margin-block: 0 var(--size-4-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .inkbook-import-body .inkbook-import-storage-note {
@@ -22,7 +37,7 @@
   display: flex;
   font-size: var(--font-ui-smaller);
   gap: var(--size-4-2);
-  margin-block: var(--size-4-3) var(--size-4-4);
+  margin-block: var(--size-4-3) 0;
 }
 
 .inkbook-import-storage-icon,
@@ -33,7 +48,9 @@
 }
 
 .inkbook-import-summary-block .inkbook-import-summary {
+  font-size: var(--font-ui-small);
   margin: 0;
+  text-wrap: pretty;
 }
 
 .inkbook-import-notice {
@@ -91,6 +108,17 @@
   margin: 0;
 }
 
+.inkbook-import-warnings-cleared {
+  align-items: center;
+  border-block-start: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--font-ui-small);
+  gap: var(--size-4-3);
+  min-block-size: 45px;
+  padding-block: var(--size-4-2);
+}
+
 .inkbook-import-disclosure {
   border-block-start: 1px solid var(--background-modifier-border);
   border-radius: 0;
@@ -103,29 +131,41 @@
   display: grid;
   gap: var(--size-4-3);
   grid-template-columns: 20px minmax(0, 1fr) var(--icon-s);
-  min-block-size: 52px;
-  padding: var(--size-4-3) 0;
+  font-size: var(--font-ui-small);
+  min-block-size: 44px;
+  padding: var(--size-4-2) 0;
   white-space: normal;
 }
 
 .inkbook-import-disclosure-trigger .inkbook-settings-tool-title {
+  align-items: center;
+  display: flex;
+  gap: var(--size-4-3);
+  justify-content: space-between;
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+.inkbook-import-count {
+  background: var(--background-modifier-hover);
+  border-radius: var(--radius-m);
+  color: var(--text-muted);
+  flex: none;
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 28px;
+  padding: var(--size-2-1) var(--size-4-2);
+  text-align: center;
 }
 
 .inkbook-import-disclosure-content {
   padding: 0 0 var(--size-4-3);
 }
 
-.inkbook-import-review-findings .inkbook-import-disclosure,
 .inkbook-import-review-finding .inkbook-import-disclosure,
 .inkbook-import-list > .inkbook-import-review-finding,
 .inkbook-import-affected-paths .inkbook-import-list-item {
   border: 0;
-}
-
-.inkbook-import-review-findings > .inkbook-import-disclosure > .inkbook-import-disclosure-trigger {
-  font-weight: var(--font-semibold);
 }
 
 .inkbook-import-list > .inkbook-import-review-finding {
@@ -133,7 +173,13 @@
   padding: var(--size-4-2) var(--size-4-2) var(--size-4-3);
 }
 
-.inkbook-import-review-finding .inkbook-import-disclosure {
+.inkbook-import-topic > .inkbook-import-disclosure {
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  margin-block: var(--size-4-1);
+}
+
+.inkbook-import-review-finding .inkbook-import-finding-copy .inkbook-import-disclosure {
   inline-size: fit-content;
   max-inline-size: 100%;
 }
@@ -142,7 +188,10 @@
   inline-size: 100%;
 }
 
-.inkbook-import-review-finding .inkbook-import-disclosure > .inkbook-import-disclosure-trigger {
+.inkbook-import-review-finding
+  :where(.inkbook-import-finding-copy, .inkbook-import-disclosure-content)
+  .inkbook-import-disclosure
+  > .inkbook-import-disclosure-trigger {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   gap: var(--size-4-2);
@@ -153,6 +202,7 @@
   padding: var(--size-4-1);
 }
 
+.inkbook-import-file-arrow > svg,
 .inkbook-import-review-finding .inkbook-import-disclosure-icon svg {
   block-size: var(--icon-s);
   inline-size: var(--icon-s);
@@ -162,7 +212,6 @@
   padding-block: 0;
 }
 
-.inkbook-import-file-choice,
 .inkbook-import-finding-row {
   align-items: start;
   display: grid;
@@ -171,23 +220,46 @@
   padding-block: var(--size-4-3);
 }
 
-.inkbook-import-file-choice,
-.inkbook-import-select-all {
-  cursor: pointer;
+.inkbook-import-list > .inkbook-import-file-row {
+  padding: 0;
 }
 
+.inkbook-import-file-choice,
 .inkbook-import-select-all {
   align-items: center;
+  cursor: pointer;
   display: grid;
   gap: var(--size-4-3);
   grid-template-columns: 20px minmax(0, 1fr);
   min-block-size: 44px;
+  padding-block: var(--size-2-3);
+}
+
+.inkbook-import-select-all {
+  border-block-end: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+
+.inkbook-import-files
+  :is(.inkbook-import-file-choice, .inkbook-import-select-all):has(:focus-visible) {
+  background-color: var(--background-modifier-hover);
+  border-radius: var(--radius-s);
+}
+
+@media (hover: hover) {
+  .inkbook-import-files :is(.inkbook-import-file-choice, .inkbook-import-select-all):hover {
+    background-color: var(--background-modifier-hover);
+    border-radius: var(--radius-s);
+  }
 }
 
 .inkbook-import-file-choice input,
 .inkbook-import-select-all input {
-  justify-self: start;
-  margin: 2px 0 0;
+  justify-self: center;
+  margin: 0;
+  scroll-margin-block: var(--size-4-4);
 }
 
 .inkbook-import-select-all input:indeterminate {
@@ -203,7 +275,6 @@
   margin-block-start: var(--size-4-2);
 }
 
-.inkbook-import-file-copy,
 .inkbook-import-finding-copy {
   display: flex;
   flex-direction: column;
@@ -211,7 +282,6 @@
   min-inline-size: 0;
 }
 
-.inkbook-import-file-name,
 .inkbook-import-finding-message {
   color: var(--text-normal);
   font-weight: var(--font-medium);
@@ -228,18 +298,92 @@
   font-size: var(--font-ui-medium);
 }
 
-.inkbook-import-file-path,
 .inkbook-import-finding-source,
-.inkbook-import-finding-detail,
-.inkbook-import-file-target-label {
+.inkbook-import-finding-detail {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   overflow-wrap: anywhere;
 }
 
-.inkbook-import-file-target {
+.inkbook-import-file-copy {
+  align-items: center;
+  display: grid;
+  gap: var(--size-4-3);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  min-inline-size: 0;
+}
+
+.inkbook-import-file-arrow {
+  color: var(--text-muted);
   display: flex;
-  flex-direction: column;
-  gap: var(--size-4-1);
-  margin-block-start: var(--size-4-1);
+}
+
+.inkbook-import-file-original {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.inkbook-import-file-original,
+.inkbook-import-file-target {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  unicode-bidi: isolate;
+}
+
+.inkbook-import-file-target,
+.inkbook-import-file-path {
+  color: var(--text-muted);
+}
+
+.inkbook-import-file-name {
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-medium);
+}
+
+@container (width < 27em) {
+  .inkbook-import-file-copy {
+    gap: var(--size-2-1) var(--size-4-1);
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .inkbook-import-file-original {
+    grid-column: 1 / -1;
+  }
+
+  .inkbook-import-file-target {
+    font-size: var(--font-ui-smaller);
+  }
+
+  .inkbook-import-file-choice,
+  .inkbook-import-select-all {
+    gap: var(--size-4-2);
+  }
+}
+
+@container (width < 13em) {
+  .inkbook-import-select-all {
+    grid-template-columns: 20px minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .inkbook-import-selection-count {
+    grid-column: 2;
+  }
+}
+
+.inkbook-import-list > .inkbook-import-topic {
+  padding: 0;
+}
+
+.inkbook-import-topic > .inkbook-import-disclosure > .inkbook-import-disclosure-trigger {
+  color: var(--text-normal);
+  font-weight: var(--font-normal);
+  padding-inline: var(--size-4-2);
+}
+
+.inkbook-import-topic .inkbook-import-disclosure-content {
+  padding-inline: var(--size-4-3);
 }
