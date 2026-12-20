@@ -1,5 +1,5 @@
-import { MOTION_TOKENS, getMotionDuration } from "../motion/transitions";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { MOTION_TOKENS } from "../motion/transitions";
 import { animateOwnedElement } from "../motion/element-motion";
 import { handwritingDrawing } from "./handwriting-path";
 import { motion } from "motion/react";
@@ -15,6 +15,7 @@ export function Handwriting({
   reduced = false,
   className,
   foreignWindow = false,
+  underline,
 }: {
   readonly text: string;
   readonly delay?: number;
@@ -22,11 +23,18 @@ export function Handwriting({
   readonly reduced?: boolean;
   readonly className?: string;
   readonly foreignWindow?: boolean | undefined;
+  readonly underline?: string;
 }) {
-  const Stroke = foreignWindow ? NativeHandwritingStroke : MotionHandwritingStroke;
-  const drawing = useMemo(() => handwritingDrawing(text), [text]);
-  const writingDuration = getMotionDuration(duration, reduced) / 1000;
-  const writingDelay = getMotionDuration(delay, reduced) / 1000;
+  const drawing = useMemo(() => handwritingDrawing(text, underline), [text, underline]);
+  // Unmount even the delayed strokes and never replay this invitation on preference changes.
+  const [complete, setComplete] = useState(reduced);
+  if (reduced && !complete) {
+    setComplete(true);
+  }
+  const AnimatedStroke = foreignWindow ? NativeHandwritingStroke : MotionHandwritingStroke;
+  const Stroke = complete ? StaticHandwritingStroke : AnimatedStroke;
+  const writingDuration = duration / 1000;
+  const writingDelay = delay / 1000;
   return (
     <svg
       aria-hidden="true"
@@ -42,51 +50,47 @@ export function Handwriting({
         <Stroke
           key={`${text}:${stroke.id}`}
           path={stroke.path}
-          reduced={reduced}
           duration={writingDuration * (stroke.progressEnd - stroke.progressStart)}
           delay={writingDelay + writingDuration * stroke.progressStart}
         />
       ))}
+      {drawing.underline && (
+        <g className="inkbook-handwriting-underline">
+          <Stroke
+            key={text}
+            path={drawing.underline}
+            duration={MOTION_TOKENS.surface / 1000}
+            delay={writingDelay + writingDuration}
+          />
+        </g>
+      )}
     </svg>
   );
 }
 
 interface HandwritingStrokeProps {
   readonly path: string;
-  readonly reduced: boolean;
   readonly duration: number;
   readonly delay: number;
 }
 
-function MotionHandwritingStroke({ path, reduced, duration, delay }: HandwritingStrokeProps) {
+function StaticHandwritingStroke({ path }: HandwritingStrokeProps) {
+  return <path d={path} />;
+}
+
+function MotionHandwritingStroke({ path, duration, delay }: HandwritingStrokeProps) {
   const transition = useMemo(
     () => ({ duration, delay, ease: "linear" as const }),
     [duration, delay],
   );
-  return (
-    <motion.path
-      d={path}
-      initial={reduced ? false : unwritten}
-      animate={written}
-      transition={transition}
-    />
-  );
+  return <motion.path d={path} initial={unwritten} animate={written} transition={transition} />;
 }
 
-function NativeHandwritingStroke({ path, reduced, duration, delay }: HandwritingStrokeProps) {
+function NativeHandwritingStroke({ path, duration, delay }: HandwritingStrokeProps) {
   const ref = useRef<SVGPathElement>(null);
-  const settled = useRef(false);
   useLayoutEffect(() => {
     const element = ref.current;
     if (element === null) {
-      return undefined;
-    }
-    if (reduced || settled.current) {
-      settled.current = true;
-      element.style.removeProperty("stroke-dashoffset");
-      element.style.removeProperty("opacity");
-      element.setAttribute("stroke-dashoffset", "0");
-      element.setAttribute("opacity", "1");
       return undefined;
     }
     const animation = animateOwnedElement(
@@ -99,21 +103,18 @@ function NativeHandwritingStroke({ path, reduced, duration, delay }: Handwriting
         duration,
         delay,
         ease: "linear",
-        onComplete: () => {
-          settled.current = true;
-        },
       },
     );
-    return () => animation.stop();
-  }, [delay, duration, reduced]);
+    return () => animation.cancel();
+  }, [delay, duration]);
   return (
     <path
       ref={ref}
       d={path}
       pathLength="1"
       strokeDasharray="1 1"
-      strokeDashoffset={reduced ? 0 : 1}
-      opacity={reduced ? 1 : 0}
+      strokeDashoffset="1"
+      opacity="0"
     />
   );
 }

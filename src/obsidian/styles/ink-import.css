@@ -1,11 +1,11 @@
 .inkbook-import-dialog.inkbook-settings-modal {
   --inkbook-dialog-shell-inset: 0px;
   --inkbook-dialog-title-inset: var(--inkbook-import-inline-inset);
-  --inkbook-import-inline-inset: var(--size-4-8);
+  --inkbook-import-inline-inset: var(--size-4-6);
 
   display: flex;
   flex-direction: column;
-  inline-size: min(840px, calc(100vw - 32px));
+  inline-size: min(720px, calc(100vw - 32px));
   overflow: hidden;
   padding: 0;
 }
@@ -66,13 +66,14 @@
   align-items: center;
   background: var(--modal-background);
   border-block-start: 1px solid var(--background-modifier-border);
+  container-type: inline-size;
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
   gap: var(--size-4-2);
   justify-content: flex-end;
-  margin-block-start: var(--size-4-5);
-  padding-block: var(--size-4-4);
+  margin-block-start: var(--size-4-2);
+  padding-block: var(--size-4-3);
   padding-inline: var(--inkbook-import-inline-inset, var(--size-4-5));
   z-index: 1;
 }
@@ -86,14 +87,10 @@
 }
 
 .inkbook-import-action-summary {
-  display: flex;
-  flex-direction: column;
   font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
   margin-inline-end: auto;
-}
-
-.inkbook-import-action-summary span {
-  color: var(--text-muted);
+  min-inline-size: 0;
 }
 
 .inkbook-import-status-message:not(.inkbook-menu-visually-hidden) {
@@ -170,8 +167,8 @@
   gap: var(--size-4-3);
   inline-size: 100%;
   justify-content: space-between;
-  min-block-size: 52px;
-  padding: var(--size-4-2);
+  min-block-size: 60px;
+  padding: var(--size-4-2) 0;
   text-align: start;
   transition: none;
   white-space: normal;
@@ -217,19 +214,47 @@
   padding: 0;
 }
 
+.inkbook-import-history-icon {
+  align-items: center;
+  background: color-mix(in srgb, currentcolor 11%, transparent);
+  block-size: 32px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  display: flex;
+  flex: none;
+  inline-size: 32px;
+  justify-content: center;
+}
+
+.inkbook-import-history-row[data-status="complete"] .inkbook-import-history-icon {
+  color: color-mix(in srgb, var(--color-green) 75%, var(--text-normal));
+}
+
+.inkbook-import-history-row:is([data-status="conflict"], [data-status="unreadable"])
+  .inkbook-import-history-icon {
+  color: var(--inkbook-tone-caution);
+}
+
 .inkbook-import-history-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--size-4-1);
   min-inline-size: 0;
 }
 
-.inkbook-import-history-date {
+.inkbook-import-history-meta {
+  font-size: var(--font-ui-smaller);
+}
+
+.inkbook-import-history-title {
+  font-size: var(--font-ui-medium);
   font-weight: var(--font-medium);
 }
 
 .inkbook-import-history-chevron {
   color: var(--text-muted);
+  display: flex;
   flex: 0 0 auto;
 }
 
@@ -263,6 +288,15 @@
   --inkbook-import-inline-inset: var(--size-4-4);
 }
 
+.inkbook-import-container[data-inkbook-modal-platform="phone"] .inkbook-import-dialog {
+  /* The shared phone sheet already contributes the compact dialog inset. */
+  --inkbook-import-inline-inset: 0px;
+}
+
+.inkbook-import-container[data-inkbook-modal-platform="phone"] .inkbook-import-actions {
+  padding-block-end: 0;
+}
+
 :where(.inkbook-import-dialog-compact) .inkbook-import-body .setting-item {
   align-items: flex-start;
   flex-direction: column;
@@ -273,10 +307,23 @@
   align-self: flex-end;
 }
 
-:where(.inkbook-import-dialog-compact) .inkbook-import-actions > .mod-cta {
-  flex: 1;
+@container (width < 29em) {
+  .inkbook-import-actions > .mod-cta {
+    flex: 1 1 auto;
+  }
+
+  .inkbook-import-action-summary {
+    flex-basis: 100%;
+  }
 }
 
-:where(.inkbook-import-dialog-compact) .inkbook-import-action-summary {
-  flex-basis: 100%;
+@container (width < 16em) {
+  .inkbook-import-actions > button {
+    flex: 1 1 auto;
+  }
+
+  .inkbook-import-action-summary {
+    line-height: var(--line-height-tight);
+    text-wrap: balance;
+  }
 }

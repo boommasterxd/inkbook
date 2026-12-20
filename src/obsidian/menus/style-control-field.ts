@@ -4,8 +4,8 @@ import {
   updateMenuText,
 } from "./localized-menu-text";
 import { OPACITY_ICON_ID, PRESSURE_SENSITIVITY_ICON_ID } from "../../rendering/ui/icon-ids";
+import { choiceSummary, controlLabel } from "./localized-style-labels";
 import type { StyleControl } from "./editor-menu-types";
-import { controlLabel } from "./localized-style-labels";
 import { menuDomWindow } from "./menu-dom";
 
 export interface StyleControlFieldOptions extends MenuLocalizationOptions {
@@ -85,6 +85,17 @@ export function createField(
   return { field, body };
 }
 
+export function isVisualOnlyChoice(controlId: string): boolean {
+  return (
+    controlId.endsWith("color") ||
+    controlId === "text-alignment" ||
+    controlId === "outline-style" ||
+    controlId.startsWith("arrow-") ||
+    controlId === "coordinate-dimension" ||
+    controlId === "selection-area"
+  );
+}
+
 function createFieldHeader(
   field: HTMLElement,
   options: StyleControlFieldOptions,
@@ -102,20 +113,13 @@ function createFieldHeader(
             label: controlLabel(options, control),
           })
         : controlLabel(options, control);
-    if (
-      control.kind === "choice" &&
-      (control.id === "arrow-start-node" || control.id === "arrow-end-node")
-    ) {
+    if (control.kind === "choice" && isVisualOnlyChoice(control.id)) {
       label.textContent = controlLabel(options, control);
       const valueLabel =
         header.querySelector<HTMLElement>(".inkbook-menu-control-value-label") ??
         header.createSpan({ cls: "inkbook-menu-control-value-label" });
       valueLabel.id = `${label.id}-value`;
-      valueLabel.textContent =
-        control.mixed === true
-          ? menuTranslator(options)("editor.style.mixed")
-          : (control.options.find((option) => option.value === control.value)?.label ??
-            menuTranslator(options)("editor.style.mixed"));
+      valueLabel.textContent = choiceSummary(options, control);
       field.setAttribute("aria-labelledby", `${label.id} ${valueLabel.id}`);
     }
   });

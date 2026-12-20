@@ -60,6 +60,7 @@ export class ActiveInkbookScene {
   readonly #memory: ActiveSceneMemoryBinding;
   readonly #prewarm: ActiveScenePrewarmBinding;
   readonly #onFirstStrokeCommitted: (() => void) | undefined;
+  readonly #ownerDocument: Document;
   #firstStrokeCommitted = false;
   readonly #chromeUpdates = new ActiveSceneChromeUpdates();
   readonly #removeViewportListeners: () => void;
@@ -78,12 +79,13 @@ export class ActiveInkbookScene {
 
   public constructor(options: ActiveInkbookSceneOptions) {
     this.#root = options.root;
+    this.#ownerDocument = options.root.ownerDocument;
     this.#hostZoomScroll = options.hostZoomScroll;
     this.#workScheduler = options.workScheduler;
     this.#model = options.model;
     this.#onFirstStrokeCommitted = options.onFirstStrokeCommitted;
     const scrollOwner = options.scrollOwner?.() ?? resolveActiveScrollOwner(options.root);
-    const ownerWindow = options.root.ownerDocument.defaultView;
+    const ownerWindow = this.#ownerDocument.defaultView;
     if (ownerWindow === null) {
       throw new Error("The active scene requires an owning window.");
     }
@@ -222,7 +224,7 @@ export class ActiveInkbookScene {
     this.#layout.resume();
   }
   public finishLock(): Promise<void> {
-    if (this.#disposed) {
+    if (this.#disposed || this.#root.ownerDocument !== this.#ownerDocument) {
       return Promise.resolve();
     }
     this.#beginLockTransition();
@@ -350,7 +352,12 @@ export class ActiveInkbookScene {
     onLock();
   }
   #beginLockTransition(): void {
-    if (this.#disposed || this.#surfaceFailed || this.#lockStartedAt !== undefined) {
+    if (
+      this.#disposed ||
+      this.#surfaceFailed ||
+      this.#lockStartedAt !== undefined ||
+      this.#root.ownerDocument !== this.#ownerDocument
+    ) {
       return;
     }
     this.#prewarm.setEnabled(false);
@@ -463,7 +470,9 @@ export class ActiveInkbookScene {
   }
 
   #updateChrome(): void {
-    if (this.#disposed) {
+    // Obsidian can adopt the tab before disabling its old input surface.
+    // The destination mounts its own chrome after this scene is released.
+    if (this.#disposed || this.#chromeHost.ownerDocument !== this.#ownerDocument) {
       return;
     }
     this.#chromeUpdates.update(

@@ -6,22 +6,7 @@ export type ImportSelectionChange =
   | { readonly kind: "source"; readonly path: string; readonly selected: boolean }
   | { readonly kind: "all"; readonly selected: boolean };
 
-function updateSelectAll(input: HTMLInputElement, selected: number, sources: number): void {
-  input.checked = selected === sources;
-  input.indeterminate = selected > 0 && selected < sources;
-}
-
-/** Keeps the full scan selection independent of the currently published page. */
-export function createImportSelection(
-  preview: InkImportPreview,
-  context: ImportViewContext,
-  changed: (count: number, notes: number, change: ImportSelectionChange) => void,
-) {
-  const selected =
-    context.state?.selection ?? new Set(preview.sources.map((source) => source.path));
-  if (context.state !== undefined) {
-    context.state.selection = selected;
-  }
+function indexNotes(preview: InkImportPreview, selected: ReadonlySet<string>) {
   const sourceNotes = new Map(
     preview.sources.map((source) => [
       source.path,
@@ -45,50 +30,73 @@ export function createImportSelection(
   for (const path of selected) {
     countNotes(path, 1);
   }
-  let controls: HTMLElement | undefined;
-  let all: HTMLInputElement | undefined;
-  const update = (change: ImportSelectionChange): void => {
-    if (all !== undefined) {
-      updateSelectAll(all, selected.size, preview.sources.length);
+  return { sourceNotes, countNotes, noteCounts };
+}
+
+function selectionHeader(
+  container: HTMLElement,
+  context: ImportViewContext,
+  total: number,
+  toggle: (include: boolean) => void,
+) {
+  const { localization } = context;
+  const label = container.createEl("label", { cls: "inkbook-import-select-all" });
+  const control = label.createEl("input", { type: "checkbox" });
+  label.createSpan({ text: localization.t("import.selectAll") });
+  const counter = label.createSpan({ cls: "inkbook-import-selection-count" });
+  control.addEventListener("change", () => context.mutate(() => toggle(control.checked)));
+  return (selected: number): void => {
+    control.checked = selected === total;
+    control.indeterminate = selected > 0 && selected < total;
+    counter.textContent = localization.t("import.selectedFiles", {
+      count: localization.number(selected),
+      total: localization.number(total),
+    });
+  };
+}
+
+/** Keeps the full scan selection independent of the currently published page. */
+export function createImportSelection(
+  container: HTMLElement,
+  preview: InkImportPreview,
+  context: ImportViewContext,
+  changed: (count: number, notes: number, change: ImportSelectionChange) => void,
+) {
+  const selected =
+    context.state?.selection ?? new Set(preview.sources.map((source) => source.path));
+  if (context.state !== undefined) {
+    context.state.selection = selected;
+  }
+  const { sourceNotes, countNotes, noteCounts } = indexNotes(preview, selected);
+  const updateHeader = selectionHeader(container, context, preview.sources.length, (include) => {
+    selected.clear();
+    noteCounts.clear();
+    if (include) {
+      for (const source of preview.sources) {
+        selected.add(source.path);
+        countNotes(source.path, 1);
+      }
     }
-    for (const input of controls?.querySelectorAll<HTMLInputElement>(
-      "input[data-inkbook-import-source]",
-    ) ?? []) {
-      input.checked = selected.has(input.dataset.inkbookImportSource!);
+    update({ kind: "all", selected: include });
+  });
+  updateHeader(selected.size);
+  const update = (change: ImportSelectionChange): void => {
+    updateHeader(selected.size);
+    if (change.kind === "all") {
+      for (const input of container.querySelectorAll<HTMLInputElement>(
+        "input[data-inkbook-import-source]",
+      )) {
+        input.checked = change.selected;
+      }
     }
     changed(selected.size, noteCounts.size, change);
   };
   return {
-    get selectedPaths(): ReadonlySet<string> {
-      return selected;
-    },
-    get sourceNotes(): ReadonlyMap<string, ReadonlySet<string>> {
-      return sourceNotes;
-    },
+    selectedPaths: selected as ReadonlySet<string>,
+    sourceNotes,
     noteCount: noteCounts.size,
     selectedCount: selected.size,
     snapshot: () => selectInkImportSources(preview, selected),
-    renderControls: (container: HTMLElement): void => {
-      controls = container;
-      const label = container.createEl("label", { cls: "inkbook-import-select-all" });
-      all = label.createEl("input");
-      all.type = "checkbox";
-      updateSelectAll(all, selected.size, preview.sources.length);
-      label.createSpan({ text: context.localization.t("import.selectAll") });
-      all.addEventListener("change", () => {
-        context.mutate(() => {
-          selected.clear();
-          noteCounts.clear();
-          if (all!.checked) {
-            for (const source of preview.sources) {
-              selected.add(source.path);
-              countNotes(source.path, 1);
-            }
-          }
-          update({ kind: "all", selected: all!.checked });
-        });
-      });
-    },
     renderFile: (row: HTMLElement, index: number): void => {
       const source = preview.sources[index]!;
       renderImportFile(row, source, {

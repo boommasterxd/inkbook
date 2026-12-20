@@ -17,24 +17,14 @@ import { resetAction } from "./definition-helpers";
 
 const strokeDescriptions = (t: Translator) =>
   ({
-    color: t("settings.controls.strokeColorHelp"),
-    "stroke-width": t("settings.controls.strokeWidthHelp"),
-    opacity: t("settings.controls.strokeOpacityHelp"),
+    color: t("settings.controls.autoColorHelp"),
     "pressure-enabled": t("settings.controls.pressureHelp"),
     "hold-to-shape-enabled": t("settings.controls.toolHoldHelp"),
   }) as const;
 
 const outlineDescriptions = (t: Translator) =>
   ({
-    "outline-color": t("settings.controls.outlineColorHelp"),
-    "outline-width": t("settings.controls.outlineWidthHelp"),
-    "outline-style": t("settings.controls.outlineStyleHelp"),
-    "outline-opacity": t("settings.controls.outlineOpacityHelp"),
-    "fill-color": t("settings.controls.fillColorHelp"),
-    "fill-opacity": t("settings.controls.fillOpacityHelp"),
-    "arrow-start-node": t("settings.controls.arrowStartHelp"),
-    "arrow-end-node": t("settings.controls.arrowEndHelp"),
-    "coordinate-dimension": t("settings.controls.dimensionHelp"),
+    "outline-color": t("settings.controls.autoColorHelp"),
     "table-columns": t("settings.controls.tableColumnsHelp"),
     "snapping-enabled": t("settings.controls.toolSnappingHelp"),
   }) as const;
@@ -72,12 +62,13 @@ function toolDefinitionsGroup(
   reset: () => void | Promise<void>,
 ): SettingDefinitionGroup<SettingsControlKey> {
   const t = values.t ?? createEnglishLocalization().t;
+  const defaults = values.getDefaults();
   return {
     type: "group",
     heading,
     cls: "inkbook-settings-tool-group",
     items: [
-      ...specs.map((spec) => toolSectionDefinition(spec, values)),
+      ...specs.map((spec) => toolSectionDefinition(spec, values, defaults)),
       resetAction(t("settings.controls.resetGroup"), reset, t),
     ],
   };
@@ -160,17 +151,12 @@ function textSpec(t: Translator): ToolSectionSpec {
       "text-background-opacity": "toolDefaults.text.backgroundOpacity",
     },
     controlDescriptions: {
-      "text-font-family": t("settings.controls.textFontFamilyHelp"),
       "text-font-size": t("settings.controls.textFontSizeHelp"),
-      color: t("settings.controls.textColorHelp"),
-      opacity: t("settings.controls.textOpacityHelp"),
+      color: t("settings.controls.autoColorHelp"),
       "text-bold": t("settings.controls.textBoldHelp"),
       "text-italic": t("settings.controls.textItalicHelp"),
       "text-underline": t("settings.controls.textUnderlineHelp"),
       "text-strikethrough": t("settings.controls.textStrikethroughHelp"),
-      "text-alignment": t("settings.controls.textAlignmentHelp"),
-      "text-background-color": t("settings.controls.textBackgroundColorHelp"),
-      "text-background-opacity": t("settings.controls.textBackgroundOpacityHelp"),
     },
   };
 }

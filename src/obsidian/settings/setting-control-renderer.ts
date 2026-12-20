@@ -9,7 +9,7 @@ import type {
 } from "obsidian";
 
 import { SettingsWriteFeedback, createSettingsWriteError } from "./settings-write-feedback";
-import { nameSettingToggle, settingsGroupIdentity } from "./settings-row";
+import { bindSettingToggle, settingsGroupIdentity } from "./settings-row";
 import type { NativeControlFeedbackOptions } from "../menus/feedback/native-control-feedback";
 
 export interface SettingsControlHost extends Pick<
@@ -135,13 +135,12 @@ export function renderSettingControl(
   setting.controlEl.classList.add("inkbook-setting-controls");
   if (control.type === "toggle") {
     setting.addToggle((toggle) => {
-      nameSettingToggle(toggle.toggleEl, definition.name);
+      const setValue = bindSettingToggle(toggle, definition.name, setting.descEl, commit);
       error.associate(toggle.toggleEl);
       restore = () => {
-        toggle.setValue(host.getControlValue(control.key) === true);
+        setValue(host.getControlValue(control.key) === true);
       };
       restore();
-      toggle.onChange(commit);
     });
   } else if (control.type === "dropdown") {
     setting.addDropdown((dropdown) => {

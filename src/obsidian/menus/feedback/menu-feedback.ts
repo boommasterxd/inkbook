@@ -10,7 +10,7 @@ import { registerBackgroundChoiceMotion } from "./background-choice-motion";
 import { registerMenuSwitchFeedback } from "./menu-switch-feedback";
 
 const MENU_FEEDBACK_SELECTOR =
-  ".inkbook-adaptive-panel-back, .inkbook-owned-menu-item[tabindex], .inkbook-menu-choice, .inkbook-menu-stepper-button, .inkbook-menu-background-choice, .inkbook-dialog-actions button, .inkbook-import-actions button, .inkbook-import-history-row, .inkbook-import-page-button, .inkbook-import-history-retry, .inkbook-import-open-note, .inkbook-shortcut-icon-button, .inkbook-shortcut-recorder, .inkbook-shortcuts-group-reset, .inkbook-font-import-action, .inkbook-font-import-dropzone, .inkbook-width-warning-button, .inkbook-image-import-page-action, .inkbook-image-import-thumbnail-preview, .inkbook-image-import-thumbnails-disclosure";
+  ".inkbook-adaptive-panel-back, .inkbook-owned-menu-item[tabindex], .inkbook-menu-choice, .inkbook-menu-stepper-button, .inkbook-menu-background-choice, .inkbook-dialog-actions button, .inkbook-import-actions button, .inkbook-import-history-row, .inkbook-import-page-button, .inkbook-import-history-retry, .inkbook-import-open-note, .inkbook-shortcut-icon-button, .inkbook-shortcut-recorder, .inkbook-shortcuts-group-reset, .inkbook-font-import-action, .inkbook-font-import-dropzone, .inkbook-width-warning-button, .inkbook-image-import-source, .inkbook-image-import-page-action, .inkbook-image-import-thumbnail-preview, .inkbook-image-import-tool";
 
 interface MenuChoiceController {
   readonly items: () => readonly HTMLElement[];

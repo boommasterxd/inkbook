@@ -1,14 +1,13 @@
 export const inkImport = {
-  "import.title": "Aus Obsidian Ink importieren",
-  "import.scan": "Vault durchsuchen",
+  "import.title": "Import aus Obsidian Ink",
   "import.scanAgain": "Erneut suchen",
   "import.emptyHeading": "Keine unterstützte Handschrift gefunden",
-  "import.emptyDescription": "Gesucht wird in den Handschrift-Verweisen deiner Notizen.",
+  "import.emptyDescription":
+    "Die Suche findet nur Handschrift aus Obsidian Ink, die in Notizen eingebettet ist.",
   "import.scanEmptyStatus": "Keine unterstützte Handschrift gefunden. Du kannst erneut suchen.",
-  "import.back": "Zurück",
   "import.import": "Importieren",
   "import.scanPending": "Vault wird durchsucht…",
-  "import.scanComplete": "Suche abgeschlossen. Prüfe die Vorschau vor dem Import.",
+  "import.scanComplete": "Suche abgeschlossen. Wähle die Dateien für den Import aus.",
   "import.importPending": "Handschrift wird importiert…",
   "import.embeds": "Obsidian-Ink-Einbettungen",
   "import.undo": "Import rückgängig machen",
@@ -35,20 +34,15 @@ export const inkImport = {
   "import.finishedStatus": "Vorgang abgeschlossen. Prüfe das Ergebnis und mögliche Konflikte.",
   "import.stop": "Stoppen",
   "import.stoppingStatus": "Wird nach dem aktuellen sicheren Schritt gestoppt…",
-  "import.entrySummary":
-    "Durchsuche deinen Vault nach eingebetteter Handschrift. Die Suche verändert keine Dateien.",
-  "import.entryHelp": "Beispiele und Ablauf",
-  "import.entryHelpDescription": "Sieh, wie sich Handschrift bei der Umwandlung verändern kann.",
-  "import.controlDescription":
-    "Originaldateien und Zeichenflächen bleiben unverändert. Im Importverlauf kannst du die ursprünglichen Einbettungen wiederherstellen.",
   "import.previewGuidance":
-    "Wähle die gewünschten Dateien aus der Liste. Prüfe Unterschiede und Warnungen vor dem Import.",
+    "Deine Notizen zeigen künftig bearbeitbare Kopien. Die Originale bleiben erhalten.",
   "import.scanLimit": "Suchlimit erreicht",
   "import.scanLimitDescription":
-    "Suchlimit erreicht. Nur die aufgeführten Dateien werden importiert. Suche anschließend erneut.",
+    "Nur die aufgeführten Dateien können importiert werden. Suche anschließend erneut.",
   "import.storage":
-    "Inkbook legt in inkbook-imports Sicherungen der Originaldateien und vollständige Kopien aller betroffenen Notizen ab. Diese Dateien können mit deinem Vault synchronisiert werden.",
-  "import.files": "Handschriftdateien",
+    "Inkbook sichert Originale und Notizen vollständig in „inkbook-imports“. Die Sicherungen belegen Speicher und können synchronisiert werden.",
+  "import.files": "Gefundene Dateien",
+  "import.selectedFiles": "{count} von {total}",
   "import.historyEmpty": "Keine gespeicherten Importe.",
   "import.historySaved": "Gespeicherte Importe",
   "import.recordUnavailable": "Eintrag nicht verfügbar",
@@ -64,54 +58,46 @@ export const inkImport = {
   "import.statusUndone": "Rückgängig gemacht",
   "import.statusConflict": "Prüfung erforderlich",
   "import.issues": "Probleme",
-  "import.selectAll": "Alle Handschriftdateien auswählen",
+  "import.selectAll": "Alle auswählen",
   "import.copy": "Inkbook-Kopie",
   "import.history": "Importverlauf",
-  "import.historyDescription":
-    "Prüfe frühere Importe, stelle Obsidian-Ink-Einbettungen wieder her oder bereinige Originale.",
-  "import.start": "Import starten",
+  "import.historyDescription": "Importe prüfen, rückgängig machen oder Originale bereinigen.",
+  "import.start": "Handschrift suchen",
   "import.startDescription":
-    "Wandle Obsidian-Ink-Handschrift in bearbeitbare Inkbook-Dateien um. Originale bleiben erhalten.",
+    "Durchsucht deine Notizen lokal nach Obsidian Ink. Die Suche ändert keine Dateien.",
   "import.group": "Import",
   "import.historyLoading": "Importverlauf wird geladen…",
   "import.historyFailure":
     "Importverlauf konnte nicht geladen werden. Schließe laufende Importe und versuche es erneut.",
   "import.historyOpenFailure": "Dieser Import konnte nicht geöffnet werden. Versuche es erneut.",
   "import.retry": "Erneut versuchen",
-  "import.differences": "Darstellungsunterschiede",
+  "import.differences": "Darstellung prüfen",
+  "import.warningsCleared": "Keine Warnungen für diese Auswahl",
   "import.warnings": "Warnungen",
-  "import.skipped": "Übersprungene Elemente",
+  "import.skipped": "Übersprungen",
   "import.affectedFiles": "Betroffene Handschriftdateien",
   "import.affectedNotes": "Betroffene Notizen",
-  "import.stepFind": "Handschrift finden",
-  "import.stepReview": "Ergebnisse prüfen",
-  "import.stepSwitch": "Einbettungen umstellen",
-  "import.journey": "So läuft der Import ab",
-  "import.journeyFind": "Vault durchsuchen",
-  "import.journeyFindDescription":
-    "Finde unterstützte Obsidian-Ink-Handschrift, auf die deine Notizen verweisen.",
-  "import.journeyReviewDescription":
-    "Prüfe die gefundenen Dateien und mögliche Darstellungsunterschiede.",
-  "import.journeySwitchDescription":
-    "Nach deiner Bestätigung erstellen wir bearbeitbare Inkbook-Kopien in denselben Ordnern und aktualisieren deine Notizen.",
-  "import.examples": "Importbeispiele",
-  "import.showExample": "Beispiel ansehen ({title})",
-  "import.examplesIntro": "Allgemeine Beispiele. Deine Dateien können anders aussehen.",
+  "import.examples": "Vorher und nachher",
+  "import.previousExample": "Vorheriges Beispiel",
+  "import.nextExample": "Nächstes Beispiel",
+  "import.topic.legacyBrush": "Ältere Stiftstriche",
+  "import.topic.nativeBrush": "Strichstärke und Druck",
+  "import.topic.nativePrecision": "Gerundete Werte",
+  "import.topic.squareCorners": "Ecken von Rechtecken",
+  "import.examplesIntro": "Deine Handschrift kann vom Beispiel abweichen.",
   "import.examplesLoading": "Beispiel wird geladen…",
   "import.exampleView": "Beispielansicht",
   "import.examplesUnavailable": "Das Beispiel konnte nicht geladen werden.",
   "import.before": "Vorher · Obsidian Ink",
   "import.after": "Nachher · Inkbook",
-  "import.scanSafety":
-    "Deine Dateien bleiben unverändert. Anschließend wählst du aus, was importiert wird.",
+  "import.scanSafety": "Die lokale Suche ändert keine Dateien.",
   "import.operationSafety":
     "Du kannst sicher stoppen. Abgeschlossene Änderungen stehen im Importverlauf.",
   "import.stopping": "Wird sicher gestoppt…",
   "import.scanStopping": "Suche wird gestoppt. Deine Dateien bleiben unverändert.",
   "import.operationStopping":
     "Der aktuelle sichere Schritt wird abgeschlossen. Wiederherstellungsdateien bleiben erhalten.",
-  "import.scanDescription":
-    "Unterstützte Obsidian-Ink-Handschrift aus deinen Notizverweisen wird geprüft.",
+  "import.scanDescription": "Inkbook sucht in deinen Notizen nach eingebetteter Handschrift.",
   "import.importDescription":
     "Bearbeitbare Inkbook-Kopien werden erstellt und Einbettungen aktualisiert.",
   "import.undoProgressDescription": "Deine Obsidian-Ink-Einbettungen werden wiederhergestellt.",
@@ -127,15 +113,15 @@ export const inkImport = {
   "import.undoSuccess": "Obsidian-Ink-Einbettungen wiederhergestellt",
   "import.undoReview": "Wiederherstellung muss geprüft werden",
   "import.undoResultDescription":
-    "Wiederhergestellte Notizen verwenden wieder ihre ursprünglichen Obsidian-Ink-Dateien.",
-  "import.undoNextTitle": "Deine ursprünglichen Einbettungen sind wieder da",
+    "Die wiederhergestellten Verweise führen zu den Originaldateien von Obsidian Ink.",
+  "import.undoNextTitle": "Darstellung prüfen",
   "import.undoReviewTitle": "Prüfe diese Wiederherstellung",
   "import.undoNext":
-    "Schließe die Einstellungen und öffne eine wiederhergestellte Notiz. Original-SVGs behalten ihre Darstellung einschließlich ihrer Farben im dunklen Modus.",
+    "Öffne eine wiederhergestellte Notiz. Die Original-SVGs behalten auch im dunklen Modus ihre eigenen Farben.",
   "import.undoReviewNext":
     "Prüfe diesen Importeintrag und mögliche Probleme vor einem erneuten Versuch. Notizen mit Konflikten benötigen deine Aufmerksamkeit.",
   "import.undoRecovery":
-    "Inkbook-Kopien und spätere Änderungen bleiben erhalten. Wiederherstellungskopien bleiben im Vault.",
+    "Deine Inkbook-Kopien mit allen späteren Änderungen und die Sicherungen bleiben im Vault.",
   "import.cleanupStopped": "Bereinigung gestoppt",
   "import.cleanupSuccess": "Originaldateien geprüft",
   "import.cleanupReview": "Bereinigung muss geprüft werden",
@@ -154,14 +140,14 @@ export const inkImport = {
   "import.importSuccessDescription": "Deine Notizen verwenden jetzt bearbeitbare Inkbook-Kopien.",
   "import.importReviewDescription":
     "Abgeschlossene Änderungen sind in diesem Importeintrag gespeichert.",
-  "import.importNextTitle": "Als Nächstes: Handschrift prüfen",
+  "import.importNextTitle": "Handschrift prüfen",
   "import.importReviewTitle": "Vor dem Fortfahren prüfen",
   "import.importNext":
-    "Öffne unten eine Notiz und prüfe ihre Handschrift, bevor du Originale entfernst.",
+    "Öffne eine Notiz und prüfe Strichstärken und Farben, bevor du Originale entfernst.",
   "import.importReviewNext":
     "Öffne „Import ansehen“ und prüfe mögliche Probleme. Prüfe aktualisierte Notizen vor einem erneuten Versuch oder der Wiederherstellung ursprünglicher Einbettungen.",
   "import.importRecovery":
-    "Originale und Wiederherstellungskopien bleiben erhalten. Zum Zurücksetzen öffne Einstellungen → Inkbook → Import → Importverlauf.",
+    "Originale und Sicherungen bleiben erhalten. Unter Einstellungen → Inkbook → Import → Importverlauf kannst du den Import rückgängig machen.",
   "import.backupUnavailable": "Wiederherstellungskopie nicht verfügbar",
   "import.backupChanged": "Wiederherstellungskopie geändert",
   "import.backupUnavailableDescription":
@@ -172,8 +158,7 @@ export const inkImport = {
     "Bewahre Importverlauf und Wiederherstellungsdateien auf. Stelle die genaue ursprüngliche Sicherung an diesem Pfad aus einer vertrauenswürdigen Vault-Sicherung oder dem Synchronisierungsverlauf wieder her und versuche es im Importverlauf erneut. Ersetze sie nicht durch die aktuelle Notiz und bearbeite den Importeintrag nicht, um diese Prüfung zu umgehen.",
   "import.operationStopped": "Vorgang gestoppt",
   "import.operationFailure": "Vorgang konnte nicht abgeschlossen werden",
-  "import.scanFailureGuidance":
-    "Deine Dateien bleiben unverändert. Gehe zurück, um erneut zu suchen, oder schließe dieses Fenster und versuche es später.",
+  "import.scanFailureGuidance": "Deine Dateien sind unverändert.",
   "import.operationFailureGuidance":
     "Einige Änderungen können bereits abgeschlossen sein. Öffne Einstellungen → Inkbook → Import → Importverlauf, um diesen Durchlauf vor einem erneuten Versuch zu prüfen oder rückgängig zu machen.",
   "import.operationFailureStatus": "Vorgang konnte nicht abgeschlossen werden.",
@@ -183,25 +168,21 @@ export const inkImport = {
     "Öffne die Einstellungen in einem verfügbaren Fenster und versuche es erneut.",
   "import.windowBusy": "Schließe das Importfenster und lade den Importverlauf erneut.",
   "import.fileAria": "{path} importieren",
-  "import.findingsCount": "{label} ({count})",
-  "import.findingsReview": "{label} prüfen.",
   "import.historyCountOne": "{count} gespeicherter Import.",
   "import.historyCountOther": "{count} gespeicherte Importe.",
   "import.found": "{files} gefunden",
-  "import.selectionImpact": "{copies} · {notes}",
-  "import.originalsKept": "Originaldateien bleiben erhalten.",
-  "import.step": "Schritt {step} von {total} · {label}",
+  "import.selectionImpact": "{copies} für {notes}",
   "import.notePath": "Notiz: {path}",
   "import.backupPath": "Wiederherstellungskopie: {path}",
-  "import.undoSummary": "{notes} wiederhergestellt; {conflicts}.",
-  "import.cleanupSummary": "{cleaned} bereinigt; {remaining} verbleibend; {conflicts}.",
-  "import.importSummary": "{files}; {conflicts}.",
+  "import.undoSummary": "{notes} wiederhergestellt · {conflicts}",
+  "import.cleanupSummary": "{cleaned} bereinigt · {remaining} verbleibend · {conflicts}",
+  "import.importSummary": "{files} · {conflicts}",
   "import.previousPage": "Vorherige Seite: {label}",
   "import.nextPage": "Nächste Seite: {label}",
   "import.pageRange": "{start}–{end} von {total}",
   "import.example.diagram.title": "Kurven und Druck",
   "import.example.diagram.note":
-    "Die breiten Keile an diesen gebogenen Ecken bleiben nicht vollständig erhalten.",
+    "An den oberen rechten Ecken der Kästen sind die Striche nach dem Import schmaler.",
   "import.example.diagram.before":
     "Drei handgezeichnete Kästen und Pfeile über einem Oval mit der Aufschrift INK und breiten Keilen an den oberen rechten Kurven.",
   "import.example.diagram.after":
@@ -221,24 +202,21 @@ export const inkImport = {
   "import.example.cursive.after":
     "Dasselbe Schreibschriftalphabet nach dem Import in Inkbook; Schleifen, Strichstärke und Glättung können abweichen.",
   "import.example.corners.title": "Abgerundete Ecken",
-  "import.example.corners.note":
-    "Schema desselben Rechtecks. Aus abgerundeten Ecken werden rechtwinklige Ecken.",
+  "import.example.corners.note": "Das Rechteck verliert beim Import seine abgerundeten Ecken.",
   "import.example.corners.before": "Umrandetes Rechteck mit abgerundeten Ecken in Obsidian Ink.",
   "import.example.corners.after":
     "Dasselbe umrandete Rechteck mit rechtwinkligen Ecken in Inkbook.",
   "import.example.precision.title": "Gerundete Koordinaten",
   "import.example.precision.note":
-    "Vergrößertes Schema einer x-Koordinate. Inkbook rundet diesen Wert auf drei Nachkommastellen.",
+    "Inkbook rundet die Position auf drei Nachkommastellen. Die vergrößerte Achse zeigt den Unterschied.",
   "import.example.precision.before":
     "Ursprüngliche x-Koordinate {value} auf einer vergrößerten Achse.",
   "import.example.precision.after":
     "Gerundete x-Koordinate {value} auf derselben vergrößerten Achse.",
   "import.quantity.handwriting.one": "{count} Handschriftdatei",
   "import.quantity.handwriting.other": "{count} Handschriftdateien",
-  "import.quantity.affectedNote.one": "{count} betroffene Notiz",
-  "import.quantity.affectedNote.other": "{count} betroffene Notizen",
-  "import.quantity.copy.one": "{count} Inkbook-Kopie",
-  "import.quantity.copy.other": "{count} Inkbook-Kopien",
+  "import.quantity.copy.one": "{count} Kopie",
+  "import.quantity.copy.other": "{count} Kopien",
   "import.quantity.file.one": "{count} Datei",
   "import.quantity.file.other": "{count} Dateien",
   "import.quantity.note.one": "{count} Notiz",

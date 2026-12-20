@@ -120,6 +120,7 @@ export class ImportHistory {
     this.#results.setAttribute("aria-busy", "true");
     this.#motion.updateContent(() => {
       this.#status.textContent = this.#options.localization.t("import.historyLoading");
+      this.#status.classList.remove("inkbook-menu-visually-hidden");
       this.#status.removeAttribute("data-inkbook-history-error");
     });
     this.#results
@@ -147,6 +148,7 @@ export class ImportHistory {
         ".inkbook-import-history-retry",
       );
       this.#mutate(() => {
+        this.#status.classList.add("inkbook-menu-visually-hidden");
         this.#status.textContent =
           history.length === 0
             ? ""
@@ -219,6 +221,7 @@ export class ImportHistory {
       this.#status.textContent = this.#options.localization.t(
         journal === undefined ? "import.historyFailure" : "import.historyOpenFailure",
       );
+      this.#status.classList.remove("inkbook-menu-visually-hidden");
       this.#status.setAttribute("data-inkbook-history-error", "true");
     };
     this.#retry = journal === undefined ? () => void this.#load() : () => this.#open(journal);

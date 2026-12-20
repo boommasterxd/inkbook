@@ -3,13 +3,13 @@ import {
   renderImportDisclosure,
   renderImportFinding,
   renderImportFindings,
+  renderImportIcon,
 } from "./import-findings";
-import type { ImportExampleGallery } from "./import-examples";
 import type { ImportPreviewFinding } from "./preview-findings";
-import { bindImportExampleButton } from "./import-example-button";
 import { englishImportWarning } from "../../../persistence/import/obsidian-ink/warnings";
 import { importDiagnosticText } from "./import-diagnostic-text";
 import { quantity } from "./import-quantity";
+import { renderImportExamples } from "./import-examples";
 import { renderPagedItems } from "./paged-findings";
 
 const CATEGORIES = [
@@ -19,20 +19,18 @@ const CATEGORIES = [
 ] as const;
 
 const FINDING_EXAMPLES = [
-  ["squareCorners", "corners"],
-  ["nativeBrush", "diagram"],
-  ["nativePrecision", "precision"],
+  ["legacyBrush", "print", "pen-tool"],
+  ["squareCorners", "corners", "square"],
+  ["nativeBrush", "diagram", "pen-tool"],
+  ["nativePrecision", "precision", "ruler"],
 ] as const;
 
 /** Replaces only selection-dependent findings while retaining the file list and its focus. */
-export function createPreviewFindingsView(
-  container: HTMLElement,
-  context: ImportViewContext,
-  gallery: ImportExampleGallery,
-) {
+export function createPreviewFindingsView(container: HTMLElement, context: ImportViewContext) {
   const region = container.createDiv({ cls: "inkbook-import-review-findings" });
   const disposers: Array<() => void> = [];
   let current: readonly ImportPreviewFinding[] | undefined;
+  let hadWarnings = false;
   const release = (): void => {
     for (const dispose of disposers.splice(0)) {
       dispose();
@@ -44,13 +42,14 @@ export function createPreviewFindingsView(
       return;
     }
     current = findings;
+    hadWarnings ||= findings.some((item) => item.category === "warning");
     release();
     region.replaceChildren();
     renderPreviewFindings(
       region,
       findings,
       { ...context, own: (dispose) => disposers.push(dispose) },
-      gallery,
+      { hadWarnings },
     );
   };
 }
@@ -59,10 +58,31 @@ export function renderPreviewFindings(
   container: HTMLElement,
   findings: readonly ImportPreviewFinding[],
   context: ImportViewContext,
-  gallery?: ImportExampleGallery,
+  selection?: { readonly hadWarnings: boolean },
 ): void {
   for (const presentation of CATEGORIES) {
     const groups = findings.filter((finding) => finding.category === presentation.category);
+    const compare = selection !== undefined && presentation.category === "difference";
+    if (presentation.category === "warning" && selection?.hadWarnings && groups.length === 0) {
+      // Preserve the row when a checkbox clears the last warning, so the file list stays put.
+      const cleared = container.createDiv({ cls: "inkbook-import-warnings-cleared" });
+      renderImportIcon(cleared, "check", "inkbook-import-file-icon");
+      cleared.createSpan({ text: context.localization.t("import.warningsCleared") });
+      continue;
+    }
+    if (compare && groups.length === 0) {
+      renderImportDisclosure(
+        container,
+        {
+          id: "examples",
+          title: context.localization.t("import.examples"),
+          icon: "columns-2",
+          populate: (content, scope) => renderImportExamples(content, scope.context, "diagram"),
+        },
+        context,
+      );
+      continue;
+    }
     renderImportFindings(
       container,
       {
@@ -73,23 +93,20 @@ export function renderPreviewFindings(
         entry: (row, index, pageContext) => {
           const finding = groups[index]!;
           row.classList.add("inkbook-import-review-finding");
-          const copy = renderImportFinding(
-            row,
+          const message =
             finding.warningCode === undefined
               ? importDiagnosticText(context.localization, finding.message, finding.diagnostic)
-              : context.localization.t(`import.warning.${finding.warningCode}`),
-            [],
-            {
-              tone: finding.category === "warning" ? "caution" : "neutral",
-            },
-          );
+              : context.localization.t(`import.warning.${finding.warningCode}`);
           const findingContext = {
             ...pageContext,
             path: `${pageContext.path ?? ""}/${encodeURIComponent(finding.warningCode ?? finding.message)}`,
           };
-          if (gallery !== undefined) {
-            renderFindingExample(copy, finding, findingContext, gallery);
+          if (compare && renderFindingExample(row, finding, findingContext, message)) {
+            return;
           }
+          const copy = renderImportFinding(row, message, [], {
+            tone: finding.category === "warning" ? "caution" : "neutral",
+          });
           renderAffectedPaths(copy, finding, findingContext);
         },
       },
@@ -102,32 +119,33 @@ function renderFindingExample(
   container: HTMLElement,
   finding: ImportPreviewFinding,
   context: ImportViewContext,
-  gallery: ImportExampleGallery,
-): void {
+  message: string,
+): boolean {
   const match = FINDING_EXAMPLES.find(([code]) =>
     finding.warningCode === undefined
       ? finding.message === englishImportWarning(code)
       : finding.warningCode === code,
   );
-  if (match === undefined) {
-    return;
+  if (!match) {
+    return false;
   }
-  const [, id] = match;
-  const button = container.createEl("button", {
-    cls: "inkbook-import-example-link inkbook-menu-choice",
-    text: context.localization.t("import.showExample", {
-      title: context.localization.t(`import.example.${id}.title`),
-    }),
-  });
-  button.type = "button";
-  button.setAttribute("aria-controls", gallery.id);
-  context.own(
-    bindImportExampleButton(
-      button,
-      () => gallery.prepare(id),
-      () => gallery.show(id, true),
-    ),
+  const [code, id, icon] = match;
+  container.classList.add("inkbook-import-topic");
+  renderImportDisclosure(
+    container,
+    {
+      id: code,
+      title: context.localization.t(`import.topic.${code}`),
+      icon,
+      populate: (content, scope) => {
+        content.createEl("p", { text: message, cls: "inkbook-import-topic-summary" });
+        renderImportExamples(content, scope.context, id);
+        renderAffectedPaths(content, finding, scope.context);
+      },
+    },
+    context,
   );
+  return true;
 }
 
 function renderAffectedPaths(
@@ -152,7 +170,6 @@ function renderAffectedPaths(
     {
       id: "origins",
       title,
-      description: localization.t("import.findingsReview", { label: title }),
       icon: "files",
       populate: (content, scope) => {
         for (const { label: key, paths } of affected) {

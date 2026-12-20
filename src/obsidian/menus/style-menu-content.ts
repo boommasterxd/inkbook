@@ -1,12 +1,17 @@
 import { type FontChoiceDropdownOptions, createFontChoiceDropdown } from "./font-choice-dropdown";
 import type { StyleChoiceOption, StyleControl } from "./editor-menu-types";
-import { type StyleControlFieldOptions, addHeadingIcon, createField } from "./style-control-field";
+import {
+  type StyleControlFieldOptions,
+  addHeadingIcon,
+  createField,
+  isVisualOnlyChoice,
+} from "./style-control-field";
 import {
   type StyleToggleButtonsOptions,
   createStyleToggleButtons,
   isIconToggle,
 } from "./style-toggle-buttons";
-import { choiceLabel, controlLabel } from "./localized-style-labels";
+import { choiceLabel, choiceSummary, controlLabel } from "./localized-style-labels";
 import { configureMenuTooltips, menuDomWindow } from "./menu-dom";
 import { formatStyleNumber, valueCharacterWidth } from "./style-number-format";
 import { menuTranslator, updateMenuText } from "./localized-menu-text";
@@ -14,7 +19,7 @@ import { menuTranslator, updateMenuText } from "./localized-menu-text";
 import { createChoicePreview } from "./style-choice-preview";
 import { createStyleControlSync } from "./style-control-sync";
 
-export interface StyleMenuContentOptions
+interface StyleMenuContentOptions
   extends
     StyleControlFieldOptions,
     Omit<FontChoiceDropdownOptions, "workScheduler">,
@@ -26,23 +31,18 @@ export interface StyleMenuContentOptions
   readonly onChange: (controlId: string, value: boolean | number | string) => void;
   readonly onPreview?: ((controlId: string, value: boolean | number | string) => void) | undefined;
   readonly onInvalidValue?: (controlId: string) => void;
-  readonly registerStyleSync?: (sync: (controls: readonly StyleControl[]) => void) => void;
+  readonly registerStyleSync?: (sync: ReturnType<typeof createStyleControlSync>) => void;
 }
 
-export function createStyleMenuContent(options: StyleMenuContentOptions): DocumentFragment {
-  const original = options;
+export function createStyleMenuContent(
+  input: Omit<StyleMenuContentOptions, "registerChoiceRestore" | "registerToggleRestore">,
+): DocumentFragment {
   const choices = new Map<string, (value: string | null) => void>();
   const toggles = new Map<string, (checked: boolean, mixed: boolean) => void>();
-  options = {
-    ...options,
-    registerChoiceRestore: (id, restore) => {
-      choices.set(id, restore);
-      original.registerChoiceRestore?.(id, restore);
-    },
-    registerToggleRestore: (id, restore) => {
-      toggles.set(id, restore);
-      original.registerToggleRestore?.(id, restore);
-    },
+  const options: StyleMenuContentOptions = {
+    ...input,
+    registerChoiceRestore: (id, restore) => choices.set(id, restore),
+    registerToggleRestore: (id, restore) => toggles.set(id, restore),
   };
   const fragment = menuDomWindow(options.ownerDocument, "style menu").createFragment();
   const root = fragment.createDiv({ cls: "inkbook-menu-controls" });
@@ -151,7 +151,7 @@ function createChoiceButton(
     button.setAttribute("aria-label", text);
     label.textContent = text;
     if (valueLabel !== null && button.getAttribute("aria-pressed") === "true") {
-      valueLabel.textContent = text;
+      valueLabel.textContent = choiceSummary(options, control, option);
     }
   });
   if (isVisualOnlyChoice(control.id) && !emptyColor) {
@@ -168,7 +168,7 @@ function createChoiceButton(
       sibling.setAttribute("aria-pressed", String(sibling === button));
     }
     if (valueLabel !== null) {
-      valueLabel.textContent = choiceLabel(options, control.id, option);
+      valueLabel.textContent = choiceSummary(options, control, option);
     }
     options.onChange(control.id, option.value);
   });
@@ -410,17 +410,6 @@ function createToggle(
     cls: "inkbook-menu-switch-thumb",
   });
   return label;
-}
-
-function isVisualOnlyChoice(controlId: string): boolean {
-  return (
-    controlId.endsWith("color") ||
-    controlId === "text-alignment" ||
-    controlId === "outline-style" ||
-    controlId.startsWith("arrow-") ||
-    controlId === "coordinate-dimension" ||
-    controlId === "selection-area"
-  );
 }
 
 function clamp(value: number, min: number, max: number): number {

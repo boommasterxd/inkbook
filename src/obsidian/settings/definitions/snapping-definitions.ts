@@ -7,7 +7,7 @@ import type { ObserveMotion } from "../../runtime/effective-motion";
 import type { SettingsControlKey } from "../control-values";
 import { SettingsPanelMotion } from "../settings-panel-motion";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
-import { nameSettingToggle } from "../settings-row";
+import { bindSettingToggle } from "../settings-row";
 import { resetAction } from "./definition-helpers";
 
 export interface SnappingGroupCallbacks {
@@ -135,20 +135,19 @@ function renderSnappingToggle(
   const writes = new SettingsWriteFeedback(callbacks.t);
   const error = createSettingsWriteError(setting.settingEl, callbacks);
   setting.addToggle((toggle) => {
-    nameSettingToggle(toggle.toggleEl, name);
     error.associate(toggle.toggleEl);
-    const restore = (): void => {
-      toggle.setValue(callbacks.get(key) === true);
-      saved?.();
-    };
-    restore();
-    toggle.onChange((value) => {
+    const setValue = bindSettingToggle(toggle, name, setting.descEl, (value) => {
       void writes.run(key, () => callbacks.set(key, value), {
         error: error.set,
         restore,
         ...(saved === undefined ? {} : { saved }),
       });
     });
+    const restore = (): void => {
+      setValue(callbacks.get(key) === true);
+      saved?.();
+    };
+    restore();
   });
   return () => {
     writes.dispose();

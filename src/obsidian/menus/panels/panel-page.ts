@@ -9,6 +9,7 @@ export interface PhoneSheetPage {
   readonly kind: "background" | "dialog";
   readonly label: string;
   readonly readLabel?: () => string;
+  readonly showBackButton?: boolean;
   readonly subscribeLabel?: (listener: () => void) => () => void;
   readonly createContent: (lifecycle: AdaptivePanelContentLifecycle) => DocumentFragment;
   readonly dispose?: () => void;

@@ -1,21 +1,19 @@
 import { type ImportSelectionChange, createImportSelection } from "./import-selection";
 import {
   type ImportViewContext,
-  renderImportDisclosure,
   renderImportFinding,
   renderImportFindings,
   renderImportIcon,
 } from "./import-findings";
 import type { InkImportHistoryEntry, InkImportJournal, InkImportPreview } from "../../import/types";
 import { buildImportPreviewFindings, prepareImportPreviewFindings } from "./preview-findings";
-import { createImportExamplePreloader, renderImportExamples } from "./import-examples";
 import { createPreviewFindingsView, renderPreviewFindings } from "./import-review-findings";
-import { renderImportIntroduction, renderImportStep } from "./import-journey";
 import type { Localization } from "../../../domain/localization";
 import { importDiagnosticText } from "./import-diagnostic-text";
 import { quantity } from "./import-quantity";
 import { renderPagedItems } from "./paged-findings";
-import { setIcon } from "obsidian";
+
+import { trackImportSelectionFocus } from "./import-dialog-layout";
 
 export type { ImportViewContext } from "./import-findings";
 
@@ -26,40 +24,12 @@ export function renderImportImpact(container: HTMLElement, localization: Localiz
   const impact = summary.createEl("strong");
   impact.setAttribute("aria-live", "polite");
   impact.setAttribute("aria-atomic", "true");
-  summary.createSpan({ text: localization.t("import.originalsKept") });
   return (copies: number, notes: number): void => {
     impact.textContent = localization.t("import.selectionImpact", {
       copies: quantity(copies, "copy", localization),
-      notes: quantity(notes, "affectedNote", localization),
+      notes: quantity(notes, "note", localization),
     });
   };
-}
-
-export function renderImportEntry(container: HTMLElement, context: ImportViewContext): void {
-  container.createEl("p", {
-    cls: "inkbook-import-summary inkbook-import-guidance",
-    text: context.localization.t("import.entrySummary"),
-  });
-  renderImportDisclosure(
-    container,
-    {
-      id: "entry-help",
-      title: context.localization.t("import.entryHelp"),
-      description: context.localization.t("import.entryHelpDescription"),
-      icon: "info",
-      prepare: createImportExamplePreloader(container, context),
-      populate: (content, scope) => {
-        const help = content.createDiv({ cls: "inkbook-import-entry-help" });
-        renderImportExamples(help, scope.context, "diagram");
-        renderImportIntroduction(help, context.localization);
-        help.createEl("p", {
-          cls: "inkbook-import-safety",
-          text: context.localization.t("import.controlDescription"),
-        });
-      },
-    },
-    context,
-  );
 }
 
 export function renderImportPreview(
@@ -68,7 +38,6 @@ export function renderImportPreview(
   context: ImportViewContext,
   selectionChanged: (count: number, notes: number) => void = () => undefined,
 ): () => InkImportPreview {
-  renderImportStep(container, 2, context.localization);
   if (preview.sources.length === 0) {
     renderSummary(container, {
       heading: context.localization.t("import.emptyHeading"),
@@ -78,45 +47,52 @@ export function renderImportPreview(
     renderPreviewFindings(container, buildImportPreviewFindings(preview), context);
     return () => preview;
   }
-  renderSummary(container, {
-    heading: context.localization.t("import.found", {
-      files: quantity(preview.sources.length, "handwriting", context.localization),
+  const { localization } = context;
+  const heading = container.createEl("h3", {
+    cls: "inkbook-menu-visually-hidden",
+    text: localization.t("import.found", {
+      files: quantity(preview.sources.length, "handwriting", localization),
     }),
   });
-  const selection = createImportSelection(preview, context, (count, notes, change) => {
+  const guidance = container.createEl("p", {
+    cls: "inkbook-import-guidance",
+    text: localization.t("import.previewGuidance"),
+  });
+  renderScanLimit(container, preview, context);
+  heading.id = `inkbook-import-files-${container.ownerDocument.defaultView!.crypto.randomUUID()}`;
+  guidance.id = `${heading.id}-hint`;
+  const files = container.createDiv({
+    cls: "inkbook-import-files",
+    attr: { role: "group", "aria-labelledby": heading.id, "aria-describedby": guidance.id },
+  });
+  context.own(trackImportSelectionFocus(container, files));
+  const selection = createImportSelection(files, preview, context, (count, notes, change) => {
     updateFindings(change);
     selectionChanged(count, notes);
   });
-  selectionChanged(selection.selectedCount, selection.noteCount);
-  container.createEl("p", {
-    cls: "inkbook-import-guidance",
-    text: context.localization.t("import.previewGuidance"),
-  });
-  renderScanLimit(container, preview, context);
-  const storage = container.createEl("p", { cls: "inkbook-import-storage-note" });
-  renderImportIcon(storage, "hard-drive", "inkbook-import-storage-icon");
-  storage.createSpan({
-    text: context.localization.t("import.storage"),
-  });
-  renderImportFindings(
-    container,
-    {
-      id: "import.files",
-      label: context.localization.t("import.files"),
-      count: preview.sources.length,
-      icon: "file-pen-line",
-      before: selection.renderControls,
-      entry: selection.renderFile,
+  renderPagedItems(files, {
+    label: localization.t("import.files"),
+    localization,
+    count: preview.sources.length,
+    entry: selection.renderFile,
+    onPageTurn: (list) => {
+      container.scrollTop = 0;
+      list.querySelector("input")?.focus();
     },
-    context,
-  );
+    mutate: context.mutate,
+    ...(context.state ? { state: context.state } : {}),
+  });
+  selectionChanged(selection.selectedCount, selection.noteCount);
   const findings = prepareImportPreviewFindings(
     preview,
     selection.selectedPaths,
     selection.sourceNotes,
   );
-  const gallery = renderImportExamples(container, context);
-  const publishFindings = createPreviewFindingsView(container, context, gallery);
+  const review = container.createDiv({ cls: "inkbook-import-review-list" });
+  const storage = container.createEl("p", { cls: "inkbook-import-storage-note" });
+  renderImportIcon(storage, "hard-drive", "inkbook-import-storage-icon");
+  storage.createSpan({ text: context.localization.t("import.storage") });
+  const publishFindings = createPreviewFindingsView(review, context);
   function updateFindings(change: ImportSelectionChange): void {
     if (change.kind === "all") {
       findings.setAllSelected(change.selected);
@@ -144,6 +120,15 @@ function renderScanLimit(
   });
 }
 
+const historyIcons = {
+  complete: "check",
+  conflict: "triangle-alert",
+  cancelled: "square",
+  running: "clock",
+  undone: "undo-2",
+  unreadable: "file-question",
+};
+
 export function renderImportHistory(
   container: HTMLElement,
   history: readonly InkImportHistoryEntry[],
@@ -155,16 +140,16 @@ export function renderImportHistory(
     readonly state?: { page?: number };
   },
 ): void {
-  const context = options;
+  const { localization } = options;
   if (history.length === 0) {
     container.createEl("p", {
-      text: context.localization.t("import.historyEmpty"),
+      text: localization.t("import.historyEmpty"),
       cls: "inkbook-import-summary",
     });
   }
   renderPagedItems(container, {
-    label: context.localization.t("import.historySaved"),
-    localization: context.localization,
+    label: localization.t("import.historySaved"),
+    localization,
     count: history.length,
     entry: (row, index) => {
       row.classList.add("inkbook-import-history-item");
@@ -172,24 +157,25 @@ export function renderImportHistory(
       const button = row.createEl("button", { cls: "inkbook-import-history-row" });
       button.type = "button";
       button.dataset.inkbookImportRun = journal.id;
+      const status = journal.unreadable === true ? "unreadable" : journal.status;
+      button.dataset.status = status;
+      renderImportIcon(button, historyIcons[status], "inkbook-import-history-icon");
       const text = button.createSpan({ cls: "inkbook-import-history-text" });
       text.createSpan({
         text:
-          journal.unreadable === true
-            ? context.localization.t("import.recordUnavailable")
-            : formatImportDate(journal, context.localization),
-        cls: "inkbook-import-history-date",
+          status === "unreadable"
+            ? localization.t("import.recordUnavailable")
+            : importStatusLabel(status, localization),
+        cls: "inkbook-import-history-title",
       });
       text.createSpan({
         text:
-          journal.unreadable === true
+          status === "unreadable"
             ? journal.id
-            : `${importStatusLabel(journal.status, context.localization)} · ${quantity(journal.sourceCount, "file", context.localization)}`,
+            : `${quantity(journal.sourceCount, "file", localization)} · ${formatImportDate(journal, localization)}`,
         cls: "inkbook-import-history-meta",
       });
-      const icon = button.createSpan({ cls: "inkbook-import-history-chevron" });
-      icon.setAttribute("aria-hidden", "true");
-      setIcon(icon, "chevron-right");
+      renderImportIcon(button, "chevron-right", "inkbook-import-history-chevron");
       button.addEventListener("click", () => select(journal));
     },
     mutate: options.mutate,

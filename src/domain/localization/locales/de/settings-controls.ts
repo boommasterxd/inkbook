@@ -1,126 +1,100 @@
 export const settingsControls = {
   "settings.controls.copyTextFieldsAsText": "Textfelder als Text kopieren",
   "settings.controls.copyTextFieldsAsTextHelp":
-    "Markdown und LaTeX bleiben erhalten. Schriftart, Farben, Hintergrund und weitere Inkbook-Formatierungen werden nicht übernommen.",
+    "Kopiert Markdown und LaTeX ohne Schriftarten, Farben oder andere Inkbook-Formatierungen.",
   "settings.controls.text": "Text",
-  "settings.controls.textHelp": "Konfiguriere Vorgaben für neue Textfelder.",
-  "settings.controls.textFontFamilyHelp": "Wähle die Schriftart für neue Textfelder.",
-  "settings.controls.textFontSizeHelp":
-    "Lege die Schriftgröße in Seiteneinheiten fest. Nachkommastellen bleiben erhalten.",
-  "settings.controls.textColorHelp": "Wähle die Textfarbe für neue Textfelder.",
-  "settings.controls.textOpacityHelp": "Lege die Deckkraft des Texts in neuen Textfeldern fest.",
+  "settings.controls.textHelp": "Diese Vorgaben gelten für neue Textfelder.",
+  "settings.controls.textFontSizeHelp": "In Seiteneinheiten. Nachkommastellen bleiben erhalten.",
   "settings.controls.textBoldHelp": "Formatiere neue Textfelder standardmäßig fett.",
   "settings.controls.textItalicHelp": "Formatiere neue Textfelder standardmäßig kursiv.",
   "settings.controls.textUnderlineHelp": "Unterstreiche neue Textfelder standardmäßig.",
   "settings.controls.textStrikethroughHelp": "Streiche neue Textfelder standardmäßig durch.",
-  "settings.controls.textAlignmentHelp": "Wähle die Absatzausrichtung für neue Textfelder.",
-  "settings.controls.textBackgroundColorHelp":
-    "Wähle eine Hintergrundfarbe oder keinen Hintergrund für neue Textfelder.",
-  "settings.controls.textBackgroundOpacityHelp":
-    "Lege die Deckkraft des Hintergrunds neuer Textfelder fest.",
   "settings.options.text": "Text",
-  "settings.controls.customFolder": "Eigener Vault-Ordner",
-  "settings.controls.customFolderHelp":
-    "Gib einen sicheren Ordner relativ zum Vault für neue Inkbook-Dateien an.",
-  "settings.controls.customFolderInvalid":
-    "Gib einen gültigen Ordner relativ zum Vault ohne übergeordnete Pfadsegmente an.",
+  "settings.controls.customFolder": "Eigener Ordner",
+  "settings.controls.customFolderHelp": "Pfad im Vault, zum Beispiel Zeichnungen/Physik.",
+  "settings.controls.customFolderInvalid": "Gib einen Pfad im Vault ohne „..“ ein.",
   "settings.controls.startupTool": "Startwerkzeug",
-  "settings.controls.startupToolHelp": "Wähle das beim Öffnen eines Editors aktive Werkzeug.",
+  "settings.controls.startupToolHelp": "Beim Öffnen einer Zeichnung sofort aktiv.",
   "settings.controls.filePlacement": "Dateiablage",
-  "settings.controls.filePlacementHelp": "Wähle den Speicherort für neue Inkbook-Dateien.",
-  "settings.controls.attachmentFolder": "Obsidian-Anhangsordner",
+  "settings.controls.filePlacementHelp": "Speicherort für neue Inkbook-Dateien.",
+  "settings.controls.attachmentFolder": "Anhangsordner",
   "settings.controls.noteFolder": "Notizordner",
   "settings.controls.createFolder": "Eigenen Ordner erstellen",
-  "settings.controls.createFolderHelp":
-    "Erstelle den ausgewählten Ordner nach ausdrücklicher Bestätigung.",
+  "settings.controls.createFolderHelp": "Inkbook fragt vor dem Erstellen nach.",
   "settings.controls.createFolderFailed": "Der Ordner konnte nicht erstellt werden.",
   "settings.controls.holdToShape": "Form durch Halten",
   "settings.controls.holdEnabled": "Formerkennung durch Halten aktivieren",
   "settings.controls.holdEnabledHelp":
-    "Halte den Stift am Ende eines Strichs still, um eine Form zu erkennen. Änderungen gelten ab dem nächsten Strich.",
+    "Halte den Stift am Ende eines Strichs still, um ihn in eine Form umzuwandeln. Gilt ab dem nächsten Strich.",
   "settings.controls.holdDelay": "Haltedauer",
-  "settings.controls.holdDelayHelp":
-    "Wähle die Haltedauer bis zur Formvorschau zwischen 200 und 2000 Millisekunden.",
+  "settings.controls.holdDelayHelp": "Zeit bis zur Vorschau, 200 bis 2000 Millisekunden.",
   "settings.controls.holdTolerance": "Bewegungstoleranz",
   "settings.controls.holdToleranceHelp":
-    "Erlaube beim Halten eine Bewegung zwischen 1 und 32 Bildschirmpixeln, unabhängig vom Zoom.",
+    "Erlaubte Bewegung beim Halten, 1 bis 32 Bildschirmpixel bei jeder Zoomstufe.",
   "settings.controls.snapping": "Einrasten",
   "settings.controls.angleSnapping": "Winkel einrasten",
   "settings.controls.angleSnappingHelp":
-    "Raste Drehungen, Richtungen von Linien, Pfeilen und geraden Textmarkern sowie Koordinatenachsen an festen Winkeln ein.",
+    "Richtet Drehungen, Linien, Pfeile, gerade Markierungen und Achsen an festen Winkeln aus.",
   "settings.controls.bendSnapping": "Biegungen einrasten",
   "settings.controls.bendSnappingHelp":
-    "Raste Linien- und Pfeilkurven als gerade oder symmetrische Biegungen ein.",
+    "Hilft, Linien und Pfeile gerade oder symmetrisch zu biegen.",
   "settings.controls.connectionSnapping": "Verbindungen einrasten",
   "settings.controls.connectionSnappingHelp":
-    "Raste Linien- und Pfeilenden an Formankern und anderen Endpunkten ein.",
+    "Verbindet Linien und Pfeile mit Ankerpunkten an Formen oder mit anderen Endpunkten.",
   "settings.controls.structureSnapping": "Strukturen einrasten",
   "settings.controls.structureSnappingHelp":
-    "Raste Tabellentrenner an ihren Standardpositionen und gleichmäßig verteilten Positionen ein.",
+    "Richtet Tabellentrenner an Standardpositionen oder in gleichen Abständen aus.",
   "settings.controls.snappingEnabled": "Einrasten aktivieren",
-  "settings.controls.snappingEnabledHelp": "Aktiviere alle konfigurierten Einrastfunktionen.",
-  "settings.controls.bufferHelp":
-    "Lege fest, wie viele beschreibbare Pufferzeilen neue Dateien erhalten.",
+  "settings.controls.snappingEnabledHelp":
+    "Deine Einrastregeln bleiben auch beim Ausschalten gespeichert.",
+  "settings.controls.bufferHelp": "Freie Zeilen unter dem letzten Element in neuen Zeichnungen.",
   "settings.controls.pageDefaults": "Seitenvorgaben",
   "settings.controls.background": "Hintergrund",
-  "settings.controls.backgroundHelp": "Konfiguriere den Hintergrund für neue Dateien.",
+  "settings.controls.backgroundHelp": "Papier für neue Zeichnungen.",
   "settings.controls.none": "Keine",
   "settings.controls.lines": "Linien",
   "settings.controls.dots": "Punkte",
   "settings.controls.squares": "Kästchen",
   "settings.controls.spacing": "Abstand",
-  "settings.controls.backgroundPatternHelp": "Wähle Muster und Abstand für neue Dateien.",
+  "settings.controls.backgroundPatternHelp": "Muster und Abstand für neue Zeichnungen.",
   "settings.controls.backgroundSaveFailed":
     "Die Hintergrundvorgabe konnte nicht gespeichert werden.",
   "settings.controls.pageBuffer": "Seitenpuffer",
   "settings.controls.performance": "Leistung",
   "settings.controls.refreshRate": "Bildwiederholrate",
-  "settings.controls.selectionHighlights": "Auswahlhervorhebungen",
-  "settings.controls.autoDetecting": "Automatisch (wird erkannt…)",
-  "settings.controls.auto": "Automatisch",
+  "settings.controls.selectionHighlights": "Auswahl hervorheben",
+  "settings.controls.autoDetecting": "Auto (Messung…)",
+  "settings.controls.auto": "Auto",
   "settings.controls.scrollPreload": "Vorladebereich beim Scrollen",
   "settings.controls.resetGroup": "Gruppe zurücksetzen",
   "settings.controls.drawingTools": "Zeichenwerkzeuge",
   "settings.controls.shapesStructures": "Formen und Strukturen",
   "settings.controls.select": "Auswahl",
   "settings.controls.selectHelp":
-    "Konfiguriere, wie Auswahlbereiche vorhandene Elemente einschließen.",
-  "settings.controls.selectionAreaHelp":
-    "Wähle einen rechteckigen oder frei gezeichneten Auswahlbereich.",
+    "Mit Stift oder Maus kannst du mehrere Elemente auf einmal auswählen.",
+  "settings.controls.selectionAreaHelp": "Mit dem Lasso zeichnest du den Umriss frei.",
   "settings.controls.selectionInclusionHelp":
-    "Wähle, ob Elemente vollständig eingeschlossen sein müssen oder eine Berührung genügt.",
+    "„Berührt“ nimmt auch Elemente am Rand der Auswahl mit.",
   "settings.controls.pen": "Stift",
-  "settings.controls.penHelp": "Konfiguriere Vorgaben für neue Stiftstriche.",
+  "settings.controls.penHelp":
+    "Unter „Stil“ kannst du den Stift für die laufende Sitzung anpassen.",
   "settings.controls.highlighter": "Textmarker",
-  "settings.controls.highlighterHelp": "Konfiguriere Vorgaben für neue Freihandmarkierungen.",
+  "settings.controls.highlighterHelp": "Freie Markierungen liegen unter deiner Handschrift.",
   "settings.controls.straightHighlighter": "Gerader Textmarker",
   "settings.controls.straightHighlighterHelp":
-    "Konfiguriere Vorgaben für neue gerade Markierungen.",
+    "Gerade Markierungen kannst du später am mittleren Griff biegen.",
   "settings.controls.eraser": "Radierer",
-  "settings.controls.eraserHelp": "Konfiguriere den bildschirmbezogenen Radius des Radierers.",
-  "settings.controls.eraserRadiusHelp": "Lege den bildschirmbezogenen Radius des Radierers fest.",
-  "settings.controls.strokeColorHelp": "Wähle die Farbe für neue Striche.",
-  "settings.controls.strokeWidthHelp": "Wähle die Breite für neue Striche.",
-  "settings.controls.strokeOpacityHelp": "Lege die Deckkraft für neue Striche fest.",
-  "settings.controls.pressureHelp": "Verwende Stiftdruck zur Steuerung der Breite neuer Striche.",
-  "settings.controls.toolHoldHelp":
-    "Lege die Stiftvorgabe für neue Editorsitzungen fest. Änderungen im Stilmenü gelten nur für diese Sitzung. Erfordert die globale Formerkennung durch Halten.",
-  "settings.controls.outlineColorHelp": "Wähle die Konturfarbe für neue Elemente.",
-  "settings.controls.outlineWidthHelp": "Wähle die Konturbreite für neue Elemente.",
-  "settings.controls.outlineStyleHelp": "Wähle das Konturmuster für neue Elemente.",
-  "settings.controls.outlineOpacityHelp": "Lege die Deckkraft der Kontur für neue Elemente fest.",
-  "settings.controls.fillColorHelp": "Wähle die Füllfarbe für neue Formen.",
-  "settings.controls.fillOpacityHelp": "Lege die Deckkraft der Füllung für neue Formen fest.",
-  "settings.controls.arrowStartHelp": "Wähle den Anfang neuer Pfeile.",
-  "settings.controls.arrowEndHelp": "Wähle das Ende neuer Pfeile.",
-  "settings.controls.dimensionHelp":
-    "Wähle zwei oder drei Dimensionen für neue Koordinatensysteme.",
-  "settings.controls.tableColumnsHelp": "Lege die Spaltenzahl für neue Tabellen fest.",
+  "settings.controls.eraserHelp": "Der Radierer entfernt ganze Striche und Formen.",
+  "settings.controls.eraserRadiusHelp":
+    "Der Radius bleibt beim Zoomen auf dem Bildschirm gleich groß.",
+  "settings.controls.autoColorHelp": "„Auto“ passt die Farbe an das helle oder dunkle Papier an.",
+  "settings.controls.pressureHelp": "Mehr Stiftdruck macht den Strich breiter.",
+  "settings.controls.toolHoldHelp": "Dazu muss „Form durch Halten“ aktiviert sein.",
+  "settings.controls.tableColumnsHelp": "Spaltenzahl beim Anlegen einer Tabelle.",
   "settings.controls.toolSnappingHelp":
-    "Lege die Werkzeugvorgabe für neue Editorsitzungen fest. Änderungen im Stilmenü gelten nur für diese Sitzung. Erfordert globales Einrasten.",
-  "settings.controls.shapeHelp": "Konfiguriere Vorgaben für neue Elemente vom Typ {shape}.",
-  "settings.controls.resetHelp":
-    "Stelle die Standardwerte wieder her. Bestehende Dateien und Elemente bleiben unverändert.",
+    "Erfordert „Einrasten“. Änderungen unter „Stil“ gelten nur für die aktuelle Sitzung.",
+  "settings.controls.shapeHelp": "Vorgabe für neue Elemente vom Typ „{shape}“.",
+  "settings.controls.resetHelp": "Nur diese Gruppe. Dateien und Elemente bleiben unverändert.",
   "settings.shortcuts.reference.insert-handwriting-embed.label": "Handschrift einfügen",
   "settings.shortcuts.reference.insert-handwriting-embed.description":
     "Füge eine neue Handschrifteinbettung in der aktiven Notiz ein.",
@@ -213,30 +187,30 @@ export const settingsControls = {
   "settings.shortcuts.reference.select-all.description":
     "Wähle alle Elemente auf der Zeichenfläche aus.",
   "settings.controls.hertz": "{value} Hz",
-  "settings.controls.autoDetected": "Automatisch (erkannt: {rate} Hz)",
+  "settings.controls.autoDetected": "Auto ({rate} Hz)",
   "settings.controls.selectionHighlightsHelp":
-    "Zeige innere Hervorhebungen der Auswahlkanten. Besonders bei großen Auswahlen können sie den Renderaufwand erhöhen und die Leistung beeinträchtigen. Das Deaktivieren reduziert optionale Hervorhebungen. Linien und Pfeile behalten ihre mittlere Auswahlspur.",
+    "Zusätzliche Markierungen können große Auswahlen verlangsamen. Schalte sie dann aus. Die Mittellinie bei Linien und Pfeilen bleibt sichtbar.",
   "settings.controls.profileHelp":
-    "Passe das Profil an deinen Bildschirm an. Höhere Profile lassen mehr Bildzeit für flüssige Interaktion, können aber das Laden verlängern.",
+    "Wähle die Bildrate deines Displays. Höhere Werte lassen mehr Zeit für Eingaben, können aber das Laden verlängern.",
   "settings.controls.refreshDetectedHelp":
-    "Für dieses Obsidian-Fenster wurden {rate} Hz erkannt. Andere Fenster werden unabhängig gemessen. {profileDescription}",
+    "Dieses Fenster hat {rate} Hz. Inkbook misst jedes Fenster separat. {profileDescription}",
   "settings.controls.refreshDetectingHelp":
-    "Dieses Obsidian-Fenster wird gemessen. Inkbook verwendet bis zum Abschluss das 120-Hz-Profil. {profileDescription}",
+    "Während der Messung für dieses Fenster nutzt Inkbook 120 Hz. {profileDescription}",
   "settings.controls.refreshFallbackHelp":
-    "Verwende die schnelle Erkennung pro Fenster oder wähle ein festes Bildratenprofil. {profileDescription}",
+    "Automatisch je Fenster oder fest eingestellt. {profileDescription}",
   "settings.controls.scrollPreloadHelp":
-    "Bereite vorhandene Striche 100 bis 800 Bildschirmpixel oberhalb und unterhalb des sichtbaren Bereichs vor. Höhere Werte können sichtbares Nachladen beim Scrollen verringern, benötigen aber mehr Speicher und Vorbereitung. Große Sprünge können weiterhin Nachladen erfordern. Nur für dieses Gerät und diesen Vault gespeichert.",
+    "Lädt Striche 100 bis 800 Pixel ober- und unterhalb des sichtbaren Bereichs vor. Mehr Vorlauf spart Nachladen beim Scrollen, braucht aber mehr Speicher und Rechenzeit. Bei großen Sprüngen kann Inkbook nachladen. Gilt für diesen Vault auf diesem Gerät.",
   "settings.shortcuts.heading": "Tastenkürzel",
   "settings.shortcuts.keyboard": "Tastenkürzel",
   "settings.shortcuts.keyboardHelp":
     "Konfiguriere gerätespezifische Inkbook-Tastenkürzel und sieh feste Systemtastenkürzel nach.",
-  "settings.shortcuts.canvas": "Zeichenflächen-Tastenkürzel",
+  "settings.shortcuts.canvas": "Kürzel beim Zeichnen",
   "settings.shortcuts.canvasHelp":
     "Konfiguriere gerätespezifische Tastenkürzel für aktive Inkbook-Zeichenflächen.",
   "settings.shortcuts.fixed": "Feste Systemtastenkürzel",
   "settings.shortcuts.fixedHelp":
     "Sieh geschützte Tastenkürzel für Bearbeitung und Barrierefreiheit nach.",
-  "settings.shortcuts.gestures": "Zeiger- und Gestenmodifikatoren",
+  "settings.shortcuts.gestures": "Zusatztasten für Gesten",
   "settings.shortcuts.gesturesHelp":
     "Sieh Zusatztasten nach, die Zeichenflächengesten vorübergehend ändern.",
   "settings.shortcuts.commands": "Obsidian-Befehle",

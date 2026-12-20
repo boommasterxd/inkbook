@@ -1,19 +1,5 @@
-.inkbook-image-import-preview-column {
-  display: grid;
-  gap: var(--size-4-2);
-  min-inline-size: 0;
-}
-
-.inkbook-image-import-preview-column:has(> .inkbook-image-import-figure[hidden]) {
-  display: none;
-}
-
 .inkbook-image-import-thumbnails {
   min-inline-size: 0;
-}
-
-.inkbook-image-import-thumbnails-panel {
-  border-block-start: 1px solid var(--background-modifier-border);
 }
 
 .inkbook-image-import-thumbnails-header {
@@ -24,29 +10,9 @@
 
 .inkbook-image-import-thumbnails-title {
   color: var(--text-normal);
-  font-size: var(--font-ui-small);
-  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-medium);
   padding-block: var(--size-4-2);
-}
-
-@container (min-width: 620px) {
-  .inkbook-image-import-preview-column:has(.inkbook-image-import-thumbnails:not([hidden]))
-    .inkbook-image-import-stage {
-    block-size: clamp(160px, 26dvh, 264px);
-  }
-}
-
-.inkbook-image-import-content .inkbook-image-import-thumbnails-disclosure {
-  align-items: center;
-  display: flex;
-  gap: var(--size-4-2);
-  justify-content: space-between;
-  min-block-size: 44px;
-  inline-size: 100%;
-}
-
-.inkbook-image-import-thumbnails-disclosure > span {
-  display: flex;
 }
 
 .inkbook-image-import-thumbnails-strip {
@@ -100,9 +66,7 @@
 
 .inkbook-image-import-thumbnail-image > canvas {
   block-size: auto;
-  box-shadow:
-    0 0 0 1px var(--background-modifier-border),
-    var(--shadow-s);
+  box-shadow: var(--input-shadow);
   display: block;
   inline-size: auto;
   max-block-size: 100%;
@@ -136,14 +100,14 @@
 }
 
 .inkbook-image-dialog .inkbook-image-import-thumbnail-selection input:checked {
-  background: var(--text-normal);
-  border-color: var(--text-normal);
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
 }
 
 .inkbook-image-dialog .inkbook-image-import-thumbnail-selection input:checked::after {
   background: none;
   block-size: 8px;
-  border: solid var(--background-primary);
+  border: solid var(--text-on-accent);
   border-width: 0 2px 2px 0;
   box-sizing: border-box;
   content: "";
@@ -169,13 +133,13 @@
 }
 
 .inkbook-image-import-thumbnails button:focus-visible {
-  outline: 2px solid var(--text-accent);
+  outline: 2px solid var(--inkbook-control-focus);
   outline-offset: 1px;
 }
 
 .inkbook-image-import-thumbnails-strip:focus-visible,
 .inkbook-image-import-thumbnail:has(input:focus-visible) {
-  outline: 2px solid var(--text-accent);
+  outline: 2px solid var(--inkbook-control-focus);
   outline-offset: -2px;
 }
 

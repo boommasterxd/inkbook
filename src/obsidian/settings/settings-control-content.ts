@@ -12,8 +12,8 @@ import { SettingsWriteFeedback } from "./settings-write-feedback";
 import type { StyleControl } from "../menus/editor-menu-types";
 import { createEnglishLocalization } from "../../domain/localization";
 import { createSettingsValidationMotion } from "./settings-validation-motion";
+import type { createStyleControlSync } from "../menus/style-control-sync";
 import { createStyleMenuContent } from "../menus/style-menu-content";
-import { formatStyleNumber } from "../menus/style-number-format";
 
 export interface SettingsControlContentOptions extends NativeControlFeedbackOptions {
   readonly workScheduler?: FontChoiceDropdownOptions["workScheduler"] | undefined;
@@ -40,77 +40,51 @@ export function renderSettingsControlContent(
 export function prepareSettingsControlContent(
   container: HTMLElement,
   options: SettingsControlContentOptions,
-): { readonly activate: () => void; readonly dispose: () => void } {
-  const writes = new SettingsWriteFeedback(options.t);
+) {
   let validation: ReturnType<typeof createSettingsValidationMotion> | undefined;
+  let releaseFeedback: ReturnType<typeof registerNativeControlFeedback> | undefined;
   const activations: Array<() => void> = [];
+  const cleanups: (() => void)[] = [];
   let active = false;
   let disposed = false;
-  let currentErrors = new Map<string, HTMLElement>();
-  let releaseFeedback: ReturnType<typeof registerNativeControlFeedback> | undefined;
-  const cleanups: (() => void)[] = [];
-  const restoreChoices = new Map<string, (value: string | null) => void>();
-  const restoreToggles = new Map<string, (checked: boolean, mixed: boolean) => void>();
-
-  const render = (): Map<string, HTMLElement> => {
-    const controls = options.controls();
-    const fragment = createStyleMenuContent({
-      workScheduler: options.workScheduler,
-      ...(options.t === undefined ? {} : { t: options.t }),
-      settingsCopy: {
-        descriptions: options.descriptions,
-        headingId: options.externalCopy?.headingId,
-      },
-      controls,
-      fontPreviews: options.fontPreviews,
-      fontManagementAction: options.fontManagementAction,
-      keymap: options.keymap,
-      registerCleanup: (cleanup) => cleanups.push(cleanup),
-      registerActivation: (activate) => activations.push(activate),
-      registerChoiceRestore: (id, restore) => restoreChoices.set(id, restore),
-      registerToggleRestore: (id, restore) => restoreToggles.set(id, restore),
-      numberInputMode: "reject",
-      onChange: (controlId, value) => {
-        const error = currentErrors.get(controlId);
-        void writes.run(controlId, () => options.onChange(controlId, value), {
-          error: (message) => {
-            if (error !== undefined) {
-              validation?.set(error, message);
-            }
-          },
-          restore: () => {
-            restoreControlValues(container, options.controls(), restoreChoices, restoreToggles);
-            releaseFeedback?.refresh();
-          },
-        });
-      },
-      ownerDocument: options.ownerDocument,
-      onInvalidValue: (controlId) => {
-        writes.invalidate(controlId);
-        const error = currentErrors.get(controlId);
-        if (error !== undefined) {
-          validation?.set(
-            error,
-            (options.t ?? createEnglishLocalization().t)("settings.invalidValue"),
-          );
-        }
-      },
-      renderIcon: (element, icon) => setIcon(element, icon),
-    });
-    const errors = installControlAccessibility(
-      fragment,
-      controls,
-      options.idPrefix,
-      options.externalCopy?.descriptionId,
-    );
-    currentErrors = errors;
-    releaseFeedback?.();
-    container.replaceChildren(fragment);
-    return errors;
-  };
-
-  render();
+  const bindings = createControlBindings(
+    options,
+    (id, message) => {
+      const error = errors.get(id);
+      if (error !== undefined) {
+        validation?.set(error, message);
+      }
+    },
+    () => releaseFeedback?.refresh(),
+  );
+  const controls = options.controls();
+  const fragment = createStyleMenuContent({
+    ...bindings.handlers,
+    workScheduler: options.workScheduler,
+    ...(options.t === undefined ? {} : { t: options.t }),
+    settingsCopy: {
+      descriptions: options.descriptions,
+      headingId: options.externalCopy?.headingId,
+    },
+    controls,
+    fontPreviews: options.fontPreviews,
+    fontManagementAction: options.fontManagementAction,
+    keymap: options.keymap,
+    registerCleanup: (cleanup) => cleanups.push(cleanup),
+    registerActivation: (activate) => activations.push(activate),
+    numberInputMode: "reject",
+    ownerDocument: options.ownerDocument,
+    renderIcon: (element, icon) => setIcon(element, icon),
+  });
+  const errors = installControlAccessibility(
+    fragment,
+    controls,
+    options.idPrefix,
+    options.externalCopy?.descriptionId,
+  );
+  container.replaceChildren(fragment);
   return {
+    sync: bindings.sync,
     activate: () => {
       if (active || disposed) {
         return;
@@ -127,14 +101,58 @@ export function prepareSettingsControlContent(
         return;
       }
       disposed = true;
-      writes.dispose();
+      bindings.dispose();
       releaseFeedback?.();
-      releaseFeedback = undefined;
       validation?.dispose();
       for (const cleanup of cleanups) {
         cleanup();
       }
     },
+  };
+}
+
+/** A save in another window must not interrupt a newer edit in this one. */
+function createControlBindings(
+  options: SettingsControlContentOptions,
+  setError: (id: string, message: string) => void,
+  refresh: () => void,
+) {
+  const writes = new SettingsWriteFeedback(options.t);
+  const pending = new Set<string>();
+  let project: ReturnType<typeof createStyleControlSync> | undefined;
+  const settle = (controlId: string, restore = false): void => {
+    pending.delete(controlId);
+    const saved = options.controls().filter(({ id }) => id === controlId);
+    project?.(saved, restore ? controlId : undefined);
+    if (restore) {
+      refresh();
+    }
+  };
+  return {
+    handlers: {
+      registerStyleSync: (sync: ReturnType<typeof createStyleControlSync>) => {
+        project = sync;
+      },
+      onChange: (id: string, value: boolean | number | string) => {
+        pending.add(id);
+        void writes.run(id, () => options.onChange(id, value), {
+          error: (message) => setError(id, message),
+          saved: () => settle(id),
+          restore: () => settle(id, true),
+        });
+      },
+      onInvalidValue: (id: string) => {
+        writes.invalidate(id);
+        pending.delete(id);
+        setError(id, (options.t ?? createEnglishLocalization().t)("settings.invalidValue"));
+      },
+    },
+    sync: (controls: readonly StyleControl[]) => {
+      const idle = controls.filter(({ id }) => !pending.has(id));
+      project?.(idle);
+      refresh();
+    },
+    dispose: () => writes.dispose(),
   };
 }
 
@@ -173,52 +191,4 @@ function installControlAccessibility(
     errors.set(control.id, error);
   }
   return errors;
-}
-
-function restoreControlValues(
-  container: HTMLElement,
-  controls: readonly StyleControl[],
-  restoreChoices: ReadonlyMap<string, (value: string | null) => void>,
-  restoreToggles: ReadonlyMap<string, (checked: boolean, mixed: boolean) => void>,
-): void {
-  for (const control of controls) {
-    const section = container.querySelector<HTMLElement>(`[data-control="${control.id}"]`);
-    if (section === null) {
-      continue;
-    }
-    if (control.kind === "choice") {
-      if (restoreChoices.has(control.id)) {
-        restoreChoices.get(control.id)!(control.value);
-        continue;
-      }
-      for (const button of section.querySelectorAll<HTMLButtonElement>("button[data-value]")) {
-        button.setAttribute("aria-pressed", String(button.dataset.value === control.value));
-      }
-    } else if (control.kind === "toggle" && restoreToggles.has(control.id)) {
-      restoreToggles.get(control.id)!(control.checked, control.mixed === true);
-    } else {
-      restoreInputs(section, control);
-    }
-  }
-}
-
-function restoreInputs(
-  section: HTMLElement,
-  control: Exclude<StyleControl, { kind: "choice" }>,
-): void {
-  for (const input of section.querySelectorAll<HTMLInputElement>("input")) {
-    if (control.kind === "toggle") {
-      input.checked = control.checked;
-    } else {
-      const scale = control.id.includes("opacity") ? 100 : 1;
-      if (control.value === null) {
-        input.value = "";
-      } else {
-        const value = control.value * scale;
-        input.value =
-          input.type === "number" ? formatStyleNumber(value, control.id) : String(value);
-      }
-      input.defaultValue = input.value;
-    }
-  }
 }

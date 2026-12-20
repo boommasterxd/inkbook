@@ -2,7 +2,6 @@ import type { App, WorkspaceLeaf } from "obsidian";
 import {
   type ImportOperation,
   type ImportViewContext,
-  renderImportEntry,
   renderImportImpact,
   renderImportJournal,
   renderImportPreview,
@@ -71,13 +70,6 @@ export class InkImportDialog extends InkbookModal {
     return this.#body;
   }
 
-  public override open(): void {
-    super.open();
-    if (!this.closed && !this.closing) {
-      this.#actions.querySelector<HTMLButtonElement>(".mod-cta")?.focus();
-    }
-  }
-
   public override onOpen(): void {
     super.onOpen();
     this.setTitle(this.#options.localization.t("import.title"));
@@ -105,11 +97,6 @@ export class InkImportDialog extends InkbookModal {
       },
       this.#options.observeMotion,
     );
-    if (this.#options.initialJournal === undefined) {
-      this.#entry();
-    } else {
-      this.#journal(this.#options.initialJournal);
-    }
     this.#feedback = registerNativeControlFeedback(this.contentEl, this.#options);
     const releaseLanguage = bindElementLanguage(this.modalEl, this.#options.localization);
     const unsubscribe = this.#options.localization.subscribe(this.#refreshLanguage);
@@ -120,9 +107,12 @@ export class InkImportDialog extends InkbookModal {
     this.#options.signal?.addEventListener("abort", this.#ownerClosed, {
       signal: this.#lifetime.signal,
     });
-    this.#actions.querySelector<HTMLButtonElement>(".mod-cta")?.focus();
     if (this.#options.signal?.aborted === true) {
       this.closeImmediately();
+    } else if (this.#options.initialJournal === undefined) {
+      this.#scan();
+    } else {
+      this.#journal(this.#options.initialJournal);
     }
   }
 
@@ -200,27 +190,16 @@ export class InkImportDialog extends InkbookModal {
     }
     this.#updatingPage = true;
     try {
-      update();
+      if (this.#body.hasChildNodes()) {
+        this.resizeDialog(update);
+      } else {
+        update();
+      }
       this.#feedback?.refresh();
     } finally {
       this.#updatingPage = false;
     }
   };
-
-  #entry(): void {
-    this.#statusKey = undefined;
-    this.#status.textContent = "";
-    this.#view(() => {
-      renderImportEntry(this.#body, this.#context());
-      this.#button(this.#options.localization.t("host.dialog.close"), () => this.close());
-      this.#button(
-        this.#options.localization.t("import.scan"),
-        () => this.#scan(),
-        true,
-      ).autofocus = true;
-    });
-    this.#actions.querySelector<HTMLButtonElement>(".mod-cta")?.focus();
-  }
 
   #scan(): void {
     void this.#run(
@@ -239,12 +218,12 @@ export class InkImportDialog extends InkbookModal {
     const { localization } = this.#options;
     if (preview.sources.length === 0) {
       renderImportPreview(this.#body, preview, this.#context());
-      this.#button(localization.t("import.back"), () => this.#entry());
+      this.#button(localization.t("host.dialog.close"), () => this.close());
       this.#button(localization.t("import.scanAgain"), () => this.#scan(), true);
       return;
     }
     const updateImpact = renderImportImpact(this.#actions, localization);
-    this.#button(localization.t("import.back"), () => this.#entry());
+    this.#button(localization.t("import.cancel"), () => this.close());
     const button = this.#button(
       localization.t("import.import"),
       () => {
@@ -283,7 +262,7 @@ export class InkImportDialog extends InkbookModal {
       );
       this.#button(this.#options.localization.t("host.dialog.close"), () => this.close());
     });
-    this.#focusHeading();
+    this.#focusView();
   }
 
   #confirm(journal: InkImportJournal, action: "undo" | "cleanup"): void {
@@ -412,11 +391,18 @@ export class InkImportDialog extends InkbookModal {
     this.#body.style.removeProperty("opacity");
   }
 
-  #focusHeading(): void {
+  #focusView(): void {
+    const selectAll = this.#body.querySelector<HTMLInputElement>(
+      ".inkbook-import-select-all input",
+    );
+    this.#body.scrollTop = 0;
+    if (selectAll) {
+      selectAll.focus();
+      return;
+    }
     const target = this.#body.querySelector<HTMLElement>("h3") ?? this.#status;
     target.tabIndex = -1;
     target.focus({ preventScroll: true });
-    this.#body.scrollTop = 0;
   }
 
   #pending(
@@ -474,7 +460,7 @@ export class InkImportDialog extends InkbookModal {
       this.#notifyClosed();
       this.#body.removeAttribute("aria-busy");
       if (!this.closed && !this.closing) {
-        this.#focusHeading();
+        this.#focusView();
       }
     }
   }
@@ -489,7 +475,9 @@ export class InkImportDialog extends InkbookModal {
         error,
         this.#options.localization,
       );
-      this.#button(this.#options.localization.t("import.back"), () => this.#entry());
+      if (operation === "scan") {
+        this.#button(this.#options.localization.t("import.scanAgain"), () => this.#scan());
+      }
       this.#button(this.#options.localization.t("host.dialog.close"), () => this.close(), true);
     });
   }

@@ -1,5 +1,5 @@
+import type { SelectionAreaV1, StartupToolV1, ToolDefaultsV1 } from "../../domain/settings/types";
 import type { ArrowNodeV1 } from "../../domain/schema/public";
-import type { SelectionAreaV1 } from "../../domain/settings/types";
 import type { ShapeId } from "./toolbar-types";
 
 export const STRAIGHT_HIGHLIGHTER_ICON_ID = "inkbook-straight-highlighter";
@@ -62,4 +62,24 @@ export function activeShapeIconId(shape: ShapeId, state: ActiveShapeIconState): 
     return coordinateSystemIconId(state.coordinateDimension);
   }
   return SHAPE_ICON_IDS[shape];
+}
+
+export function toolIconId(tool: StartupToolV1, defaults: ToolDefaultsV1): string {
+  if (tool === "eraser") {
+    return "eraser";
+  }
+  if (tool === "text") {
+    return "type";
+  }
+  if (tool === "select") {
+    return selectionAreaIconId(defaults.select.area);
+  }
+  if (tool === "draw" || tool === "highlighter" || tool === "straight-highlighter") {
+    return DRAWING_TOOL_ICON_IDS[tool];
+  }
+  return activeShapeIconId(tool, {
+    arrowStart: defaults.arrow.startNode,
+    arrowEnd: defaults.arrow.endNode,
+    coordinateDimension: defaults.coordinateSystem.dimension,
+  });
 }

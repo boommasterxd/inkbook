@@ -1,7 +1,7 @@
 export const importWarnings = {
   "import.warning.paletteFrozen": "Themenfarben wurden auf Obsidians Standardpalette festgelegt.",
   "import.warning.nativeBrush":
-    "Strichkonturen, Glättung und Druckverhalten verwenden den nativen Inkbook-Pinsel.",
+    "Inkbook glättet Striche und verarbeitet Stiftdruck anders. Dadurch können sich Konturen und Strichstärken ändern.",
   "import.warning.combinedBackground":
     "Kombinierte Linien- und Rasterhintergründe wurden auf das Raster reduziert.",
   "import.warning.legacyPaletteFrozen":
@@ -21,11 +21,11 @@ export const importWarnings = {
   "import.warning.legacyMissingStrokes":
     "In älteren Dateien können Striche fehlen, die bereits in Inks gespeichertem Zwischenstand fehlen. Diese Striche können nicht wiederhergestellt werden.",
   "import.warning.nativePrecision":
-    "Geometrie, Druck und Deckkraft wurden auf Inkbooks native Genauigkeit gerundet.",
+    "Inkbook rundet die Werte für Position, Größe, Stiftdruck und Deckkraft. Das kann kleine Abweichungen verursachen.",
   "import.warning.strokeMetadata":
     "Strichzeitdaten und quellenspezifische Metadaten außer dem Erstellungszeitpunkt werden nicht übernommen.",
   "import.warning.squareCorners":
-    "Abgerundete Rechtecke wurden in Inkbook-Rechtecke mit rechtwinkligen Ecken umgewandelt.",
+    "Rechtecke mit abgerundeten Ecken bekommen in Inkbook rechtwinklige Ecken.",
   "import.warning.strokeWidthPreset":
     "Die Strichbreite wurde der nächstliegenden Inkbook-Voreinstellung zugeordnet.",
   "import.warning.outlineWidthPreset":

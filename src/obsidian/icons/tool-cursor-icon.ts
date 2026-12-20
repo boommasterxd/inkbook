@@ -1,31 +1,7 @@
-import {
-  DRAWING_TOOL_ICON_IDS,
-  activeShapeIconId,
-  selectionAreaIconId,
-} from "../../rendering/ui/icon-ids";
 import type { InputState } from "../../editor/input/input-types";
 import type { ToolDefaultsV1 } from "../../domain/settings/types";
 import { getIcon } from "obsidian";
-
-function iconId(tool: InputState["activeTool"], defaults: ToolDefaultsV1): string | undefined {
-  if (tool === "eraser") {
-    return undefined;
-  }
-  if (tool === "text") {
-    return "type";
-  }
-  if (tool === "select") {
-    return selectionAreaIconId(defaults.select.area);
-  }
-  if (tool === "draw" || tool === "highlighter" || tool === "straight-highlighter") {
-    return DRAWING_TOOL_ICON_IDS[tool];
-  }
-  return activeShapeIconId(tool, {
-    arrowStart: defaults.arrow.startNode,
-    arrowEnd: defaults.arrow.endNode,
-    coordinateDimension: defaults.coordinateSystem.dimension,
-  });
-}
+import { toolIconId } from "../../rendering/ui/icon-ids";
 
 /** Retains only the latest toolbar icon, including a missing-icon result. */
 export function createToolCursorIcon(
@@ -34,7 +10,7 @@ export function createToolCursorIcon(
   let previousId: string | undefined;
   let previousIcon: SVGSVGElement | undefined;
   return (tool, defaults) => {
-    const id = iconId(tool, defaults);
+    const id = tool === "eraser" ? undefined : toolIconId(tool, defaults);
     if (id === previousId) {
       return previousIcon;
     }

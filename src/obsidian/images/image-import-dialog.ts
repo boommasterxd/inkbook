@@ -1,4 +1,5 @@
 import { ImageDialog, type ImageImportDialogOptions } from "./image-dialog";
+import { ImageImportError, imageImportErrorMessage } from "./image-import-error";
 import { ImageImportPreparations, type PreparedImportImage } from "./image-import-preparations";
 import {
   ImageImportResolutionControl,
@@ -11,7 +12,7 @@ import { ImageImportSourceControl } from "./image-import-source-control";
 import { ImageImportStaging } from "./image-import-staging";
 import { ImagePlacementPreview } from "./image-placement-preview";
 import type { ImageResourceV3 } from "../../domain/schema/public";
-import { imageImportErrorMessage } from "./image-import-error";
+import { Platform } from "obsidian";
 import { imageImportResolution } from "../../domain/images/image-import-resolution";
 import { readImageSource } from "./image-import";
 
@@ -35,8 +36,8 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
   #body!: HTMLElement;
   #source!: ImageImportSourceControl;
   #review!: ImageImportReviewLayout;
-  #previewHint!: HTMLElement;
   #insert!: HTMLButtonElement;
+  #footer!: HTMLElement;
   #placementPreview!: ImagePlacementPreview;
   #status!: HTMLElement;
   #error!: HTMLElement;
@@ -58,28 +59,41 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.contentEl.classList.add("inkbook-image-import-content");
     this.#body = this.contentEl.createDiv({ cls: "inkbook-image-import-body" });
     this.#source = new ImageImportSourceControl(
-      this.contentEl,
+      this,
       this.#body,
       this.options,
-      this.listen.bind(this),
+      this.abort.signal,
       (file) => {
-        void this.#select(file);
+        if (file === undefined) {
+          this.resizeDialog(() => this.#showMessage(t("images.chooseOne")));
+        } else {
+          void this.#select(file);
+        }
       },
     );
     this.#error = this.#body.createEl("p", {
       cls: "inkbook-image-import-error inkbook-settings-control-error",
     });
     this.#error.setAttribute("role", "alert");
-    this.#review = new ImageImportReviewLayout(this.#body, this.modalEl);
+    this.#footer = this.contentEl.createDiv({ cls: "inkbook-image-import-footer" });
+    this.#review = new ImageImportReviewLayout(
+      this.#body,
+      this.modalEl,
+      this.#footer,
+      this.options,
+      this.abort.signal,
+    );
     this.#placementPreview = new ImagePlacementPreview(this.#review.figure, this.options);
-    const { caption, details, dpi, hint } = this.#review.addCaption(this.options.localization);
+    this.#buildPdfFields();
+    this.#buildResolution();
+    const { caption, details, dpi } = this.#review.addCaption();
     this.#caption = caption;
     this.#details = details;
     this.#dpi = dpi;
-    this.#previewHint = hint;
-    this.#buildPdfFields();
-    this.#buildResolution();
-    const { field, input } = this.#review.addPlacement(this.options.localization);
+    const { field, input } = this.#review.addPlacement(
+      this.options.localization,
+      this.#placementPreview.diagram,
+    );
     this.#placement = field;
     this.#pageWidth = input;
     this.listen(input, "change", () => this.#placementPreview.setPlacement(input.checked));
@@ -89,20 +103,22 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#status = this.contentEl.createEl("p", { cls: "inkbook-menu-visually-hidden" });
     this.#status.setAttribute("role", "status");
     this.#status.setAttribute("aria-live", "polite");
-    const footer = this.contentEl.createDiv({ cls: "inkbook-image-import-footer" });
-    const actions = footer.createDiv({ cls: "inkbook-dialog-actions" });
+    this.#footer.hidden = !Platform.isPhone;
+    const actions = this.#footer.createDiv({ cls: "inkbook-dialog-actions" });
     this.action(actions, t("images.cancel"), () => this.close());
     this.#insert = this.action(actions, t("images.insert"), () => {
       void this.#commit();
     });
     this.#insert.classList.add("mod-cta");
     this.#insert.disabled = true;
+    this.#insert.hidden = true;
   }
 
   #buildPdfFields(): void {
-    this.#pdfPages = new ImageImportPages(this.#review.pageRange, this.#review.previews, {
+    this.#pdfPages = new ImageImportPages(this.#review.pageRange, {
       localization: this.options.localization,
       scheduler: this.options.scheduler,
+      feedback: this.#review.feedback,
       readMotion: this.options.readMotion,
       displayedRaster: (page) =>
         page === this.#previewPage && this.#preview !== undefined
@@ -117,7 +133,7 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         }
       },
     });
-    this.#review.figure.insertBefore(this.#pdfPages.navigation, this.#caption);
+    this.#review.connectPages(this.#pdfPages);
   }
 
   #buildResolution(): void {
@@ -135,18 +151,20 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     if (this.#busy || this.#refreshing || this.abort.signal.aborted) {
       return;
     }
-    this.#setBusy(true);
-    this.#prepared.clear();
-    this.#preview = undefined;
-    this.#rasterBytes = undefined;
-    this.#pdfPages.setSource(undefined);
-    this.#placementPreview.clear();
-    this.#review.setReview(undefined);
-    this.#placement.hidden = true;
-    this.#resolution.element.hidden = true;
-    this.#resizeWarning.hidden = true;
-    this.#resizeWarningText.textContent = "";
-    this.#source.select(file);
+    this.resizeDialog(() => {
+      this.#setBusy(true);
+      this.#prepared.clear();
+      this.#preview = undefined;
+      this.#rasterBytes = undefined;
+      this.#pdfPages.setSource(undefined);
+      this.#placementPreview.clear();
+      this.#review.resetPanel();
+      this.#placement.hidden = true;
+      this.#resolution.element.hidden = true;
+      this.#resizeWarning.hidden = true;
+      this.#resizeWarningText.textContent = "";
+      this.#source.select(file);
+    });
     const generation = ++this.#generation;
     try {
       await this.#pdf?.dispose();
@@ -165,12 +183,18 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
       if (this.abort.signal.aborted) {
         return;
       }
-      this.#showPreview(prepared);
+      this.resizeDialog(() => this.#showPreview(prepared));
     } catch (error) {
-      this.#showError(error);
+      if (
+        this.#pdf === undefined &&
+        !(error instanceof ImageImportError && error.reason === "encodedSize")
+      ) {
+        this.#rasterBytes = undefined;
+      }
+      this.resizeDialog(() => this.#showError(error));
     } finally {
       if (generation === this.#generation) {
-        this.#setBusy(false);
+        this.resizeDialog(() => this.#setBusy(false));
       }
     }
   }
@@ -266,12 +290,8 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
       return;
     }
     this.#preview = resource;
-    if (this.#pdf === undefined) {
-      this.#review.setReview("standard");
-    } else {
-      this.#review.setReview(this.#pdf.pageCount === 1 ? "single-page" : "pdf-pages");
-    }
-    this.#resolution.show(this.#pdf !== undefined);
+    this.#review.setReview(this.#reviewMode());
+    this.#resolution.show(this.#pdf?.pageCount);
     const { details, dpi, warning } = imageResolutionDescription(
       this.options.localization.t,
       resource,
@@ -282,7 +302,7 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#details.textContent = details;
     this.#dpi.textContent = dpi;
     this.#dpi.hidden = dpi === "";
-    this.#source.markSelected();
+    this.#source.markSelected(resource.mimeType, this.#pdf?.pageCount);
     this.#placementPreview.show(
       resource,
       this.#pdf === undefined ? "image" : "pdf",
@@ -291,17 +311,13 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#caption.hidden = false;
     this.#review.figure.hidden = false;
     this.#placement.hidden = false;
-    this.#previewHint.hidden = this.#pdf?.pageCount !== 1;
+  }
+
+  #reviewMode() {
     if (this.#pdf === undefined) {
-      this.#source.describe(rasterFormat(resource.mimeType));
-    } else {
-      const { pageCount } = this.#pdf;
-      this.#source.describe(
-        this.options.localization.t(pageCount === 1 ? "images.singlePage" : "images.pageCount", {
-          count: pageCount,
-        }),
-      );
+      return "standard";
     }
+    return this.#pdf.pageCount === 1 ? "single-page" : "pdf-pages";
   }
 
   async #commit(): Promise<void> {
@@ -339,8 +355,10 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
       if (status === "committed") {
         this.close();
       } else if (!this.abort.signal.aborted) {
-        this.#error.textContent = this.options.localization.t(
-          status === "capacity" ? "images.failureCapacity" : "images.failureUnavailable",
+        this.#showMessage(
+          this.options.localization.t(
+            status === "capacity" ? "images.failureCapacity" : "images.failureUnavailable",
+          ),
         );
       }
     } catch (error) {
@@ -383,16 +401,25 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         this.#placementPreview.clear();
         this.#resizeWarning.hidden = true;
         this.#resizeWarningText.textContent = "";
-        this.#review.figure.hidden = this.#pdf === undefined;
+        this.#review.figure.hidden = true;
         this.#caption.hidden = true;
         if (this.#pdf !== undefined || this.#rasterBytes !== undefined) {
-          this.#resolution.show(this.#pdf !== undefined);
+          this.#resolution.show(this.#pdf?.pageCount);
+          this.#review.setReview(this.#reviewMode());
+          this.#review.showRecovery();
+        } else {
+          this.#review.setReview(undefined);
         }
         this.#placement.hidden = true;
-        this.#source.markSelected();
+        this.#source.markSelected(undefined, this.#pdf?.pageCount);
       }
-      this.#error.textContent = this.options.localization.t(imageImportErrorMessage(error));
+      this.#showMessage(this.options.localization.t(imageImportErrorMessage(error)));
     }
+  }
+
+  #showMessage(message: string): void {
+    this.#error.textContent = message;
+    this.#body.scrollTop = 0;
   }
 
   #setBusy(busy: boolean): void {
@@ -400,6 +427,7 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
       return;
     }
     this.#busy = busy;
+    this.#review.setBusy(busy);
     this.#body.setAttribute("aria-busy", String(busy));
     this.#body.dataset.preparing = String(busy);
     if (this.#pdf !== undefined) {
@@ -434,6 +462,8 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
         },
       );
     }
+    this.#insert.hidden = this.#preview === undefined && this.modalEl.dataset.review === undefined;
+    this.#footer.hidden = !Platform.isPhone && this.#insert.hidden && !this.#busy;
     this.#insert.disabled =
       this.#busy ||
       this.#refreshing ||
@@ -463,11 +493,4 @@ class ImageImportDialog extends ImageDialog<void, ImageImportDialogOptions> {
     this.#preview = undefined;
     super.onClose();
   }
-}
-
-function rasterFormat(mimeType: ImageResourceV3["mimeType"]): string {
-  if (mimeType === "image/png") {
-    return "PNG";
-  }
-  return mimeType === "image/webp" ? "WebP" : "JPEG";
 }

@@ -2,9 +2,10 @@ import type { ExampleImage, ImportExampleId } from "./import-example-images";
 import { type ImagePair, createImportExampleComparison } from "./import-example-comparison";
 import type { ImportViewContext } from "./import-findings";
 import type { Localization } from "../../../domain/localization";
+import { SettingsPanelMotion } from "../settings-panel-motion";
 import { acquireImportExamples } from "./import-example-loader";
-import { bindImportExampleButton } from "./import-example-button";
 import { canonicalizeGeometryNumber } from "../../../domain/schema/canonical";
+import { setIcon } from "obsidian";
 
 const EXAMPLES: readonly ImportExampleId[] = [
   "diagram",
@@ -15,44 +16,25 @@ const EXAMPLES: readonly ImportExampleId[] = [
 ];
 type Captures = typeof import("./import-example-images").IMPORT_EXAMPLE_IMAGES;
 
-export interface ImportExampleGallery {
-  readonly id: string;
-  readonly prepare: (example: ImportExampleId) => void;
-  readonly show: (example: ImportExampleId, focus?: boolean) => void;
-}
-
-export function createImportExamplePreloader(
-  container: HTMLElement,
-  context: ImportViewContext,
-): () => void {
-  let pending: ReturnType<typeof acquireImportExamples> | undefined;
-  let prepared = false;
-  context.own(() => pending?.release());
-  return () => {
-    if (pending !== undefined || prepared) {
-      return;
-    }
-    const { lease, finish } = loadExamples(container, () => {
-      pending = undefined;
-    });
-    pending = lease;
-    void lease.module.then(() => {
-      prepared = true;
-      finish();
-    }, finish);
-  };
-}
-
-/** Five named choices share one lazily created comparison and one pair of image slots. */
+/** Each expanded finding keeps its own position and reuses a single image pair. */
 export function renderImportExamples(
   container: HTMLElement,
   context: ImportViewContext,
-  initial?: ImportExampleId,
-): ImportExampleGallery {
+  initial: ImportExampleId,
+): void {
   const { localization, state } = context;
-  const { section, choices, stage, note } = createGalleryStage(container, localization);
-  let comparison: ReturnType<typeof createImportExampleComparison> | undefined;
-  let selected: ImportExampleId | undefined;
+  const key = context.path ?? "examples";
+  let selected = state?.examples?.get(key) ?? initial;
+  const { title, comparison, note, hint, motion } = createGallery(container, context, navigate);
+  function navigate(step: number): void {
+    const index = (EXAMPLES.indexOf(selected) + step + EXAMPLES.length) % EXAMPLES.length;
+    selected = EXAMPLES[index]!;
+    if (state) {
+      state.examples ??= new Map();
+      state.examples.set(key, selected);
+    }
+    motion.updateContent(() => publish(selected));
+  }
   let published: ImportExampleId | undefined;
   let captures: Captures | undefined;
   let pending: ReturnType<typeof acquireImportExamples> | undefined;
@@ -62,25 +44,27 @@ export function renderImportExamples(
     pending?.release();
   });
 
-  const selectButton = createGalleryChoices(choices, context, prepare, show);
+  publish(selected);
 
   function publish(example: ImportExampleId): void {
+    title.textContent = localization.t(`import.example.${example}.title`);
+    hint.hidden = !isCapture(example);
     const assets = examplePair(example, localization, captures);
     if (assets === undefined) {
       if (published !== undefined) {
-        comparison!.publish(undefined);
+        comparison.publish(undefined);
       }
       published = undefined;
       note.textContent = localization.t("import.examplesLoading");
       prepare(example);
       return;
     }
-    const animate = initial === undefined || example !== initial || published !== undefined;
+    const animate = example !== initial || published !== undefined;
     published = example;
-    comparison!.publish(assets);
+    comparison.publish(assets);
     note.textContent = localization.t(`import.example.${example}.note`);
     if (animate) {
-      comparison!.animate();
+      comparison.animate();
     }
   }
 
@@ -99,116 +83,60 @@ export function renderImportExamples(
           return;
         }
         captures = images;
-        if (selected !== undefined && isCapture(selected)) {
-          publish(selected);
+        if (isCapture(selected)) {
+          motion.updateContent(() => publish(selected));
         }
       },
       () => {
         finish();
-        if (!disposed && selected !== undefined && isCapture(selected)) {
-          note.textContent = localization.t("import.examplesUnavailable");
+        if (!disposed && isCapture(selected)) {
+          motion.updateContent(() => {
+            note.textContent = localization.t("import.examplesUnavailable");
+          });
         }
       },
     );
   }
-
-  function show(example: ImportExampleId, focus = false): void {
-    if (disposed) {
-      return;
-    }
-    const button = selectButton(example);
-    if (selected !== example) {
-      selected = example;
-      if (state !== undefined) {
-        state.example = example;
-      }
-    }
-    if (comparison === undefined) {
-      context.mutate(() => {
-        stage.hidden = false;
-        comparison = createImportExampleComparison(stage, context);
-        stage.append(note);
-      });
-    }
-    if (published !== example) {
-      publish(example);
-    }
-    if (focus) {
-      revealExample(section, button);
-    }
-  }
-
-  const selectedExample = state?.example ?? initial;
-  if (selectedExample !== undefined) {
-    show(selectedExample);
-  }
-  return { id: section.id, prepare, show };
 }
 
-function createGalleryChoices(
-  choices: HTMLElement,
+function createGallery(
+  container: HTMLElement,
   context: ImportViewContext,
-  prepare: (example: ImportExampleId) => void,
-  show: (example: ImportExampleId) => void,
-): (example: ImportExampleId) => HTMLButtonElement {
-  const buttons = new Map<ImportExampleId, HTMLButtonElement>();
-  for (const example of EXAMPLES) {
-    const button = choices.createEl("button", {
-      cls: "inkbook-menu-choice inkbook-import-example-toggle",
-      text: context.localization.t(`import.example.${example}.title`),
-    });
-    button.type = "button";
-    button.setAttribute("aria-pressed", "false");
-    buttons.set(example, button);
-    context.own(
-      bindImportExampleButton(
-        button,
-        () => prepare(example),
-        () => show(example),
-      ),
-    );
-  }
-  let active: HTMLButtonElement | undefined;
-  return (example) => {
-    const button = buttons.get(example)!;
-    if (active !== button) {
-      active?.setAttribute("aria-pressed", "false");
-      button.setAttribute("aria-pressed", "true");
-      active = button;
-    }
-    return button;
-  };
-}
-
-function revealExample(section: HTMLElement, button: HTMLButtonElement): void {
-  button.focus({ preventScroll: true });
-  const body = section.closest<HTMLElement>(".inkbook-import-body");
-  if (body) {
-    body.scrollTop += section.getBoundingClientRect().top - body.getBoundingClientRect().top;
-  }
-}
-
-function createGalleryStage(container: HTMLElement, localization: Localization) {
+  navigate: (step: number) => void,
+) {
+  const { localization } = context;
   const section = container.createEl("section", { cls: "inkbook-import-examples" });
-  section.id = `inkbook-examples-${section.ownerDocument.defaultView!.crypto.randomUUID()}`;
-  const heading = section.createEl("h3", { text: localization.t("import.examples") });
-  heading.id = `${section.id}-title`;
-  section.setAttribute("aria-labelledby", heading.id);
-  section.createEl("p", {
+  section.setAttribute("aria-label", localization.t("import.examples"));
+  const header = section.createDiv({ cls: "inkbook-import-example-header" });
+  const title = header.createSpan({ attr: { "aria-live": "polite" } });
+  const comparison = createImportExampleComparison(section, context);
+  const caption = section.createDiv();
+  const note = caption.createEl("p", {
+    cls: "inkbook-import-examples-note",
+    attr: { role: "status", "aria-atomic": "true" },
+  });
+  const hint = caption.createEl("p", {
     cls: "inkbook-import-examples-intro",
     text: localization.t("import.examplesIntro"),
   });
-  const choices = section.createDiv({
-    cls: "inkbook-import-example-choices inkbook-menu-controls",
-  });
-  choices.setAttribute("role", "group");
-  choices.setAttribute("aria-labelledby", heading.id);
-  const stage = section.createDiv();
-  const note = stage.createEl("p", { cls: "inkbook-import-examples-note" });
-  note.setAttribute("role", "status");
-  note.setAttribute("aria-atomic", "true");
-  stage.hidden = true;
-  return { section, choices, stage, note };
+  const motion = new SettingsPanelMotion(caption, context.readMotion, context.observeMotion);
+  context.own(() => motion.dispose());
+  for (const step of [-1, 1]) {
+    const label = localization.t(step < 0 ? "import.previousExample" : "import.nextExample");
+    const button = header.createEl("button", {
+      cls: "clickable-icon",
+      type: "button",
+      attr: { "aria-label": label, title: label },
+    });
+    setIcon(button, step < 0 ? "chevron-left" : "chevron-right");
+    if (step < 0) {
+      header.prepend(button);
+    }
+    const activate = () => navigate(step);
+    button.addEventListener("click", activate);
+    context.own(() => button.removeEventListener("click", activate));
+  }
+  return { title, comparison, note, hint, motion };
 }
 
 function isCapture(example: ImportExampleId): boolean {

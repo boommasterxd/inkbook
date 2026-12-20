@@ -16,6 +16,7 @@ export function renderPagedItems(
     readonly initialItem?: number;
     readonly state?: { page?: number };
     readonly releasePage?: () => void;
+    readonly onPageTurn?: (list: HTMLElement) => void;
   },
 ): void {
   const { label, count, entry } = options;
@@ -45,7 +46,6 @@ export function renderPagedItems(
   const previous = pageButton(
     navigation,
     options.localization.t("import.previousPage", { label }),
-    label,
     "chevron-left",
   );
   const range = navigation.createSpan({ cls: "inkbook-import-page-range" });
@@ -53,7 +53,6 @@ export function renderPagedItems(
   const next = pageButton(
     navigation,
     options.localization.t("import.nextPage", { label }),
-    label,
     "chevron-right",
   );
   const updateNavigation = (): void => {
@@ -85,19 +84,18 @@ export function renderPagedItems(
     } else {
       options.mutate(update);
     }
-    (target.disabled ? fallback : target).focus();
+    if (options.onPageTurn) {
+      options.onPageTurn(list);
+    } else {
+      (target.disabled ? fallback : target).focus();
+    }
   };
   previous.addEventListener("click", () => turn(-1, previous, next));
   next.addEventListener("click", () => turn(1, next, previous));
   updateNavigation();
 }
 
-function pageButton(
-  container: HTMLElement,
-  direction: string,
-  _label: string,
-  icon: string,
-): HTMLButtonElement {
+function pageButton(container: HTMLElement, direction: string, icon: string): HTMLButtonElement {
   const button = container.createEl("button", { cls: "inkbook-import-page-button" });
   button.type = "button";
   button.setAttribute("aria-label", direction);

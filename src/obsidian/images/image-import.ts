@@ -138,7 +138,7 @@ export function parsePdfPages(value: string, pageCount: number): readonly number
   }
   const pages = new Set<number>();
   for (const token of value.split(",")) {
-    const match = /^(?<start>\d+)(?:\s*-\s*(?<end>\d+))?$/.exec(token.trim());
+    const match = /^(?<start>\d+)(?:\s*[–-]\s*(?<end>\d+))?$/.exec(token.trim());
     if (match === null) {
       throw new ImageImportError("pdfPages", "Enter PDF pages such as 1, 3-5.");
     }

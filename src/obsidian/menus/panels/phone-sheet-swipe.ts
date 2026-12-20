@@ -205,6 +205,10 @@ export class PhoneSheetSwipeController {
     if (interrupted) {
       this.#applyDrag(gesture.offset, gesture.height);
     }
+    if (event.pointerType === "touch") {
+      // An inertial scroll behind a dismissed sheet consumes the next tap in Chromium.
+      surface.addEventListener("touchmove", preventSheetFling, { once: true, passive: false });
+    }
     this.#capturePointer(gesture.pointerId);
     event.preventDefault();
   }
@@ -226,6 +230,7 @@ export class PhoneSheetSwipeController {
     const pointerId = this.#capturedPointerId;
     this.#capturedPointerId = undefined;
     const { surface } = this.#options;
+    surface.removeEventListener("touchmove", preventSheetFling);
     if (pointerId !== undefined && surface.hasPointerCapture?.(pointerId)) {
       surface.releasePointerCapture(pointerId);
     }
@@ -395,6 +400,12 @@ export class PhoneSheetSwipeController {
   #clearExitPosition(): void {
     this.#options.surface.style.removeProperty("--inkbook-adaptive-panel-drag");
     this.#options.backdrop.style.removeProperty("--inkbook-adaptive-panel-backdrop-opacity");
+  }
+}
+
+function preventSheetFling(event: TouchEvent): void {
+  if (event.cancelable && event.touches.length === 1) {
+    event.preventDefault();
   }
 }
 

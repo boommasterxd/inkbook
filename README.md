@@ -103,7 +103,7 @@ Markdown-style references such as `![Description](drawing.svg)` are supported to
 
 Inkbook uses native image references exclusively. The plugin does not convert notes on activation. See [Obsidian integration](docs/obsidian-integration.md#native-embeds) for recognition, supported sizes, and host-owned fallback behavior.
 
-To convert supported Obsidian Ink drawings, open **Settings → Inkbook → Import → Start import**. The [import guide](docs/features.md#importing-from-obsidian-ink) covers selection, review, and recovery.
+To convert supported Obsidian Ink drawings, open **Settings → Inkbook → Import → Find handwriting**. The [import guide](docs/features.md#importing-from-obsidian-ink) covers selection, review, and recovery.
 
 ## Your notes stay yours
 
