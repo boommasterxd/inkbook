@@ -88,7 +88,7 @@ class CanvasImageCrop {
     this.#draft = new ImageCropDraft(options.resource, options.image.crop, options.image);
     const host = options.chromeHost ?? options.container;
     this.#root = host.createDiv({ cls: "inkbook-image-crop" });
-    this.#root.setAttribute("role", "group");
+    this.#root.setAttribute("role", "dialog");
     this.#root.setAttribute("aria-label", options.localization.t("images.crop"));
     const hint = this.#root.createDiv({ cls: "inkbook-menu-visually-hidden" });
     hint.id = `inkbook-crop-${options.image.id}`;
@@ -221,14 +221,7 @@ class CanvasImageCrop {
     ) {
       return;
     }
-    if (event.key === "Tab") {
-      const buttons = [...this.#root.querySelectorAll<HTMLButtonElement>("button")];
-      const { activeElement } = ownerDocument;
-      const index = buttons.findIndex((button) => button === activeElement);
-      buttons[(index + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length]!.focus({
-        preventScroll: true,
-      });
-    } else if (event.key === "Escape") {
+    if (event.key === "Escape") {
       this.close();
     } else if (event.key === "Enter") {
       if (event.target === this.#actions.firstElementChild) {

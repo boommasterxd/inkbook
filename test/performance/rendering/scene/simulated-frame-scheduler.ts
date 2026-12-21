@@ -1,3 +1,4 @@
+import { INTERACTION_REFRESH_PROFILE } from "../../interaction-refresh-profile";
 import { ManualFrameScheduler } from "../../../fixtures/obsidian/manual-frame-scheduler";
 import { SharedFrameScheduler } from "../../../../src/domain/scheduling/shared-frame-scheduler";
 import type { WorkScheduler } from "../../../../src/domain/scheduling/work-scheduler";
@@ -7,11 +8,11 @@ export class SimulatedFrameScheduler {
   public readonly workScheduler: WorkScheduler;
   public time = 0;
 
-  public constructor(frameBudgetMs = 8) {
+  public constructor() {
     this.workScheduler = new SharedFrameScheduler({
       now: () => this.time,
-      budgetMs: () => frameBudgetMs,
-      frameIntervalMs: () => frameBudgetMs / 0.55,
+      budgetMs: () => INTERACTION_REFRESH_PROFILE.interruptibleSliceDeadlineMs,
+      frameIntervalMs: () => INTERACTION_REFRESH_PROFILE.frameDurationMs,
       requestFrame: (callback) => this.#frames.requestFrame(callback),
       cancelFrame: (handle) => this.#frames.cancelFrame(handle),
       setTimer: () => 1,
@@ -36,7 +37,7 @@ export class SimulatedFrameScheduler {
       }
       this.runNext();
       if (this.pendingCount > 0) {
-        this.time += 1_000 / 120;
+        this.time += INTERACTION_REFRESH_PROFILE.frameDurationMs;
       }
       frames += 1;
     }

@@ -10,6 +10,9 @@ export interface InkImportFile {
 export interface InkImportPorts {
   readonly workScheduler: WorkScheduler;
   listFiles(): readonly InkImportFile[];
+  markdownFiles(): Iterable<InkImportFile>;
+  journals(): Iterable<InkImportFile>;
+  fileSize(path: string): number | undefined;
   hasFile(path: string): boolean;
   read(path: string): Promise<string>;
   /** Resolve only after verifying the newly created file against the exact content. */

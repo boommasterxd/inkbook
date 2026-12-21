@@ -14,10 +14,15 @@ import { serializeInkbookDocument } from "../../../../src/persistence/serializat
 import { sha256Hex } from "../../../../src/persistence/serialization/sha256";
 
 function vaultPorts(files: Map<string, string>): InkImportPorts {
+  const listFiles = () => [...files].map(([path, content]) => ({ path, size: content.length }));
   return {
     workScheduler: immediateWorkScheduler(),
     hasFile: (path) => files.has(path),
-    listFiles: () => [...files].map(([path, content]) => ({ path, size: content.length })),
+    fileSize: (path) => files.get(path)?.length,
+    markdownFiles: () => listFiles().filter(({ path }) => path.endsWith(".md")),
+    journals: () =>
+      listFiles().filter(({ path }) => /^inkbook-imports\/[^/]+\/journal\.json$/u.test(path)),
+    listFiles,
     read: (path) => {
       const content = files.get(path);
       return content === undefined

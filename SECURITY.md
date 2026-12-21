@@ -34,7 +34,7 @@ Zur Bereitstellung und Absicherung des E-Mail-Dienstes setzt Hostinger Cloudflar
 
 Hostinger prüft eingehende Nachrichten auf Spam und kann die Filterung anhand des Umgangs mit Spam-Nachrichten im Postfach verbessern.
 
-Dabei können Daten außerhalb des Europäischen Wirtschaftsraums verarbeitet werden. Für Übermittlungen in Länder ohne Angemessenheitsbeschluss sieht der Vertrag mit Hostinger EU-Standardvertragsklauseln nach Art. 46 DSGVO vor. Der Vertrag über Auftragsverarbeitung verweist auf den Wortlaut der Klauseln. Weitere Angaben finden Sie in der [Datenschutzerklärung von Hostinger](https://www.hostinger.com/legal/privacy-policy).
+Dabei können Daten außerhalb des Europäischen Wirtschaftsraums verarbeitet werden. Für Übermittlungen in Länder ohne Angemessenheitsbeschluss sieht der Vertrag mit Hostinger EU-Standardvertragsklauseln nach Art. 46 DSGVO vor. Der Vertrag über Auftragsverarbeitung verweist auf den [Wortlaut der Klauseln](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj/deu/pdf#page=7). Weitere Angaben finden Sie in der [Datenschutzerklärung von Hostinger](https://www.hostinger.com/legal/privacy-policy).
 
 ### Speicherdauer und Zustellprotokolle
 

@@ -15,11 +15,11 @@ export const MAX_IMPORT_SOURCES = 1_000;
 export const MAX_IMPORT_REFERENCES = 10_000;
 export const MAX_IMPORT_EMBED_CHARS = 8_192;
 
-function siblingTarget(source: string, reserved: Set<string>): string {
+function siblingTarget(source: string, reserved: Set<string>, ports: InkImportPorts): string {
   const stem = source.replace(/\.[^./]+$/u, "");
   let path = `${stem}.inkbook.svg`;
   let index = 1;
-  while (reserved.has(path)) {
+  while (reserved.has(path) || ports.hasFile(path)) {
     path = `${stem}.inkbook-${index++}.svg`;
   }
   reserved.add(path);
@@ -58,6 +58,7 @@ function recordScanFinding(state: ScanState, finding: InkImportScanFinding): voi
 function canRetainReference(
   ref: InkImportReference & { readonly legacy: boolean },
   state: ScanState,
+  ports: InkImportPorts,
 ): boolean {
   if (
     state.referenceCount >= MAX_IMPORT_REFERENCES ||
@@ -67,7 +68,7 @@ function canRetainReference(
     state.truncated = true;
     return false;
   }
-  if (!state.reserved.has(ref.sourcePath)) {
+  if (!ports.hasFile(ref.sourcePath)) {
     recordScanFinding(state, {
       original: `Missing source: ${ref.sourcePath}`,
       message: "Missing source",
@@ -131,13 +132,13 @@ async function scanNote(
   if (refs.length >= MAX_IMPORT_REFERENCES) {
     state.truncated = true;
   }
-  const first = refs.findIndex((ref) => canRetainReference(ref, state));
+  const first = refs.findIndex((ref) => canRetainReference(ref, state, ports));
   if (first < 0) {
     return;
   }
   state.notes[file.path] = await ports.hash(note);
   for (const [index, ref] of refs.entries()) {
-    if (index === first || (index > first && canRetainReference(ref, state))) {
+    if (index === first || (index > first && canRetainReference(ref, state, ports))) {
       retainReference(ref, state);
     }
   }
@@ -146,7 +147,6 @@ async function scanNote(
 async function previewSources(
   ports: InkImportPorts,
   state: ScanState,
-  files: ReadonlyMap<string, InkImportFile>,
   signal?: AbortSignal,
 ): Promise<InkImportSource[]> {
   const sources: InkImportSource[] = [];
@@ -154,8 +154,8 @@ async function previewSources(
     signal?.throwIfAborted();
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
     await ports.workScheduler.checkpoint(signal, "background");
-    const file = files.get(path);
-    if (file === undefined || file.size > MAX_IMPORT_FILE_CHARS) {
+    const size = ports.fileSize(path);
+    if (size === undefined || size > MAX_IMPORT_FILE_CHARS) {
       state.truncated = true;
       continue;
     }
@@ -180,7 +180,7 @@ async function previewSources(
         // oxlint-disable-next-line no-await-in-loop -- Retain only the digest before releasing this source content.
         hash: await ports.hash(content),
         legacyWriting: group.legacy,
-        targetPath: siblingTarget(path, state.reserved),
+        targetPath: siblingTarget(path, state.reserved, ports),
         references: group.references,
         warnings: converted.warnings,
         ...(converted.warningCodes === undefined ? {} : { warningCodes: converted.warningCodes }),
@@ -204,13 +204,9 @@ export async function scanInkImports(
   ports: InkImportPorts,
   signal?: AbortSignal,
 ): Promise<InkImportPreview> {
-  const allFiles = ports.listFiles();
-  const filesByPath = new Map(allFiles.map((file) => [file.path, file]));
-  const notes = allFiles.filter(
-    (file) => file.path.endsWith(".md") && !file.path.startsWith(`${INK_IMPORT_FOLDER}/`),
-  );
+  signal?.throwIfAborted();
   const state: ScanState = {
-    reserved: new Set(filesByPath.keys()),
+    reserved: new Set(),
     notes: {},
     sources: new Map(),
     warnings: [],
@@ -219,10 +215,13 @@ export async function scanInkImports(
     referenceCount: 0,
     truncated: false,
   };
-  for (const file of notes) {
+  for (const file of ports.markdownFiles()) {
     signal?.throwIfAborted();
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
     await ports.workScheduler.checkpoint(signal, "background");
+    if (file.path.startsWith(`${INK_IMPORT_FOLDER}/`) || !file.path.endsWith(".md")) {
+      continue;
+    }
     try {
       // oxlint-disable-next-line no-await-in-loop -- Notes consume the shared preview budget in vault order.
       await scanNote(ports, file, state, signal);
@@ -237,7 +236,7 @@ export async function scanInkImports(
       });
     }
   }
-  const sources = await previewSources(ports, state, filesByPath, signal);
+  const sources = await previewSources(ports, state, signal);
   if (state.truncated) {
     state.warnings.push(
       "The bounded scan omitted files. Run another import after reviewing this batch.",

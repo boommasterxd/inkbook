@@ -1,12 +1,11 @@
+import { type ImportJournalStore, MAX_JOURNAL_CHARS, journalPath, readJournal } from "./journal";
 import {
-  INK_IMPORT_FOLDER,
   type InkImportHistoryEntry,
   type InkImportJournal,
   type InkImportPorts,
   type InkImportPreview,
   type InkImportResult,
 } from "./types";
-import { type ImportJournalStore, MAX_JOURNAL_CHARS, journalPath, readJournal } from "./journal";
 import { applyInkImport } from "./apply";
 import { cleanupInkImport } from "./cleanup";
 import { reconcileJournal } from "./recovery";
@@ -69,14 +68,13 @@ export class ObsidianInkImportService {
 
   history(signal?: AbortSignal): Promise<readonly InkImportHistoryEntry[]> {
     return this.#exclusive(async () => {
-      const files = this.#ports
-        .listFiles()
-        .filter(
-          (file) =>
-            file.path.startsWith(`${INK_IMPORT_FOLDER}/`) && file.path.endsWith("/journal.json"),
-        );
-      if (files.length > 1000) {
-        throw new Error("Import history exceeds the safe run limit.");
+      signal?.throwIfAborted();
+      const files = [];
+      for (const file of this.#ports.journals()) {
+        if (files.length >= 1000) {
+          throw new Error("Import history exceeds the safe run limit.");
+        }
+        files.push(file);
       }
       const journals: InkImportHistoryEntry[] = [];
       for (const file of files) {

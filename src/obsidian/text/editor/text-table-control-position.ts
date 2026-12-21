@@ -14,22 +14,31 @@ export function textTableControlPositions(
   followingTop?: number,
 ) {
   const size = 28;
+  const target = 44;
   const field = fieldBounds ?? { left: 0, top: 0, right: width, bottom: height };
   const clampX = (value: number) => Math.max(0, Math.min(width - size, value));
   const clampY = (value: number) => Math.max(0, Math.min(height - size, value));
   const left = clampX(bounds.left);
   // Overlap the table border by one pixel so fractional CSS rounding cannot reopen the gap.
   const menuHeight = Math.min(size + 5, height);
-  const menu = {
+  const glyph = {
     left: clampX(bounds.right - size),
     top: Math.max(0, Math.min(height - menuHeight, bounds.top - size - 4)),
-    width: size,
     height: menuHeight,
-    "padding-bottom": 5,
+  };
+  const menuLeft = Math.max(0, Math.min(width - target, glyph.left + size - target));
+  const menuTop = Math.max(0, glyph.top + menuHeight - target);
+  const menu = {
+    left: menuLeft,
+    top: menuTop,
+    width: target,
+    height: target,
+    "--inkbook-table-glyph-offset-x": glyph.left - menuLeft - 8,
+    "--inkbook-table-glyph-offset-y": glyph.top - menuTop - 8,
   };
   const right = clampX(bounds.right);
-  const menuOverlapsRight = menu.left < right + size && menu.left + size > right;
-  const top = clampY(Math.max(bounds.top, menuOverlapsRight ? menu.top + menu.height : 0));
+  const menuOverlapsRight = glyph.left < right + size && glyph.left + size > right;
+  const top = clampY(Math.max(bounds.top, menuOverlapsRight ? glyph.top + glyph.height : 0));
   const bottom = clampY(Math.max(bounds.bottom, top + size));
   const rail = (button: TableControlBounds, visual: TableControlBounds, axis: "x" | "y") => ({
     left: button.left,
@@ -44,14 +53,14 @@ export function textTableControlPositions(
     "--inkbook-table-glyph-offset-y": axis === "y" ? glyphOffset(button, visual, field, axis) : 0,
   });
   const rowRight = left + Math.max(size, Math.min(bounds.right, right) - left);
-  const rowTargetRight = Math.min(width, Math.max(rowRight, right + size));
-  const gap = Math.max(0, Math.min(size, (followingTop ?? bottom + size) - bottom));
+  const rowTargetRight = Math.min(width, Math.max(rowRight, right + target));
+  const gap = Math.max(0, Math.min(target, (followingTop ?? bottom + target) - bottom));
   const corner = Math.max(0, bounds.right - left);
   const columnBottom = top + Math.max(size, Math.min(bottom, bounds.bottom) - top);
   return {
     visible:
-      width >= size &&
-      height >= size &&
+      width >= target &&
+      height >= target &&
       bounds.right > 0 &&
       bounds.bottom > 0 &&
       bounds.left < width &&
@@ -59,7 +68,7 @@ export function textTableControlPositions(
     buttons: [
       {
         ...rail(
-          { left, top: bottom, right: rowTargetRight, bottom: bottom + size },
+          { left, top: bottom, right: rowTargetRight, bottom: bottom + target },
           {
             left: Math.max(left, field.left),
             top: bottom,
@@ -71,7 +80,7 @@ export function textTableControlPositions(
         "clip-path": `polygon(0 0, 100% 0, 100% 100%, ${corner}px 100%, ${corner}px ${gap}px, 0 ${gap}px)`,
       },
       rail(
-        { left: right, top, right: right + size, bottom: columnBottom },
+        { left: right, top, right: right + target, bottom: Math.max(columnBottom, top + target) },
         {
           left: right,
           top: Math.max(top, field.top),

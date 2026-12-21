@@ -16,13 +16,16 @@ async function runTests() {
   const groups = await Promise.all(
     args.slice(0, separator).map(async (path) => {
       const absolute = resolve(root, path);
-      return (await stat(absolute)).isDirectory() ? collectTestFiles(absolute) : [absolute];
+      const files = (await stat(absolute)).isDirectory()
+        ? await collectTestFiles(absolute)
+        : [absolute];
+      if (!files.length) {
+        throw new Error(`Unexpected empty Unit/Integration discovery: ${path}`);
+      }
+      return files;
     }),
   );
   const testFiles = groups.flat();
-  if (!testFiles.length) {
-    throw new Error("Unexpected empty Unit/Integration discovery.");
-  }
   const directory = await mkdtemp(join(tmpdir(), "inkbook-test-results-"));
   try {
     const report = join(directory, "tests.json");

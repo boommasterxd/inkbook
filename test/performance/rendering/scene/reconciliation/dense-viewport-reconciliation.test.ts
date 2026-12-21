@@ -13,12 +13,18 @@ it("publishes 10,000 strokes in bounded SVG batches and releases the scene", () 
   const content = renderer.svg.querySelector<SVGGElement>(".inkbook-scene-content")!;
   const insertBefore = content.insertBefore.bind(content);
   let insertedRoots = 0;
+  let exhaustedBudget = false;
   const insert = vi.spyOn(content, "insertBefore").mockImplementation((node, anchor) => {
-    insertedRoots += node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? node.childNodes.length : 1;
+    const roots = node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? node.childNodes.length : 1;
+    insertedRoots += roots;
+    // Charge deterministic publication work within the frame, independent of host timing.
+    scheduler.time += roots * 0.015;
+    exhaustedBudget ||= scheduler.workScheduler.shouldYield();
     return insertBefore(node, anchor);
   });
 
   try {
+    expect(scheduler.workScheduler.budgetMs()).toBeCloseTo((1_000 / 120) * 0.55);
     renderer.setViewport({ top: 0, left: 0, width: 1_050, height: 1_050 });
     let frames = 0;
     let publishedRoots = 0;
@@ -29,8 +35,9 @@ it("publishes 10,000 strokes in bounded SVG batches and releases the scene", () 
       // The browser publication limit applies to live roots inside fragments as well.
       expect(insertedRoots).toBeLessThanOrEqual(384);
       publishedRoots += insertedRoots;
-      scheduler.time += 1_000 / 120;
+      scheduler.time = frames * (1_000 / 120);
     }
+    expect(exhaustedBudget).toBe(true);
     expect(publishedRoots).toBe(10_000);
     expect(renderer.mountedIds("content")).toEqual(ids);
     const publishedCenters = Array.from(content.children, (node) => {

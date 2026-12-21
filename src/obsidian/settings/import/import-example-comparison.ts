@@ -19,7 +19,7 @@ export function createImportExampleComparison(container: HTMLElement, context: I
   view.setAttribute("aria-label", context.localization.t("import.exampleView"));
   const switches = view.createDiv({ cls: "inkbook-import-example-switches inkbook-menu-controls" });
   const comparison = view.createDiv({ cls: "inkbook-import-examples-pair" });
-  let cancelMotion: (() => void) | undefined;
+  const { animate, finishMotion } = createComparisonMotion(comparison, owner);
   let pair: ImagePair | undefined;
   const { state } = context;
   const stateKey = context.path ?? "examples";
@@ -30,19 +30,6 @@ export function createImportExampleComparison(container: HTMLElement, context: I
   const figures = SIDES.map((side) =>
     createSide(comparison, switches, context.localization.t(`import.${side}`)),
   );
-  const finishMotion = (): void => {
-    cancelMotion?.();
-    cancelMotion = undefined;
-    comparison.style.removeProperty("opacity");
-  };
-  const animate = (): void => {
-    finishMotion();
-    cancelMotion = playMenuMotion(
-      comparison,
-      { opacity: [0, 1] },
-      effectiveTransitionDuration(comparison, owner, "fallback"),
-    );
-  };
   const publish = (side: Side, index: number): void => {
     const entry = figures[index]!;
     const active = selected === side;
@@ -110,6 +97,29 @@ export function createImportExampleComparison(container: HTMLElement, context: I
       SIDES.forEach(publish);
     },
   };
+}
+
+function createComparisonMotion(comparison: HTMLElement, owner: Window) {
+  let cancelMotion: (() => void) | undefined;
+  const releaseOpacity = (): void => {
+    cancelMotion = undefined;
+    comparison.style.removeProperty("opacity");
+  };
+  const finishMotion = (): void => {
+    cancelMotion?.();
+    releaseOpacity();
+  };
+  const animate = (): void => {
+    const duration = effectiveTransitionDuration(comparison, owner, "fallback");
+    if (duration === 0) {
+      finishMotion();
+      return;
+    }
+    const from = cancelMotion === undefined ? "0" : owner.getComputedStyle(comparison).opacity;
+    finishMotion();
+    cancelMotion = playMenuMotion(comparison, { opacity: [from, "1"] }, duration, releaseOpacity);
+  };
+  return { animate, finishMotion };
 }
 
 function createSide(comparison: HTMLElement, buttons: HTMLElement, label: string) {

@@ -213,26 +213,32 @@ function bindDisclosureGestures(
   onPressStart: () => () => void,
 ): () => void {
   const ownerWindow = trigger.ownerDocument.defaultView;
+  if (ownerWindow === null) {
+    return () => undefined;
+  }
+  const hoverPointer = Platform.isMobile
+    ? undefined
+    : ownerWindow.matchMedia?.("(hover: hover) and (pointer: fine)");
   if (ownerWindow === window) {
-    const stopHover = hover(trigger, onHoverStart);
+    const stopHover =
+      hoverPointer === undefined
+        ? undefined
+        : hover(trigger, () => (hoverPointer.matches ? onHoverStart() : undefined));
     const stopPress = registerOwnedMotionPress([trigger], onPressStart);
     const stopKeyboard = registerKeyboardPress(trigger, () =>
       trigger.disabled ? undefined : onPressStart(),
     );
     return () => {
-      stopHover();
+      stopHover?.();
       stopPress();
       stopKeyboard();
     };
-  }
-  if (ownerWindow === null) {
-    return () => undefined;
   }
   let endHover: (() => void) | undefined;
   let endPress: (() => void) | undefined;
   let pointerId: number | undefined;
   const pointerEnter = (event: PointerEvent): void => {
-    if (event.pointerType !== "touch" && endHover === undefined) {
+    if (hoverPointer?.matches && event.pointerType !== "touch" && endHover === undefined) {
       endHover = onHoverStart();
     }
   };

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EraserSweep } from "../../../../src/editor/gestures/eraser-gesture";
 import { eraserQuery } from "../../../fixtures/editor/eraser-query";
 import { indexedStroke } from "../../../fixtures/editor/stroke";
+import { validateInkElementV1 } from "../../../../src/domain/schema/public";
 
 const scheduler = {
   isCancelled: () => false,
@@ -73,45 +74,71 @@ describe("eraser sweep", () => {
 
 describe("eraser resource limits", () => {
   it("cancels time-sliced finalization without a partial removal", async () => {
-    const stroke = createLongStroke("cancelled-stroke", 20_000);
-    const sweep = createSingleStrokeSweep(stroke);
-    const remove = vi.fn(() => true);
+    const pointCount = 4_096;
+    const target = { x: pointCount - 1, y: 100 };
+    const short = { ...indexedStroke(1), pivot: target, points: [target.x, target.y, 0.5] };
+    const long = createLongStroke(pointCount);
+    const elements = new Map([
+      [short.id, short],
+      [long.id, long],
+    ]);
+    const original = structuredClone([...elements.values()]);
+    expect(original.every((element) => validateInkElementV1(element).ok)).toBe(true);
+
+    let faded: ReadonlySet<string> = new Set();
+    const sweep = new EraserSweep(
+      { x: target.x, y: 50 },
+      1,
+      {
+        getElement: (id) => elements.get(id),
+        beginQuery: ({ maxY }) => eraserQuery(maxY >= target.y ? [short.id, long.id] : []),
+      },
+      {
+        setCandidateFade: (ids) => {
+          faded = new Set(ids);
+        },
+        clearCandidateFade: () => {
+          faded = new Set();
+        },
+      },
+    );
+    expect(sweep.enqueueBatch([target])).toBe("accepted");
+    const remove = vi.fn((ids: ReadonlySet<string>) => {
+      for (const id of ids) {
+        elements.delete(id);
+      }
+      return true;
+    });
+    let cancelled = false;
+    const yieldControl = vi.fn(async () => {
+      await Promise.resolve();
+      expect(faded).toEqual(new Set([short.id]));
+      expect(sweep.retainedSweepCount).toBeGreaterThan(0);
+      cancelled = true;
+    });
 
     await expect(
       sweep.commit(remove, {
-        isCancelled: () => true,
-        shouldYield: () => false,
-        yieldControl: async () => undefined,
+        isCancelled: () => cancelled,
+        shouldYield: () => true,
+        yieldControl,
       }),
     ).resolves.toBe(false);
+    expect(yieldControl).toHaveBeenCalledOnce();
     expect(remove).not.toHaveBeenCalled();
+    expect([...elements.values()]).toEqual(original);
+    expect(faded.size).toBe(0);
   });
 });
 
-function createLongStroke(id: string, pointCount: number): StrokeElementV1 {
+function createLongStroke(pointCount: number): StrokeElementV1 {
   const points: number[] = [];
   for (let index = 0; index < pointCount; index += 1) {
     points.push(index, 100, 0.5);
   }
-  const base = indexedStroke(2);
   return {
-    ...base,
-    id,
-    pivot: { x: pointCount / 2, y: 50 },
+    ...indexedStroke(2),
+    pivot: { x: (pointCount - 1) / 2, y: 100 },
     points,
   };
-}
-
-function createSingleStrokeSweep(stroke: StrokeElementV1): EraserSweep {
-  return new EraserSweep(
-    { x: 0, y: 0 },
-    1,
-    {
-      getElement: () => stroke,
-      beginQuery: () => eraserQuery([stroke.id]),
-    },
-    { clearCandidateFade: () => undefined, setCandidateFade: () => undefined },
-    undefined,
-    () => true,
-  );
 }

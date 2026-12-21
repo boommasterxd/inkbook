@@ -35,7 +35,9 @@ export class OnboardingPageSpace {
       return;
     }
     this.#minimum = minimum;
-    this.#animation?.stop();
+    const previousAnimation = this.#animation;
+    this.#animation = undefined;
+    previousAnimation?.stop();
     this.#background.prepare(minimum, () => this.#applyMinimum(minimum, immediate, onSettled));
   }
 
@@ -46,9 +48,9 @@ export class OnboardingPageSpace {
     }
     const ownerWindow = paper.ownerDocument.defaultView;
     if (minimum > 0 && this.#unobserve === undefined && ownerWindow !== null) {
-      this.#unobserve = observeMenuMotionPreference(this.#root, ownerWindow, () =>
-        this.setMinimum(this.#minimum, true),
-      );
+      this.#unobserve = observeMenuMotionPreference(this.#root, ownerWindow, () => {
+        this.#animation?.complete();
+      });
     }
     const duration =
       ownerWindow === null || immediate
@@ -66,7 +68,7 @@ export class OnboardingPageSpace {
     }
     const style = ownerWindow.getComputedStyle(paper);
     const origin = style.blockSize || style.minBlockSize;
-    this.#animation = animateOwnedElement(
+    const animation = animateOwnedElement(
       paper,
       {
         minBlockSize: [Number.isFinite(Number.parseFloat(origin)) ? origin : "0px", target],
@@ -75,23 +77,28 @@ export class OnboardingPageSpace {
         duration: duration / 1000,
         ease: [...STANDARD_EASING],
         onComplete: () => {
+          if (this.#animation !== animation) {
+            return;
+          }
           this.#animation = undefined;
-          if (this.#minimum === 0) {
+          if (minimum === 0) {
             paper.style.minBlockSize = this.#original;
             this.#stopObserving();
           }
-          this.#background.settle(this.#minimum);
+          this.#background.settle(minimum);
           onSettled?.();
         },
       },
     );
-    void this.#animation.finished.catch(() => undefined);
+    this.#animation = animation;
+    void animation.finished.catch(() => undefined);
   }
 
   public dispose(): void {
     // The host may already have hidden the paper. No intermediate style is needed.
-    this.#animation?.cancel();
+    const animation = this.#animation;
     this.#animation = undefined;
+    animation?.cancel();
     this.#background.dispose();
     this.#stopObserving();
     if (this.#paper !== undefined) {
