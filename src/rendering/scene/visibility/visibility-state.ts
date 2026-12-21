@@ -2,31 +2,36 @@ import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } 
 import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
 import type { VisibilityDelta, VisibilityQueryResult, VisibilityResult } from "./visibility-types";
 import {
+  compareVisibleRecords,
+  createSceneBands,
   createVisibilityBands,
-  insertVisibleId,
   mergeVisibleBand,
+  publishCameraEdges,
   refreshVisibleRanks,
   retainedVisibleOrderStable,
-  sortVisibleBand,
+  visibleBands,
 } from "./visibility-order";
-import { envelopesOverlap, reusableVisibilityEnvelope } from "./visibility-bounds";
+import {
+  envelopesOverlap,
+  expandingViewportTarget,
+  reusableVisibilityEnvelope,
+} from "./visibility-bounds";
 import { growVisibilityCapacity, growVisibilityMarkers } from "./visibility-markers";
 import type { Bounds } from "../../../domain/geometry/primitives";
 import { VisibilityCandidates } from "./visibility-candidates";
 import { VisibilityClassification } from "./visibility-classification";
 import { VisibilityEdgeQuery } from "./visibility-edge-query";
-import { VisibilityRemovalReuse } from "./visibility-removal";
+import { VisibilityMembershipReuse } from "./visibility-membership";
 export type { VisibilityDelta, VisibilityQueryResult, VisibilityResult } from "./visibility-types";
 
 export class SceneVisibilityState {
-  public readonly removalReuse: VisibilityRemovalReuse;
+  public readonly membershipReuse: VisibilityMembershipReuse;
   readonly #candidates: VisibilityCandidates;
   readonly #classification: VisibilityClassification;
   readonly #bands = createVisibilityBands();
   readonly #freeSlots: number[] = [];
   readonly #instrumentation: MutableSceneInstrumentation;
   readonly #slotById = new Map<string, number>();
-  readonly #slotIds: (string | undefined)[] = [];
   readonly #enteredIds: string[] = [];
   readonly #exitedIds: string[] = [];
   readonly #edges: VisibilityEdgeQuery;
@@ -46,7 +51,9 @@ export class SceneVisibilityState {
     this.#edges = new VisibilityEdgeQuery(store, instrumentation);
     this.#candidates = new VisibilityCandidates(store, instrumentation, (id) => this.slotFor(id));
     this.#classification = new VisibilityClassification(store, instrumentation);
-    this.removalReuse = new VisibilityRemovalReuse({
+    this.membershipReuse = new VisibilityMembershipReuse({
+      bands: this.#bands,
+      enter: (record) => this.markVisible(record),
       current: () => this.currentResult(),
       bounds: () => this.#visibilityEnvelope,
       ready: () => !this.#currentInvalidated && this.#candidates.complete,
@@ -60,6 +67,17 @@ export class SceneVisibilityState {
     });
   }
 
+  /** Fill an exposed gap before spending another frame classifying overscan. */
+  public prioritizeViewport(target: Bounds, visible: Bounds, publishing: boolean): Bounds {
+    const previous = this.#visibilityEnvelope;
+    if (previous === undefined || !this.canQueryEdges(previous)) {
+      return target;
+    }
+    return envelopesOverlap(previous, target)
+      ? expandingViewportTarget(previous, target, visible, publishing)
+      : visible;
+  }
+
   public query(
     bounds: Bounds,
     retainedBounds: Bounds = bounds,
@@ -68,24 +86,22 @@ export class SceneVisibilityState {
     now: () => number = () => 0,
     forceRefresh = false,
   ): VisibilityQueryResult {
-    const removal = this.removalReuse.advance(bounds, deadline, now, allowEdge && !forceRefresh);
-    if (removal === "pending") {
+    const change = this.membershipReuse.advance(
+      bounds,
+      retainedBounds,
+      deadline,
+      now,
+      allowEdge && !forceRefresh,
+    );
+    if (change === "pending") {
       return { changed: false, visibility: this.currentResult(), pending: true };
     }
-    if (removal !== undefined) {
+    if (change !== undefined) {
       this.#currentInvalidated = false;
-      if (removal.exited.length === 0) {
+      if (change.exited.length + change.entered.length === 0) {
         return { changed: false, visibility: this.currentResult() };
       }
-      for (const band of RENDER_BANDS) {
-        this.#bands[band].ids = removal[band];
-        this.#bands[band].count = removal[band].length;
-      }
-      return {
-        changed: true,
-        visibility: this.currentResult(),
-        delta: { entered: [], exited: removal.exited },
-      };
+      return { changed: true, visibility: this.currentResult(), delta: change };
     }
     if (!forceRefresh && this.canReuseCurrent(bounds, retainedBounds)) {
       this.#edges.release();
@@ -94,7 +110,7 @@ export class SceneVisibilityState {
       this.#instrumentation.visibilityHysteresisHits += 1;
       return { changed: false, visibility: this.currentResult() };
     }
-    this.removalReuse.invalidate();
+    this.membershipReuse.invalidate();
     if (allowEdge && this.canQueryEdges(bounds)) {
       this.#classification.release();
       this.#candidates.cancelPending();
@@ -104,22 +120,25 @@ export class SceneVisibilityState {
     return this.queryFull(bounds, deadline, now);
   }
   public resortCurrent(): VisibilityResult {
-    this.removalReuse.invalidate();
+    this.membershipReuse.invalidate();
     for (const band of RENDER_BANDS) {
       const { ids, count } = this.#bands[band];
       if (!refreshVisibleRanks(ids, count, band, this.#store, this.#slotById, this.#visibleRanks)) {
         continue;
       }
       const sorted = ids.slice(0, count);
-      this.sortBand(sorted, count, band);
+      sorted.sort((left, right) => this.compare(left, right, band));
       this.#bands[band].ids = sorted;
     }
-    this.removalReuse.ranksFresh();
+    this.membershipReuse.ranksFresh();
     return this.currentResult();
   }
-  public beginRemoval(): boolean {
-    if (!this.removalReuse.begin()) {
+  public beginMembership(change?: SceneElementRecord | string): boolean {
+    if (!this.membershipReuse.begin(change)) {
       return false;
+    }
+    if (typeof change === "object") {
+      this.#candidates.invalidateForChanges(null, change.bounds, change.id);
     }
     this.#currentInvalidated = true;
     return true;
@@ -130,7 +149,6 @@ export class SceneVisibilityState {
       return;
     }
     this.#slotById.delete(id);
-    this.#slotIds[slot] = undefined;
     this.#candidates.releaseSlot(slot);
     this.#visibleMarkers[slot] = 0;
     this.#visibleBands[slot] = 0;
@@ -150,18 +168,18 @@ export class SceneVisibilityState {
       this.#candidates.memoryUsage() +
       this.#edges.memoryUsage() +
       this.#classification.memoryUsage() +
-      this.removalReuse.memoryUsage()
+      this.membershipReuse.memoryUsage()
     );
   }
 
   public invalidateCandidates(): void {
-    this.removalReuse.invalidate();
+    this.membershipReuse.invalidate();
     this.#candidates.invalidate();
     this.#classification.release();
   }
 
   public invalidateStagedOrder(): void {
-    this.removalReuse.invalidate();
+    this.membershipReuse.invalidate();
     this.#classification.release();
     this.#edges.release();
   }
@@ -173,7 +191,7 @@ export class SceneVisibilityState {
   ): void;
   public invalidateForChanges(): void;
   public invalidateForChanges(before?: Bounds | null, after?: Bounds | null, id?: string): void {
-    this.removalReuse.invalidate();
+    this.membershipReuse.invalidate();
     this.#currentInvalidated = true;
     this.#edges.release();
     this.#classification.release();
@@ -181,20 +199,19 @@ export class SceneVisibilityState {
   }
 
   public release(): void {
-    this.removalReuse.invalidate();
+    this.membershipReuse.invalidate();
     this.#candidates.release();
     this.#classification.release();
     for (const state of Object.values(this.#bands)) {
       state.ids = [];
-      state.nextIds = [];
-      state.count = state.nextCount = state.capacity = 0;
-      state.newIds.length = 0;
+      state.records.length = 0;
+      state.count = state.capacity = 0;
+      state.entrants.length = 0;
     }
     this.#enteredIds.length = 0;
     this.#exitedIds.length = 0;
     this.#edges.release();
     this.#freeSlots.length = 0;
-    this.#slotIds.length = 0;
     this.#slotById.clear();
     this.#visibleMarkers = new Uint32Array(0);
     this.#visibleBands = new Uint8Array(0);
@@ -219,17 +236,13 @@ export class SceneVisibilityState {
   }
 
   private currentResult(): VisibilityResult {
-    return {
-      image: { count: this.#bands.image.count, ids: this.#bands.image.ids },
-      highlight: { count: this.#bands.highlight.count, ids: this.#bands.highlight.ids },
-      content: { count: this.#bands.content.count, ids: this.#bands.content.ids },
-    };
+    return visibleBands(this.#bands);
   }
 
   private canQueryEdges(bounds: Bounds): boolean {
     return (
       this.#hasCurrentVisibility &&
-      !this.removalReuse.ranksDirty &&
+      !this.membershipReuse.ranksDirty &&
       !this.#currentInvalidated &&
       this.#visibilityEnvelope !== undefined &&
       envelopesOverlap(this.#visibilityEnvelope, bounds)
@@ -237,56 +250,43 @@ export class SceneVisibilityState {
   }
 
   private queryEdges(bounds: Bounds, deadline: number, now: () => number): VisibilityQueryResult {
-    const changes = this.#edges.collect(
-      this.#visibilityEnvelope!,
-      bounds,
-      (id) => this.contains(id),
-      deadline,
-      now,
-    );
+    const changes = this.#edges.collect(this.#visibilityEnvelope!, bounds, deadline, now);
     if (changes === "pending" || now() >= deadline) {
       return { changed: false, visibility: this.currentResult(), pending: true };
-    }
-    for (const band of RENDER_BANDS) {
-      this.#bands[band].newIds.length = 0;
     }
     this.#visibilityEnvelope = bounds;
     if (changes.entered.length + changes.exited.length === 0) {
       this.#edges.release();
       return { changed: false, visibility: this.currentResult() };
     }
+    const edges = createSceneBands<{ id: string; rank: number }[]>(() => []);
     for (const id of changes.exited) {
       const slot = this.#slotById.get(id);
       if (slot !== undefined) {
+        const band = RENDER_BANDS[this.#visibleBands[slot]! - 1]!;
+        edges[band].push({ id, rank: this.#visibleRanks[slot]! });
         this.#visibleMarkers[slot] = 0;
       }
     }
     for (const record of changes.entered) {
-      const slot = this.slotFor(record.id);
-      this.#visibleMarkers[slot] = this.#visibleEpoch;
-      this.#visibleBands[slot] = RENDER_BANDS.indexOf(record.band) + 1;
-      this.#visibleRanks[slot] = record.rank;
-      this.#bands[record.band].newIds.push(record.id);
+      this.markVisible(record);
+      edges[record.band].push(record);
     }
-    this.#retainedRanksStable = true;
-    const single =
-      changes.exited.length === 0 && changes.entered.length === 1 ? changes.entered[0] : undefined;
-    const delta = single === undefined ? this.publishNextVisibility() : this.publishEntrant(single);
+    this.#enteredIds.length = 0;
+    this.#exitedIds.length = 0;
+    const delta = { entered: this.#enteredIds, exited: this.#exitedIds };
+    for (const band of RENDER_BANDS) {
+      publishCameraEdges(this.#bands[band], edges[band], (id) => this.rank(id, band), delta);
+    }
     this.#edges.release();
-    return { changed: true, visibility: this.currentResult(), ...(delta ? { delta } : {}) };
+    return { changed: true, visibility: this.currentResult(), delta };
   }
 
-  private publishEntrant(record: SceneElementRecord): VisibilityDelta {
-    const state = this.#bands[record.band];
-    state.ids = insertVisibleId(state.ids, state.count, record.id, (retained, entrant) =>
-      this.compare(retained, entrant, record.band),
-    );
-    state.count += 1;
-    state.newIds.length = 0;
-    this.#enteredIds.length = 0;
-    this.#enteredIds.push(record.id);
-    this.#exitedIds.length = 0;
-    return { entered: this.#enteredIds, exited: this.#exitedIds };
+  private markVisible(record: SceneElementRecord): void {
+    const slot = this.slotFor(record.id);
+    this.#visibleMarkers[slot] = this.#visibleEpoch;
+    this.#visibleBands[slot] = RENDER_BANDS.indexOf(record.band) + 1;
+    this.#visibleRanks[slot] = record.rank;
   }
 
   private queryFull(bounds: Bounds, deadline: number, now: () => number): VisibilityQueryResult {
@@ -305,7 +305,7 @@ export class SceneVisibilityState {
     this.#classification.release();
     this.#visibilityEnvelope = bounds;
     this.#currentInvalidated = false;
-    this.removalReuse.ranksFresh();
+    this.membershipReuse.ranksFresh();
     if (membershipUnchanged) {
       this.discardNextVisibility();
       this.#instrumentation.visibilitySortSkips += 1;
@@ -334,7 +334,7 @@ export class SceneVisibilityState {
         retainedRanksUnchanged = false;
       }
       if (!retained) {
-        this.#bands[record.band].newIds.push(id);
+        this.#bands[record.band].entrants.push(record);
       }
       if (previousEpoch === undefined || !retained) {
         unchanged = false;
@@ -342,84 +342,62 @@ export class SceneVisibilityState {
       this.#visibleMarkers[slot] = this.#visibleEpoch;
       this.#visibleBands[slot] = bandCode;
       this.#visibleRanks[slot] = rank;
-      this.pushNextBand(record.band, id);
+      this.pushNextBand(record);
     }
     // Geometry and camera changes preserve the published order when retained ranks are identical.
     this.#retainedRanksStable = retainedRanksUnchanged || this.retainedOrderStable();
     return (
       this.#retainedRanksStable &&
       unchanged &&
-      RENDER_BANDS.every((band) => this.#bands[band].nextCount === this.#bands[band].count)
+      RENDER_BANDS.every((band) => this.#bands[band].records.length === this.#bands[band].count)
     );
   }
 
   private retainedOrderStable(): boolean {
     return RENDER_BANDS.every((band) =>
-      retainedVisibleOrderStable(
-        this.#bands[band].ids,
-        this.#bands[band].count,
-        (id) => this.containsInBand(id, band),
-        (id) => this.rank(id, band),
+      retainedVisibleOrderStable(this.#bands[band].ids, this.#bands[band].count, (id) =>
+        this.visibleRank(id, band),
       ),
     );
   }
 
-  private pushNextBand(band: RenderBand, id: string): void {
-    const state = this.#bands[band];
+  private pushNextBand(record: SceneElementRecord): void {
+    const state = this.#bands[record.band];
     state.capacity = growVisibilityCapacity(
-      state.nextCount + 1,
+      state.records.length + 1,
       state.capacity,
       this.#instrumentation,
     );
-    state.nextIds[state.nextCount++] = id;
+    state.records.push(record);
   }
 
   private publishNextVisibility(): VisibilityDelta | undefined {
     this.#enteredIds.length = 0;
     this.#exitedIds.length = 0;
     const deltaEligible = this.#hasCurrentVisibility && this.#retainedRanksStable;
+    // Only the new ID array escapes. Staged records can be cleared immediately.
     for (const band of RENDER_BANDS) {
       const state = this.#bands[band];
       if (deltaEligible) {
-        state.nextIds.length = 0;
-        state.nextCount = mergeVisibleBand(
-          state.ids,
-          state.count,
-          state.newIds,
-          state.nextIds,
-          (id) => this.retainVisibleId(id, band),
-          (left, right) => this.compare(left, right, band),
-        );
-        for (const id of state.newIds) {
+        state.ids = mergeVisibleBand(state, (id) => this.visibleRank(id, band), this.#exitedIds);
+        for (const { id } of state.entrants) {
           this.#enteredIds.push(id);
         }
+      } else {
+        state.records.sort(compareVisibleRecords);
+        state.ids = state.records.map(({ id }) => id);
       }
-      // Published arrays remain immutable while committed/pending targets reference them.
-      state.ids = state.nextIds;
-      state.count = state.nextCount;
-      state.nextIds = [];
-      if (!deltaEligible) {
-        this.sortBand(state.ids, state.count, band);
-      }
+      state.count = state.ids.length;
     }
     this.#hasCurrentVisibility = true;
     this.discardNextVisibility();
     return deltaEligible ? { entered: this.#enteredIds, exited: this.#exitedIds } : undefined;
   }
 
-  private retainVisibleId(id: string, band: RenderBand): boolean {
-    const retained = this.containsInBand(id, band);
-    if (!retained) {
-      this.#exitedIds.push(id);
-    }
-    return retained;
-  }
-
   private discardNextVisibility(): void {
     for (const state of Object.values(this.#bands)) {
-      state.nextIds.length = 0;
-      state.nextCount = 0;
-      state.newIds.length = 0;
+      state.records.length = 0;
+      state.entrants.length = 0;
     }
   }
 
@@ -433,17 +411,13 @@ export class SceneVisibilityState {
     );
   }
 
-  private containsInBand(id: string, band: RenderBand): boolean {
+  private visibleRank(id: string, band: RenderBand): number | undefined {
     const slot = this.#slotById.get(id);
-    return (
-      slot !== undefined &&
+    return slot !== undefined &&
       this.#visibleMarkers[slot] === this.#visibleEpoch &&
       this.#visibleBands[slot] === RENDER_BANDS.indexOf(band) + 1
-    );
-  }
-
-  private sortBand(ids: (string | undefined)[], count: number, band: RenderBand): void {
-    sortVisibleBand(ids, count, (left, right) => this.compare(left, right, band));
+      ? this.#visibleRanks[slot]
+      : undefined;
   }
 
   private compare(left: string | undefined, right: string | undefined, band: RenderBand): number {
@@ -473,9 +447,8 @@ export class SceneVisibilityState {
     if (existing !== undefined) {
       return existing;
     }
-    const slot = this.#freeSlots.pop() ?? this.#slotIds.length;
+    const slot = this.#freeSlots.pop() ?? this.#slotById.size;
     this.#slotById.set(id, slot);
-    this.#slotIds[slot] = id;
     if (slot >= this.#visibleMarkers.length) {
       this.growMarkers(slot + 1);
     }

@@ -1,5 +1,6 @@
 import type { ToolbarAction, ToolbarButtonDefinition, ToolbarState } from "./toolbar-types";
 import { ToolbarStyleIcon, type ToolbarStyleIconState } from "./style-icon";
+import { memo, useCallback, useContext, useMemo, useRef } from "react";
 import {
   toolbarButtonFeedback,
   toolbarButtonFeedbackTransition,
@@ -9,7 +10,6 @@ import {
   toolbarLayoutTransition,
   toolbarMotionContext,
 } from "./toolbar-motion";
-import { useCallback, useContext, useMemo, useRef } from "react";
 import { CHROME_TRANSPARENT } from "./chrome-palette";
 import type { MouseEvent } from "react";
 import { ToolbarActionIcon } from "./toolbar-action-icon";
@@ -19,10 +19,9 @@ import { useEditorLocalization } from "./localization";
 import { useToolbarButtonAnimation } from "./toolbar-button-motion";
 import { useToolbarOwnerGestures } from "./toolbar-owner-gestures";
 
-export interface ToolbarIconButtonProps {
+export interface ToolbarIconButtonProps extends ToolbarButtonDefinition {
   readonly contextButton: boolean;
   readonly confirmation: ToolbarState["actionConfirmation"];
-  readonly definition: ToolbarButtonDefinition;
   readonly disabled: boolean;
   readonly expanded: boolean | undefined;
   readonly enterOrder: number;
@@ -33,16 +32,15 @@ export interface ToolbarIconButtonProps {
   readonly registerButton?:
     ((action: ToolbarAction, element: HTMLButtonElement | null) => void) | undefined;
   readonly renderIcon: (element: HTMLElement, icon: string) => void;
-  readonly styleIcon: ToolbarStyleIconState;
+  readonly styleIcon: ToolbarStyleIconState | undefined;
   readonly tool: boolean;
 }
 
-export function ToolbarIconButton(props: ToolbarIconButtonProps) {
+export const ToolbarIconButton = memo(function ToolbarIconButton(props: ToolbarIconButtonProps) {
   const { t } = useEditorLocalization();
   const lifecycle = useContext(toolbarMotionContext);
   const visualDisabled = props.disabled && !props.preview;
-  const { action } = props.definition;
-  const { onAction, registerButton } = props;
+  const { action, onAction, registerButton } = props;
   const setButton = useCallback(
     (element: HTMLButtonElement | null) => {
       registerButton?.(action, element);
@@ -76,7 +74,7 @@ export function ToolbarIconButton(props: ToolbarIconButtonProps) {
       {...(!disabled ? { whileFocus: "focus" } : {})}
       aria-expanded={props.expanded}
       aria-haspopup={props.popupRole}
-      aria-label={props.definition.label}
+      aria-label={props.label}
       aria-description={previewDescription(action, props.preview, t)}
       aria-pressed={props.pressed}
       aria-hidden={!isPresent || lifecycle.locking ? "true" : undefined}
@@ -85,7 +83,7 @@ export function ToolbarIconButton(props: ToolbarIconButtonProps) {
           ? "inkbook-toolbar-button inkbook-toolbar-context-button"
           : "inkbook-toolbar-button"
       }
-      data-inkbook-action={props.definition.action}
+      data-inkbook-action={action}
       data-inkbook-tour-preview={props.preview ? "true" : undefined}
       data-inkbook-tool={props.tool ? "true" : undefined}
       data-presence={!isPresent ? "exiting" : undefined}
@@ -97,7 +95,7 @@ export function ToolbarIconButton(props: ToolbarIconButtonProps) {
     >
       <ToolbarButtonSurface
         active={props.pressed === true && !props.tool}
-        danger={props.definition.action === "delete"}
+        danger={action === "delete"}
         disabled={disabled}
       />
       {props.tool && props.pressed === true ? (
@@ -109,7 +107,7 @@ export function ToolbarIconButton(props: ToolbarIconButtonProps) {
           transition={toolbarLayoutTransition(lifecycle.reduced)}
         />
       ) : null}
-      {usesStyleIcon(props.definition.action, props.styleIcon) ? (
+      {props.styleIcon !== undefined ? (
         <ToolbarStyleIcon
           state={props.styleIcon}
           textPreview={action === "text"}
@@ -118,17 +116,13 @@ export function ToolbarIconButton(props: ToolbarIconButtonProps) {
       ) : (
         <ToolbarActionIcon
           confirmation={props.confirmation}
-          definition={props.definition}
+          definition={props}
           renderIcon={props.renderIcon}
         />
       )}
     </motion.button>
   );
-}
-
-function usesStyleIcon(action: ToolbarAction, state: ToolbarStyleIconState): boolean {
-  return action === "style" || (action === "text" && state.text !== undefined);
-}
+});
 
 function previewDescription(
   action: ToolbarAction,

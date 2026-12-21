@@ -1,104 +1,180 @@
+import type { MutableBandVisibility, VisibilityResult } from "./visibility-types";
+import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
+import type { SceneElementRecord, SceneStorePort } from "../types";
+import type { MountedSceneElement } from "../content/mounted-element";
+import type { VisibilityMembershipReuse } from "./visibility-membership";
+
 export function createSceneBands<Value>(create: () => Value): Record<RenderBand, Value> {
   return { image: create(), content: create(), highlight: create() };
 }
 
-interface VisibilityBand {
-  ids: (string | undefined)[];
-  nextIds: (string | undefined)[];
-  newIds: string[];
+interface VisibilityBand extends MutableBandVisibility {
+  readonly records: SceneElementRecord[];
+  readonly entrants: SceneElementRecord[];
   capacity: number;
-  count: number;
-  nextCount: number;
 }
 
 export function createVisibilityBands(): Record<RenderBand, VisibilityBand> {
   return createSceneBands(() => ({
     ids: [],
-    nextIds: [],
-    newIds: [],
+    records: [],
+    entrants: [],
     capacity: 0,
     count: 0,
-    nextCount: 0,
   }));
 }
 
-/** Merge newly visible IDs into the retained band order without sorting the full band. */
-export function mergeVisibleBand(
-  previous: readonly (string | undefined)[],
-  previousCount: number,
-  entrants: string[],
-  output: (string | undefined)[],
-  isVisible: (id: string) => boolean,
-  compare: (left: string, right: string) => number,
-): number {
-  entrants.sort(compare);
-  let previousIndex = 0;
-  let entrantIndex = 0;
-  let count = 0;
-  while (previousIndex < previousCount || entrantIndex < entrants.length) {
-    let retained: string | undefined;
-    while (previousIndex < previousCount) {
-      const id = previous[previousIndex++];
-      if (id !== undefined && isVisible(id)) {
-        retained = id;
-        break;
-      }
-    }
-    if (retained !== undefined) {
-      while (entrantIndex < entrants.length && compare(entrants[entrantIndex]!, retained) < 0) {
-        output[count++] = entrants[entrantIndex++]!;
-      }
-      // Removal and restoration may share one publication without changing the previous band.
-      if (entrants[entrantIndex] === retained) {
-        entrantIndex += 1;
-      }
-      output[count++] = retained;
-    }
-    if (previousIndex >= previousCount && retained === undefined) {
-      while (entrantIndex < entrants.length) {
-        output[count++] = entrants[entrantIndex++]!;
-      }
-    }
-  }
-  return count;
+/** A published target never exposes mutable builder counts or scratch arrays. */
+export function visibleBands(bands: Record<RenderBand, VisibilityBand>): VisibilityResult {
+  const snapshot = ({ ids, count }: VisibilityBand) => ({ ids, count });
+  return {
+    image: snapshot(bands.image),
+    highlight: snapshot(bands.highlight),
+    content: snapshot(bands.content),
+  };
 }
 
-/** Insert one camera entrant into an immutable, already ordered band. */
-export function insertVisibleId(
-  previous: readonly (string | undefined)[],
-  count: number,
-  id: string,
-  compare: (retained: string | undefined, entrant: string) => number,
-): (string | undefined)[] {
-  let start = 0;
-  let end = count;
+export function compareVisibleRecords(left: SceneElementRecord, right: SceneElementRecord): number {
+  return left.rank - right.rank || left.id.localeCompare(right.id);
+}
+
+/** Merge new records by their acquired rank. The previous array can still be in use. */
+export function mergeVisibleBand(
+  band: VisibilityBand,
+  visibleRank: (id: string) => number | undefined,
+  exited: string[],
+): string[] {
+  const { entrants } = band;
+  entrants.sort(compareVisibleRecords);
+  const next: string[] = [];
+  let index = 0;
+  for (let read = 0; read < band.count; read += 1) {
+    const retained = band.ids[read];
+    if (retained === undefined) {
+      continue;
+    }
+    const retainedRank = visibleRank(retained);
+    if (retainedRank === undefined) {
+      exited.push(retained);
+      continue;
+    }
+    while (index < entrants.length) {
+      const entry = entrants[index]!;
+      const order = entry.rank - retainedRank || entry.id.localeCompare(retained);
+      if (order >= 0) {
+        break;
+      }
+      next.push(entry.id);
+      index += 1;
+    }
+    // Removal and restoration may share one publication without changing the previous band.
+    if (entrants[index]?.id === retained) {
+      index += 1;
+    }
+    next.push(retained);
+  }
+  while (index < entrants.length) {
+    next.push(entrants[index++]!.id);
+  }
+  return next;
+}
+
+interface EdgeMember {
+  readonly id: string;
+  readonly rank: number;
+}
+
+function edgePosition(
+  band: VisibilityBand,
+  member: EdgeMember,
+  from: number,
+  rank: (id: string) => number,
+): number {
+  let start = from;
+  let end = band.count;
+  // Successive changes on a scrolling page often have consecutive ranks.
+  // Test that gap before searching the untouched suffix.
+  if (start < end) {
+    const first = band.ids[start]!;
+    if (first === member.id || rank(first) > member.rank) {
+      return start;
+    }
+  }
   while (start < end) {
-    const middle = Math.floor((start + end) / 2);
-    if (compare(previous[middle], id) <= 0) {
+    const middle = (start + end) >>> 1;
+    const retained = band.ids[middle]!;
+    const order = rank(retained) - member.rank || retained.localeCompare(member.id);
+    if (order < 0) {
       start = middle + 1;
     } else {
       end = middle;
     }
   }
-  const next = previous.slice(0, count);
-  next.splice(start, 0, id);
-  return next;
+  return start;
+}
+
+/** Camera fringes supply an exact symmetric difference with stable ranks.
+ * Copy untouched runs without rechecking each retained ID's membership. */
+export function publishCameraEdges(
+  band: VisibilityBand,
+  changes: EdgeMember[],
+  rank: (id: string) => number,
+  delta: { entered: string[]; exited: string[] },
+): void {
+  const [single] = changes;
+  if (single === undefined) {
+    return;
+  }
+  if (changes.length === 1) {
+    const index = edgePosition(band, single, 0, rank);
+    const next = band.ids.slice(0, band.count);
+    if (next[index] === single.id) {
+      next.splice(index, 1);
+      delta.exited.push(single.id);
+    } else {
+      next.splice(index, 0, single.id);
+      delta.entered.push(single.id);
+    }
+    band.ids = next;
+    band.count = next.length;
+    return;
+  }
+  changes.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+  let read = 0;
+  const next: (string | undefined)[] = [];
+  for (const change of changes) {
+    const at = edgePosition(band, change, read, rank);
+    while (read < at) {
+      next.push(band.ids[read++]);
+    }
+    if (read < band.count && band.ids[read] === change.id) {
+      read += 1;
+      delta.exited.push(change.id);
+    } else {
+      next.push(change.id);
+      delta.entered.push(change.id);
+    }
+  }
+  while (read < band.count) {
+    next.push(band.ids[read++]);
+  }
+  band.ids = next;
+  band.count = next.length;
 }
 
 /** Dense rank changes preserve the retained sequence when its current ranks remain ordered. */
 export function retainedVisibleOrderStable(
   previous: readonly (string | undefined)[],
   count: number,
-  isVisible: (id: string) => boolean,
-  rank: (id: string) => number,
+  visibleRank: (id: string) => number | undefined,
 ): boolean {
   let precedingRank = -Infinity;
   for (let index = 0; index < count; index += 1) {
     const id = previous[index];
-    if (id === undefined || !isVisible(id)) {
+    const currentRank = id === undefined ? undefined : visibleRank(id);
+    if (currentRank === undefined) {
       continue;
     }
-    const currentRank = rank(id);
     if (currentRank <= precedingRank) {
       return false;
     }
@@ -106,38 +182,6 @@ export function retainedVisibleOrderStable(
   }
   return true;
 }
-
-export function sortVisibleBand(
-  ids: (string | undefined)[],
-  count: number,
-  compare: (left: string | undefined, right: string | undefined) => number,
-): void {
-  const siftDown = (start: number, length: number): void => {
-    let root = start;
-    while (root * 2 + 1 < length) {
-      const left = root * 2 + 1;
-      const right = left + 1;
-      const child = right < length && compare(ids[right], ids[left]) > 0 ? right : left;
-      if (compare(ids[child], ids[root]) <= 0) {
-        return;
-      }
-      const value = ids[root];
-      ids[root] = ids[child];
-      ids[child] = value;
-      root = child;
-    }
-  };
-  for (let start = Math.floor(count / 2) - 1; start >= 0; start -= 1) {
-    siftDown(start, count);
-  }
-  for (let end = count - 1; end > 0; end -= 1) {
-    const [first] = ids;
-    ids[0] = ids[end];
-    ids[end] = first;
-    siftDown(0, end);
-  }
-}
-import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
 
 /** Finds the next retained node for an urgent entrant without reading the store. */
 export function firstMountedSuccessor(
@@ -159,10 +203,6 @@ export function firstMountedSuccessor(
   }
   return undefined;
 }
-import type { MountedSceneElement } from "../content/mounted-element";
-import type { SceneStorePort } from "../types";
-import type { VisibilityRemovalReuse } from "./visibility-removal";
-import type { VisibilityResult } from "./visibility-types";
 
 export function commitVisibleBands(
   ids: Record<RenderBand, readonly (string | undefined)[]>,
@@ -173,9 +213,9 @@ export function commitVisibleBands(
     readonly store: SceneStorePort;
     readonly epoch: number;
   },
-  removalReuse?: VisibilityRemovalReuse,
+  membershipReuse?: VisibilityMembershipReuse,
 ): void {
-  let generation = removalReuse?.beginCommit(visibility);
+  let generation = membershipReuse?.beginCommit(visibility);
   for (const band of RENDER_BANDS) {
     const visible = visibility[band];
     ids[band] = visible.ids;
@@ -191,14 +231,14 @@ export function commitVisibleBands(
         entry.committedRank = record.rank;
         entry.committedOrderEpoch = proof.epoch;
         if (generation !== undefined) {
-          removalReuse?.updateRank(entry.id, record.rank);
+          membershipReuse?.updateRank(entry.id, record.rank);
         }
       } else {
         generation = undefined;
       }
     }
   }
-  removalReuse?.finishCommit(visibility, generation, proof !== undefined);
+  membershipReuse?.finishCommit(visibility, generation, proof !== undefined);
 }
 
 /** Refreshes cached ranks and reports whether the published band may require sorting. */

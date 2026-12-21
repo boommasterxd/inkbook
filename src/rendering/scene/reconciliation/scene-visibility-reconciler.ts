@@ -42,11 +42,13 @@ import {
 import { DeferredVisibilityExits } from "./deferred-visibility-exits";
 import type { InkElementV1 } from "../../../domain/schema/public";
 import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import { SCENE_REMOVALS_PER_FRAME } from "../constants";
 import type { SceneElementRecord } from "../types";
 import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
 import { createProgressiveVisibilityPublisher } from "./progressive-visibility-publication";
 import { intersects } from "../visibility/visibility-bounds";
 import { recordVisibilityYield } from "../instrumentation";
+import { remainingExitOrder } from "./visibility-exit-order";
 import { stagePromotedVisibility } from "./promoted-visibility-entry";
 import { upcomingScenePathIds } from "../content/upcoming-scene-paths";
 export type { PreviewTransform } from "./scene-mount-preparation";
@@ -65,7 +67,6 @@ export class SceneVisibilityReconciler {
   #pending: PendingReconciliation | undefined;
   #promotedId: string | undefined;
   readonly #runs: PendingMutationRun[] = [];
-  readonly #publishedEntrantIds: string[] = [];
   readonly preparation: SceneMountPreparation;
   #priority: SceneVisibilityPriority | undefined;
   #waitingForPaths = false;
@@ -83,7 +84,6 @@ export class SceneVisibilityReconciler {
   public memoryUsage(): number {
     return reconciliationMemoryUsage(this.#pending, {
       preparationBytes: this.preparation.memoryUsage(),
-      publishedEntrants: this.#publishedEntrantIds.length,
       deferredExits: this.#deferredExits.size,
     });
   }
@@ -138,10 +138,7 @@ export class SceneVisibilityReconciler {
       delta,
     );
     const exits = this.#pending?.published === false ? this.#pending.exits : undefined;
-    for (const id of this.#publishedEntrantIds) {
-      this.#exitIds.push(id);
-    }
-    this.#publishedEntrantIds.length = 0;
+    const orderedExits = remainingExitOrder(this.#pending);
     this.cancel(true);
     useDelta &&= RENDER_BANDS.every((band) => this.options.orderDirty[band].size === 0);
     this.#deferredExits.drainInto(this.#exitIds);
@@ -149,8 +146,12 @@ export class SceneVisibilityReconciler {
     this.#cancelled = false;
     this.#waitingForPaths = false;
     if (useDelta && delta !== undefined) {
+      // Published entrants already belong to the previous logical target. Its
+      // delta covers their exits, and a full target scans all mounted roots.
       for (const id of delta.exited) {
-        this.#exitIds.push(id);
+        if (this.options.mounted.has(id)) {
+          this.#exitIds.push(id);
+        }
       }
     }
     const nextDelta = progressive
@@ -177,6 +178,7 @@ export class SceneVisibilityReconciler {
       scanExits: !useDelta,
       exitScanComplete: useDelta,
       exitOrderPrepared: false,
+      orderedExits: useDelta ? orderedExits : undefined,
       cleanupFirst: false,
       runs: this.#runs,
       runCount: 0,
@@ -219,7 +221,6 @@ export class SceneVisibilityReconciler {
       exitCursor: pending,
       entrants: this.#entrants,
       exitIds: this.#exitIds,
-      publishedEntrantIds: this.#publishedEntrantIds,
       newlyMountedIds: this.#newlyMountedIds,
       runs: this.#runs,
     });
@@ -252,6 +253,7 @@ export class SceneVisibilityReconciler {
       previewTransforms,
       previewElements,
       publication,
+      priority: this.#priority,
       deferredExits: this.#deferredExits,
     });
     if (pending.published) {
@@ -266,7 +268,6 @@ export class SceneVisibilityReconciler {
       epoch: this.#orderEpoch,
       budget: publication,
       output: this.#newlyMountedIds,
-      published: this.#publishedEntrantIds,
     });
     const initialPublication = publish?.();
     const slice = new MountSlice(
@@ -291,7 +292,7 @@ export class SceneVisibilityReconciler {
         prepareVisibilityCleanup(pending, slice, {
           collect,
           remove: removeExits,
-          remainingRemovals: () => publication.remainingRemovals ?? 64,
+          remainingRemovals: () => publication.remainingRemovals ?? SCENE_REMOVALS_PER_FRAME,
         }) ??
         this.stageSlice(pending, slice, previewTransforms, deadline, now, publish);
     }
@@ -318,7 +319,6 @@ export class SceneVisibilityReconciler {
       pending.progressive ? [] : this.#newlyMountedIds,
     );
     pending.published = true;
-    this.#publishedEntrantIds.length = 0;
     if (pending.exitIds.length === 0 || (now() < deadline && removeExits())) {
       this.#pending = undefined;
     }

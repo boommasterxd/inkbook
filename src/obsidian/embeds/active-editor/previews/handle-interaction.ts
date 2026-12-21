@@ -306,6 +306,11 @@ export class ActiveEditorHandleInteraction {
       active.scalePreview.transformIds(preview, active.connectedTransformIds),
       preview.transform,
       preview.textScaleBasis,
+      connected.progressive === undefined &&
+        connected.elements.length === 0 &&
+        connected.selectedPreviewIds.size === 0
+        ? active.selectionSource
+        : undefined,
     );
     this.#updatePreviewBottom(
       this.#presentation.renderPreview(active, preview, connected, scale.elements),

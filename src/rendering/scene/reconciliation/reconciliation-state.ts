@@ -1,3 +1,4 @@
+import type { ExitCursor, VisibilityExitReadiness } from "./visibility-exit-readiness";
 import type { MutableSceneInstrumentation, SceneElementRecord, SceneStorePort } from "../types";
 import type { PendingMutationRun, RetainedDomOrder } from "./visibility-publication";
 import type { SceneVisibilityState, VisibilityResult } from "../visibility/visibility-state";
@@ -11,7 +12,6 @@ import type { ScenePathCache } from "../content/path-cache";
 import type { SceneRootPlacement } from "./root-placement";
 import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
 import type { TextElementV2 } from "../../../domain/schema/types";
-import type { VisibilityExitReadiness } from "./visibility-exit-readiness";
 import type { VisibleMountOrder } from "./visible-mount-order";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
@@ -49,7 +49,7 @@ export interface ReconciliationCursor {
   successor: MountedSceneElement | undefined;
 }
 
-export interface PendingReconciliation {
+export interface PendingReconciliation extends ExitCursor {
   delta?: {
     phase: "warm" | "deferred" | "paths";
     ids: string[];
@@ -65,8 +65,6 @@ export interface PendingReconciliation {
     search: { id: string; index: number; low: number } | undefined;
   };
   readonly entrants: Map<string, MountedSceneElement>;
-  readonly exitIds: string[];
-  exitIndex: number;
   published: boolean;
   progressive: boolean;
   targetPublished: boolean;

@@ -214,14 +214,16 @@ export function createControllerNavigation(options: {
       derivePageExtent(controller.model.page, controller.model.store.getMaximumBottom() ?? null)
         .activeHeight,
     applyCamera: (camera, layout) => {
-      if (layout !== undefined) {
+      if (layout === undefined) {
+        controller.renderer.setCamera(camera);
+      } else {
         options.adoptCursorLayout?.(layout);
-        controller.renderer.setViewport(
+        controller.renderer.setCamera(
+          camera,
           activeSceneViewportFromBounds(layout.containerBounds, layout.ownerViewport),
         );
         controller.onNavigationLayout?.(layout);
       }
-      controller.renderer.setCamera(camera);
       if (camera.zoom !== appliedZoom || !options.isSelectionMoveActive()) {
         options.renderSelection();
       }

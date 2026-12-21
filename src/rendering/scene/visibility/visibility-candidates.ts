@@ -1,11 +1,13 @@
 import type { MutableSceneInstrumentation, SceneStorePort, SpatialQuerySink } from "../types";
 import { cellRange, relevantToRange } from "./visibility-bounds";
 import type { Bounds } from "../../../domain/geometry/primitives";
+import { SpatialQueryBuffer } from "../../../domain/spatial/query-cursor";
 import { clearVisibleReferences } from "./visibility-order";
 import { growVisibilityCapacity } from "./visibility-markers";
 
 /** Owns the reusable full-query candidate cache and its deduplication markers. */
 export class VisibilityCandidates implements SpatialQuerySink {
+  readonly #visit = new SpatialQueryBuffer<string>();
   readonly #ids: (string | undefined)[] = [];
   #count = 0;
   #capacity = 0;
@@ -64,8 +66,11 @@ export class VisibilityCandidates implements SpatialQuerySink {
     if (this.#cursor === undefined) {
       return true;
     }
-    while (now() < deadline) {
-      const step = this.#cursor.advance(1);
+    const admitted = () => now() < deadline;
+    while (admitted()) {
+      const step =
+        this.#cursor.visitWhile?.(admitted, this.#visit, (id) => this.add(id)) ??
+        this.#cursor.advance(1, this.#visit);
       if (step.stale) {
         this.invalidate();
         return false;

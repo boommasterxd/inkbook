@@ -4,7 +4,8 @@ import { elementMutationPayloadBytes } from "../mutations/mutation-payload";
 
 const ELEMENT_RUNTIME_OVERHEAD_BYTES = 768;
 const SPATIAL_CELL_SIZE = 256;
-const SPATIAL_MEMBERSHIP_BYTES = 64;
+// Include the dense bucket's ordered slot and its share of the array header.
+const SPATIAL_MEMBERSHIP_BYTES = 80;
 const MAXIMUM_ELEMENT_MEMBERSHIPS = 256;
 const CONNECTION_REFERENCE_BYTES = 64;
 

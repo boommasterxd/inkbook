@@ -9,7 +9,6 @@ import { type ElementBoxMeasurement, measureElementOrigin } from "../layout/elem
 import type { InputPoint, PointerSample } from "../../../../editor/input/index";
 import {
   type NavigationLayoutRead,
-  localScreenPointAnchor,
   navigationResizeAnchor,
   readNavigationLayout,
   visibleCenterPoint,
@@ -20,7 +19,6 @@ import {
   calculateZoomLimits,
   clampCameraX,
   renderedContainerHeight,
-  zoomFactorForSteps,
   zoomFrameHasPending,
 } from "../../../../editor/zoom/index";
 import {
@@ -78,11 +76,16 @@ export class ActiveEditorNavigation {
       throw new Error("The active editor requires an owning window.");
     }
     this.#ownerWindow = ownerWindow;
-    this.#activity = new NavigationActivity(ownerWindow, options.onNavigationActive);
     this.#panMomentum = new ActiveEditorPanMomentum(
       () => this.#scheduleFrame(),
       () => this.#ownerWindow.performance?.now() ?? this.options.workScheduler.now(),
     );
+    this.#activity = new NavigationActivity(ownerWindow, (active) => {
+      if (!active) {
+        this.#feedback.reset();
+      }
+      options.onNavigationActive?.(active);
+    });
     this.#zoom = positiveOr(options.getInput().zoom, 1);
   }
   public get cameraX(): number {
@@ -300,15 +303,7 @@ export class ActiveEditorNavigation {
   }
   public updateKeyboardStep(step: -1 | 1, lastScreenPointer: InputPoint | null): boolean {
     this.cancelPanMomentum();
-    this.#pending.anchorSource =
-      lastScreenPointer !== null &&
-      Number.isFinite(lastScreenPointer.x) &&
-      Number.isFinite(lastScreenPointer.y)
-        ? (layout) => localScreenPointAnchor(layout, lastScreenPointer)
-        : undefined;
-    this.#pending.frame = accumulateZoomInput(this.#pending.frame, {
-      factor: zoomFactorForSteps(step),
-    });
+    this.#pending.queueKeyboardStep(step, lastScreenPointer);
     this.#scheduleFrame();
     return true;
   }
@@ -328,7 +323,7 @@ export class ActiveEditorNavigation {
     if (!this.#pending.pinch.active || !validPinchSample(anchor, factor)) {
       return;
     }
-    this.#pending.anchorSource = undefined;
+    this.#pending.clearAnchor();
     this.#pending.pinch.update(anchor, factor);
     this.#scheduleFrame();
   }
@@ -344,7 +339,7 @@ export class ActiveEditorNavigation {
     const zoomWheel = isZoomWheel(event);
     if (zoomWheel && event.deltaY !== 0) {
       this.cancelPanMomentum();
-      this.#pending.queueWheelZoom(event, physicallyHeldModifier);
+      this.#pending.queueWheelZoom(event, physicallyHeldModifier, this.options.getInput());
       this.#scheduleFrame();
       return true;
     }
@@ -367,6 +362,9 @@ export class ActiveEditorNavigation {
 
   #scheduleFrame(): void {
     this.#activity.hold();
+    if (this.#pending.expandsViewport(this.#zoom)) {
+      this.options.renderer.requestViewportFrame();
+    }
     if (this.#frame !== undefined) {
       return;
     }
@@ -404,11 +402,9 @@ export class ActiveEditorNavigation {
       );
     }
     const resolved = resolveNavigationFrame({
+      anchorScrollTop: this.#feedback.anchorScrollTop(layout),
       cameraX: this.#cameraX,
-      frame:
-        this.#pending.anchorSource === undefined
-          ? frame
-          : { ...frame, anchor: (this.#pending.latestAnchor = this.#pending.anchorSource(layout)) },
+      frame: this.#pending.withAnchor(frame, layout),
       layout,
       pageHeight: this.options.activePageHeight,
       scrollOwner: this.#scrollOwner,
@@ -429,7 +425,14 @@ export class ActiveEditorNavigation {
     const previousCameraX = this.#cameraX;
     this.#zoom = resolved.zoom;
     this.#cameraX = resolved.cameraX;
-    this.#feedback.apply({ x: this.#cameraX, zoom: this.#zoom }, appliedLayout, resolved.fitZoom);
+    this.#feedback.apply(
+      { x: this.#cameraX, zoom: this.#zoom },
+      appliedLayout,
+      resolved.fitZoom,
+      pinch === undefined && frame.panY === 0 && resolved.scrollTop === resolved.unclampedScrollTop
+        ? resolved.scrollTop
+        : undefined,
+    );
     if (frame.panX !== 0 && this.#cameraX === previousCameraX) {
       this.#panMomentum.cancel();
     }
@@ -448,10 +451,7 @@ export class ActiveEditorNavigation {
   }
   public visibleCenter(): InputPoint {
     const layout = readNavigationLayout(this.options.container, this.#scrollOwner);
-    if (layout === undefined) {
-      return { x: 0, y: 0 };
-    }
-    return visibleCenterPoint(layout, this.#cameraX, this.#zoom);
+    return layout ? visibleCenterPoint(layout, this.#cameraX, this.#zoom) : { x: 0, y: 0 };
   }
 
   public revealBounds(

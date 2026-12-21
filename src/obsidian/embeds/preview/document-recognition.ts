@@ -45,6 +45,7 @@ type RecognitionVault = Pick<Vault, "getFileByPath" | "cachedRead" | "getResourc
 
 export interface InkbookDocumentRecognitionPort {
   cached(documentId: string): InkbookDocumentRecognition | undefined;
+  isRefreshDeferred?(documentId: string): boolean;
   recognize(documentId: string, ownerWindow?: Window | null): Promise<InkbookDocumentRecognition>;
   recognizeCurrent?: InkbookDocumentRecognitionPort["recognize"];
   canPublishPreview?(documentId: string, identity: PreviewContentIdentity): boolean;
@@ -154,6 +155,12 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     }
     this.#cache.touch(documentId, entry);
     return entry.value;
+  }
+
+  /** A vault write cancelled the read. Its resolution will notify subscribers. */
+  public isRefreshDeferred(documentId: string): boolean {
+    const file = this.#resolveFile(documentId);
+    return file !== undefined && this.#deferred.has(file);
   }
 
   public canPublishPreview(documentId: string, identity: PreviewContentIdentity): boolean {

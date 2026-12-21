@@ -1,20 +1,26 @@
-export interface BoundedStringBuildResult {
-  readonly fragmentCount: number;
-  readonly value: string;
-}
+// The built-in accepts an array-like argument list, including a view of the scratch block.
+const applyCodeUnits: (
+  target: typeof String.fromCharCode,
+  receiver: undefined,
+  units: Uint16Array,
+) => string = Reflect.apply;
 
 /** Builds decoded strings with one fixed UTF-16 scratch block and bounded output fragments. */
 export class BoundedJsonStringBuilder {
   readonly #scratch: Uint16Array;
-  #fragments: string[] = [];
+  readonly #fragments: string[] = [];
   #length = 0;
 
   public constructor(scratchCharacters: number) {
-    this.#scratch = new Uint16Array(scratchCharacters);
+    // Import and clipboard callers may supply a much larger upper bound. Keep
+    // each fromCharCode argument list within a single metadata scratch block.
+    this.#scratch = new Uint16Array(Math.min(scratchCharacters, 16 * 1024));
   }
 
   public reset(): void {
-    this.#fragments = [];
+    if (this.#fragments.length !== 0) {
+      this.#fragments.length = 0;
+    }
     this.#length = 0;
   }
 
@@ -27,21 +33,38 @@ export class BoundedJsonStringBuilder {
   }
 
   public appendInput(input: string, start: number, end: number): void {
-    for (let position = start; position < end; position += 1) {
-      this.appendCodeUnit(input.charCodeAt(position));
+    const scratch = this.#scratch;
+    for (let position = start; position < end;) {
+      const count = Math.min(end - position, scratch.length - this.#length);
+      for (let index = 0; index < count; index += 1) {
+        scratch[this.#length + index] = input.charCodeAt(position + index);
+      }
+      this.#length += count;
+      position += count;
+      if (this.#length === scratch.length) {
+        this.#flush();
+      }
     }
   }
 
-  public finish(): BoundedStringBuildResult {
+  public finish(): string {
+    if (this.#fragments.length === 0 && this.#length > 0) {
+      return this.#takeScratch();
+    }
     this.#flush();
-    return { fragmentCount: this.#fragments.length, value: this.#fragments.join("") };
+    return this.#fragments.join("");
   }
 
   #flush(): void {
-    if (this.#length === 0) {
-      return;
+    if (this.#length !== 0) {
+      this.#fragments.push(this.#takeScratch());
     }
-    this.#fragments.push(String.fromCharCode(...this.#scratch.subarray(0, this.#length)));
+  }
+
+  #takeScratch(): string {
+    // Keep an independent string without spreading the typed array through its iterator.
+    const units = this.#scratch.subarray(0, this.#length);
     this.#length = 0;
+    return applyCodeUnits(String.fromCharCode, undefined, units);
   }
 }

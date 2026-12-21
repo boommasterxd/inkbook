@@ -10,7 +10,6 @@ import type { ActiveEditorLayout } from "../active-editor/layout/layout";
 import type { ActiveEditorZoomLayoutUpdate } from "../active-editor/navigation/navigation-types";
 import type { ActiveInkbookSceneOptions } from "./active-scene-types";
 import { ActiveScenePreviewHandoff } from "./active-scene-handoff";
-import type { HostZoomScroll } from "../live-preview/live-preview-zoom-scroll";
 import type { SvgSceneRenderer } from "../../../rendering/scene/index";
 import { TransitionScrollStability } from "../presentation/transition-scroll-stability";
 import { createActiveSceneChromeElements } from "./active-scene-chrome";
@@ -18,19 +17,27 @@ import { createActiveSceneChromeElements } from "./active-scene-chrome";
 export function applyActiveSceneZoomLayout(
   layout: ActiveEditorLayout,
   update: ActiveEditorZoomLayoutUpdate,
-  hostZoomScroll: HostZoomScroll | undefined,
+  host: Pick<ActiveInkbookSceneOptions, "hostZoomScroll" | "syncReadingScroll">,
   container: HTMLElement,
 ): number {
   const blockSize = layout.applyZoom(update);
   if (update.layout !== undefined && update.scrollTop !== undefined) {
-    hostZoomScroll?.retain(update.layout.scrollOwner, update.scrollTop, {
+    const { containerBounds, embedTopInScrollContent, scrollOwner } = update.layout;
+    if (
+      host.syncReadingScroll !== undefined &&
+      blockSize > containerBounds.height &&
+      update.scrollTop > embedTopInScrollContent + containerBounds.height
+    ) {
+      host.syncReadingScroll(scrollOwner);
+    }
+    host.hostZoomScroll?.retain(scrollOwner, update.scrollTop, {
       container,
       contentTop:
         (update.layout.containerBorderTop ?? update.layout.containerBounds.top) +
         update.layout.scrollTop,
     });
   } else {
-    hostZoomScroll?.cancel();
+    host.hostZoomScroll?.cancel();
   }
   return blockSize;
 }

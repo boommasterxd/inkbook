@@ -1,36 +1,24 @@
-import { type Bounds, boundsContainPoint } from "../primitives";
 import type { PressureBoundaryArc, PressureBoundaryLine } from "./pressure-joins";
-import type {
-  PressureBoundaryScalarCache,
-  PressureBoundaryScalars,
-} from "./pressure-boundary-scalars";
 import type { PointV1 } from "../../schema/types";
+import type { PreparedPressureBoundary } from "./pressure-boundary-scalars";
+import { boundsContainPoint } from "../primitives";
 import { pressureArcPoint } from "./pressure-joins";
 
 export type PressureBoundarySegment = PressureBoundaryLine | PressureBoundaryArc;
-export interface PressureBoundaryIntersection {
-  readonly first: number;
-  readonly second: number;
+interface BoundaryClip {
+  readonly edge: PreparedPressureBoundary;
+  readonly cuts: number[];
 }
-
-/** Scoped to one union window; only unchanged source arcs may own cached angles. */
-export type PressureArcAngleCache = WeakMap<PressureBoundaryArc, number>;
 
 const TURN = 2 * Math.PI;
 
 export function pressureBoundaryPoint(
   boundary: PressureBoundarySegment,
   fraction: number,
-  arcAngles?: PressureArcAngleCache,
+  initialAngle?: number,
 ): PointV1 {
   if (boundary.kind === "arc") {
-    if (fraction === 0) {
-      return boundary.start;
-    }
-    if (fraction === 1) {
-      return boundary.end;
-    }
-    return pressureArcPoint(boundary, fraction, initialArcAngle(boundary, arcAngles));
+    return pressureArcPoint(boundary, fraction, initialAngle);
   }
   return {
     x: boundary.start.x + (boundary.end.x - boundary.start.x) * fraction,
@@ -66,24 +54,12 @@ function withinRoundoffDelta(dx: number, dy: number, epsilon: number): boolean {
 }
 
 export function pressureBoundaryParameter(
-  boundary: PressureBoundarySegment,
+  edge: PreparedPressureBoundary,
   point: PointV1,
-  arcAngles?: PressureArcAngleCache,
-  scalarCache?: PressureBoundaryScalarCache,
 ): number | undefined {
-  return boundaryParameter(boundary, point, arcAngles, scalarCache?.read(boundary));
-}
-
-function boundaryParameter(
-  boundary: PressureBoundarySegment,
-  point: PointV1,
-  arcAngles: PressureArcAngleCache | undefined,
-  scalars: PressureBoundaryScalars | undefined,
-): number | undefined {
+  const boundary = edge.segment;
   const epsilon =
-    scalars === undefined
-      ? roundoff(boundary.start, boundary.end, point)
-      : 32 * Number.EPSILON * Math.max(scalars.endpointScale, Math.abs(point.x), Math.abs(point.y));
+    32 * Number.EPSILON * Math.max(edge.endpointScale, Math.abs(point.x), Math.abs(point.y));
   if (withinRoundoff(point, boundary.start, epsilon)) {
     return 0;
   }
@@ -91,7 +67,7 @@ function boundaryParameter(
     return 1;
   }
   if (boundary.kind === "arc") {
-    return arcParameter(boundary, point, epsilon, arcAngles, scalars);
+    return arcParameter(boundary, point, epsilon, edge);
   }
   const dx = boundary.end.x - boundary.start.x;
   const dy = boundary.end.y - boundary.start.y;
@@ -117,8 +93,7 @@ function arcParameter(
   arc: PressureBoundaryArc,
   point: PointV1,
   epsilon: number,
-  arcAngles?: PressureArcAngleCache,
-  scalars?: PressureBoundaryScalars,
+  edge: PreparedPressureBoundary,
 ): number | undefined {
   const dx = arc.center.x - point.x;
   const dy = arc.center.y - point.y;
@@ -137,59 +112,38 @@ function arcParameter(
   ) {
     return undefined;
   }
-  const initial = initialArcAngle(arc, arcAngles);
+  const initial = edge.initialAngle;
   const angle = Math.atan2(point.y - arc.center.y, point.x - arc.center.x);
-  const sign = scalars?.sweepSign ?? Math.sign(arc.sweep);
+  const sign = edge.sweepSign;
   const travel = ((((angle - initial) * sign) % TURN) + TURN) % TURN;
-  const fraction = travel / (scalars?.absoluteSweep ?? Math.abs(arc.sweep));
+  const fraction = travel / edge.absoluteSweep;
   return fraction <= 1 ? fraction : undefined;
 }
 
-function initialArcAngle(arc: PressureBoundaryArc, arcAngles?: PressureArcAngleCache): number {
-  let initial = arcAngles?.get(arc);
-  if (initial === undefined) {
-    initial = Math.atan2(arc.start.y - arc.center.y, arc.start.x - arc.center.x);
-    arcAngles?.set(arc, initial);
-  }
-  return initial;
-}
-
-/** Full intersections include both endpoints. Union clipping needs only interior first parameters. */
-export function intersectPressureBoundaries(
-  first: PressureBoundarySegment,
-  second: PressureBoundarySegment,
-  arcAngles?: PressureArcAngleCache,
-  scalarCache?: PressureBoundaryScalarCache,
-  clip?: { readonly first: Bounds; readonly second: Bounds },
-): readonly PressureBoundaryIntersection[] {
+/** Collect only interior cuts of the clipped boundary. The interval sweep skips repeated cuts. */
+export function appendPressureBoundaryCuts(
+  clip: BoundaryClip,
+  other: PreparedPressureBoundary,
+): void {
+  const { edge, cuts } = clip;
+  const { segment: first, bounds: extent } = edge;
+  const { segment: second, bounds: secondBounds } = other;
   if (separatedCarriers(first, second)) {
-    return [];
+    return;
   }
-  const secondScalars = scalarCache?.read(second);
-  const firstScalars = scalarCache?.read(first);
-  const result: PressureBoundaryIntersection[] = [];
-  if (clip === undefined) {
-    addEndpoints(first, second, result, arcAngles, firstScalars, secondScalars);
-  } else {
-    addInteriorEndpoints(first, second, result, arcAngles, firstScalars, clip.first);
-  }
+  addInteriorEndpoints(clip, second);
   for (const point of intersectionPoints(first, second)) {
-    if (
-      clip &&
-      (!boundsContainPoint(clip.first, point) || !boundsContainPoint(clip.second, point))
-    ) {
+    if (!boundsContainPoint(extent, point) || !boundsContainPoint(secondBounds, point)) {
       continue;
     }
-    const a = boundaryParameter(first, point, arcAngles, firstScalars);
-    if (a === undefined || (clip && (a === 0 || a === 1))) {
+    const a = pressureBoundaryParameter(edge, point);
+    if (a === undefined || a === 0 || a === 1) {
       continue;
     }
-    const b = boundaryParameter(second, point, arcAngles, secondScalars);
-    if (b !== undefined) {
-      addIntersection(result, a, b);
+    if (pressureBoundaryParameter(other, point) !== undefined) {
+      cuts.push(a);
     }
   }
-  return result;
 }
 
 /** Conservative carrier rejection before endpoint and arc parameter checks. */
@@ -230,59 +184,16 @@ function lineMissesCircle(line: PressureBoundaryLine, arc: PressureBoundaryArc):
   return cross * cross > limit + margin;
 }
 
-function addIntersection(
-  result: PressureBoundaryIntersection[],
-  first: number,
-  second: number,
-): void {
-  for (let index = 0; index < result.length; index += 1) {
-    const entry = result[index]!;
-    if (entry.first === first && entry.second === second) {
-      return;
-    }
-  }
-  result.push({ first, second });
-}
-
-function addEndpoints(
-  first: PressureBoundarySegment,
-  second: PressureBoundarySegment,
-  result: PressureBoundaryIntersection[],
-  arcAngles?: PressureArcAngleCache,
-  firstScalars?: PressureBoundaryScalars,
-  secondScalars?: PressureBoundaryScalars,
-): void {
-  for (let fraction = 0; fraction <= 1; fraction += 1) {
-    const point = fraction === 0 ? first.start : first.end;
-    const parameter = boundaryParameter(second, point, arcAngles, secondScalars);
-    if (parameter !== undefined) {
-      addIntersection(result, fraction, parameter);
-    }
-    const other = fraction === 0 ? second.start : second.end;
-    const reverse = boundaryParameter(first, other, arcAngles, firstScalars);
-    if (reverse !== undefined) {
-      addIntersection(result, reverse, fraction);
-    }
-  }
-}
-
-function addInteriorEndpoints(
-  first: PressureBoundarySegment,
-  second: PressureBoundarySegment,
-  result: PressureBoundaryIntersection[],
-  arcAngles: PressureArcAngleCache | undefined,
-  firstScalars: PressureBoundaryScalars | undefined,
-  firstBounds: Bounds,
-): void {
+function addInteriorEndpoints(clip: BoundaryClip, second: PressureBoundarySegment): void {
   // The first boundary's own endpoints never subdivide its surviving intervals.
   for (let fraction = 0; fraction <= 1; fraction += 1) {
     const point = fraction === 0 ? second.start : second.end;
-    if (!boundsContainPoint(firstBounds, point)) {
+    if (!boundsContainPoint(clip.edge.bounds, point)) {
       continue;
     }
-    const parameter = boundaryParameter(first, point, arcAngles, firstScalars);
+    const parameter = pressureBoundaryParameter(clip.edge, point);
     if (parameter !== undefined && parameter > 0 && parameter < 1) {
-      addIntersection(result, parameter, fraction);
+      clip.cuts.push(parameter);
     }
   }
 }

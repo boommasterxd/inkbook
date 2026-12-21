@@ -263,6 +263,10 @@ export function resizeZoom(oldZoom: number, oldFitZoom: number, newFitZoom: numb
  */
 export function applyResize(input: ResizeZoomInput): AnchoredZoomResult {
   const newZoom = resizeZoom(input.oldZoom, input.oldFitZoom, input.newFitZoom);
+  // Layout has already changed. Map the previous center to the new center
+  // before zooming, otherwise a round trip through two pane widths drifts.
+  const previousWidth = input.oldFitZoom * (input.outerPageWidth ?? OUTER_PAGE_WIDTH);
+  const centerShift = (input.viewportWidth - previousWidth) / 2;
   const newRenderedHeight = renderedContainerHeight(input.derivedPageHeight, newZoom);
   requireNonNegative(input.oldRenderedContainerHeight, "oldRenderedContainerHeight");
   const projectedScrollBounds = {
@@ -273,7 +277,7 @@ export function applyResize(input: ResizeZoomInput): AnchoredZoomResult {
     ),
   };
   return applyAnchoredZoom({
-    oldCameraX: input.oldCameraX,
+    oldCameraX: input.oldCameraX + centerShift / input.oldZoom,
     oldScrollTop: input.oldScrollTop,
     oldZoom: input.oldZoom,
     requestedZoom: newZoom,

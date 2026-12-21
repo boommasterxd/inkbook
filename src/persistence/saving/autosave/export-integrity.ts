@@ -1,6 +1,6 @@
 import {
   type DocumentIntegrityManifest,
-  deriveDocumentIntegrityManifestFromContentDigest,
+  prepareDocumentIntegrityManifest,
   sameDocumentIntegrityManifest,
 } from "../../serialization/public";
 import type { InkElementV1, InkSnapshotV1 } from "../../../domain/schema/public";
@@ -66,11 +66,16 @@ export class AutosaveExportIntegrity {
         return undefined;
       };
       const digest = await this.#metadata.digest(value, currentCheckpoint, signal);
-      matches = sameDocumentIntegrityManifest(
-        workerManifest,
-        deriveDocumentIntegrityManifestFromContentDigest(value, digest),
-      );
-      if (matches) {
+      const resumable = currentCheckpoint();
+      if (resumable !== undefined) {
+        await resumable;
+      }
+      const manifest = await prepareDocumentIntegrityManifest(value, digest, currentCheckpoint);
+      if (sameDocumentIntegrityManifest(workerManifest, manifest)) {
+        const pending = currentCheckpoint();
+        if (pending !== undefined) {
+          await pending;
+        }
         matches = await matchesCanonicalImageOutput(
           output,
           snapshotTextResources(value).fontResources ?? [],

@@ -19,6 +19,8 @@ import type { PreviewTransform } from "../reconciliation/scene-visibility-reconc
 import type { ProgressivePreviewTransform } from "./progressive-preview-request";
 import type { SelectionRunFeedbackContext } from "./selection-run-ports";
 import { SelectionRunHidden } from "./selection-run-hidden";
+import { boundsIntersect } from "../../../domain/geometry/public";
+import { previewPaintPadding } from "../content/element-presentation";
 /** Owns physical feedback bases and their canonical publication handoff. */
 export class SelectionRunFeedback {
   readonly #residuals = new SelectionRunResiduals();
@@ -155,7 +157,7 @@ export class SelectionRunFeedback {
       return undefined;
     }
     return this.#committing || (!direct && feedback?.invertible !== true)
-      ? this.context.plan()?.exceptionIds
+      ? this.context.plan()?.exceptionSnapshots
       : this.context.plan()?.snapshots;
   }
   public publish(feedback: ProgressivePreviewTransform, version: number): boolean {
@@ -341,6 +343,18 @@ export class SelectionRunFeedback {
       return undefined;
     }
     if (!this.context.exceptions().has(id) && !this.context.groups.owns(entry)) {
+      return undefined;
+    }
+    const project = this.#current?.transformBounds;
+    const viewport = this.context.ports.viewport();
+    if (
+      !this.#committing &&
+      viewport !== undefined &&
+      project !== undefined &&
+      this.context.plan()?.entrants.has(id) &&
+      !this.context.ports.visible(id) &&
+      !boundsIntersect(viewport, project(entry.bounds, previewPaintPadding(entry.displayedElement)))
+    ) {
       return undefined;
     }
     return selectionWorldTransform(

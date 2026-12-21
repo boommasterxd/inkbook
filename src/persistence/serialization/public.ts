@@ -3,6 +3,7 @@ export { IncrementalDocumentSerializer } from "./output/incremental-document-ser
 export {
   deriveDocumentIntegrityManifest,
   deriveDocumentIntegrityManifestFromContentDigest,
+  prepareDocumentIntegrityManifest,
   sameDocumentIntegrityManifest,
 } from "./metadata/document-integrity-manifest";
 export type { DocumentIntegrityManifest } from "./metadata/document-integrity-manifest";

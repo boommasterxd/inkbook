@@ -59,6 +59,15 @@ export class SceneRunStrokeWidth {
 
   /** Admitted scene work only. Slot attributes leave untransformed paint untouched. */
   public prepare(entry: MountedSceneElement): void {
+    if (
+      !this.#owned.has(entry.id) &&
+      entry.paths.every(
+        ({ appliedPresentation: paint }) =>
+          paint["stroke-width"] === null || paint.stroke === "none",
+      )
+    ) {
+      return;
+    }
     this.#ensureStyle();
     this.refreshZoom();
     const owned = this.#owned.get(entry.id) ?? new Map<SVGPathElement, PathState>();

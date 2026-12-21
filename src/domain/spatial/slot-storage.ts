@@ -29,6 +29,8 @@ export class SpatialSlots<Value> implements SpatialSlotAccess<Value> {
   private root: SlotTree<Value> | undefined;
   private owner: object = {};
   private capacity = SLOT_PAGE_SIZE;
+  private lastLeaf: SlotLeaf<Value> | undefined;
+  private lastPage = -1;
   public length = 0;
 
   public fork(): SpatialSlots<Value> {
@@ -44,12 +46,19 @@ export class SpatialSlots<Value> implements SpatialSlotAccess<Value> {
     if (!Number.isSafeInteger(slot) || slot < 0 || slot >= this.capacity) {
       return undefined;
     }
+    // Consecutive hits in a spatial bucket often share the same immutable leaf.
+    const index = Math.floor(slot / SLOT_PAGE_SIZE);
+    if (this.lastPage === index) {
+      return this.lastLeaf?.entries[slot % SLOT_PAGE_SIZE];
+    }
     let page = this.root;
     let divisor = this.capacity / SLOT_PAGE_SIZE;
     while (page?.kind === "branch") {
       page = page.entries[Math.floor(slot / divisor) % SLOT_PAGE_SIZE];
       divisor /= SLOT_PAGE_SIZE;
     }
+    this.lastPage = index;
+    this.lastLeaf = page;
     return page?.entries[slot % SLOT_PAGE_SIZE];
   }
 
@@ -57,6 +66,8 @@ export class SpatialSlots<Value> implements SpatialSlotAccess<Value> {
     if (!Number.isSafeInteger(slot) || slot < 0 || slot >= Number.MAX_SAFE_INTEGER) {
       throw new RangeError("Spatial slots require a nonnegative safe-integer address and length.");
     }
+    this.lastPage = -1;
+    this.lastLeaf = undefined;
     this.length = Math.max(this.length, slot + 1);
     if (value === undefined && (this.root === undefined || slot >= this.capacity)) {
       return;

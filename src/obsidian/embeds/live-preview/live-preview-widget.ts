@@ -2,6 +2,7 @@ import { type EditorView, WidgetType } from "@codemirror/view";
 
 import {
   type InkbookLockedPreviewGeometry,
+  type InkbookLockedPreviewSurface,
   createInkbookLockedPreview,
 } from "../preview/locked-preview";
 import {
@@ -40,6 +41,7 @@ export class InkbookLivePreviewWidget extends WidgetType {
   readonly #ports: EmbedIntegrationPorts;
   readonly #entranceState: PresentationEntranceState | undefined;
   #height: LivePreviewWidgetHeight | undefined;
+  #reservedLine = false;
 
   constructor(
     embed: RecognizedVisibleEmbed,
@@ -56,8 +58,10 @@ export class InkbookLivePreviewWidget extends WidgetType {
     return this.#height?.value ?? -1;
   }
 
-  retainHeightFrom(previous: InkbookLivePreviewWidget): void {
-    if (previous.#height !== undefined && this.#sameAttachment(previous)) {
+  retainHeightFrom(previous: InkbookLivePreviewWidget | "pending"): void {
+    if (previous === "pending") {
+      this.#reservedLine = true;
+    } else if (previous.#height !== undefined && this.#sameAttachment(previous)) {
       this.#height = previous.#height;
     }
   }
@@ -120,12 +124,17 @@ export class InkbookLivePreviewWidget extends WidgetType {
         );
   }
 
-  override toDOM(view: EditorView): HTMLElement {
-    const root = view.dom.createDiv({
-      attr: { contenteditable: "false" },
-      cls: "inkbook-root inkbook-embed-root",
-    });
-    root.remove();
+  #createPreview(view: EditorView): {
+    root: HTMLDivElement;
+    button: HTMLButtonElement;
+    preview: InkbookLockedPreviewSurface;
+  } {
+    if (this.#reservedLine && this.#entranceState !== undefined) {
+      this.#entranceState.initialHeight ??= view.defaultLineHeight;
+    }
+    const root = view.dom.ownerDocument.createElement("div");
+    root.setAttribute("contenteditable", "false");
+    root.className = "inkbook-root inkbook-embed-root";
     this.#applyWidth(root);
     const button = root.createEl("button", {
       attr: { type: "button" },
@@ -142,7 +151,11 @@ export class InkbookLivePreviewWidget extends WidgetType {
       },
     );
     updateEmbedDescription(root, button, this.#embed.description, this.#ports.localization?.t);
+    return { root, button, preview };
+  }
 
+  override toDOM(view: EditorView): HTMLElement {
+    const { root, button, preview } = this.#createPreview(view);
     const attachmentId = `live-preview-${++nextLivePreviewAttachmentId}`;
     const hostZoomScroll = new LivePreviewZoomScrollBinding(
       view,

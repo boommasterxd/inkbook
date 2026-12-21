@@ -1,4 +1,10 @@
 import {
+  PREVIEW_SNAPSHOT_PATH_LIMIT,
+  type SelectionRunPlan,
+  type SelectionRunPlanning,
+  selectionRunPlanMemoryUsage,
+} from "./selection-run-plan";
+import {
   type PublishedSelectionTranslation,
   SelectionRunTranslation,
 } from "./selection-run-translation";
@@ -9,11 +15,6 @@ import {
   selectionExceptionTransforms,
 } from "./selection-feedback-transforms";
 import { SelectionRunGroups, writeSelectionRunReadiness } from "./selection-run-groups";
-import {
-  type SelectionRunPlan,
-  type SelectionRunPlanning,
-  selectionRunPlanMemoryUsage,
-} from "./selection-run-plan";
 import type { InkElementV1 } from "../../../domain/schema/public";
 import type { MountedSceneElement } from "../content/mounted-element";
 import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
@@ -24,7 +25,6 @@ import { SelectionRunFeedback } from "./selection-run-feedback";
 import type { SelectionRunPorts } from "./selection-run-ports";
 import { SelectionRunRebase } from "./selection-run-rebase";
 import { SelectionRunTargets } from "./selection-run-targets";
-
 import { SelectionRunTraces } from "./selection-run-traces";
 import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
 
@@ -184,24 +184,32 @@ export class SceneSelectionRuns {
     writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
   }
   public mounted(entry: MountedSceneElement): void {
-    if (this.#plan?.members.has(entry.id) === true && !this.active && !this.#feedback.committing) {
-      this.#ready = false;
-      this.#cleaning = true;
-      writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
+    if (!this.#selection?.has(entry.id) || this.#planning?.started === false) {
+      return;
+    }
+    if (this.#plan && (this.active || this.committing || this.#translation.staged)) {
+      // The new rank was a gap at preparation time. Keep it outside the physical groups.
+      this.#exceptions.add(entry.id);
+      this.#plan.entrants.add(entry);
+    } else if (this.#selection.size > PREVIEW_SNAPSHOT_PATH_LIMIT) {
+      this.invalidate("geometry");
     }
   }
   public unmounted(id: string): void {
     this.#feedback.unmounted(id);
+    if (this.#plan?.entrants.remove(id)) {
+      this.#exceptions.delete(id);
+      return;
+    }
     const entry = this.#plan?.members.get(id);
     if (entry === undefined) {
+      if (this.#planning !== undefined && this.#selection?.has(id)) {
+        this.invalidate("geometry");
+      }
       return;
     }
     this.#width.release(entry);
-    if (!this.active && !this.#feedback.committing) {
-      this.#ready = false;
-      this.#cleaning = true;
-      writeSelectionRunReadiness(this.ports.dom.svg, this.#ready, this.#fallback);
-    }
+    this.invalidate("geometry");
   }
   public setSelection(selection: ReadonlySet<string>): void {
     if (selection === this.#requested) {
@@ -269,6 +277,10 @@ export class SceneSelectionRuns {
     }
     if (!this.cleanupInactive(deadline, now)) {
       return true;
+    }
+    // Let incoming roots settle before walking ranks or moving them into physical groups.
+    if (!this.#plan && !this.#translation.staged && this.ports.visibilityPending()) {
+      return this.pending;
     }
     while (this.#planning !== undefined && !this.#planning.done && now() < deadline) {
       this.#planning.step();

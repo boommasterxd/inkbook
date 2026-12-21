@@ -7,10 +7,17 @@ export const CANONICAL_PAINT_STYLES = `.inkbook-theme-page { fill: var(--inkbook
 .inkbook-theme-stroke-fill { stroke: var(--inkbook-text); fill: var(--inkbook-text); }`;
 
 export const SCENE_SURFACE_STYLES = `
-.inkbook-scene {
+.inkbook-scene-paper, .inkbook-scene, .inkbook-scene-feedback {
   block-size: 100%; box-sizing: border-box; contain: layout; display: block;
   inline-size: 100%; inset: 0; overflow: visible; pointer-events: none;
   position: absolute; transform-origin: top left;
+}
+.inkbook-scene-content, .inkbook-scene-highlights {
+  fill: var(--inkbook-text);
+}
+/* Keep the paper and the handwriting on the same raster grid at fractional zoom. */
+.inkbook-scene-feedback:has(.inkbook-live-stroke > g > path) {
+  will-change: opacity;
 }
 ${CANONICAL_PAINT_STYLES}
 .inkbook-text-editor {
@@ -36,15 +43,14 @@ ${CANONICAL_PAINT_STYLES}
 .inkbook-text-editor-viewport::after {
   content: ""; display: block; block-size: 1px; pointer-events: none;
 }
-.inkbook-scene[data-inkbook-text-editing] .inkbook-selection-overlay {
+.inkbook-scene[data-inkbook-text-editing] + .inkbook-scene-feedback .inkbook-selection-overlay {
   fill: none;
 }
-.inkbook-scene[data-inkbook-text-editing] .inkbook-selection-traces {
+.inkbook-scene[data-inkbook-text-editing] + .inkbook-scene-feedback .inkbook-selection-traces {
   visibility: hidden;
 }
-.inkbook-scene[data-inkbook-image-crop] .inkbook-selection-overlay,
-.inkbook-scene[data-inkbook-image-crop] .inkbook-selection-handles,
-.inkbook-scene[data-inkbook-image-crop] .inkbook-selection-traces {
+.inkbook-scene[data-inkbook-image-crop] + .inkbook-scene-feedback
+  :is(.inkbook-selection-overlay, .inkbook-selection-handles, .inkbook-selection-traces) {
   visibility: hidden;
 }
 .inkbook-native-text[data-inkbook-text-editor-ready] > path:first-child {

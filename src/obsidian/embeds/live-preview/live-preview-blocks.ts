@@ -8,13 +8,25 @@ import {
   type Text,
   type Transaction,
 } from "@codemirror/state";
-import { Decoration, type DecorationSet } from "@codemirror/view";
+import { Decoration, type DecorationSet, type EditorView, WidgetType } from "@codemirror/view";
 
 import { InkbookLivePreviewWidget, type VisibleEmbed } from "./live-preview-widget";
 import { MARKDOWN_EMBED_LIMITS, findMarkdownInkbookEmbeds } from "../markdown-embed";
 import type { EmbedIntegrationPorts } from "../presentation/presentation-port";
 import type { InkbookDocumentRecognition } from "../preview/document-recognition";
 import type { LivePreviewEntrances } from "./live-preview-entrances";
+
+/** A zero-height replacement would admit entire runs of offscreen images at once. */
+class PendingImageLine extends WidgetType {
+  override toDOM(view: EditorView): HTMLElement {
+    const line = view.dom.ownerDocument.createElement("div");
+    line.setAttribute("aria-hidden", "true");
+    line.append(line.ownerDocument.createElement("br"));
+    return line;
+  }
+}
+
+const awaitingRecognition = Decoration.replace({ block: true, widget: new PendingImageLine() });
 
 function inkbookWidget(spec: unknown): InkbookLivePreviewWidget | undefined {
   if (typeof spec !== "object" || spec === null || !("widget" in spec)) {
@@ -126,16 +138,16 @@ export class LivePreviewBlocks {
     if (changed.size === 0) {
       return this;
     }
-    const replacements = new Map<number, InkbookLivePreviewWidget | undefined>();
+    const replacements = new Map<number, InkbookLivePreviewWidget | "unavailable" | undefined>();
     const add = [];
     for (const documentId of changed) {
-      // A save invalidation keeps the mounted safe preview until validation completes.
       const preview = ports.documents.cached(documentId);
-      if (preview === undefined) {
-        continue;
-      }
       for (const candidate of this.candidates.get(documentId) ?? []) {
         const from = this.candidateChanges?.mapPos(candidate.from, 1) ?? candidate.from;
+        if (preview === undefined) {
+          replacements.set(from, "unavailable");
+          continue;
+        }
         const to = this.candidateChanges?.mapPos(candidate.to, -1) ?? candidate.to;
         const decoration = decorate({ ...candidate, from, to }, ports, entrances, preview);
         replacements.set(from, inkbookWidget(decoration?.spec));
@@ -151,13 +163,14 @@ export class LivePreviewBlocks {
       this.decorations.update({
         filter: (from, _to, previous) => {
           const widget = replacements.get(from);
+          if (widget === "unavailable") {
+            // A declined read releases only the initial hold, never a validated preview.
+            return previous !== awaitingRecognition;
+          }
           if (widget === undefined) {
             return !replacements.has(from);
           }
-          const previousWidget = inkbookWidget(previous.spec);
-          if (previousWidget !== undefined) {
-            widget.retainHeightFrom(previousWidget);
-          }
+          widget.retainHeightFrom(inkbookWidget(previous.spec) ?? "pending");
           return false;
         },
         add,
@@ -178,7 +191,10 @@ function decorate(
     embed.resolved.documentId,
   ),
 ): Decoration | undefined {
-  if (preview === false || preview === undefined) {
+  if (preview === undefined) {
+    return awaitingRecognition;
+  }
+  if (preview === false) {
     return undefined;
   }
   const entrance = entrances.stateFor(embed.from, embed.to, embed.resolved.documentId);

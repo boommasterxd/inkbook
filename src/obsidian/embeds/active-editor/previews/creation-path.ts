@@ -7,7 +7,7 @@ export function creationLivePath(element: InkElementV1, opacity = 1): LivePathSt
   return {
     band: element.kind === "straight-highlighter" ? "highlight" : "content",
     parts: buildElementPathParts(element).map((part) => {
-      const presentation = pathPresentation(element, part);
+      const presentation = pathPresentation(element, part, "overlay");
       if (opacity === 1) {
         return { d: part.d, presentation };
       }

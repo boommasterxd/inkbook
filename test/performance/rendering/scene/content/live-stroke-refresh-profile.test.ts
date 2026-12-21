@@ -103,15 +103,10 @@ function coalescedHarness() {
     liveInputOptions(scheduler.workScheduler, (pointer) => routed.update(pointer)),
   );
   routed = input.wrap(preview);
-  const camera = renderer.svg.children[1]!;
-  const liveGroup = Array.from(camera.children).find(
-    (node) =>
-      node.getAttribute("class") === "inkbook-scene-foreground" &&
-      node.firstElementChild?.firstElementChild?.localName === "path" &&
-      node.firstElementChild.firstElementChild.getAttribute("stroke") === "none",
+  const tail = renderer.svg.ownerDocument.querySelector(
+    ".inkbook-scene-feedback .inkbook-live-stroke > g",
   );
-  const tail = liveGroup?.firstElementChild;
-  if (tail === undefined || tail === null) {
+  if (tail?.firstElementChild?.getAttribute("stroke") !== "none") {
     throw new Error("Expected a retained live pressure tail.");
   }
   return { input, renderer, routed, scheduler, tail };

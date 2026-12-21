@@ -1,10 +1,7 @@
 import { MAX_ABSOLUTE_COORDINATE, MAX_STROKE_POINTS } from "../../../domain/schema/constants";
 import { SampleBase64ByteWriter, SampleBase64Reader, SampleBase64Writer } from "./sample-base64";
-import {
-  isCanonicalGeometryNumber,
-  isCanonicalUnitIntervalNumber,
-} from "../../../domain/schema/canonical";
 import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
+import { isCanonicalUnitIntervalNumber } from "../../../domain/schema/canonical";
 
 const GEOMETRY_SCALE = 1000;
 const PRESSURE_SCALE = 10000;
@@ -44,17 +41,36 @@ export function* encodeStrokeSampleBytesSteps(
 
 function* encodeSamplesSteps<Output>(
   points: ArrayLike<number>,
-  writerType: new () => SampleWriter<Output>,
+  writerType: new (pointCount: number) => SampleWriter<Output>,
   signal?: AbortSignal,
 ): Generator<void, Output> {
   signal?.throwIfAborted();
   const count = points.length / 3;
   assertPointCount(count);
-  const writer = new writerType();
+  const writer = new writerType(count);
   appendVarint(writer, count);
-  let previousX = 0;
-  let previousY = 0;
-  for (let point = 0; point < count; point += 1) {
+  const cursor = { point: 0, x: 0, y: 0 };
+  while (cursor.point < count) {
+    const end = Math.min(count, cursor.point + CANCELLATION_INTERVAL_POINTS);
+    appendSampleRange(points, writer, cursor, end);
+    if (end % CANCELLATION_INTERVAL_POINTS === 0) {
+      signal?.throwIfAborted();
+      yield;
+    }
+  }
+  signal?.throwIfAborted();
+  return writer.finishSteps === undefined ? writer.finish() : yield* writer.finishSteps(signal);
+}
+
+/** Keep the numeric loop outside suspended generator state, carrying only the previous point. */
+function appendSampleRange(
+  points: ArrayLike<number>,
+  writer: SampleWriter<unknown>,
+  cursor: { point: number; x: number; y: number },
+  end: number,
+): void {
+  let { x: previousX, y: previousY, point } = cursor;
+  for (; point < end; point += 1) {
     const x = scaledCoordinate(points[point * 3]);
     const y = scaledCoordinate(points[point * 3 + 1]);
     const pressure = points[point * 3 + 2];
@@ -66,13 +82,10 @@ function* encodeSamplesSteps<Output>(
     appendVarint(writer, Math.round(pressure * PRESSURE_SCALE));
     previousX = x;
     previousY = y;
-    if ((point + 1) % CANCELLATION_INTERVAL_POINTS === 0) {
-      signal?.throwIfAborted();
-      yield;
-    }
   }
-  signal?.throwIfAborted();
-  return writer.finishSteps === undefined ? writer.finish() : yield* writer.finishSteps(signal);
+  cursor.point = end;
+  cursor.x = previousX;
+  cursor.y = previousY;
 }
 
 /** Each bounded step may checkpoint through the caller's central WorkScheduler. */
@@ -139,10 +152,19 @@ export function* decodeStrokeSamplesSteps(
 }
 
 function scaledCoordinate(value: number | undefined): number {
-  if (!isCanonicalGeometryNumber(value) || Math.abs(value) > MAX_ABSOLUTE_COORDINATE) {
+  if (
+    typeof value !== "number" ||
+    Math.abs(value) > MAX_ABSOLUTE_COORDINATE ||
+    Object.is(value, -0)
+  ) {
     invalidSamples();
   }
-  return Math.round(value * GEOMETRY_SCALE);
+  // Within the coordinate limit every permitted thousandth round-trips through the decoder.
+  const scaled = Math.round(value * GEOMETRY_SCALE);
+  if (value !== scaled / GEOMETRY_SCALE) {
+    invalidSamples();
+  }
+  return scaled;
 }
 
 function assertPointCount(count: number): void {
@@ -156,28 +178,33 @@ function zigZag(value: number): number {
 }
 
 function unZigZag(value: number): number {
-  return value % 2 === 0 ? value / 2 : -(value + 1) / 2;
+  return (value >>> 1) ^ -(value & 1);
 }
 
 function appendVarint(writer: SampleWriter<unknown>, value: number): void {
+  // The maximum encoded coordinate delta is 4,000,000,000, within unsigned 32 bits.
   while (value >= 128) {
-    writer.append((value % 128) + 128);
-    value = Math.floor(value / 128);
+    writer.append((value & 127) | 128);
+    value >>>= 7;
   }
   writer.append(value);
 }
 
 function readVarint(reader: SampleBase64Reader): number {
-  let value = 0;
-  let scale = 1;
-  for (let index = 0; index < 5; index += 1) {
+  const first = reader.read();
+  if (first < 128) {
+    return first;
+  }
+  let value = first & 127;
+  let scale = 128;
+  for (let index = 1; index < 5; index += 1) {
     const byte = reader.read();
     value += (byte & 127) * scale;
     if (value > 4_000_000_000) {
       invalidSamples();
     }
     if (byte < 128) {
-      if (index > 0 && byte === 0) {
+      if (byte === 0) {
         invalidSamples();
       }
       return value;

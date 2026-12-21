@@ -97,9 +97,10 @@ class ExitHeap {
   }
 }
 
-interface ExitCursor {
+export interface ExitCursor {
   readonly exitIds: string[];
   exitIndex: number;
+  orderedExits?: { readonly revision: number; readonly count: number } | undefined;
 }
 
 /** Indexes the existing ordered exit array without owning nodes or another fade queue. */
@@ -159,6 +160,14 @@ export class VisibilityExitReadiness {
     if (head === undefined) {
       return true;
     }
+    // The ordered head already wins when it has no fade. Build the heaps only
+    // once a wait can let a later exit pass it, never during ordinary scrolling.
+    if (this.#entries.size === 0) {
+      this.#scanIndex = this.pending.exitIndex;
+      if (this.readyAt(head) === 0) {
+        return true;
+      }
+    }
     if ((this.mounted.get(head)?.detachedPathCount ?? 0) > 0) {
       return true;
     }
@@ -190,6 +199,9 @@ export class VisibilityExitReadiness {
       return false;
     }
     const displaced = this.#entries.get(head);
+    if (head !== next.id) {
+      delete this.pending.orderedExits;
+    }
     this.pending.exitIds[this.pending.exitIndex] = next.id;
     this.pending.exitIds[next.position] = head;
     if (displaced !== undefined) {

@@ -211,7 +211,7 @@ export class SceneTransformPreviewController {
       }
       if (this.#content.publishSelectionFeedback?.(request.feedback, request.version)) {
         const resolved = this.resolvePreview(request);
-        // A common left translation preserves grouped members' existing local bases.
+        // A common left transform preserves grouped members' existing local bases.
         this.#localIds = this.#content.selectionFeedbackExceptionIds?.(request.feedback) ?? [];
         for (const id of this.#localIds) {
           this.applyTransform(id, resolved);
@@ -238,7 +238,8 @@ export class SceneTransformPreviewController {
     if (
       request?.strokeWidth === "scale" &&
       isSelectionTranslation(request.feedback) &&
-      this.#ids.length === request.feedback.selectionSize
+      this.#ids.length > 0 &&
+      request.feedback.selection?.size === request.feedback.selectionSize
     ) {
       this.#publishedTranslation = { feedback: request.feedback, version: request.version };
     } else {
@@ -255,7 +256,7 @@ export class SceneTransformPreviewController {
   public prepareTranslation(
     deadline: number,
     now: () => number,
-    publication: ScenePublicationBudget,
+    publication: () => ScenePublicationBudget,
   ): void {
     const request = this.#preview;
     if (
@@ -267,7 +268,7 @@ export class SceneTransformPreviewController {
         () => this.#publishedTranslation,
         deadline,
         now,
-        publication,
+        publication(),
       )
     ) {
       return;
@@ -305,7 +306,7 @@ export class SceneTransformPreviewController {
     if (this.#shared) {
       const preview = this.resolvePreview(this.#preview);
       for (const id of ids) {
-        if (this.#localIds.includes(id)) {
+        if (this.#preview.feedback?.selection?.has(id)) {
           this.applyTransform(id, preview);
         }
       }
@@ -341,10 +342,9 @@ export class SceneTransformPreviewController {
     return (
       preview.strokeWidth === "scale" &&
       preview.transform !== null &&
-      matrix?.[0] === 1 &&
-      matrix[1] === 0 &&
-      matrix[2] === 0 &&
-      matrix[3] === 1 &&
+      matrix !== undefined &&
+      matrix[0] === matrix[3] &&
+      matrix[1] === -matrix[2] &&
       this.#transforms.size === 0 &&
       this.#content.canUseSelectionFeedback?.(preview.feedback) === true
     );

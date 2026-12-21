@@ -5,6 +5,14 @@ import {
   unionBounds,
 } from "../../domain/geometry/primitives";
 import {
+  CenterlineCommands,
+  type StrokeCenter,
+  type StrokePathGeometry,
+  buildCenterline,
+  smoothStrokeCenters,
+  strokeCenterAt,
+} from "../../domain/geometry/stroke-path";
+import {
   type LivePressureWindowPreparation,
   completeLivePressureWindow,
   tryPrepareLivePressureWindow,
@@ -23,29 +31,36 @@ import {
 } from "../../domain/geometry/pressure/pressure-path-serialization";
 import {
   STROKE_SIMPLIFICATION_WINDOW,
+  StrokeWindowCache,
   simplifyStrokeCenters,
 } from "../../domain/geometry/stroke-simplification";
-import {
-  type StrokeCenter,
-  type StrokePathGeometry,
-  buildCenterline,
-  smoothStrokeCenters,
-} from "../../domain/geometry/stroke-path";
+import { LivePressureTail } from "./live-pressure-tail";
 import type { StrokeStyleV1 } from "../../domain/schema/public";
 
 export const LIVE_STROKE_WINDOW = STROKE_SIMPLIFICATION_WINDOW;
 export const MAX_LIVE_TAIL_SAMPLES = 2 * LIVE_STROKE_WINDOW + 3;
 
+interface StableWindow {
+  readonly centers: StrokeCenter[];
+  readonly bounds: Bounds;
+  readonly path: string;
+}
+
 /** Owns fixed-window simplification and immutable contour pieces; no raw prefix is rebuilt. */
 export class LiveStrokeGeometry {
-  private readonly pendingWindows = new Map<number, StrokeCenter[]>();
-  private readonly pendingPaths = new Map<number, string>();
+  // The builder finalizes as soon as both windows are stable. At most one
+  // complete window can precede the moving tip between finalizations.
+  private stable: StableWindow | undefined;
+  private readonly smoothed: StrokeCenter[] = [];
+  private readonly simplification = new StrokeWindowCache();
+  private smoothedStart = -1;
   private pendingPiecesPath = "";
   private previousCenters: StrokeCenter[] = [];
   private readonly pendingPieces: PressureOutlinePiece[] = [];
   private maximumPendingPieces = 0;
   private readonly committedWindows: PressureWindow[] = [];
   private readonly centerlinePaths: string[] = [];
+  private readonly lineCommands: CenterlineCommands | undefined;
   private tail: StrokePathGeometry | undefined;
   private tailCenters: readonly StrokeCenter[] = [];
   private completedWindows: readonly PressureWindow[] | undefined;
@@ -53,30 +68,29 @@ export class LiveStrokeGeometry {
   private commitWindows: LivePressureWindowPreparation[] | undefined;
   private pendingPieceBounds: Bounds | undefined;
   private lastPiecesBounds: Bounds | undefined;
+  private readonly pressureTail: LivePressureTail | undefined;
   public finalizedBounds: Readonly<Bounds> | undefined;
   public previewBounds: Readonly<Bounds> | undefined;
 
   constructor(
     private readonly style: StrokeStyleV1,
     private readonly paintWidth: number = style.width,
-  ) {}
+  ) {
+    if (style.pressureEnabled) {
+      this.pressureTail = new LivePressureTail(style.width);
+    } else {
+      this.lineCommands = new CenterlineCommands();
+    }
+  }
 
   finalize(points: readonly number[], first: number): StrokePathGeometry | undefined {
-    const current =
-      this.pendingWindows.get(first) ?? this.window(points, first, first + LIVE_STROKE_WINDOW);
+    const previous = this.stable;
+    const current = previous?.centers ?? this.window(points, first, first + LIVE_STROKE_WINDOW);
     const nextStart = first + LIVE_STROKE_WINDOW;
-    const next =
-      this.pendingWindows.get(nextStart) ??
-      this.window(points, nextStart, nextStart + LIVE_STROKE_WINDOW);
-    const successors = next.slice(1, 2);
-    this.pendingWindows.delete(first);
-    this.pendingPaths.delete(first);
-    this.pendingWindows.set(nextStart, next);
-    if (this.style.pressureEnabled && !this.pendingPaths.has(nextStart)) {
-      this.pendingPaths.set(nextStart, this.capsulePreview(next));
-    }
+    this.stable = this.stableWindow(points, nextStart);
     let geometry: StrokePathGeometry | undefined;
     if (this.style.pressureEnabled) {
+      const successors = this.stable.centers.slice(1, 2);
       for (const piece of this.pressurePieces(current, successors, false)) {
         this.pendingPieces.push(piece);
         this.extendPendingBounds();
@@ -105,10 +119,10 @@ export class LiveStrokeGeometry {
         }
       }
     } else {
-      const d = buildCenterline(current);
+      const d = previous?.path ?? buildCenterline(current);
       this.centerlinePaths.push(d);
       geometry = [{ d, paint: "stroke" }];
-      this.finalizedBounds = this.centerBounds(current);
+      this.finalizedBounds = previous?.bounds ?? this.centerBounds(current);
     }
     this.pendingPiecesPath = this.style.pressureEnabled
       ? serializePressureCapsules(this.pendingPieces)
@@ -125,7 +139,11 @@ export class LiveStrokeGeometry {
     if (!this.style.pressureEnabled || this.deferredGeometryPreparation) {
       return this.deferredGeometryPreparation;
     }
-    const pieces = [...this.pendingPieces, ...this.pressurePieces(this.tailCenters, [], true)];
+    const centers =
+      this.stable === undefined
+        ? this.tailCenters
+        : [...this.stable.centers, ...this.tailCenters.slice(1)];
+    const pieces = [...this.pendingPieces, ...this.pressurePieces(centers, [], true)];
     const prepared: LivePressureWindowPreparation[] = [];
     for (let start = 0; start < pieces.length; start += 64) {
       const window = tryPrepareLivePressureWindow(pieces.slice(start, start + 64));
@@ -142,35 +160,25 @@ export class LiveStrokeGeometry {
 
   preview(points: readonly number[], first: number): StrokePathGeometry {
     const last = points.length / 3 - 1;
-    if (last >= first + LIVE_STROKE_WINDOW + 2 && !this.pendingWindows.has(first)) {
-      const selected = this.window(points, first, first + LIVE_STROKE_WINDOW);
-      this.pendingWindows.set(first, selected);
-      if (this.style.pressureEnabled) {
-        this.pendingPaths.set(first, this.capsulePreview(selected));
-      }
+    if (last >= first + LIVE_STROKE_WINDOW + 2) {
+      this.stable ??= this.stableWindow(points, first);
     }
-    const centers: StrokeCenter[] = [];
-    const paths = [this.pendingPiecesPath];
-    let start = first;
-    for (const [windowStart, selected] of this.pendingWindows) {
-      if (windowStart !== start) {
-        break;
-      }
-      centers.push(...(centers.length === 0 ? selected : selected.slice(1)));
-      paths.push(this.pendingPaths.get(windowStart) ?? "");
-      start += LIVE_STROKE_WINDOW;
-    }
+    const start = this.stable === undefined ? first : first + LIVE_STROKE_WINDOW;
     const ending = this.window(points, start, last);
-    centers.push(...(centers.length === 0 ? ending : ending.slice(1)));
-    const bounds = this.centerBounds(centers);
+    let bounds = this.centerBounds(ending);
+    if (this.stable !== undefined) {
+      bounds = unionBounds(this.stable.bounds, bounds);
+    }
     this.previewBounds =
       this.pendingPieceBounds === undefined ? bounds : unionBounds(bounds, this.pendingPieceBounds);
     if (this.style.pressureEnabled) {
-      this.tailCenters = centers;
-      paths.push(this.capsulePreview(ending));
-      this.tail = [{ d: paths.join(""), paint: "fill" }];
+      this.tailCenters = ending;
+      const d =
+        this.pendingPiecesPath + (this.stable?.path ?? "") + this.pressureTail!.path(ending);
+      this.tail = [{ d, paint: "fill" }];
     } else {
-      this.tail = [{ d: buildCenterline(centers), paint: "stroke" }];
+      const d = buildCenterline(ending, this.stable?.path, this.lineCommands);
+      this.tail = [{ d, paint: "stroke" }];
     }
     return this.tail;
   }
@@ -232,15 +240,15 @@ export class LiveStrokeGeometry {
       (bytes, piece) => bytes + pressureOutlinePieceMemoryUsage(piece),
       0,
     );
-    const centers = [...this.pendingWindows.values()].reduce(
-      (count, points) => count + points.length,
-      this.previousCenters.length + this.tailCenters.length,
+    const centers =
+      this.previousCenters.length +
+      this.tailCenters.length +
+      this.smoothed.length +
+      (this.stable?.centers.length ?? 0);
+    const paths = this.centerlinePaths.reduce(
+      (bytes, path) => bytes + path.length * 2,
+      (this.pendingPiecesPath.length + (this.stable?.path.length ?? 0)) * 2,
     );
-    const paths = [
-      ...this.centerlinePaths,
-      ...this.pendingPaths.values(),
-      this.pendingPiecesPath,
-    ].reduce((bytes, path) => bytes + path.length * 2, 0);
     const commit = (this.commitWindows ?? []).reduce(
       (bytes, window) =>
         bytes +
@@ -249,6 +257,7 @@ export class LiveStrokeGeometry {
       0,
     );
     const bounds = [
+      this.stable?.bounds,
       this.pendingPieceBounds,
       this.lastPiecesBounds,
       this.finalizedBounds,
@@ -259,29 +268,37 @@ export class LiveStrokeGeometry {
       pieces +
       commit +
       centers * 24 +
+      this.simplification.memoryUsage() +
+      (this.lineCommands?.memoryUsage() ?? 0) +
       paths +
       bounds +
+      (this.pressureTail?.memoryUsage() ?? 0) +
       (this.tail?.[0]?.d.length ?? 0) * 2
     );
   }
 
-  private capsulePreview(centers: readonly StrokeCenter[]): string {
-    const pieces: PressureOutlinePiece[] = [];
-    visitPreparedPressureOutline(centers, this.style.width, (piece) => {
-      pieces.push(piece);
-      return false;
-    });
-    return serializePressureCapsules(pieces);
+  private stableWindow(points: readonly number[], first: number): StableWindow {
+    const centers = this.window(points, first, first + LIVE_STROKE_WINDOW);
+    const path = this.pressureTail?.path(centers) ?? buildCenterline(centers);
+    return { centers, bounds: this.centerBounds(centers), path };
   }
 
   private window(points: readonly number[], first: number, last: number): StrokeCenter[] {
-    const contextFirst = Math.max(0, first - 1);
-    const contextLast = Math.min(points.length / 3 - 1, last + 1);
-    const centers = smoothStrokeCenters(points.slice(contextFirst * 3, (contextLast + 1) * 3));
+    // Only the tip can be replaced. The three-point smoother can therefore
+    // change just the last two previous centers, even after a coalesced batch.
+    const centers = this.smoothed;
+    centers.length = this.smoothedStart === first ? Math.max(0, centers.length - 2) : 0;
+    this.simplification.retain(centers.length, this.style.pressureEnabled);
+    this.smoothedStart = first;
+    const count = points.length / 3;
+    for (let index = first + centers.length; index <= last; index += 1) {
+      centers.push(strokeCenterAt(points, index, count));
+    }
     return simplifyStrokeCenters(
-      centers.slice(first - contextFirst, last - contextFirst + 1),
+      centers,
       this.style.width,
       this.style.pressureEnabled,
+      this.simplification,
     );
   }
 

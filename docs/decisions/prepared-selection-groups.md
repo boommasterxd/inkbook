@@ -12,18 +12,24 @@ their complete element identities, geometry, order and connections.
 
 The existing scene scheduler prepares and validates a plan through its shared
 deadline. Preparation retains the original selection identity and a version-bound
-render-order cursor. It admits at most one contiguous run per render band, keeps
-other selected nodes as exceptions, and declines plans whose shared parents plus
-local feedback would not save transform surfaces.
+render-order cursor. It checks every selected ID while grouping only mounted
+members. Unselected or missing ranks and band boundaries split the runs. Up to
+three of the longest contiguous runs can share parents, including separate runs
+in the same band. Other mounted members keep individual feedback. A plan must
+save transform surfaces and its initial exceptions must fit the snapshot budget.
+The selection identity, Store order and geometry versions must remain valid.
 
 Canonical snapshot path costs, including filled arrow nodes, remain bounded by
-the existing 256-path preview capacity. A planned grouped snapshot containing a
-pressure fill or a filled arrow endpoint declines the whole plan before any group
-is activated. Those snapshots need canonical geometry with finite paint width at
-a zero scale; preserving an additional return surface has no reserved memory
-budget. Physical exceptions may retain these elements because their existing
-canonical preview writer remains authoritative. Declined plans use that same
-legacy pipeline, including its existing snapshot capacity and selection policy.
+the existing 256-path preview capacity. The initial cohort follows mount order
+and stays stable as a resize moves its members across viewport edges.
+When the requested matrix becomes singular, the existing direct writer takes
+over for the gesture. Pressure fills and filled arrow nodes can still publish
+their canonical snapshots under the last invertible physical parent.
+
+An entering selected root receives individual feedback in its own rank.
+It can leave this temporary set when neither its original nor its transformed
+bounds require it. The original runs stay intact through the gesture. Selection
+changes and canonical reconciliation release their temporary membership.
 
 ## Gesture and commit behavior
 
@@ -33,7 +39,7 @@ per-element residuals use the existing feedback writer and canonical snapshot
 pipeline. No additional singular-paint surface, retry queue or rendering engine
 is retained.
 
-Move supplies known numeric matrix coefficients and the original selection
+Move and Rotate supply numeric matrix coefficients and the original selection
 identity only when every selected element participates in the affine preview.
 Selected connected-line or arrow exceptions retain their existing producer and
 per-element path. A ready full-selection Move uses the same group owner and lazy

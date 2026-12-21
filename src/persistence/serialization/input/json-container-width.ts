@@ -30,29 +30,27 @@ export function* scanJsonContainerWidths(
   options: JsonContainerScanOptions,
 ): Generator<void, void> {
   const stack: ContainerFrame[] = [];
-  let escaped = false;
-  let inString = false;
   let nextCheckpoint = options.batchCharacters;
-
   for (let position = 0; position < input.length; position += 1) {
     const character = input[position]!;
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (character === "\\") {
-        escaped = true;
-      } else if (character === '"') {
-        inString = false;
-      }
-    } else {
-      scanStructuralCharacter(character, position, stack, options);
-      if (character === '"') {
-        inString = true;
-      }
-    }
+    scanStructuralCharacter(character, position, stack, options);
     if (position + 1 === nextCheckpoint) {
       nextCheckpoint += options.batchCharacters;
       yield;
+    }
+    if (character === '"') {
+      let escaped = false;
+      while (++position < input.length) {
+        const code = input.charCodeAt(position);
+        if (position + 1 === nextCheckpoint) {
+          nextCheckpoint += options.batchCharacters;
+          yield;
+        }
+        if (!escaped && code === 34) {
+          break;
+        }
+        escaped = !escaped && code === 92;
+      }
     }
   }
 }

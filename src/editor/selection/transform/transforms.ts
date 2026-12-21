@@ -32,12 +32,16 @@ export interface TransformSliceScheduler {
 }
 
 export function moveSelection(elements: readonly InkElementV1[], delta: PointV1): InkElementV1[] {
+  return elements.map(createElementTranslation(delta));
+}
+
+export function createElementTranslation(delta: PointV1): (element: InkElementV1) => InkElementV1 {
   assertFinitePoint(delta);
   if (delta.x === 0 && delta.y === 0) {
-    return [...elements];
+    return (element) => element;
   }
   const canonicalDelta = Object.freeze(canonicalPoint(delta));
-  return elements.map((element) => translateElement(element, canonicalDelta));
+  return (element) => translateElement(element, canonicalDelta);
 }
 
 export async function moveSelectionTimeSliced(
@@ -132,19 +136,28 @@ export function rotateSelection(
   center: PointV1,
   degrees: number,
 ): InkElementV1[] {
+  const selectedIds = new Set(elements.map(({ id }) => id));
+  return elements.map(createElementRotation(center, degrees, selectedIds));
+}
+
+export function createElementRotation(
+  center: PointV1,
+  degrees: number,
+  selectedIds?: ReadonlySet<string>,
+): (element: InkElementV1) => InkElementV1 {
   if (!Number.isFinite(degrees)) {
     throw new RangeError("Rotation must be finite.");
   }
-  const selectedIds = new Set(elements.map(({ id }) => id));
-  return elements.map((element) => {
+  return (element) => {
     if (isLinearElement(element)) {
-      return rotateLinearElement(element, center, degrees, selectedIds);
+      // Individually prepared elements leave connection propagation to the Store transaction.
+      return rotateLinearElement(element, center, degrees, selectedIds ?? new Set([element.id]));
     }
     const rotatedPivot = canonicalPoint(rotatePointClockwise(element.pivot, center, degrees));
     const movement = { x: rotatedPivot.x - element.pivot.x, y: rotatedPivot.y - element.pivot.y };
     const translated = translateElement(element, canonicalPoint(movement));
     return { ...translated, rotation: normalizeRotation(element.rotation + degrees) };
-  });
+  };
 }
 
 function translateElement(element: InkElementV1, delta: PointV1): InkElementV1 {

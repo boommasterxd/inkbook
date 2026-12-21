@@ -10,6 +10,7 @@ type FeedbackOptions = Pick<ActiveEditorNavigationOptions, "getInput" | "setInpu
 export class NavigationFeedback {
   #camera: ActiveEditorCameraUpdate | undefined;
   #layout: NavigationCursorLayout | undefined;
+  #anchorTop: number | undefined;
   readonly #options: FeedbackOptions;
 
   public constructor(options: FeedbackOptions) {
@@ -19,13 +20,35 @@ export class NavigationFeedback {
   public reset(): void {
     this.#camera = undefined;
     this.#layout = undefined;
+    this.#anchorTop = undefined;
+  }
+
+  /** Reuse only the fraction lost to native scroll rounding on the same geometry. */
+  public anchorScrollTop(layout: NavigationCursorLayout): number {
+    const previous = this.#layout;
+    return this.#anchorTop !== undefined &&
+      previous?.scrollOwner === layout.scrollOwner &&
+      previous.scrollTop === layout.scrollTop &&
+      previous.containerBounds.top === layout.containerBounds.top &&
+      previous.containerBounds.width === layout.containerBounds.width &&
+      previous.ownerViewport.top === layout.ownerViewport.top
+      ? this.#anchorTop
+      : layout.scrollTop;
   }
 
   public apply(
     camera: ActiveEditorCameraUpdate,
     layout: NavigationCursorLayout,
     fitZoom: number,
+    anchorTop?: number,
   ): void {
+    // The host can report whole CSS pixels even on high-density displays.
+    const ratio = layout.ownerWindow?.devicePixelRatio ?? 1;
+    const rounding = ratio > 0 && ratio < 1 ? 0.5 / ratio : 0.5;
+    this.#anchorTop =
+      anchorTop !== undefined && Math.abs(anchorTop - layout.scrollTop) <= rounding
+        ? anchorTop
+        : undefined;
     const input = this.#options.getInput();
     const inputChanged = input.zoom !== camera.zoom || input.fitZoom !== fitZoom;
     if (inputChanged) {

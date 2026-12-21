@@ -214,7 +214,7 @@ function appendMotionPath(
   }
   node.setAttribute("pointer-events", "none");
   node.setAttribute("aria-hidden", "true");
-  const presentation = pathPresentation(element, part);
+  const presentation = pathPresentation(element, part, "overlay");
   for (const attribute of PRESENTATION_ATTRIBUTES) {
     const value = presentation[attribute];
     if (value !== null) {

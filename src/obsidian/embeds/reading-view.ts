@@ -16,6 +16,7 @@ import { renderStaticMarkdownEmbeds } from "./export/markdown-export";
 import { samePreviewContentIdentity } from "./preview/safe-preview-svg";
 import { updateEmbedDescription } from "./presentation/embed-description";
 
+const PENDING_SECTION = "inkbook-recognition-pending";
 let nextReadingAttachmentId = 0;
 
 interface ReadingViewCandidate {
@@ -127,6 +128,7 @@ class InkbookReadingRenderChild extends MarkdownRenderChild {
       {
         attachmentId,
         attachmentGeneration: 1,
+        syncReadingScroll: (owner) => ports.syncReadingScroll?.(owner, candidate.sourcePath),
         documentId: candidate.resolved.documentId,
         embedReference: {
           documentId: candidate.resolved.documentId,
@@ -222,7 +224,7 @@ class InkbookReadingRenderChild extends MarkdownRenderChild {
   }
 }
 
-/** Keeps the native image mounted until its current file is proven safe. */
+/** Keep Obsidian's original nodes for fallback without painting a second preview. */
 class NativeReadingRenderChild extends MarkdownRenderChild {
   #generation = 0;
   #disposed = false;
@@ -245,6 +247,13 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
       this.unload();
       return;
     }
+    if (
+      !this.containerEl.hasAttribute("hidden") &&
+      this.ports.documents.cached(this.candidate.resolved.documentId) === undefined
+    ) {
+      this.containerEl.hidden = true;
+      this.containerEl.classList.add(PENDING_SECTION);
+    }
     this.#releaseRecognition = this.ports.documents.subscribe(
       () => void this.#refresh(),
       this.candidate.resolved.documentId,
@@ -261,6 +270,14 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
     this.#releaseLifecycle = undefined;
     this.#presentation?.unload();
     this.#presentation = undefined;
+    this.#restoreVisibility();
+  }
+
+  #restoreVisibility(): void {
+    if (this.containerEl.classList.contains(PENDING_SECTION)) {
+      this.containerEl.classList.remove(PENDING_SECTION);
+      this.containerEl.hidden = false;
+    }
   }
 
   async #refresh(): Promise<void> {
@@ -269,9 +286,14 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
     const recognized = await ports.documents
       .recognize(initial.resolved.documentId, this.containerEl.ownerDocument.defaultView)
       .catch(() => false as const);
-    if (this.#disposed || generation !== this.#generation) {
+    if (
+      this.#disposed ||
+      generation !== this.#generation ||
+      (recognized === false && ports.documents.isRefreshDeferred?.(initial.resolved.documentId))
+    ) {
       return;
     }
+    this.#restoreVisibility();
     const candidate = recognizeReadingViewCandidate(
       this.containerEl,
       this.context,

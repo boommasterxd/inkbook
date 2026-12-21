@@ -1,19 +1,19 @@
 import {
-  type PressureArcAngleCache,
+  type PreparedPressureBoundary,
+  preparePressureBoundary,
+} from "./pressure-boundary-scalars";
+import {
   type PressureBoundarySegment,
-  intersectPressureBoundaries,
+  appendPressureBoundaryCuts,
   pressureBoundaryParameter,
   pressureBoundaryPoint,
 } from "./pressure-boundary-intersections";
-import type { PressureBoundaryArc, PressureCapsule, PressureDisk } from "./pressure-joins";
+import type { PressureCapsule, PressureDisk } from "./pressure-joins";
 import type { PointV1 } from "../../schema/types";
-import { PressureBoundaryScalarCache } from "./pressure-boundary-scalars";
 export { pressureShapeBoundary } from "./pressure-joins";
 import { boundsContainPoint } from "../primitives";
-import { pressureArcBounds } from "./pressure-arc-bounds";
 import { pressureCapsuleContains } from "./pressure-capsule-containment";
 import { pressureChainContour } from "./pressure-chain-contour";
-import { pressureLineBounds } from "./pressure-line-bounds";
 import { pressureShapeBoundary } from "./pressure-joins";
 import { stitchPressureContours } from "./pressure-contour-stitching";
 
@@ -49,12 +49,10 @@ interface Source {
   readonly shape: Shape;
   readonly boundaries: readonly PressureBoundarySegment[];
   readonly bounds: Bounds;
-  readonly boundaryBounds: readonly Bounds[];
+  readonly edges: readonly PreparedPressureBoundary[];
 }
 interface UnionContext {
   readonly work: PressureUnionWork;
-  readonly arcAngles: PressureArcAngleCache;
-  readonly scalarCache: PressureBoundaryScalarCache;
   readonly maximumOperations: number;
   inspectedIntervals: number;
 }
@@ -63,7 +61,8 @@ interface Interval {
   last: number;
 }
 interface BoundaryClip {
-  readonly boundary: PressureBoundarySegment;
+  readonly edge: PreparedPressureBoundary;
+  readonly cuts: number[];
   source: Source;
   earlier: boolean;
   readonly context: UnionContext;
@@ -81,16 +80,10 @@ export function* iteratePressureUnion(
   const work = emptyUnionWork();
   const context: UnionContext = {
     work,
-    arcAngles: new WeakMap<PressureBoundaryArc, number>(),
-    scalarCache: new PressureBoundaryScalarCache(shapes.length * 4),
     maximumOperations: shapes.length * PRESSURE_UNION_OPERATIONS_PER_SHAPE,
     inspectedIntervals: 0,
   };
-  try {
-    return yield* prepareUnion(shapes, context);
-  } finally {
-    context.scalarCache.clear();
-  }
+  return yield* prepareUnion(shapes, context);
 }
 
 /** Classify regular geometry without entering exact clipping or allocating its scratch state. */
@@ -139,30 +132,19 @@ function* prepareUnion(
       shape,
       boundaries,
       bounds: shapeBounds(shape),
-      boundaryBounds: boundaries.map((boundary) =>
-        boundary.kind === "arc"
-          ? pressureArcBounds(boundary, context.arcAngles)
-          : pressureLineBounds(boundary),
-      ),
+      edges: boundaries.map(preparePressureBoundary),
     };
   });
   const visible: PressureBoundarySegment[] = [];
   for (let index = 0; index < sources.length; index += 1) {
     const source = sources[index]!;
-    for (let boundaryIndex = 0; boundaryIndex < source.boundaries.length; boundaryIndex += 1) {
-      const boundary = source.boundaries[boundaryIndex]!;
-      const intervals = yield* clipBoundary(
-        boundary,
-        index,
-        sources,
-        context,
-        source.boundaryBounds[boundaryIndex]!,
-      );
+    for (const edge of source.edges) {
+      const intervals = yield* clipBoundary(edge, index, sources, context);
       if (intervals === undefined) {
         return fallback(sources, work);
       }
       for (const interval of intervals) {
-        visible.push(boundarySlice(boundary, interval, context.arcAngles));
+        visible.push(boundarySlice(edge, interval));
         work.visibleFragments += 1;
         if (visible.length > shapes.length * 16) {
           return fallback(sources, work);
@@ -200,44 +182,45 @@ function fallback(sources: readonly Source[], work: PressureUnionWork): Pressure
 }
 
 function* clipBoundary(
-  boundary: PressureBoundarySegment,
+  edge: PreparedPressureBoundary,
   owner: number,
   sources: readonly Source[],
   context: UnionContext,
-  extent: Bounds,
 ): Generator<void, Interval[] | undefined> {
-  const { work, arcAngles } = context;
+  const { work } = context;
   let intervals = [{ first: 0, last: 1 }];
   let next: Interval[] = [];
   const cuts: number[] = [];
-  const clip: BoundaryClip = { boundary, source: sources[owner]!, earlier: false, context };
+  const clip: BoundaryClip = {
+    edge,
+    cuts,
+    source: sources[owner]!,
+    earlier: false,
+    context,
+  };
   for (let other = 0; other < sources.length && intervals.length > 0; other += 1) {
-    if (other === owner || !overlaps(extent, sources[other]!.bounds)) {
+    if (other === owner || !overlaps(edge.bounds, sources[other]!.bounds)) {
       continue;
     }
     const source = sources[other]!;
-    cuts.length = 0;
-    for (let index = 0; index < source.boundaries.length; index += 1) {
-      const edge = source.boundaries[index]!;
-      const edgeBounds = source.boundaryBounds[index]!;
-      if (!overlaps(extent, edgeBounds)) {
+    if (cuts.length > 0) {
+      cuts.length = 0;
+    }
+    for (const otherEdge of source.edges) {
+      if (!overlaps(edge.bounds, otherEdge.bounds)) {
         continue;
       }
       work.intersectionTests += 1;
-      for (const intersection of intersectPressureBoundaries(
-        boundary,
-        edge,
-        arcAngles,
-        context.scalarCache,
-        { first: extent, second: edgeBounds },
-      )) {
-        cuts.push(intersection.first);
-      }
+      appendPressureBoundaryCuts(clip, otherEdge);
     }
     if (cuts.length > 1) {
       cuts.sort((a, b) => a - b);
     }
-    next.length = 0;
+    if (next.length === 1) {
+      next.pop();
+    } else if (next.length > 0) {
+      next.length = 0;
+    }
     clip.source = source;
     clip.earlier = other < owner;
     for (const interval of intervals) {
@@ -280,13 +263,14 @@ function operationCount(work: PressureUnionWork): number {
 }
 
 function retainInterval(output: Interval[], first: number, last: number, clip: BoundaryClip): void {
-  const { boundary, source, earlier, context } = clip;
+  const { edge, source, earlier, context } = clip;
+  const boundary = edge.segment;
   const { work } = context;
   work.intervalTests += 1;
   if (last - first <= PARAMETER_ERROR) {
     return;
   }
-  const point = pressureBoundaryPoint(boundary, (first + last) / 2, context.arcAngles);
+  const point = pressureBoundaryPoint(boundary, (first + last) / 2, edge.initialAngle);
   if (covered(boundary, point, source, earlier, context)) {
     return;
   }
@@ -305,18 +289,17 @@ function covered(
   earlier: boolean,
   context: UnionContext,
 ): boolean {
-  const { work, arcAngles } = context;
-  for (let index = 0; index < source.boundaries.length; index += 1) {
-    const edge = source.boundaries[index]!;
-    if (!boundsContainPoint(source.boundaryBounds[index]!, point)) {
+  const { work } = context;
+  for (const edge of source.edges) {
+    if (!boundsContainPoint(edge.bounds, point)) {
       continue;
     }
     work.boundaryTests += 1;
-    if (pressureBoundaryParameter(edge, point, arcAngles, context.scalarCache) === undefined) {
+    if (pressureBoundaryParameter(edge, point) === undefined) {
       continue;
     }
     const incoming = tangent(boundary, point);
-    const adjacent = tangent(edge, point);
+    const adjacent = tangent(edge.segment, point);
     if (incoming.x * adjacent.x + incoming.y * adjacent.y < 0) {
       return true;
     }
@@ -386,12 +369,12 @@ function tangent(boundary: PressureBoundarySegment, point: PointV1): PointV1 {
 }
 
 function boundarySlice(
-  boundary: PressureBoundarySegment,
+  edge: PreparedPressureBoundary,
   interval: Interval,
-  arcAngles: PressureArcAngleCache,
 ): PressureBoundarySegment {
-  const start = pressureBoundaryPoint(boundary, interval.first, arcAngles);
-  const end = pressureBoundaryPoint(boundary, interval.last, arcAngles);
+  const boundary = edge.segment;
+  const start = pressureBoundaryPoint(boundary, interval.first, edge.initialAngle);
+  const end = pressureBoundaryPoint(boundary, interval.last, edge.initialAngle);
   return boundary.kind === "line"
     ? { kind: "line", start, end }
     : { ...boundary, start, end, sweep: boundary.sweep * (interval.last - interval.first) };

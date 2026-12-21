@@ -46,17 +46,44 @@ export function isPressureStroke(element: InkElementV1): element is StrokeElemen
 }
 
 export function pressureRootOpacity(element: InkElementV1): number {
-  return isPressureStroke(element) ? normalizeStrokePaint(element.style).opacity : 1;
+  if (!isPressureStroke(element)) {
+    return 1;
+  }
+  const { style } = element;
+  return style.color.type === "theme-text" && style.opacity === 1
+    ? 1
+    : normalizeStrokePaint(style).opacity;
 }
 
-export function pathPresentation(element: InkElementV1, part: SvgPathPart): PathPresentation {
+// Pressure outlines are opaque inside their shared opacity root. The theme
+// fill is identical across widths, smoothing settings and brush strengths.
+const OVERLAY_PRESSURE_FILL = Object.freeze({
+  ...strokePresentation({ color: { type: "theme-text" }, opacity: 1 }, "fill", 0),
+  fill: null,
+});
+// Mounted roots inherit the palette from their band, including inside a
+// selection group. Live previews and motion need their own theme class.
+const BAND_PRESSURE_FILL = Object.freeze({ ...OVERLAY_PRESSURE_FILL, class: null });
+
+export function pathPresentation(
+  element: InkElementV1,
+  part: SvgPathPart,
+  layer: "band" | "overlay",
+): PathPresentation {
   if (element.kind === "text" || element.kind === "image") {
     throw new Error("Text and images use their native SVG presentation.");
   }
   if (element.kind === "stroke" || element.kind === "straight-highlighter") {
+    if (
+      isPressureStroke(element) &&
+      part.paint === "fill" &&
+      element.style.color.type === "theme-text"
+    ) {
+      return layer === "band" ? BAND_PRESSURE_FILL : OVERLAY_PRESSURE_FILL;
+    }
     const style =
       element.kind === "stroke" && element.style.pressureEnabled
-        ? { ...element.style, color: normalizeStrokePaint(element.style).color, opacity: 1 }
+        ? { color: normalizeStrokePaint(element.style).color, opacity: 1 }
         : element.style;
     return strokePresentation(style, part.paint, effectiveStrokeWidth(element));
   }
@@ -95,7 +122,7 @@ export function liveStrokePresentation(
 }
 
 function strokePresentation(
-  style: StrokeStyleV1,
+  style: Pick<StrokeStyleV1, "color" | "opacity">,
   paint: SvgPathPart["paint"],
   width: number,
 ): PathPresentation {

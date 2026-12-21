@@ -55,7 +55,8 @@ export class SceneContentRenderer {
   readonly #fades = new SceneElementFades(
     this.#mounted,
     (id, finish) => this.#reconciler.updateExitReadiness(id, finish),
-    (generation, interrupted) => setHistoryFadeGate(this.#dom.svg, generation, interrupted),
+    (generation, interrupted) =>
+      setHistoryFadeGate(this.#dom.ownerDocument.body, generation, interrupted),
   );
   #newlyMountedIds: readonly string[] = EMPTY_IDS;
   readonly #orderDirty = createSceneBands(() => new Set<string>());
@@ -90,6 +91,8 @@ export class SceneContentRenderer {
       trace: (id) => this.#selectionTraces.node(id),
       zoom: options.zoom ?? (() => 1),
       visible: (id) => this.#visibility.contains(id),
+      viewport: () => this.#motionViewport,
+      visibilityPending: () => this.#reconciler.hasPendingWork,
       syncTrace: (entry) => this.#selectionTraces.transform(entry.id, entry),
     });
     this.selectionFeedbackIds = this.#selectionRuns.ids.bind(this.#selectionRuns);
@@ -217,7 +220,7 @@ export class SceneContentRenderer {
   }
   public pinText(id: string | undefined): void {
     this.#pinnedTextId = id;
-    this.#visibility.removalReuse.invalidate();
+    this.#visibility.membershipReuse.invalidate();
     if (id === undefined) {
       this.#reconciler.replace(this.#visibility.resortCurrent());
     }
@@ -227,12 +230,9 @@ export class SceneContentRenderer {
     return mountedVisibleIds(this.#committedIds[band], this.#committedCounts[band], this.#mounted);
   }
   public takeNewlyMountedIds(): readonly string[] {
-    if (this.#newlyMountedIds.length === 0) {
-      return EMPTY_IDS;
-    }
     const ids = this.#newlyMountedIds;
     this.#newlyMountedIds = EMPTY_IDS;
-    return ids;
+    return ids.length === 0 ? EMPTY_IDS : ids;
   }
   public markGeometry(id: string, change?: SceneDeltaEntry): void {
     this.#textViewport.invalidate(id);
@@ -278,6 +278,9 @@ export class SceneContentRenderer {
   }
   public get hasPendingViewportWork(): boolean {
     return this.hasMountedWork || this.#reconciler.hasPendingViewportWork;
+  }
+  public get publishingViewportEntries(): boolean {
+    return this.#reconciler.hasPendingViewportWork && !this.#reconciler.waitingForPaths;
   }
   public get waitingForPaths(): boolean {
     if (this.#textViewport.pending) {
@@ -342,7 +345,7 @@ export class SceneContentRenderer {
                 store: this.#store,
                 epoch: result.orderProofEpoch,
               },
-          result.pending ? undefined : this.#visibility.removalReuse,
+          result.pending ? undefined : this.#visibility.membershipReuse,
         );
         this.#selectionTraces.prune(this.#mounted);
       }
@@ -463,11 +466,8 @@ export class SceneContentRenderer {
     this.#detachedCache?.dispose();
     this.#newlyMountedIds = EMPTY_IDS;
   }
-  public selectionFeedbackSnapshotIds(
-    feedback: ProgressivePreviewTransform | undefined,
-  ): readonly string[] | undefined {
-    return this.#selectionRuns.snapshotIds(feedback);
-  }
+  public readonly selectionFeedbackSnapshotIds: SceneSelectionRuns["snapshotIds"] = (feedback) =>
+    this.#selectionRuns.snapshotIds(feedback);
   public canUseSelectionFeedback(feedback: ProgressivePreviewTransform | undefined): boolean {
     return this.#selectionRuns.canUse(feedback);
   }

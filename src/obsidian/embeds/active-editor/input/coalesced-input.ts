@@ -83,6 +83,26 @@ export interface CoalescedPointerEvent extends CoalescedPointerSampleEvent {
   getCoalescedEvents?(): readonly CoalescedPointerSampleEvent[];
 }
 
+function validSampleTime(time: number, previous: number): boolean {
+  return Number.isFinite(time) && time >= 0 && time >= previous;
+}
+
+/** Browsers may already include the dispatched event at the end of the batch. */
+function appendDispatchedSample(
+  samples: CoalescedCreationSample[],
+  pointer: PointerSample,
+  time: number,
+): void {
+  const last = samples[samples.length - 1];
+  if (last !== undefined && last.time === time && samePointer(last, pointer)) {
+    return;
+  }
+  if (samples.length === MAX_COALESCED_SAMPLES) {
+    samples.pop();
+  }
+  samples.push({ ...pointer, time });
+}
+
 export class CoalescedPointerInput {
   readonly #dispatchMove: (pointer: PointerSample) => void;
   readonly #frameScheduler: CoalescedFrameScheduler | undefined;
@@ -114,12 +134,7 @@ export class CoalescedPointerInput {
     if (expected === null) {
       return false;
     }
-    const pending = this.#validatedSamples(
-      source.length === 0 ? [event] : source,
-      expected,
-      event,
-      penContactOnly,
-    );
+    const pending = this.#validatedSamples(source, expected, event, penContactOnly);
     if (pending === null) {
       return false;
     }
@@ -216,24 +231,23 @@ export class CoalescedPointerInput {
     dispatchedEvent: CoalescedPointerSampleEvent,
     penContactOnly: boolean,
   ): readonly CoalescedCreationSample[] | null {
-    const dispatchedTime = dispatchedEvent.timeStamp;
     const samples: CoalescedCreationSample[] = [];
     let previousTime = Number.NEGATIVE_INFINITY;
     try {
+      const dispatchedTime = dispatchedEvent.timeStamp;
+      if (dispatchedEvent.pointerId !== expected.pointerId) {
+        return null;
+      }
       for (let index = 0; index < source.length; index += 1) {
         const event = source[index];
-        if (event === undefined) {
+        if (event === undefined || event.pointerId !== expected.pointerId) {
           return null;
         }
-        if (
-          event.pointerId !== expected.pointerId ||
-          !Number.isFinite(event.timeStamp) ||
-          event.timeStamp < 0 ||
-          event.timeStamp < previousTime
-        ) {
+        const time = event.timeStamp;
+        if (!validSampleTime(time, previousTime)) {
           return null;
         }
-        const pointer = this.#project(event);
+        const pointer = event === dispatchedEvent ? expected : this.#project(event);
         if (
           !isValidPointerSample(pointer) ||
           pointer.pointerId !== expected.pointerId ||
@@ -242,22 +256,15 @@ export class CoalescedPointerInput {
           return null;
         }
         if (!penContactOnly || hasPenContact(event)) {
-          samples.push({ ...pointer, time: event.timeStamp });
+          samples.push({ ...pointer, time });
         }
-        previousTime = event.timeStamp;
+        previousTime = time;
       }
-      if (!Number.isFinite(dispatchedTime) || dispatchedTime < 0 || dispatchedTime < previousTime) {
+      if (!validSampleTime(dispatchedTime, previousTime)) {
         return null;
       }
-      const dispatched = { ...expected, time: dispatchedTime };
-      if (
-        (!penContactOnly || hasPenContact(dispatchedEvent)) &&
-        !sameCreationSample(samples[samples.length - 1], dispatched)
-      ) {
-        if (samples.length === MAX_COALESCED_SAMPLES) {
-          samples.pop();
-        }
-        samples.push(dispatched);
+      if (!penContactOnly || hasPenContact(dispatchedEvent)) {
+        appendDispatchedSample(samples, expected, dispatchedTime);
       }
     } catch {
       return null;
@@ -280,7 +287,7 @@ class CoalescedPreviewFrame {
   readonly #project: (sample: CoalescedCreationSample) => CoalescedCreationSample;
   readonly #scheduler: CoalescedFrameScheduler | undefined;
   #frameHandle: number | undefined;
-  #pending: readonly CoalescedCreationSample[] = [];
+  #pending: CoalescedCreationSample[] = [];
 
   public constructor(
     preview: CoalescedFramePreview,
@@ -296,10 +303,12 @@ class CoalescedPreviewFrame {
     if (samples.length === 0) {
       return;
     }
-    this.#pending =
-      this.#preview.frameSampleMode === "latest"
-        ? [samples[samples.length - 1]!]
-        : mergeFrameSamples(this.#pending, samples);
+    if (this.#preview.frameSampleMode === "latest") {
+      this.#pending.length = 1;
+      this.#pending[0] = samples[samples.length - 1]!;
+    } else {
+      appendFrameSamples(this.#pending, samples);
+    }
     if (this.#scheduler === undefined) {
       this.flush();
       return;
@@ -345,7 +354,10 @@ class CoalescedPreviewFrame {
       return;
     }
     this.#pending = [];
-    this.#preview.updateSamples(samples.map(this.#project));
+    for (let index = 0; index < samples.length; index += 1) {
+      samples[index] = this.#project(samples[index]!);
+    }
+    this.#preview.updateSamples(samples);
   }
 }
 
@@ -357,35 +369,33 @@ function isCoalescedFramePreview(preview: GesturePreview): preview is CoalescedF
   );
 }
 
-function mergeFrameSamples(
-  current: readonly CoalescedCreationSample[],
+function appendFrameSamples(
+  current: CoalescedCreationSample[],
   incoming: readonly CoalescedCreationSample[],
-): readonly CoalescedCreationSample[] {
-  const merged = [...current, ...incoming];
-  if (merged.length <= MAX_COALESCED_SAMPLES) {
-    return merged;
+): void {
+  const length = current.length + incoming.length;
+  if (length <= MAX_COALESCED_SAMPLES) {
+    for (const sample of incoming) {
+      current.push(sample);
+    }
+    return;
   }
-  const compacted: CoalescedCreationSample[] = [];
-  const lastIndex = merged.length - 1;
+  // The chosen index is always at or ahead of the write cursor, so the
+  // same evenly spaced samples can be compacted in the frame's owned array.
+  const previous = current.length;
   for (let index = 0; index < MAX_COALESCED_SAMPLES; index += 1) {
-    const sourceIndex = Math.round((index * lastIndex) / (MAX_COALESCED_SAMPLES - 1));
-    compacted.push(merged[sourceIndex]!);
+    const source = Math.round((index * (length - 1)) / (MAX_COALESCED_SAMPLES - 1));
+    current[index] = source < previous ? current[source]! : incoming[source - previous]!;
   }
-  return compacted;
 }
 
-function sameCreationSample(
-  left: CoalescedCreationSample | undefined,
-  right: CoalescedCreationSample,
-): boolean {
+function samePointer(left: PointerSample, right: PointerSample): boolean {
   return (
-    left !== undefined &&
     left.pointerId === right.pointerId &&
     left.pointerType === right.pointerType &&
     left.x === right.x &&
     left.y === right.y &&
-    left.pressure === right.pressure &&
-    left.time === right.time
+    left.pressure === right.pressure
   );
 }
 

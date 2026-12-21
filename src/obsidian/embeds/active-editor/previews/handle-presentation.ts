@@ -239,23 +239,38 @@ export class SelectionHandlePresentation {
     ids: readonly string[],
     transform: SelectionPreviewTransform | null,
     textBasis?: TextElementV2,
+    selection?: ReadonlySet<string>,
   ): void {
     this.#version += 1;
     const transformBounds = transform === null ? undefined : selectionPreviewBounds(transform);
+    const matrix = selectionPreviewMatrix(transform);
+    const value = transformString(transform);
+    if (transform?.kind === "rotate" && selection?.size === ids.length && textBasis === undefined) {
+      this.#renderer.setPreviewTransform(ids, value, this.#version, "scale", transformBounds, {
+        matrix: matrix!,
+        selection,
+        selectionSize: ids.length,
+        invertible: true,
+        transformBounds: selectionPreviewBounds(transform),
+        transform: value!,
+        inverse: transformString({ ...transform, degrees: -transform.degrees })!,
+      });
+      return;
+    }
     this.#renderer.setPreviewTransform(
       ids,
-      transformString(transform),
+      value,
       this.#version,
       transform?.kind === "scale" ? "preserve" : "scale",
       textBasis === undefined || transformBounds === undefined
         ? transformBounds
         : (_bounds, padding) => transformBounds(calculateElementBounds(textBasis), padding),
       textBasis === undefined
-        ? selectionPreviewMatrix(transform)
+        ? matrix
         : {
-            matrix: selectionPreviewMatrix(transform)!,
+            matrix: matrix!,
             textBasis,
-            transform: transformString(transform)!,
+            transform: value!,
             inverse:
               transform?.kind === "scale"
                 ? transformString({

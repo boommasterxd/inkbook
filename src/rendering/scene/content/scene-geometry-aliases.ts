@@ -8,8 +8,8 @@ interface GeometryAlias {
 /** Bounded ID/version access keys; contours remain owned by the geometry cache. */
 export class SceneGeometryAliases {
   readonly #entries: BoundedVersionLru<GeometryAlias>;
-  readonly #aliases = new Map<string, GeometryAlias>();
-  readonly #owners = new Map<string, Set<string>>();
+  // Most contours belong to a single ID. Only shared contours need a reverse set.
+  readonly #owners = new Map<string, string | Set<string>>();
   readonly #maximumBytes: number;
   readonly #maximumEntries: number;
 
@@ -17,11 +17,14 @@ export class SceneGeometryAliases {
     this.#maximumBytes = maximumBytes;
     this.#maximumEntries = maximumEntries;
     this.#entries = new BoundedVersionLru(maximumEntries, maximumBytes, (id, alias) => {
-      this.#aliases.delete(id);
       const owners = this.#owners.get(alias.key);
-      owners?.delete(id);
-      if (owners?.size === 0) {
+      if (owners === id) {
         this.#owners.delete(alias.key);
+      } else if (owners !== undefined && typeof owners !== "string") {
+        owners.delete(id);
+        if (owners.size === 0) {
+          this.#owners.delete(alias.key);
+        }
       }
     });
   }
@@ -33,12 +36,12 @@ export class SceneGeometryAliases {
 
   /** Availability probes do not promote aliases before the actual contour access. */
   public peek(id: string, version: number): string | undefined {
-    const alias = this.#aliases.get(id);
+    const alias = this.#entries.peek(id);
     return alias?.version === version ? alias.key : undefined;
   }
 
   public retain(id: string, version: number | undefined, key: string): void {
-    const previous = this.#aliases.get(id);
+    const previous = this.#entries.peek(id);
     if (previous?.key === key && (version === undefined || previous.version === version)) {
       this.#entries.get(id, 0);
       return;
@@ -49,14 +52,18 @@ export class SceneGeometryAliases {
     }
     const alias = { key, version };
     this.#entries.set(id, 0, alias, bytes);
-    this.#aliases.set(id, alias);
-    const owners = this.#owners.get(key) ?? new Set<string>();
-    owners.add(id);
-    this.#owners.set(key, owners);
+    const owners = this.#owners.get(key);
+    if (owners === undefined) {
+      this.#owners.set(key, id);
+    } else if (typeof owners === "string") {
+      this.#owners.set(key, new Set([owners, id]));
+    } else {
+      owners.add(id);
+    }
   }
 
   public invalidate(id: string): string | undefined {
-    const key = this.#aliases.get(id)?.key;
+    const key = this.#entries.peek(id)?.key;
     this.#entries.delete(id);
     return key;
   }
@@ -67,7 +74,9 @@ export class SceneGeometryAliases {
 
   public invalidateKey(key: string): void {
     const owners = this.#owners.get(key);
-    if (owners !== undefined) {
+    if (typeof owners === "string") {
+      this.#entries.delete(owners);
+    } else if (owners !== undefined) {
       for (const id of owners) {
         this.#entries.delete(id);
       }
@@ -75,6 +84,7 @@ export class SceneGeometryAliases {
   }
 
   public release(): void {
+    this.#owners.clear();
     this.#entries.clear();
   }
 

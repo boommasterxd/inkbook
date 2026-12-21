@@ -4,6 +4,8 @@ import type { SceneStorePort } from "../types";
 import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
 
 export const PREVIEW_SNAPSHOT_PATH_LIMIT = 256;
+/** A fixed parent budget keeps pointer feedback independent of selection fragmentation. */
+export const MAX_SELECTION_RUNS = 3;
 export interface SelectionRankRun {
   readonly band: RenderBand;
   readonly entries: MountedSceneElement[];
@@ -15,12 +17,60 @@ export interface SelectionRunPlan {
   readonly groups: readonly SelectionRankRun[];
   readonly exceptions: readonly MountedSceneElement[];
   readonly exceptionIds: readonly string[];
+  readonly exceptionSnapshots: readonly string[];
   readonly snapshots: readonly string[];
   readonly members: ReadonlyMap<string, MountedSceneElement>;
   readonly ids: readonly string[];
   readonly legacyTransformSurfaces: number;
   readonly residualTransformSurfaces: number;
   readonly sharedTransformSurfaces: number;
+  readonly entrants: SelectionRunEntrants;
+}
+
+/** Entrants follow the prepared prefix in both lists. Their order has no paint semantics. */
+class SelectionRunEntrants {
+  readonly #slots = new Map<string, number>();
+
+  public constructor(
+    private readonly members: Map<string, MountedSceneElement>,
+    private readonly ids: string[],
+    private readonly exceptions: string[],
+  ) {}
+
+  public has(id: string): boolean {
+    return this.#slots.has(id);
+  }
+
+  public get size(): number {
+    return this.#slots.size;
+  }
+
+  public add(entry: MountedSceneElement): void {
+    if (!this.members.has(entry.id)) {
+      this.#slots.set(entry.id, this.ids.length);
+      this.ids.push(entry.id);
+      this.exceptions.push(entry.id);
+    }
+    this.members.set(entry.id, entry);
+  }
+
+  public remove(id: string): boolean {
+    const index = this.#slots.get(id);
+    if (index === undefined) {
+      return false;
+    }
+    const exceptionIndex = this.exceptions.length - (this.ids.length - index);
+    const last = this.ids.pop()!;
+    this.exceptions.pop();
+    if (last !== id) {
+      this.ids[index] = last;
+      this.exceptions[exceptionIndex] = last;
+      this.#slots.set(last, index);
+    }
+    this.#slots.delete(id);
+    this.members.delete(id);
+    return true;
+  }
 }
 
 const PLAN_METADATA_BYTES = 128;
@@ -41,11 +91,12 @@ export function selectionRunPlanMemoryUsage(
     plan.groups.length +
     plan.exceptions.length +
     plan.exceptionIds.length +
+    plan.exceptionSnapshots.length +
     plan.snapshots.length +
     (groupsOwnEntries ? 0 : plan.members.size - plan.exceptions.length);
   return (
     PLAN_METADATA_BYTES +
-    plan.members.size * MEMBER_BYTES +
+    (plan.members.size + plan.entrants.size) * MEMBER_BYTES +
     references * REFERENCE_BYTES +
     plan.groups.length * RANK_RUN_BYTES
   );
@@ -67,8 +118,10 @@ export class SelectionRunPlanning {
   #current: SelectionRankRun | undefined;
   #unselected = true;
   #invalid = false;
+  #selected = 0;
   #result: SelectionRunPlan | undefined;
   #done = false;
+  #started = false;
   public constructor(
     private readonly selection: ReadonlySet<string>,
     private readonly store: SceneStorePort,
@@ -83,6 +136,9 @@ export class SelectionRunPlanning {
   public get done(): boolean {
     return this.#done;
   }
+  public get started(): boolean {
+    return this.#started;
+  }
   public get result(): SelectionRunPlan | undefined {
     return this.#result;
   }
@@ -93,6 +149,7 @@ export class SelectionRunPlanning {
     if (this.#done) {
       return true;
     }
+    this.#started = true;
     const next = this.#steps.next();
     if (next.done) {
       this.#done = true;
@@ -146,11 +203,17 @@ export class SelectionRunPlanning {
         yield;
         continue;
       }
-      const record = this.store.get(next.id),
-        entry = this.mounted.get(next.id);
+      this.#selected += 1;
+      const entry = this.mounted.get(next.id);
+      if (entry === undefined) {
+        // Never bridge an absent rank. Its root can enter later without splitting a group.
+        this.#unselected = true;
+        yield;
+        continue;
+      }
+      const record = this.store.get(next.id);
       if (
         record === undefined ||
-        entry === undefined ||
         entry.geometryVersion !== record.geometryVersion ||
         !this.acceptsMember(entry)
       ) {
@@ -199,18 +262,19 @@ export class SelectionRunPlanning {
     this.#surfaceSnapshots = undefined;
     return { legacyTransformSurfaces, residualTransformSurfaces };
   }
-  private *admitSnapshots(
-    ids: readonly string[],
-    exceptions: readonly MountedSceneElement[],
-  ): Generator<void, boolean> {
-    for (const id of ids) {
-      const entry = this.#members.get(id)!;
-      if (!exceptions.includes(entry) && requiresSingularFill(entry)) {
-        return false;
+  /** Match ordinary preview priority. Visible roots can mount before lower offscreen ranks. */
+  private *reserveSnapshots(): Generator<void> {
+    let paths = 0;
+    for (const entry of this.mounted.values()) {
+      if (this.#members.has(entry.id)) {
+        paths += snapshotCost(entry);
+        if (paths > PREVIEW_SNAPSHOT_PATH_LIMIT) {
+          break;
+        }
+        this.#snapshots.push(entry.id);
       }
       yield;
     }
-    return true;
   }
   *plan(): Generator<void, SelectionRunPlan | undefined> {
     if (this.#cursor === undefined || this.selection.size === 0) {
@@ -219,18 +283,30 @@ export class SelectionRunPlanning {
     if (!(yield* this.readMembers(this.#cursor))) {
       return undefined;
     }
-    if (this.#invalid || this.#members.size !== this.selection.size) {
+    if (
+      this.#invalid ||
+      this.#selected !== this.selection.size ||
+      this.#members.size <= PREVIEW_SNAPSHOT_PATH_LIMIT
+    ) {
       return undefined;
     }
-    const largest: Partial<Record<RenderBand, SelectionRankRun>> = {};
+    const groups: SelectionRankRun[] = [];
     for (const run of this.#runs) {
-      if (run.entries.length > (largest[run.band]?.entries.length ?? 0)) {
-        largest[run.band] = run;
+      // Separate intervals of the same band are useful while nearby ranks are still entering.
+      if (
+        groups.length < MAX_SELECTION_RUNS ||
+        run.entries.length > groups[groups.length - 1]!.entries.length
+      ) {
+        groups.push(run);
+        groups.sort((left, right) => right.entries.length - left.entries.length);
+        if (groups.length > MAX_SELECTION_RUNS) {
+          groups.pop();
+        }
       }
       yield;
     }
-    const groups = (this.#groups = Object.values(largest)),
-      exceptions = this.#exceptions,
+    groups.sort((left, right) => left.firstRank - right.firstRank);
+    const exceptions = this.#exceptions,
       exceptionIds = this.#exceptionIds,
       snapshots = this.#snapshots;
     let paths = 0;
@@ -246,43 +322,32 @@ export class SelectionRunPlanning {
         }
         exceptions.push(entry);
         exceptionIds.push(entry.id);
-        snapshots.push(entry.id);
         yield;
       }
     }
-    for (const run of groups) {
-      for (const entry of run.entries) {
-        const cost = snapshotCost(entry);
-        if (paths + cost > PREVIEW_SNAPSHOT_PATH_LIMIT) {
-          break;
-        }
-        snapshots.push(entry.id);
-        paths += cost;
-        yield;
-      }
-    }
-    // Canonical singular fills need an additional retained surface. Until its complete
-    // lifetime is reserved, keep the whole cohort on the existing preview path.
-    if (!(yield* this.admitSnapshots(snapshots, exceptions))) {
-      return undefined;
-    }
+    yield* this.reserveSnapshots();
+    this.#groups = groups;
     const { legacyTransformSurfaces, residualTransformSurfaces } = yield* this.measureSurfaces(
-      groups,
+      this.#groups,
       snapshots,
     );
-    // One ink parent per band and the existing single shared trace parent.
-    const sharedTransformSurfaces = groups.length + 1;
+    // One ink parent per contiguous interval plus the shared trace parent.
+    const sharedTransformSurfaces = this.#groups.length + 1;
     if (legacyTransformSurfaces <= residualTransformSurfaces + sharedTransformSurfaces) {
       return undefined;
     }
+    const members = this.#members;
+    const ids = this.#ids;
     return {
       selection: this.selection,
-      groups,
+      groups: this.#groups,
       exceptions,
       exceptionIds,
+      exceptionSnapshots: exceptionIds.slice(),
       snapshots,
-      members: this.#members,
-      ids: this.#ids,
+      members,
+      ids,
+      entrants: new SelectionRunEntrants(members, ids, exceptionIds),
       legacyTransformSurfaces,
       residualTransformSurfaces,
       sharedTransformSurfaces,
@@ -304,14 +369,4 @@ function snapshotCost(entry: MountedSceneElement): number {
         Number(["triangle", "diamond", "circle"].includes(element.startNode)) +
         Number(["triangle", "diamond", "circle"].includes(element.endNode))
     : 1;
-}
-function requiresSingularFill(entry: MountedSceneElement): boolean {
-  const element = entry.displayedElement;
-  return (
-    (element.kind === "stroke" && element.style.pressureEnabled) ||
-    (element.kind === "arrow" &&
-      [element.startNode, element.endNode].some((node) =>
-        ["triangle", "diamond", "circle"].includes(node),
-      ))
-  );
 }

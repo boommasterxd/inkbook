@@ -4,8 +4,8 @@ import {
   createFragment,
   firstPath,
 } from "../content/mounted-element";
+import { MAX_SELECTION_RUNS } from "./selection-run-plan";
 import type { MutableSceneInstrumentation } from "../types";
-import { RENDER_BANDS } from "../../../domain/commands/render-bands";
 import { SVG_NAMESPACE } from "../constants";
 import type { SceneDom } from "../scene-dom";
 import type { ScenePublicationBudget } from "../reconciliation/mount-slice";
@@ -66,16 +66,13 @@ export class SelectionRunGroups {
     );
   }
 
-  /** One descriptor per render band; member registration and all DOM work are deferred. */
+  /** Ranks within each interval are contiguous. All DOM work is deferred. */
   public begin(runs: readonly SelectionRankRun[]): void {
     if (this.#runs.length > 0) {
       throw new Error("Clean up the previous selection runs first.");
     }
-    if (
-      runs.length > RENDER_BANDS.length ||
-      new Set(runs.map((run) => run.band)).size !== runs.length
-    ) {
-      throw new Error("Selection runs require at most one interval per band.");
+    if (runs.length > MAX_SELECTION_RUNS) {
+      throw new Error("Selection exceeds the shared transform budget.");
     }
     this.#runs = runs
       .filter((run) => run.entries.length > 0)
@@ -381,11 +378,15 @@ export class SelectionRunGroups {
   }
 
   private move(entry: MountedSceneElement, parent: SVGGElement): void {
-    this.#fragment ??= createFragment(this.options.dom.ownerDocument);
-    appendElementToFragment(entry, this.#fragment);
-    parent.append(this.#fragment);
-    this.options.instrumentation.domReorders += 1;
+    if (entry.group !== null || entry.paths.length === 1) {
+      parent.append(firstPath(entry));
+    } else {
+      this.#fragment ??= createFragment(this.options.dom.ownerDocument);
+      appendElementToFragment(entry, this.#fragment);
+      parent.append(this.#fragment);
+    }
     this.options.instrumentation.domFragmentRuns += 1;
+    this.options.instrumentation.domReorders += 1;
   }
 
   private restoreOwnedRoots(entry: MountedSceneElement, run: OwnedRun): void {

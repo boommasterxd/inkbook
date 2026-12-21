@@ -97,6 +97,13 @@ function buttonVisible(action: ToolbarAction, state: ToolbarState): boolean {
   return true;
 }
 
+function toolbarButtonStyle(
+  action: ToolbarAction,
+  state: ToolbarStyleIconState,
+): ToolbarStyleIconState | undefined {
+  return action === "style" || (action === "text" && state.text !== undefined) ? state : undefined;
+}
+
 function buttonDisabled(action: ToolbarAction, state: ToolbarState): boolean {
   if (buttonPreview(action, state)) {
     return true;
@@ -299,12 +306,17 @@ function ToolbarGroup(props: ToolbarGroupProps) {
       ref={groupRef}
       role={visibleButtons.length > 0 ? "group" : undefined}
     >
-      <AnimatePresence initial={props.contextButtons === true} custom={presenceOrder}>
+      {/* Only contextual actions animate entry and exit. Other buttons still share layout projection. */}
+      <AnimatePresence
+        initial={props.contextButtons === true}
+        custom={presenceOrder}
+        presenceAffectsLayout={props.contextButtons === true}
+      >
         {visibleButtons.map((button) => (
           <ToolbarIconButton
             contextButton={props.contextButtons === true}
             confirmation={props.state.actionConfirmation}
-            definition={resolveButton(button, props.translate)}
+            {...resolveButton(button, props.translate)}
             disabled={buttonDisabled(button.action, state)}
             preview={buttonPreview(button.action, props.state)}
             expanded={expandedState(button.action, props.state)}
@@ -315,7 +327,7 @@ function ToolbarGroup(props: ToolbarGroupProps) {
             pressed={pressedState(button.action, props.state)}
             registerButton={register}
             renderIcon={props.renderIcon}
-            styleIcon={props.styleIcon}
+            styleIcon={toolbarButtonStyle(button.action, props.styleIcon)}
             tool={isToolId(button.action)}
           />
         ))}

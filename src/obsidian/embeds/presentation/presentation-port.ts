@@ -65,6 +65,7 @@ export interface PresentationRemoval {
 
 export interface PresentationAttachment extends LockedPreviewPresentation {
   readonly hostZoomScroll?: HostZoomScroll;
+  readonly syncReadingScroll?: (owner: Element) => void;
   readonly initialEntrance?: InitialPresentationEntrance;
   readonly removal?: PresentationRemoval;
   readonly attachmentGeneration: number;
@@ -107,6 +108,7 @@ export function presentationPreviewOptions(
   | "initialEntrance"
   | "preview"
   | "hostZoomScroll"
+  | "syncReadingScroll"
   | "scrollRangeReserve"
   | "setPreviewAspectRatio"
   | "refreshPreview"
@@ -122,6 +124,9 @@ export function presentationPreviewOptions(
     ...(attachment.hostZoomScroll === undefined
       ? {}
       : { hostZoomScroll: attachment.hostZoomScroll }),
+    ...(attachment.syncReadingScroll === undefined
+      ? {}
+      : { syncReadingScroll: attachment.syncReadingScroll }),
     ...(attachment.ensurePreviewReady === undefined
       ? {}
       : { ensurePreviewReady: attachment.ensurePreviewReady }),
@@ -160,6 +165,7 @@ export interface PresentationSessionPort {
 
 export interface EmbedIntegrationPorts {
   readonly localization?: Localization | undefined;
+  readonly syncReadingScroll?: (owner: Element, sourcePath: string) => void;
   readonly bindNativePdfOptions?: (
     root: HTMLElement,
     sourcePath: string,

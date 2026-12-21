@@ -1,15 +1,25 @@
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const ASCII_DIGITS = new Int8Array(128).fill(-1);
+for (let index = 0; index < ALPHABET.length; index += 1) {
+  ASCII_DIGITS[ALPHABET.charCodeAt(index)] = index;
+}
 const decoder = new TextDecoder();
 const COPY_CHUNK_BYTES = 64 * 1024;
 
 abstract class Base64ChunkWriter {
   #word = 0;
   #bytes = 0;
-  readonly #chunk = new Uint8Array(256);
+  readonly #chunk: Uint8Array<ArrayBuffer>;
   #length = 0;
 
+  public constructor(pointCount = 0) {
+    // Keep ordinary strokes in one block. All sizes divide the copy checkpoint exactly.
+    const capacity = pointCount <= 112 ? 1024 : 4096;
+    this.#chunk = new Uint8Array(pointCount <= 24 ? 256 : capacity);
+  }
+
   public append(value: number): void {
-    this.#word = this.#word * 256 + value;
+    this.#word = (this.#word << 8) | value;
     this.#bytes += 1;
     if (this.#bytes !== 3) {
       return;
@@ -116,7 +126,7 @@ export class SampleBase64Reader {
   #word = 0;
   #bytes = 0;
   #readBytes = 0;
-  readonly #padding: number;
+  readonly #dataEnd: number;
 
   public constructor(readonly input: string) {
     if (input.length === 0 || input.length % 4 !== 0) {
@@ -132,8 +142,8 @@ export class SampleBase64Reader {
         padding = 0;
       }
     }
-    this.#padding = padding;
-    const finalValue = this.#digit(input.length - padding - 1);
+    this.#dataEnd = input.length - padding;
+    const finalValue = this.#digit(this.#dataEnd - 1);
     if ((padding === 2 && (finalValue & 15) !== 0) || (padding === 1 && (finalValue & 3) !== 0)) {
       this.#invalid();
     }
@@ -157,35 +167,19 @@ export class SampleBase64Reader {
   }
 
   #readWord(): void {
-    this.#word = 0;
-    for (let index = 0; index < 4; index += 1) {
-      const position = this.#position++;
-      const isPadding =
-        this.input[position] === "=" && position >= this.input.length - this.#padding;
-      this.#word = this.#word * 64 + (isPadding ? 0 : this.#digit(position));
-    }
+    const position = this.#position;
+    this.#word =
+      (this.#digit(position) << 18) |
+      (this.#digit(position + 1) << 12) |
+      (position + 2 < this.#dataEnd ? this.#digit(position + 2) << 6 : 0) |
+      (position + 3 < this.#dataEnd ? this.#digit(position + 3) : 0);
+    this.#position += 4;
     this.#bytes = 3;
   }
 
   #digit(position: number): number {
-    const character = this.input[position];
-    const code = character?.charCodeAt(0) ?? -1;
-    if (code >= 65 && code <= 90) {
-      return code - 65;
-    }
-    if (code >= 97 && code <= 122) {
-      return code - 71;
-    }
-    if (code >= 48 && code <= 57) {
-      return code + 4;
-    }
-    if (character === "+") {
-      return 62;
-    }
-    if (character === "/") {
-      return 63;
-    }
-    return this.#invalid();
+    const digit = ASCII_DIGITS[this.input.charCodeAt(position)];
+    return digit !== undefined && digit >= 0 ? digit : this.#invalid();
   }
 
   #invalid(): never {

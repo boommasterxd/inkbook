@@ -75,15 +75,47 @@ export function strokeCenterAt(
   };
 }
 
-export function buildCenterline(centers: readonly PointV1[]): string {
+/** One live window. An absolute L command depends only on its immutable endpoint. */
+export class CenterlineCommands {
+  readonly #centers: PointV1[] = [];
+  readonly #commands: string[] = [];
+
+  public line(point: PointV1, index: number): string {
+    if (point !== this.#centers[index]) {
+      this.#centers[index] = point;
+      this.#commands[index] = lineTo(point);
+    }
+    return this.#commands[index]!;
+  }
+
+  public memoryUsage(): number {
+    let bytes = this.#centers.length * 40;
+    for (const command of this.#commands) {
+      bytes += command.length * 2;
+    }
+    return bytes;
+  }
+}
+
+/** A prepared prefix already ends at the first (shared) center of this window. */
+export function buildCenterline(
+  centers: readonly PointV1[],
+  prefix?: string,
+  commands?: CenterlineCommands,
+): string {
   const [first] = centers;
   if (first === undefined) {
     throw new RangeError("A centerline requires at least one point.");
   }
-  if (centers.length === 1) {
+  if (centers.length === 1 && prefix === undefined) {
     return `${moveTo(first)}${lineTo(first)}`;
   }
-  return moveTo(first) + centers.slice(1).map(lineTo).join("");
+  let path = prefix ?? moveTo(first);
+  for (let index = 1; index < centers.length; index += 1) {
+    const point = centers[index]!;
+    path += commands === undefined ? lineTo(point) : commands.line(point, index - 1);
+  }
+  return path;
 }
 
 function assertStrokeSampleCount(samples: ArrayLike<number>): void {

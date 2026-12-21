@@ -1,4 +1,3 @@
-import type { PressureArcAngleCache } from "./pressure-boundary-intersections";
 import type { PressureBoundaryArc } from "./pressure-joins";
 
 interface Bounds {
@@ -12,7 +11,7 @@ const TURN = 2 * Math.PI;
 const ANGLE_ERROR = 64 * Number.EPSILON * TURN;
 
 /** Conservative directed-arc rejection; exact intersection predicates remain authoritative. */
-export function pressureArcBounds(arc: PressureBoundaryArc, angles: PressureArcAngleCache): Bounds {
+export function pressureArcBounds(arc: PressureBoundaryArc, initial: number): Bounds {
   const full = {
     minX: arc.center.x - arc.radius,
     minY: arc.center.y - arc.radius,
@@ -33,11 +32,6 @@ export function pressureArcBounds(arc: PressureBoundaryArc, angles: PressureArcA
     sweep >= TURN - ANGLE_ERROR
   ) {
     return padded(full, pad);
-  }
-  let initial = angles.get(arc);
-  if (initial === undefined) {
-    initial = Math.atan2(arc.start.y - arc.center.y, arc.start.x - arc.center.x);
-    angles.set(arc, initial);
   }
   const first = circlePoint(arc, initial);
   const last = circlePoint(arc, initial + arc.sweep);

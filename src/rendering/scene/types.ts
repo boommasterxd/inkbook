@@ -3,6 +3,7 @@ import type { Bounds } from "../../domain/geometry/primitives";
 import type { PathPresentation } from "./content/element-presentation";
 import type { PreparedPressureGeometryPort } from "../../domain/geometry/pressure/prepared-pressure-geometry";
 import type { RenderBand } from "../../domain/commands/render-bands";
+import type { SpatialQueryCursor } from "../../domain/spatial/query-cursor";
 import type { StrokePathGeometry } from "../../domain/geometry/stroke-path";
 import type { TextPaintGeometry } from "../../domain/geometry/text-paint-geometry";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
@@ -11,11 +12,14 @@ type SceneDirtyDomain =
   "connection" | "geometry" | "interaction" | "order" | "paint" | "visibility";
 export type SceneBand = RenderBand;
 
-export interface SceneElementRecord {
-  readonly band: RenderBand;
+export interface SceneGeometryRecord {
   readonly bounds: Bounds;
   readonly element: InkElementV1;
   readonly geometryVersion: number;
+}
+
+export interface SceneElementRecord extends SceneGeometryRecord {
+  readonly band: RenderBand;
   readonly id: string;
   readonly paintVersion: number;
   readonly rank: number;
@@ -43,12 +47,8 @@ export interface SpatialQuerySink {
   add(id: string): void;
 }
 
-interface SceneSpatialQueryCursor extends Pick<
-  import("../../domain/spatial/query-cursor").SpatialQueryCursor<string>,
-  "advance" | "cancel"
-> {
-  memoryUsage?(): number;
-}
+type SceneSpatialQueryCursor = Pick<SpatialQueryCursor<string>, "advance" | "cancel"> &
+  Partial<Pick<SpatialQueryCursor<string>, "memoryUsage" | "visitWhile">>;
 
 /**
  * Read-only view of the authoritative element store and its spatial index.
@@ -59,8 +59,11 @@ export interface SceneStorePort {
     import("../../domain/geometry/prepared-scene-paths").ScenePathPreparation | undefined;
   pressureGeometry?(id: string, geometryVersion: number): PreparedPressureGeometryPort;
   get(id: string): SceneElementRecord | undefined;
-  /** Reads the same indexed geometry without materializing paint or order for a retained root. */
-  getBounds?(id: string): Bounds | undefined;
+  /** Reads the authoritative geometry without looking up paint order or allocating a scene record. */
+  getGeometry?(id: string): SceneGeometryRecord | undefined;
+  /** Changes on every Store mutation, including rank-only edits. */
+  readRevision?(): number;
+  rankInBand?(id: string): number | undefined;
   /** Document-wide presence stays independent of the currently culled presentation. */
   bandSize?(band: SceneBand): number;
   beginOrder?(): import("../../domain/store/mutations/order-cursor").StoreOrderCursor;

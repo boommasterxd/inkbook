@@ -30,12 +30,14 @@ const SECOND_PREVIEW = {
 };
 
 describe("Reading-view native recognition", () => {
-  it("keeps a native image until validation and restores it across invalidation and unload", async () => {
+  it("withholds the original image until classification and restores it on fallback and unload", async () => {
     const harness = pendingReadingView("![Drawing](drawings/ink.svg)");
     expect(Array.from(harness.root.children)).toEqual([harness.original]);
+    expect(harness.root.hidden).toBe(true);
     expect(harness.attachments).toHaveLength(0);
     harness.resolve(false);
     await harness.settled();
+    expect(harness.root.hidden).toBe(false);
     expect(harness.recognize).toHaveBeenCalled();
     expect(Array.from(harness.root.children)).toEqual([harness.original]);
     harness.update(FIRST_PREVIEW);
@@ -76,6 +78,7 @@ describe("Reading-view pending recognition", () => {
     await Promise.resolve();
 
     expect(addChild).toHaveBeenCalledTimes(1);
+    expect(root.hidden).toBe(false);
     expect(Array.from(root.children)).toEqual([original]);
     ports.lifecycle.disposeAll();
   });

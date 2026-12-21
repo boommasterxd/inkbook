@@ -126,14 +126,16 @@ export class LiveStrokeBuilder {
       if (this.exhausted) {
         continue;
       }
-      if (this.shouldReplaceTip(sample)) {
-        changed = this.replaceTip(sample) || changed;
+      const tipDistance =
+        this.retainedSamples === 0 ? 0 : this.distanceToSample(this.retainedSamples - 1, sample);
+      if (this.shouldReplaceTip(tipDistance)) {
+        changed = this.replaceTip(sample, tipDistance) || changed;
         this.replacedTipSamples += 1;
       } else if (this.retainedSamples === MAX_SAMPLES) {
         this.exhausted = true;
         continue;
       } else {
-        this.pushSample(sample);
+        this.pushSample(sample, tipDistance);
         changed = true;
       }
       this.finalizeStablePrefix();
@@ -194,23 +196,22 @@ export class LiveStrokeBuilder {
     });
   }
 
-  private shouldReplaceTip(sample: RawStrokeSample): boolean {
+  private shouldReplaceTip(distance: number): boolean {
     if (this.retainedSamples <= 1) {
       return false;
     }
     // Bound the whole replaced path, including reversals, instead of each event's movement.
-    this.mutableTipTravel +=
-      this.distanceToSample(this.retainedSamples - 1, sample) * this.options.input.zoom;
+    this.mutableTipTravel += distance * this.options.input.zoom;
     return this.mutableTipTravel < 0.5;
   }
 
-  private replaceTip(sample: RawStrokeSample): boolean {
+  private replaceTip(sample: RawStrokeSample, tipDistance: number): boolean {
     const index = this.retainedSamples - 1;
     const offset = index * 3;
     const x = this.canonicalPoints[offset];
     const y = this.canonicalPoints[offset + 1];
     const pressure = this.canonicalPoints[offset + 2];
-    this.writeSample(index, sample, index - 1);
+    this.writeSample(index, sample, tipDistance);
     return (
       x !== this.canonicalPoints[offset] ||
       y !== this.canonicalPoints[offset + 1] ||
@@ -218,23 +219,27 @@ export class LiveStrokeBuilder {
     );
   }
 
-  private pushSample(sample: RawStrokeSample): void {
+  private pushSample(sample: RawStrokeSample, tipDistance: number): void {
     if (this.retainedSamples === MAX_SAMPLES) {
       throw new RangeError(`A stroke cannot contain more than ${MAX_SAMPLES} retained samples.`);
     }
-    this.writeSample(this.retainedSamples, sample, this.retainedSamples - 1);
+    this.writeSample(this.retainedSamples, sample, tipDistance);
     this.retainedSamples += 1;
     this.mutableTipTravel = 0;
   }
 
-  private resolvePressure(sample: RawStrokeSample, previousIndex: number, speed: number): number {
+  private resolvePressure(
+    sample: RawStrokeSample,
+    previousIndex: number,
+    speed: number,
+    distance: number,
+  ): number {
     const pen = this.options.input.pressureSource === "pen";
     const measuredPressure = Math.min(1, Math.max(0, sample.pressure));
     if (previousIndex < 0) {
       return pen ? measuredPressure : 0.5;
     }
     const previousPressure = this.buffer[this.sampleOffset(previousIndex) + 2]!;
-    const distance = this.distanceToSample(previousIndex, sample) * this.options.input.zoom;
     const target = pen ? measuredPressure : 1 / (1 + (speed / 0.35) ** 2);
     // A distance-based response suppresses slow pressure jitter without depending on event rate.
     const smoothingDistance = pen
@@ -280,7 +285,7 @@ export class LiveStrokeBuilder {
     this.maximumTailSamples = Math.max(this.maximumTailSamples, sampleCount);
   }
 
-  private writeSample(index: number, sample: RawStrokeSample, previousIndex: number): void {
+  private writeSample(index: number, sample: RawStrokeSample, tipDistance: number): void {
     const offset = this.sampleOffset(index);
     if (this.options.tool === "highlighter") {
       this.buffer[offset] = sample.x;
@@ -291,17 +296,24 @@ export class LiveStrokeBuilder {
     const stationary =
       this.options.input.pressureSource === "simulated" &&
       this.retainedSamples > 0 &&
-      this.distanceToSample(this.retainedSamples - 1, sample) === 0;
+      tipDistance === 0;
+    // Replacing a moving tip filters against its predecessor. Appending a
+    // sample reuses the measured tip travel for speed and pressure alike.
+    const previousIndex = index - 1;
+    const distance =
+      (index === this.retainedSamples || stationary
+        ? tipDistance
+        : this.distanceToSample(previousIndex, sample)) * this.options.input.zoom;
     const latestOffset = this.sampleOffset(this.retainedSamples - 1);
     const speed = stationary
       ? this.buffer[latestOffset + 4]!
-      : this.resolveSpeed(sample, previousIndex);
+      : this.resolveSpeed(sample, previousIndex, distance);
     // Duplicate positions must not inflate pressure or shorten the next movement's elapsed time.
     const time = stationary ? this.buffer[latestOffset + 3]! : sample.time;
     this.buffer[offset + 4] = speed;
     const pressure = stationary
       ? this.buffer[latestOffset + 2]!
-      : this.resolvePressure(sample, previousIndex, speed);
+      : this.resolvePressure(sample, previousIndex, speed, distance);
     this.buffer[offset] = sample.x;
     this.buffer[offset + 1] = sample.y;
     this.buffer[offset + 2] = pressure;
@@ -316,14 +328,13 @@ export class LiveStrokeBuilder {
     this.canonicalPoints[canonicalOffset + 2] = roundCanonical(pressure, 4);
   }
 
-  private resolveSpeed(sample: RawStrokeSample, previousIndex: number): number {
+  private resolveSpeed(sample: RawStrokeSample, previousIndex: number, distance: number): number {
     if (this.options.input.pressureSource === "pen" || previousIndex < 0) {
       return -1;
     }
     const offset = this.sampleOffset(previousIndex);
     const elapsed = Math.max(1, sample.time - this.buffer[offset + 3]!);
-    const speed =
-      (this.distanceToSample(previousIndex, sample) * this.options.input.zoom) / elapsed;
+    const speed = distance / elapsed;
     const previousSpeed = this.buffer[offset + 4]!;
     if (previousSpeed < 0) {
       return speed;
@@ -343,7 +354,7 @@ export class LiveStrokeBuilder {
   }
 
   private assertSample(sample: RawStrokeSample): void {
-    if (![sample.x, sample.y, sample.time].every(Number.isFinite)) {
+    if (!Number.isFinite(sample.x) || !Number.isFinite(sample.y) || !Number.isFinite(sample.time)) {
       throw new RangeError("Stroke position and time must be finite.");
     }
     if (this.options.input.pressureSource === "pen" && !Number.isFinite(sample.pressure)) {

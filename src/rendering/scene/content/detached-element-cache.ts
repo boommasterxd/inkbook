@@ -12,7 +12,6 @@ import { VersionedCache } from "../../../domain/cache/versioned-cache";
 
 /** Owns only complete detached committed roots, independently of mounted order. */
 export class DetachedSceneElementCache extends VersionedCache<MountedSceneElement> {
-  readonly #owned = new Map<string, MountedSceneElement>();
   readonly #order = new ConnectedRootOrder();
   #roots = 0;
   #rootEvictions = 0;
@@ -27,38 +26,43 @@ export class DetachedSceneElementCache extends VersionedCache<MountedSceneElemen
     if (entry.image !== undefined) {
       return false;
     }
-    const connected =
-      entry.group === null
-        ? entry.paths.some(({ node }) => node.parentNode !== null)
-        : entry.group.parentNode !== null;
     // Partial exits and transient preview geometry cannot become committed revisits.
-    if (connected || entry.displayedPathParts !== entry.pathParts || !this.retentionEnabled) {
+    if (
+      !this.retentionEnabled ||
+      entry.displayedPathParts !== entry.pathParts ||
+      connected(entry)
+    ) {
       return false;
     }
-    if (this.#owned.get(entry.id) === entry) {
+    if (this.peekCached(entry.id) === entry) {
       return true;
     }
     const bytes = detachedElementBytes(entry);
     if (bytes > this.maximumBytes) {
       return false;
     }
-    this.invalidate(entry.id);
+    if (this.cachedBytes + bytes > this.maximumBytes) {
+      this.invalidate(entry.id);
+    }
     while (this.cachedBytes + bytes > this.maximumBytes) {
-      const oldest = this.#owned.keys().next().value;
+      const oldest = this.oldestCachedId;
       if (oldest === undefined || isNeeded?.(oldest)) {
         return false;
       }
       this.invalidate(oldest);
       this.#rootEvictions += 1;
     }
-    this.#owned.set(entry.id, entry);
-    this.#roots += entry.group === null ? entry.paths.length : 1;
     this.retainCached(entry.id, entry.geometryVersion, entry, bytes);
-    return this.#owned.has(entry.id);
+    this.#roots += entry.group === null ? entry.paths.length : 1;
+    return true;
   }
 
-  public registerMounted(entry: MountedSceneElement, store?: SceneStorePort): void {
-    this.#order.add(entry, store);
+  public registerMounted(
+    entry: MountedSceneElement,
+    store?: SceneStorePort,
+    successor?: MountedSceneElement,
+  ): void {
+    this.#order.add(entry, store, successor);
   }
 
   public unregisterMounted(id: string): void {
@@ -123,17 +127,30 @@ export class DetachedSceneElementCache extends VersionedCache<MountedSceneElemen
   }
 
   private forget(entry: MountedSceneElement): void {
-    if (!this.#owned.delete(entry.id)) {
-      return;
-    }
     this.#roots -= entry.group === null ? entry.paths.length : 1;
   }
+}
+
+function connected(entry: MountedSceneElement): boolean {
+  if (entry.group !== null) {
+    return entry.group.parentNode !== null;
+  }
+  for (const path of entry.paths) {
+    if (path.node.parentNode !== null) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Conservative owned-storage estimate; browser allocator overhead is implementation-specific. */
 function detachedElementBytes(entry: MountedSceneElement): number {
   const elementBytes =
     entry.displayedElement.kind === "stroke" ? entry.displayedElement.points.length * 8 : 256;
+  let pathBytes = 0;
+  for (const path of entry.paths) {
+    pathBytes += 512 + path.appliedD.length * 2;
+  }
   return (
     576 +
     // A detached entry may retain its six-coefficient preview matrix until take/release.
@@ -142,6 +159,6 @@ function detachedElementBytes(entry: MountedSceneElement): number {
     elementBytes +
     (entry.text?.memoryUsage() ?? 0) +
     (entry.group === null ? 0 : 512) +
-    entry.paths.reduce((total, path) => total + 512 + path.appliedD.length * 2, 0)
+    pathBytes
   );
 }

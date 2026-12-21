@@ -13,6 +13,7 @@ import { renderBandOf } from "../../../domain/commands/render-bands";
 import { serializeTextMarkup } from "./text-markup";
 
 const decoder = new TextDecoder();
+const encoder = new TextEncoder();
 interface FragmentEncoding {
   readonly canonicalMetadataUtf8: Uint8Array<ArrayBuffer>;
   readonly metadataUtf8: Uint8Array<ArrayBuffer>;
@@ -135,7 +136,6 @@ function* encodeTextSteps(
   text: string,
   signal?: AbortSignal,
 ): Generator<void, Uint8Array<ArrayBuffer>> {
-  const encoder = new TextEncoder();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let bytes = 0;
   for (let start = 0; start < text.length;) {
@@ -197,7 +197,6 @@ function elementFragments(
   },
   bottom: number,
 ): ElementFragments {
-  const encoder = new TextEncoder();
   const canonicalMetadataUtf8 =
     paths.encoding?.canonicalMetadataUtf8 ?? encoder.encode(canonicalMetadata);
   const canonicalMetadataBytes = canonicalMetadataUtf8.byteLength;

@@ -1,7 +1,10 @@
 interface LruEntry<T> {
+  readonly id: string;
   readonly bytes: number;
   readonly value: T;
   readonly version: number;
+  older: LruEntry<T> | undefined;
+  newer: LruEntry<T> | undefined;
 }
 
 export interface LruStatistics {
@@ -17,6 +20,8 @@ export class BoundedVersionLru<T> {
   readonly #maximumBytes: number;
   readonly #onRemoval: ((id: string, value: T) => void) | undefined;
   readonly #maximumEntries: number;
+  #oldest: LruEntry<T> | undefined;
+  #newest: LruEntry<T> | undefined;
   #bytes = 0;
   #evictions = 0;
   #hits = 0;
@@ -37,6 +42,15 @@ export class BoundedVersionLru<T> {
     return this.#bytes;
   }
 
+  public get oldestId(): string | undefined {
+    return this.#oldest?.id;
+  }
+
+  /** Inspect ownership without promoting or invalidating an entry. */
+  public peek(id: string): T | undefined {
+    return this.#entries.get(id)?.value;
+  }
+
   public get(id: string, version: number): T | undefined {
     return this.access(id, version, "retain");
   }
@@ -54,12 +68,13 @@ export class BoundedVersionLru<T> {
       this.delete(id);
       return undefined;
     }
-    this.#entries.delete(id);
     if (mode === "retain") {
-      this.#entries.set(id, entry);
+      if (entry !== this.#newest) {
+        this.unlink(entry);
+        this.append(entry);
+      }
     } else {
-      this.#bytes -= entry.bytes;
-      this.#onRemoval?.(id, entry.value);
+      this.remove(entry);
     }
     this.#hits += 1;
     return entry.value;
@@ -71,7 +86,9 @@ export class BoundedVersionLru<T> {
     if (bytes > this.#maximumBytes) {
       return;
     }
-    this.#entries.set(id, { bytes, value, version });
+    const entry = { id, bytes, value, version, older: undefined, newer: undefined };
+    this.#entries.set(id, entry);
+    this.append(entry);
     this.#bytes += bytes;
     this.evictToLimits();
   }
@@ -81,18 +98,52 @@ export class BoundedVersionLru<T> {
     if (entry === undefined) {
       return false;
     }
-    this.#entries.delete(id);
-    this.#bytes -= entry.bytes;
-    this.#onRemoval?.(id, entry.value);
+    this.remove(entry);
     return true;
+  }
+
+  // Reads change only the recency links. Re-inserting hot IDs into a Map
+  // forces periodic hash-table rebuilds while navigating large drawings.
+  private append(entry: LruEntry<T>): void {
+    entry.older = this.#newest;
+    entry.newer = undefined;
+    if (this.#newest === undefined) {
+      this.#oldest = entry;
+    } else {
+      this.#newest.newer = entry;
+    }
+    this.#newest = entry;
+  }
+
+  private unlink(entry: LruEntry<T>): void {
+    const { older, newer } = entry;
+    if (older === undefined) {
+      this.#oldest = newer;
+    } else {
+      older.newer = newer;
+    }
+    if (newer === undefined) {
+      this.#newest = older;
+    } else {
+      newer.older = older;
+    }
+  }
+
+  private remove(entry: LruEntry<T>): void {
+    this.unlink(entry);
+    this.#entries.delete(entry.id);
+    this.#bytes -= entry.bytes;
+    this.#onRemoval?.(entry.id, entry.value);
   }
 
   public clear(): void {
     if (this.#onRemoval !== undefined) {
-      for (const [id, entry] of this.#entries) {
-        this.#onRemoval(id, entry.value);
+      for (let entry = this.#oldest; entry !== undefined; entry = entry.newer) {
+        this.#onRemoval(entry.id, entry.value);
       }
     }
+    this.#oldest = undefined;
+    this.#newest = undefined;
     this.#entries.clear();
     this.#bytes = 0;
   }
@@ -119,11 +170,11 @@ export class BoundedVersionLru<T> {
 
   private evictToLimits(maximumBytes = this.#maximumBytes): void {
     while (this.#entries.size > this.#maximumEntries || this.#bytes > maximumBytes) {
-      const oldest = this.#entries.entries().next().value;
+      const oldest = this.#oldest;
       if (oldest === undefined) {
         return;
       }
-      this.delete(oldest[0]);
+      this.remove(oldest);
       this.#evictions += 1;
     }
   }

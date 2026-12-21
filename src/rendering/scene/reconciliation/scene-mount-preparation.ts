@@ -209,7 +209,9 @@ export class SceneMountPreparation {
         this.options.instrumentation,
         preview.matrix,
       );
-    } else {
+    } else if (entry.text !== undefined) {
+      // Only a suspended text mount can still carry an earlier preview here.
+      // Fresh paths and detached cache hits already have their base transform.
       retainTextScaleFeedback(entry);
       updatePreviewTransform(entry, null, 0, null, this.options.instrumentation);
     }
@@ -235,9 +237,13 @@ export class SceneMountPreparation {
     if (record.element.kind === "text") {
       return this.prepareOther(record, slice, undefined);
     }
-    const { store } = this.options;
-    const pressure = store.pressureGeometry?.(record.id, record.geometryVersion);
-    const cached = this.cachedPath(record, pressure);
+    const { store, pathCache } = this.options;
+    const retained = pathCache.take(record.id, record.geometryVersion);
+    const pressure =
+      retained === undefined
+        ? store.pressureGeometry?.(record.id, record.geometryVersion)
+        : undefined;
+    const cached = retained ?? this.cachedPath(record, pressure);
     if (cached !== undefined) {
       this.finish(record.id, record.geometryVersion);
       return cached;
@@ -291,9 +297,7 @@ export class SceneMountPreparation {
     pressure: PreparedPressureGeometryPort | undefined,
   ): readonly SvgPathPart[] | undefined {
     const { pathCache } = this.options;
-    const cached =
-      pathCache.take(record.id, record.geometryVersion) ??
-      pathCache.read(record.element, pressure, record.geometryVersion);
+    const cached = pathCache.read(record.element, pressure, record.geometryVersion);
     if (cached !== undefined) {
       return cached;
     }

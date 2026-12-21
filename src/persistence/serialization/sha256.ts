@@ -1,3 +1,4 @@
+import { MAX_NATIVE_HASH_BYTES, hashExactUtf8Output } from "./output/chunked-output-assembler";
 import { ChunkedSha256 } from "./chunked-output-sha256";
 
 export interface DocumentHashPort {
@@ -13,15 +14,39 @@ export function sha256Hex(input: string | Uint8Array): string {
   return hash.digestHex();
 }
 
-/** Hash exact UTF-8 text with at most 48 KiB of encoded scratch per scheduler checkpoint. */
+interface MetadataSize {
+  readonly metadataBytes: number;
+  readonly totalInputBytes: number;
+}
+
+/** Keep the document and its decoded metadata within the existing native digest allowance. */
+function allocateMetadataBytes(
+  input: string,
+  sizes?: MetadataSize,
+): Uint8Array<ArrayBuffer> | undefined {
+  return sizes !== undefined &&
+    sizes.metadataBytes >= input.length &&
+    sizes.metadataBytes <= sizes.totalInputBytes &&
+    sizes.metadataBytes + sizes.totalInputBytes <= MAX_NATIVE_HASH_BYTES &&
+    typeof crypto !== "undefined" &&
+    crypto.subtle !== undefined
+    ? new Uint8Array(sizes.metadataBytes)
+    : undefined;
+}
+
+/** Preserve exact UTF-8 bytes and surrogate pairs across scheduler checkpoints. */
 export async function sha256TextChunked(
   input: string,
   checkpoint: () => Promise<void> | undefined,
   signal?: AbortSignal,
+  sizes?: MetadataSize,
 ): Promise<string> {
+  signal?.throwIfAborted();
+  const output = allocateMetadataBytes(input, sizes);
   const hash = new ChunkedSha256();
   const encoder = new TextEncoder();
-  const scratch = new Uint8Array(48 * 1024);
+  const scratch = output ?? new Uint8Array(48 * 1024);
+  let bytes = 0;
   for (let offset = 0; offset < input.length;) {
     signal?.throwIfAborted();
     let end = Math.min(offset + 16 * 1024, input.length);
@@ -29,8 +54,17 @@ export async function sha256TextChunked(
     if (end < input.length && trailing >= 0xd800 && trailing <= 0xdbff) {
       end -= 1;
     }
-    const { read, written } = encoder.encodeInto(input.slice(offset, end), scratch);
-    hash.update(scratch.subarray(0, written));
+    const { read, written } = encoder.encodeInto(
+      input.slice(offset, end),
+      output?.subarray(bytes) ?? scratch,
+    );
+    if (output === undefined) {
+      hash.update(scratch.subarray(0, written));
+    } else if (read !== end - offset) {
+      // An inconsistent size estimate must never truncate the bytes being authenticated.
+      return sha256TextChunked(input, checkpoint, signal);
+    }
+    bytes += written;
     offset += read;
     const pending = checkpoint();
     if (pending !== undefined) {
@@ -39,5 +73,12 @@ export async function sha256TextChunked(
     }
   }
   signal?.throwIfAborted();
-  return hash.digestHex();
+  if (output === undefined) {
+    return hash.digestHex();
+  }
+  try {
+    return await hashExactUtf8Output(output.subarray(0, bytes), signal, undefined, checkpoint);
+  } finally {
+    signal?.throwIfAborted();
+  }
 }

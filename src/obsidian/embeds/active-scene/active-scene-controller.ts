@@ -28,8 +28,7 @@ export function createActiveSceneController(
     localization: options.localization,
     ...(options.textFonts === undefined ? {} : { textFonts: options.textFonts }),
     workScheduler: options.workScheduler,
-    applyZoomLayout: (update) =>
-      applyActiveSceneZoomLayout(layout(), update, options.hostZoomScroll, container),
+    applyZoomLayout: (update) => applyActiveSceneZoomLayout(layout(), update, options, container),
     onNavigationLayout: (navigationLayout) => layout().adoptNavigationLayout(navigationLayout),
     reconcileTextLayout: (callback) => {
       if (options.hostZoomScroll?.afterLayout) {

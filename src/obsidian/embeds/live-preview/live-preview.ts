@@ -83,18 +83,20 @@ function recognizeVisibleEmbeds(
   view: EditorView,
   blocks: LivePreviewBlocks,
   ports: EmbedIntegrationPorts,
+  recognition: LivePreviewRecognition,
 ): void {
   const pending = new Set<string>();
   const nativeRanges = nativeReplacementRanges(view);
   blocks.visitVisible([...view.visibleRanges, ...nativeRanges], (embed) => {
     const { documentId } = embed.resolved;
-    if (
-      !pending.has(documentId) &&
-      ports.documents.cached(documentId) === undefined &&
-      isExecutableEmbedSyntax(view, embed.from, embed.to)
-    ) {
+    if (pending.has(documentId) || ports.documents.cached(documentId) !== undefined) {
+      return;
+    }
+    if (isExecutableEmbedSyntax(view, embed.from, embed.to)) {
       pending.add(documentId);
-      void ports.documents.recognize(documentId, view.dom.ownerDocument.defaultView);
+      recognition.recognize(documentId);
+    } else {
+      recognition.unavailable(documentId);
     }
   });
 }
@@ -171,25 +173,35 @@ export function createLivePreviewExtension(ports: EmbedIntegrationPorts): Extens
     ViewPlugin.fromClass(
       class {
         #context: LivePreviewContext;
-        readonly #releaseRecognition: () => void;
+        readonly #recognition: LivePreviewRecognition;
 
         constructor(view: EditorView) {
           this.#context = livePreviewContext(view);
-          recognizeVisibleEmbeds(view, view.state.field(blockDecorations).blocks, ports);
-          this.#releaseRecognition = subscribeRecognitions(view, ports, blockDecorations);
+          this.#recognition = subscribeRecognitions(view, ports, blockDecorations);
+          recognizeVisibleEmbeds(
+            view,
+            view.state.field(blockDecorations).blocks,
+            ports,
+            this.#recognition,
+          );
         }
 
         update(update: ViewUpdate): void {
           const context = livePreviewContext(update.view);
           const syntaxChanged = syntaxTree(update.startState) !== syntaxTree(update.state);
           if (syntaxChanged || shouldRefreshLivePreview(update, this.#context, context)) {
-            recognizeVisibleEmbeds(update.view, update.state.field(blockDecorations).blocks, ports);
+            recognizeVisibleEmbeds(
+              update.view,
+              update.state.field(blockDecorations).blocks,
+              ports,
+              this.#recognition,
+            );
           }
           this.#context = context;
         }
 
         destroy(): void {
-          this.#releaseRecognition();
+          this.#recognition.dispose();
         }
       },
     ),
@@ -221,46 +233,86 @@ function refreshRecognizedBlocks(
     : blocks.refresh(changed, ports, transaction.state.field(entrances));
 }
 
+interface LivePreviewRecognition {
+  recognize(id: string): void;
+  unavailable(id: string): void;
+  dispose(): void;
+}
+
+/** Publish terminal results and declined reads together, outside the CodeMirror update. */
 function subscribeRecognitions(
   view: EditorView,
-  ports: EmbedIntegrationPorts,
+  { documents }: EmbedIntegrationPorts,
   field: StateField<LivePreviewBlockState>,
-): () => void {
+): LivePreviewRecognition {
   let disposed = false;
-  let scheduled = false;
-  const pending = new Set<string>();
-  const release = ports.documents.subscribe((documentId) => {
+  const reads = new Map<string, Promise<unknown>>();
+  const pending = new Map<string, "refresh" | "settled">();
+  const has = (id: string): boolean => view.state.field(field).blocks.has(id);
+
+  const enqueue = (id: string, reason: "refresh" | "settled"): void => {
     const ownerWindow = view.dom.ownerDocument.defaultView;
-    if (ownerWindow === null || !view.state.field(field).blocks.has(documentId)) {
+    if (disposed || ownerWindow === null || !has(id)) {
       return;
     }
-    pending.add(documentId);
-    if (scheduled) {
+    if (pending.size === 0) {
+      ownerWindow.queueMicrotask(flush);
+    }
+    pending.set(id, reason);
+  };
+  const recognize = (id: string): void => {
+    if (reads.has(id)) {
       return;
     }
-    scheduled = true;
-    ownerWindow.queueMicrotask(() => {
-      if (disposed) {
-        return;
+    const read = documents.recognize(id, view.dom.ownerDocument.defaultView);
+    reads.set(id, read);
+    const finish = (): void => {
+      // The subscription normally consumes the read. A refusal or cancellation
+      // can settle without a cache notification and must release its line.
+      if (reads.get(id) === read) {
+        reads.delete(id);
+        enqueue(id, "settled");
       }
-      const currentBlocks = view.state.field(field).blocks;
-      const changed = [...pending].filter((id) => currentBlocks.has(id));
-      pending.clear();
-      scheduled = false;
-      if (changed.length === 0) {
-        return;
+    };
+    void read.then(finish, finish);
+  };
+  function flush(): void {
+    const changed: string[] = [];
+    for (const [id, reason] of pending) {
+      if (
+        !has(id) ||
+        reads.has(id) ||
+        (reason === "settled" && documents.isRefreshDeferred?.(id))
+      ) {
+        continue;
       }
-      view.dispatch({ effects: documentRecognitionChanged.of(changed) });
-      for (const id of changed) {
-        if (view.state.field(field).blocks.has(id) && ports.documents.cached(id) === undefined) {
-          void ports.documents.recognize(id, view.dom.ownerDocument.defaultView);
-        }
+      if (reason === "refresh" && documents.cached(id) === undefined) {
+        recognize(id);
+      } else {
+        changed.push(id);
       }
-    });
-  });
-  return () => {
-    disposed = true;
+    }
     pending.clear();
-    release();
+    if (changed.length > 0) {
+      view.dispatch({ effects: documentRecognitionChanged.of(changed) });
+    }
+  }
+  const release = documents.subscribe((id) => {
+    reads.delete(id);
+    enqueue(id, "refresh");
+  });
+  return {
+    recognize,
+    unavailable(id) {
+      if (!reads.has(id) && !pending.has(id)) {
+        enqueue(id, "settled");
+      }
+    },
+    dispose() {
+      disposed = true;
+      reads.clear();
+      pending.clear();
+      release();
+    },
   };
 }

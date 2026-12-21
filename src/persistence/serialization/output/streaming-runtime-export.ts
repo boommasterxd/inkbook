@@ -5,7 +5,7 @@ import {
   assembleAndHashPreparedUtf8Output,
 } from "./chunked-output-assembler";
 import type { DocumentCodecResult, SerializedInkbookDocument } from "../types";
-import { type ElementFragments, elementRenderBand } from "./element-fragments";
+import { type ElementFragments, type RenderBand, elementRenderBand } from "./element-fragments";
 import { EncodedByteBudget, encodedByteLength } from "./encoded-byte-budget";
 import { FILE_SCHEMA_LIMITS, type InkSnapshotV1 } from "../../../domain/schema/public";
 import {
@@ -26,7 +26,8 @@ import { snapshotTextResources } from "./text-fonts";
 
 interface PreparedRuntimeExport {
   readonly background: string;
-  readonly fragments: readonly ElementFragments[];
+  readonly bands: Readonly<Record<RenderBand, readonly Uint8Array[]>>;
+  readonly metadata: readonly Uint8Array[];
   readonly lockedHeight: number;
   readonly metadataBytes: number;
   readonly metadataHash: string;
@@ -90,7 +91,10 @@ async function prepareRuntimeExport(
     metadataPrefixBytes,
   );
   let maximumBottom: number | null = null;
-  const fragments: ElementFragments[] = [];
+  // Collect references while charging each validated fragment. The byte buffers stay shared.
+  const bands: Record<RenderBand, Uint8Array[]> = { image: [], highlight: [], content: [] };
+  const metadata: Uint8Array[] = [];
+  const canonical: Uint8Array[] = [];
   const pathDataBudget = new EncodedByteBudget(MAXIMUM_TOTAL_PATH_DATA_BYTES);
   for (let index = 0; index < snapshot.elements.length; index += 1) {
     options.signal?.throwIfAborted();
@@ -98,7 +102,9 @@ async function prepareRuntimeExport(
     const resolved = resolveFragment(element);
     // oxlint-disable-next-line no-await-in-loop -- Charge each resolved fragment to the remaining budget before resolving the next.
     const fragment = resolved instanceof Promise ? await resolved : resolved;
-    fragments.push(fragment);
+    bands[elementRenderBand(fragment.element)].push(fragment.svgUtf8);
+    metadata.push(fragment.metadataUtf8);
+    canonical.push(fragment.canonicalMetadataUtf8);
     const separatorBytes = index === 0 ? 0 : 1;
     canonicalMetadataBytes += fragment.canonicalMetadataBytes + separatorBytes;
     if (
@@ -135,7 +141,7 @@ async function prepareRuntimeExport(
   }
   const metadataHash = await canonicalMetadataSha256Async(
     canonicalPrefix,
-    fragmentCanonicalMetadata(fragments),
+    canonical,
     canonicalMetadataBytes,
     options,
   );
@@ -154,7 +160,8 @@ async function prepareRuntimeExport(
     ok: true,
     value: {
       background,
-      fragments,
+      bands,
+      metadata,
       lockedHeight,
       metadataBytes: metadataBudget.usedBytes,
       metadataHash,
@@ -162,12 +169,6 @@ async function prepareRuntimeExport(
       totalBytes: outputBudget.usedBytes,
     },
   };
-}
-
-function* fragmentCanonicalMetadata(fragments: readonly ElementFragments[]): Iterable<Uint8Array> {
-  for (const fragment of fragments) {
-    yield fragment.canonicalMetadataUtf8;
-  }
 }
 
 function runtimeDocumentFragments(
@@ -181,31 +182,11 @@ function runtimeDocumentFragments(
     prepared.metadataHash,
     {
       snapshot,
-      image: fragmentMarkup(prepared.fragments, "image"),
-      content: fragmentMarkup(prepared.fragments, "content"),
-      highlight: fragmentMarkup(prepared.fragments, "highlight"),
-      metadata: fragmentMetadata(prepared.fragments),
+      ...prepared.bands,
+      metadata: prepared.metadata,
     },
     prepared.background,
   );
-}
-
-function* fragmentMetadata(fragments: readonly ElementFragments[]): Iterable<Uint8Array> {
-  for (const fragment of fragments) {
-    yield fragment.metadataUtf8;
-  }
-}
-
-function* fragmentMarkup(
-  fragments: readonly ElementFragments[],
-  band: "image" | "content" | "highlight",
-): Iterable<Uint8Array> {
-  for (const fragment of fragments) {
-    if (elementRenderBand(fragment.element) !== band) {
-      continue;
-    }
-    yield fragment.svgUtf8;
-  }
 }
 
 function limitFailure(): DocumentCodecResult<never> {

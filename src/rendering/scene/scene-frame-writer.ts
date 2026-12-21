@@ -12,6 +12,7 @@ import type {
   LivePathState,
   MutableSceneInstrumentation,
   SceneCamera,
+  SceneViewport,
 } from "./types";
 import { type SceneToolCursorFrameReader, SceneToolCursorWriter } from "./tool-cursor";
 import type { PageV1 } from "../../domain/schema/public";
@@ -211,8 +212,9 @@ export class SceneFrameWriter {
     motion: SceneMotionController,
     deadline: number,
     now: () => number,
+    viewport: SceneViewport | undefined,
   ): void {
-    this.#dom.writeSurface();
+    this.#dom.writeSurface(viewport);
     this.writeLivePath();
     this.writeToolCursor();
     if (this.#cameraDirty) {

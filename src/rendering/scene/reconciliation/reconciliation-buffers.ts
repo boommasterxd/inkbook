@@ -8,18 +8,17 @@ import type { MutableSceneInstrumentation } from "../types";
 import type { PendingMutationRun } from "./visibility-publication";
 import { RENDER_BANDS } from "../../../domain/commands/render-bands";
 import type { VisibilityResult } from "../visibility/visibility-types";
+import { firstPath } from "../content/mounted-element";
 import { growVisibilityCapacity } from "../visibility/visibility-markers";
 
 export function reconciliationMemoryUsage(
   pending: PendingReconciliation | undefined,
   retained: {
-    readonly publishedEntrants: number;
     readonly deferredExits: number;
     readonly preparationBytes: number;
   },
 ): number {
-  const retainedBytes =
-    retained.preparationBytes + (retained.publishedEntrants + retained.deferredExits) * 8;
+  const retainedBytes = retained.preparationBytes + retained.deferredExits * 8;
   if (pending === undefined) {
     return retainedBytes;
   }
@@ -99,7 +98,6 @@ export function resetReconciliationBuffers(state: {
   readonly preserveExits: boolean;
   readonly entrants: Map<string, MountedSceneElement>;
   readonly exitIds: string[];
-  readonly publishedEntrantIds: string[];
   readonly newlyMountedIds: string[];
   readonly runs: PendingMutationRun[];
   readonly exitCursor?: Pick<PendingReconciliation, "exitIndex"> | undefined;
@@ -112,9 +110,6 @@ export function resetReconciliationBuffers(state: {
     state.exitIds.length = 0;
   } else if (consumedExits > 0) {
     state.exitIds.splice(0, consumedExits);
-  }
-  if (!state.preservePending) {
-    state.publishedEntrantIds.length = 0;
   }
   state.newlyMountedIds.length = 0;
   for (const run of state.runs) {
@@ -148,10 +143,49 @@ export function addReconciliationMutation(
   const { cursor } = pending;
   cursor.run ??= prepareReconciliationRun(pending, cursor, instrumentation);
   const { run } = cursor;
+  if (!pending.progressive && pending.runCount === 0) {
+    observeSingleShift(run, entry, entrant);
+  }
   run.capacity = recordReconciliationGrowth(run.capacity, run.count + 1, instrumentation);
   run.entries[run.count] = entry;
   run.entrants[run.count] = entrant;
   run.count += 1;
+}
+
+/** Runs are staged in reverse paint order. A single end move leaves one rank inversion. */
+function observeSingleShift(
+  run: PendingMutationRun,
+  entry: MountedSceneElement,
+  entrant: boolean,
+): void {
+  if (run.count === 0) {
+    run.orderBreak = 0;
+  }
+  if (run.orderBreak === -1) {
+    return;
+  }
+  if (
+    entrant ||
+    entry.band !== run.band ||
+    entry.detachedPathCount !== 0 ||
+    (entry.group === null && entry.paths.length !== 1)
+  ) {
+    run.orderBreak = -1;
+    return;
+  }
+  const previous = run.entries[run.count - 1];
+  if (previous === undefined) {
+    return;
+  }
+  if (
+    entry.committedOrderEpoch !== previous.committedOrderEpoch ||
+    entry.committedRank === previous.committedRank ||
+    firstPath(entry).parentNode !== firstPath(previous).parentNode
+  ) {
+    run.orderBreak = -1;
+  } else if (entry.committedRank > previous.committedRank) {
+    run.orderBreak = run.orderBreak === 0 ? run.count : -1;
+  }
 }
 
 export function createReconciliationCursor(visibility: VisibilityResult): ReconciliationCursor {

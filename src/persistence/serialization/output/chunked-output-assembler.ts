@@ -48,7 +48,9 @@ export async function assembleAndHashPreparedUtf8Output(
     throwIfCancelled(options.signal);
     for (let offset = 0; offset < fragment.byteLength;) {
       const end = Math.min(fragment.byteLength, offset + sliceByteLimit);
-      bytesSinceCheckpoint += output.appendBytes(fragment.subarray(offset, end));
+      bytesSinceCheckpoint += output.appendBytes(
+        offset === 0 && end === fragment.byteLength ? fragment : fragment.subarray(offset, end),
+      );
       offset = end;
       if (options.checkpoint !== undefined && bytesSinceCheckpoint >= sliceByteLimit) {
         const pending = options.checkpoint();

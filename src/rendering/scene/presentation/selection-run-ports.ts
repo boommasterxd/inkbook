@@ -1,4 +1,5 @@
 import type { MutableSceneInstrumentation, SceneStorePort } from "../types";
+import type { Bounds } from "../../../domain/geometry/primitives";
 import type { MountedSceneElement } from "../content/mounted-element";
 import type { SceneDom } from "../scene-dom";
 import type { SceneRunStrokeWidth } from "./selection-run-width";
@@ -15,6 +16,8 @@ export interface SelectionRunPorts {
   readonly trace: (id: string) => SVGElement | undefined;
   readonly zoom: () => number;
   readonly visible: (id: string) => boolean;
+  readonly viewport: () => Bounds | undefined;
+  readonly visibilityPending: () => boolean;
   readonly syncTrace: (entry: MountedSceneElement) => void;
 }
 export interface SelectionRunFeedbackContext {

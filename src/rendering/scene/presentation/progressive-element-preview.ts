@@ -7,7 +7,6 @@ import {
 } from "./progressive-preview-request";
 import { ProgressiveFeedbackTransformCache, writeFeedback } from "./progressive-feedback-transform";
 import {
-  appendFeedbackMembers,
   elementBytes,
   storePreviewElement,
   storePreviewFeedback,
@@ -21,6 +20,7 @@ import type { InkElementV1 } from "../../../domain/schema/public";
 import { PATH_CACHE_MAX_BYTES } from "../constants";
 import type { PreviewTransform } from "../reconciliation/scene-visibility-reconciler";
 import { ProgressivePreviewCursor } from "./progressive-preview-cursor";
+import { ProgressivePreviewMembership } from "./progressive-preview-membership";
 import { ProgressivePreviewReplays } from "./progressive-preview-replays";
 
 import type { SceneContentRenderer } from "../content-renderer";
@@ -37,10 +37,8 @@ export class ProgressiveElementPreview {
   readonly #transforms = new Map<string, PreviewTransform>();
   readonly #snapshotFeedback = new Map<string, ProgressivePreviewTransform>();
   readonly #renderedFeedback = new Map<string, ProgressivePreviewTransform>();
-  readonly #feedbackMembers = new Set<string>();
+  readonly #membership = new ProgressivePreviewMembership();
   readonly #feedbackTransform = new ProgressiveFeedbackTransformCache();
-  #feedbackSource: readonly string[] | undefined;
-  #membershipBytes = 0;
   #elementBytes = 0;
   #feedbackBytes = 0;
   #transformBytes = 0;
@@ -52,7 +50,6 @@ export class ProgressiveElementPreview {
   readonly #cursor = new ProgressivePreviewCursor();
   #immediateCursor = 0;
   #replacement: Generator<void> | undefined;
-  #replacementBytes = 0;
 
   public constructor(content: SceneContentRenderer, maximumBytes = PATH_CACHE_MAX_BYTES) {
     this.#content = content;
@@ -88,8 +85,7 @@ export class ProgressiveElementPreview {
     let bytes = this.#replays.bytes + (this.#pending?.path.memoryUsage() ?? 0);
     bytes += (this.#request?.ids.length ?? 0) * 8 + (this.#request?.feedbackIds?.length ?? 0) * 8;
     bytes += (this.#versions.size + this.#replays.pending.size + this.#feedbackIds.size) * 40;
-    bytes +=
-      this.#membershipBytes + this.#feedbackBytes + this.#transformBytes + this.#replacementBytes;
+    bytes += this.#membership.bytes + this.#feedbackBytes + this.#transformBytes;
     if (this.#pending !== undefined) {
       bytes += elementBytes(this.#pending.element);
     }
@@ -112,11 +108,9 @@ export class ProgressiveElementPreview {
       this.#pending = undefined;
       this.#request = request;
       this.#cursor.remainingConnected = request.ids.length;
-      this.#replacementBytes = 0;
       this.#replacement = this.#replace(request);
     } else {
       this.#replacement = undefined;
-      this.#replacementBytes = 0;
       const replacement = this.#replace(request);
       while (!replacement.next().done) {
         // Drain the replacement synchronously before publishing the next preview.
@@ -125,24 +119,10 @@ export class ProgressiveElementPreview {
   }
 
   *#replace(request: PreviewRequest): Generator<void> {
-    const retained = new Set<string>();
-    for (const id of request.ids) {
-      retained.add(id);
-      this.#replacementBytes += 32 + id.length * 2;
-      yield;
-    }
-    const feedbackIds = request.feedbackIds ?? request.ids;
-    if (!this.#sharedFeedback && feedbackIds !== this.#feedbackSource) {
-      this.#feedbackSource = feedbackIds;
-      this.#feedbackMembers.clear();
-      this.#membershipBytes = 0;
-      for (const bytes of appendFeedbackMembers(this.#feedbackMembers, feedbackIds)) {
-        this.#membershipBytes += bytes;
-        yield;
-      }
-    }
+    yield* this.#membership.replace(request, this.#sharedFeedback);
+    const retained = this.#membership.snapshots;
     for (const id of this.#feedbackIds) {
-      if (!(this.#sharedFeedback ? retained : this.#feedbackMembers).has(id)) {
+      if (!this.#membership.includes(id)) {
         this.#clearFeedback(id);
       }
       yield;
@@ -182,7 +162,6 @@ export class ProgressiveElementPreview {
       this.#content.promoteVisible(id);
       yield;
     }
-    this.#replacementBytes = 0;
   }
 
   #reuseConnected(request: PreviewRequest): boolean {
@@ -219,23 +198,26 @@ export class ProgressiveElementPreview {
       return;
     }
     this.#zoom = zoom;
+    const previous = this.#appliedRequest;
     this.#appliedRequest = request;
     if (
       this.#sharedFeedback &&
       request.feedback !== undefined &&
       this.#content.publishSelectionFeedback?.(request.feedback, request.version)
     ) {
+      this.#cursor.noteSharedParent(request.feedback, previous);
       for (const id of request.ids) {
         if (now() < deadline && this.#writeImmediate(id, request)) {
           continue;
         }
         this.#applyFeedback(id);
       }
+      this.#writeEntrants(this.#content.selectionFeedbackExceptionIds(request.feedback));
       return;
     }
     const start = this.#immediateCursor;
     const ids = request.feedbackIds ?? request.ids;
-    const snapshots = new Set(request.ids);
+    const { snapshots } = this.#membership;
     for (let offset = 0; offset < ids.length; offset += 1) {
       const index = (start + offset) % ids.length;
       const id = ids[index]!;
@@ -247,19 +229,24 @@ export class ProgressiveElementPreview {
     }
   }
 
+  #writeEntrants(local: readonly string[] | undefined): void {
+    for (const id of local ?? []) {
+      if (!this.#membership.snapshots.has(id)) {
+        this.#applyFeedback(id);
+      }
+    }
+  }
+
   public write(deadline: number, now: () => number, admittedFirstStep = false): boolean {
+    this.#cursor.beginPublication();
     // An admitted late call may start one bounded unit; further work shares the frame deadline.
     let stepped = false;
     while (true) {
       if ((stepped || !admittedFirstStep) && now() >= deadline) {
         return this.pending;
       }
-      if (this.#replacement !== undefined) {
-        const next = this.#replacement.next();
+      if (this.#advanceReplacement()) {
         stepped = true;
-        if (next.done) {
-          this.#replacement = undefined;
-        }
         continue;
       }
       const refreshed = this.#refreshPressureSnapshot();
@@ -283,7 +270,7 @@ export class ProgressiveElementPreview {
       if (!pending.path.step(deadline, now)) {
         continue;
       }
-      this.#complete(
+      const published = this.#complete(
         {
           element: pending.element,
           feedback: pending.feedback,
@@ -293,7 +280,20 @@ export class ProgressiveElementPreview {
       );
       this.#pending?.path.cancel();
       this.#pending = undefined;
+      if (this.#cursor.publicationFull(pending, published)) {
+        return this.pending;
+      }
     }
+  }
+
+  #advanceReplacement(): boolean {
+    if (this.#replacement === undefined) {
+      return false;
+    }
+    if (this.#replacement.next().done) {
+      this.#replacement = undefined;
+    }
+    return true;
   }
 
   public applyMounted(ids: readonly string[]): void {
@@ -322,7 +322,7 @@ export class ProgressiveElementPreview {
         if (this.#elements.has(id)) {
           this.#replays.pending.add(id);
         }
-        if (this.#feedbackMembers.has(id)) {
+        if (this.#membership.includes(id)) {
           this.#applyFeedback(id);
         }
       }
@@ -343,15 +343,12 @@ export class ProgressiveElementPreview {
   public release(): void {
     this.#feedbackTransform.clear();
     this.#replacement = undefined;
-    this.#replacementBytes = 0;
     this.#feedbackIds.clear();
     this.#transforms.clear();
     this.#snapshotFeedback.clear();
     this.#renderedFeedback.clear();
-    this.#feedbackMembers.clear();
-    this.#feedbackSource = undefined;
+    this.#membership.clear();
     this.#sharedFeedback = false;
-    this.#membershipBytes = 0;
     this.#elementBytes = 0;
     this.#feedbackBytes = 0;
     this.#transformBytes = 0;
@@ -408,13 +405,13 @@ export class ProgressiveElementPreview {
     return true;
   }
 
-  #complete(completed: CompletedPath, version: number): void {
+  #complete(completed: CompletedPath, version: number): boolean {
     const { id } = completed.element;
     this.#setElement(id, completed.element);
     this.#setFeedback(this.#snapshotFeedback, id, completed.feedback);
     this.#replays.retain(completed);
     this.#versions.set(id, version);
-    this.#apply(completed);
+    return this.#apply(completed);
   }
 
   #refreshPressureSnapshot(): boolean {
@@ -444,20 +441,21 @@ export class ProgressiveElementPreview {
     );
   }
 
-  #apply(completed: CompletedPath): void {
+  #apply(completed: CompletedPath): boolean {
     const { id } = completed.element;
     if (!this.#content.applyCanonicalElementPreview(completed.element, completed.parts)) {
-      return;
+      return false;
     }
     if (
       completed.element.kind === "text" &&
       this.#content.mountedText(id)?.element !== completed.element
     ) {
-      return;
+      return false;
     }
     this.#content.setSelectionFeedbackBasis?.(id, completed.feedback);
     this.#setFeedback(this.#renderedFeedback, id, completed.feedback);
     this.#applyFeedback(id);
+    return true;
   }
 
   #applyFeedback(id: string): void {
