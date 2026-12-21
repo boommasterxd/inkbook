@@ -273,19 +273,17 @@ export class SvgSceneRenderer {
   }
   public setPage(page: Schema.PageV1, height?: number): void {
     runtime.assertSceneActive(this.#disposed);
-    if (!this.#background.setPage(page, height)) {
-      return;
+    if (this.#background.setPage(page, height)) {
+      this.#sceneCommits.markPending();
+      this.#frames.schedule();
     }
-    this.#sceneCommits.markPending();
-    this.#frames.schedule();
   }
   public setMinimumBackgroundBlockSize(value: number): void {
     runtime.assertSceneActive(this.#disposed);
-    if (!this.#background.setMinimumBlockSize(value)) {
-      return;
+    if (this.#background.setMinimumBlockSize(value)) {
+      this.#sceneCommits.markPending();
+      this.#frames.schedule();
     }
-    this.#sceneCommits.markPending();
-    this.#frames.schedule();
   }
   public setScheme(scheme: Scene.DocumentScheme): void {
     runtime.assertSceneActive(this.#disposed);
