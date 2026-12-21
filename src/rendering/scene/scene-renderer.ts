@@ -87,8 +87,7 @@ export class SvgSceneRenderer {
     this.#options = options;
     this.#scheduler = options.workScheduler;
     this.#background = new SceneBackgroundController(options.page, this.#scheduler, this.#stats);
-    const render = this.renderFrame.bind(this);
-    this.#frames = new SceneFrameScheduler(this.#scheduler, this.#stats, render);
+    this.#frames = new SceneFrameScheduler(this.#scheduler, this.#stats, this.renderFrame);
     this.#dom = SceneDom.create({ ...options, instrumentation: this.#stats });
     this.textDocument = this.#dom.ownerDocument;
     this.#dom.onSurfaceInvalidated = (themeChanged) =>
@@ -445,9 +444,10 @@ export class SvgSceneRenderer {
     this.#resourcePolicy.releaseCaches();
     this.#sceneCommits.release();
   }
-  private renderFrame(frameTime: number, scene: boolean): void {
+  private readonly renderFrame = (frameTime: number, scene: boolean): void => {
     if (!scene) {
-      return this.#frameWriter.flushToolCursor();
+      this.#frameWriter.flushToolCursor();
+      return;
     }
     if (this.#layoutDirty || this.#background.dirty) {
       this.#visibility.removalReuse.invalidate();
@@ -465,7 +465,7 @@ export class SvgSceneRenderer {
       this.#layoutDirty = false;
     }
     this.#rendering.write(startedAt, deadline, this.#viewport, this.#camera);
-  }
+  };
   private createFrameRendering(): SceneFrameRendering {
     return createSceneFrameRendering(
       this.#background,

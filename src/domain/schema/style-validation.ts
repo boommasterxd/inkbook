@@ -41,10 +41,7 @@ export function assertStrokeStyle(value: unknown, path: string): asserts value i
 export function assertOutlineStyle(value: unknown, path: string): asserts value is OutlineStyleV1 {
   assertRecord(value, path);
   assertExactKeys(value, ["outlineColor", "outlineWidth", "outlineOpacity", "outlineStyle"], path);
-  assertColor(value.outlineColor, `${path}.outlineColor`);
-  assertOneOf(value.outlineWidth, OUTLINE_WIDTHS, `${path}.outlineWidth`);
-  assertUnitInterval(value.outlineOpacity, `${path}.outlineOpacity`);
-  assertOneOf(value.outlineStyle, OUTLINE_STYLES, `${path}.outlineStyle`);
+  assertOutlineFields(value, path);
 }
 
 export function assertShapeStyle(value: unknown, path: string): asserts value is ShapeStyleV1 {
@@ -54,12 +51,16 @@ export function assertShapeStyle(value: unknown, path: string): asserts value is
     ["outlineColor", "outlineWidth", "outlineOpacity", "outlineStyle", "fillColor", "fillOpacity"],
     path,
   );
-  assertColor(value.outlineColor, `${path}.outlineColor`);
-  assertOneOf(value.outlineWidth, OUTLINE_WIDTHS, `${path}.outlineWidth`);
-  assertUnitInterval(value.outlineOpacity, `${path}.outlineOpacity`);
-  assertOneOf(value.outlineStyle, OUTLINE_STYLES, `${path}.outlineStyle`);
+  assertOutlineFields(value, path);
   if (value.fillColor !== null) {
     assertColor(value.fillColor, `${path}.fillColor`);
   }
   assertUnitInterval(value.fillOpacity, `${path}.fillOpacity`);
+}
+
+function assertOutlineFields(value: Record<string, unknown>, path: string): void {
+  assertColor(value.outlineColor, `${path}.outlineColor`);
+  assertOneOf(value.outlineWidth, OUTLINE_WIDTHS, `${path}.outlineWidth`);
+  assertUnitInterval(value.outlineOpacity, `${path}.outlineOpacity`);
+  assertOneOf(value.outlineStyle, OUTLINE_STYLES, `${path}.outlineStyle`);
 }

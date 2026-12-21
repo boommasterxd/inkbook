@@ -4,6 +4,7 @@ import {
   emptySnapshot,
   operation,
   rectangle,
+  updateVaultContent,
   versionZeroDocumentFromSnapshot,
 } from "./vault-session-fixtures";
 import { describe, expect, it, vi } from "vitest";
@@ -36,8 +37,7 @@ function migrationHarness(options: {
   const file = new TestTFile("drawings/ink.svg", original.bytes.byteLength);
   const copies = new Map<string, { file: TFile; text: string }>();
   const process = vi.fn(async (_file: TFile, update: (current: string) => string) => {
-    content = update(content);
-    file.stat.size = new TextEncoder().encode(content).byteLength;
+    content = updateVaultContent(file, update(content));
     return content;
   });
   const create = vi.fn(async (path: string, text: string) => {

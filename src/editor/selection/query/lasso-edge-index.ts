@@ -181,15 +181,15 @@ export function* indexedPointInPolygon(
   });
   let inside = false;
   let visits = 0;
-  for (const { start, end } of edges) {
+  for (const { start, end, minX, maxX, minY, maxY } of edges) {
     const cross = (end.x - start.x) * (point.y - start.y) - (end.y - start.y) * (point.x - start.x);
     if (
       includeBoundary &&
       Math.abs(cross) <= EPSILON &&
-      point.x >= Math.min(start.x, end.x) - EPSILON &&
-      point.x <= Math.max(start.x, end.x) + EPSILON &&
-      point.y >= Math.min(start.y, end.y) - EPSILON &&
-      point.y <= Math.max(start.y, end.y) + EPSILON
+      point.x >= minX - EPSILON &&
+      point.x <= maxX + EPSILON &&
+      point.y >= minY - EPSILON &&
+      point.y <= maxY + EPSILON
     ) {
       yield (visits % 32) + 1;
       return true;

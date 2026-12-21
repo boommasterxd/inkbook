@@ -242,7 +242,8 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
   override onload(): void {
     this.#releaseLifecycle = this.ports.lifecycle.register(this.containerEl, () => this.unload());
     if (this.#releaseLifecycle === undefined) {
-      return this.unload();
+      this.unload();
+      return;
     }
     this.#releaseRecognition = this.ports.documents.subscribe(
       () => void this.#refresh(),
@@ -325,8 +326,9 @@ export function createReadingViewPostProcessor(
       if (context.getSectionInfo(element) === null) {
         return renderStaticMarkdownEmbeds(element, context, ports);
       }
-      return;
+      return undefined;
     }
     context.addChild(new NativeReadingRenderChild(initial, context, ports, markdownIndex));
+    return undefined;
   };
 }

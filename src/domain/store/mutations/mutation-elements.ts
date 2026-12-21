@@ -104,6 +104,7 @@ async function resolveDesiredConnections(
   if (retainedReplay && !membershipMatches) {
     throw new RangeError("Retained history resulting membership no longer matches.");
   }
+  return undefined;
 }
 
 export async function buildIdSet(

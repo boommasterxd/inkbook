@@ -267,10 +267,7 @@ function assertLine(value: UnknownRecord, path: string, context: ValidationConte
     path,
   );
   assertLiteral(value.kind, "line", `${path}.kind`);
-  assertBase(value, path, context);
-  assertLinearGeometry(value, path, context);
-  assertLiteral(value.startNode, "none", `${path}.startNode`);
-  assertLiteral(value.endNode, "none", `${path}.endNode`);
+  assertPlainLineGeometry(value, path, context);
   assertOutlineStyle(value.style, `${path}.style`);
   assertConnection(value.startConnection, `${path}.startConnection`, context);
   assertConnection(value.endConnection, `${path}.endConnection`, context);
@@ -299,10 +296,7 @@ function assertStraightHighlighter(
 ): void {
   assertExactKeys(value, [...baseKeys(value), ...LINEAR_KEYS], path);
   assertLiteral(value.kind, "straight-highlighter", `${path}.kind`);
-  assertBase(value, path, context);
-  assertLinearGeometry(value, path, context);
-  assertLiteral(value.startNode, "none", `${path}.startNode`);
-  assertLiteral(value.endNode, "none", `${path}.endNode`);
+  assertPlainLineGeometry(value, path, context);
   assertStrokeStyle(value.style, `${path}.style`);
   if (value.style.pressureEnabled) {
     fail(
@@ -328,9 +322,7 @@ function assertLinearGeometry(
 function assertBoxShape(value: UnknownRecord, path: string, context: ValidationContext): void {
   assertExactKeys(value, [...baseKeys(value), "x", "y", "width", "height", "style"], path);
   assertOneOf(value.kind, SHAPE_KINDS, `${path}.kind`);
-  assertBase(value, path, context);
-  assertGeometryNumber(value.x, `${path}.x`, context.limits.absoluteCoordinate);
-  assertGeometryNumber(value.y, `${path}.y`, context.limits.absoluteCoordinate);
+  assertPositionedBase(value, path, context);
   assertGeometryNumber(value.width, `${path}.width`, context.limits.absoluteCoordinate);
   assertGeometryNumber(value.height, `${path}.height`, context.limits.absoluteCoordinate);
   if (value.width < 0 || value.height < 0) {
@@ -385,9 +377,7 @@ function assertTable(value: UnknownRecord, path: string, context: ValidationCont
     path,
   );
   assertLiteral(value.kind, "table", `${path}.kind`);
-  assertBase(value, path, context);
-  assertGeometryNumber(value.x, `${path}.x`, context.limits.absoluteCoordinate);
-  assertGeometryNumber(value.y, `${path}.y`, context.limits.absoluteCoordinate);
+  assertPositionedBase(value, path, context);
   assertGeometryNumber(value.columnWidth, `${path}.columnWidth`, context.limits.absoluteCoordinate);
   assertGeometryNumber(value.height, `${path}.height`, context.limits.absoluteCoordinate);
   assertIntegerRange(value.columns, 1, 12, `${path}.columns`);
@@ -473,4 +463,25 @@ function assertCenteredPivot(
   if (pivot.x !== x || pivot.y !== y) {
     fail("invalid-range", path, "Pivot must equal the canonical unrotated bounds center.");
   }
+}
+
+function assertPositionedBase(
+  value: UnknownRecord,
+  path: string,
+  context: ValidationContext,
+): asserts value is UnknownRecord & { x: number; y: number; pivot: PointV1; id: string } {
+  assertBase(value, path, context);
+  assertGeometryNumber(value.x, `${path}.x`, context.limits.absoluteCoordinate);
+  assertGeometryNumber(value.y, `${path}.y`, context.limits.absoluteCoordinate);
+}
+
+function assertPlainLineGeometry(
+  value: UnknownRecord,
+  path: string,
+  context: ValidationContext,
+): void {
+  assertBase(value, path, context);
+  assertLinearGeometry(value, path, context);
+  assertLiteral(value.startNode, "none", `${path}.startNode`);
+  assertLiteral(value.endNode, "none", `${path}.endNode`);
 }

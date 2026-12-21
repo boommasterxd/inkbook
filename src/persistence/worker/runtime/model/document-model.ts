@@ -267,6 +267,7 @@ export class DocumentModelRuntime {
       throw new RuntimeModelError(update.error.code, true);
     }
     this.#confirmSynchronization();
+    return undefined;
   }
   #confirmSynchronization(): void {
     const revision = this.#serializer.currentRevision();

@@ -203,6 +203,7 @@ async function collectValidatedBand(
     }
   }
   state.dirtyBands[band] ||= state.bands[band].length !== state.source.bands[band].length;
+  return undefined;
 }
 
 export function mutationOrderPreserved(

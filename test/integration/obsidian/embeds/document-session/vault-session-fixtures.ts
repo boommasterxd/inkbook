@@ -226,8 +226,7 @@ export function persistenceHarness(
   const file = new TestTFile("drawings/ink.svg", document.bytes.byteLength);
   let processGate = Promise.resolve();
   const process = vi.fn(async (_file: TFile, update: (current: string) => string) => {
-    content = update(content);
-    file.stat.size = new TextEncoder().encode(content).byteLength;
+    content = updateVaultContent(file, update(content));
     await processGate;
     return content;
   });
@@ -277,4 +276,9 @@ export function operation() {
     workerEpoch: 1,
     workspaceToken: 1,
   } as const;
+}
+
+export function updateVaultContent(file: TFile, content: string): string {
+  file.stat.size = new TextEncoder().encode(content).byteLength;
+  return content;
 }

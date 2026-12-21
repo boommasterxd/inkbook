@@ -330,10 +330,7 @@ export class TransitionScrollStability {
   }
 
   #reserveScrollRange(deficit: number): void {
-    const current = this.#rangeReserve;
-    const parsedSize = current === undefined ? 0 : Number.parseFloat(current.style.blockSize);
-    const currentSize = Number.isFinite(parsedSize) ? parsedSize : 0;
-    const reserve = current ?? this.#createRangeReserve();
+    const { current, currentSize, reserve } = this.#readOrCreateReserve();
     const baseSize = current === undefined ? this.#rangeReserveTrailingContent : currentSize;
     reserve.style.blockSize = `${String(baseSize + deficit)}px`;
   }
@@ -342,14 +339,19 @@ export class TransitionScrollStability {
     if (!Number.isFinite(minimumAdditionalRange) || minimumAdditionalRange <= 0.5) {
       return;
     }
-    const current = this.#rangeReserve;
-    const parsedSize = current === undefined ? 0 : Number.parseFloat(current.style.blockSize);
-    const currentSize = Number.isFinite(parsedSize) ? parsedSize : 0;
-    const reserve = current ?? this.#createRangeReserve();
+    const { currentSize, reserve } = this.#readOrCreateReserve();
     const minimumSize = this.#rangeReserveTrailingContent + minimumAdditionalRange;
     if (currentSize < minimumSize) {
       reserve.style.blockSize = `${String(minimumSize)}px`;
     }
+  }
+
+  #readOrCreateReserve() {
+    const current = this.#rangeReserve;
+    const parsedSize = current === undefined ? 0 : Number.parseFloat(current.style.blockSize);
+    const currentSize = Number.isFinite(parsedSize) ? parsedSize : 0;
+    const reserve = current ?? this.#createRangeReserve();
+    return { current, currentSize, reserve };
   }
 
   #createRangeReserve(): HTMLElement {

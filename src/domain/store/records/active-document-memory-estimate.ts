@@ -41,9 +41,11 @@ function estimateRecordBytes(record: ElementRecord): number {
 
 function spatialMemberships(record: ElementRecord): number {
   const { bounds } = record;
-  const columns =
-    Math.floor(bounds.maxX / SPATIAL_CELL_SIZE) - Math.floor(bounds.minX / SPATIAL_CELL_SIZE) + 1;
-  const rows =
-    Math.floor(bounds.maxY / SPATIAL_CELL_SIZE) - Math.floor(bounds.minY / SPATIAL_CELL_SIZE) + 1;
+  const columns = cellSpan(bounds.minX, bounds.maxX);
+  const rows = cellSpan(bounds.minY, bounds.maxY);
   return Math.min(MAXIMUM_ELEMENT_MEMBERSHIPS, columns * rows);
+}
+
+function cellSpan(minimum: number, maximum: number): number {
+  return Math.floor(maximum / SPATIAL_CELL_SIZE) - Math.floor(minimum / SPATIAL_CELL_SIZE) + 1;
 }

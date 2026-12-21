@@ -182,12 +182,6 @@
 }
 
 .inkbook-adaptive-panel-layer[data-platform="phone"]:where([data-kind="background"])
-  .inkbook-menu-background-choice:last-child {
-  border-end-start-radius: var(--touch-radius-xxs);
-  border-end-end-radius: var(--touch-radius-xxs);
-}
-
-.inkbook-adaptive-panel-layer[data-platform="phone"]:where([data-kind="background"])
   .inkbook-menu-background-choice:only-child {
   border-radius: var(--touch-radius-xl);
 }
@@ -203,6 +197,12 @@
   inline-size: calc(100% - var(--size-4-8));
   pointer-events: none;
   position: absolute;
+}
+
+.inkbook-adaptive-panel-layer[data-platform="phone"]:where([data-kind="background"])
+  .inkbook-menu-background-choice:last-child:where(:not(:only-child)) {
+  border-end-start-radius: var(--touch-radius-xxs);
+  border-end-end-radius: var(--touch-radius-xxs);
 }
 
 .inkbook-adaptive-panel-layer[data-platform="phone"]:where(

@@ -181,10 +181,12 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       return;
     }
     if (this.#mode === "stroke") {
-      return this.advanceStroke();
+      this.advanceStroke();
+      return;
     }
     if (this.#mode === "linear") {
-      return this.advanceLinear();
+      this.advanceLinear();
+      return;
     }
     if (this.#element.kind === "ellipse") {
       this.#touches = ellipseTouches(this.#localStart, this.#localEnd, this.#radius, this.#element);
@@ -192,7 +194,8 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
       return;
     }
     if (this.#mode === "polygon") {
-      return this.advancePolygon();
+      this.advancePolygon();
+      return;
     }
     this.advanceSegments();
   }
@@ -205,7 +208,8 @@ class ResumableSweptCapsuleCheck implements SweptCapsuleCheck {
     }
     const sweep = this.#sweep;
     if (this.#strokeIndexCursor !== null) {
-      return this.advanceIndexedStroke(element, this.#strokeIndexCursor);
+      this.advanceIndexedStroke(element, this.#strokeIndexCursor);
+      return;
     }
     if (element.points.length === 3) {
       this.#touches =

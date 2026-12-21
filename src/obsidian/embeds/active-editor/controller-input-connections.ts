@@ -118,7 +118,8 @@ export function dispatchControllerToolbarAction(
     return;
   }
   if (isClipboardAction(action)) {
-    return bindings.actions.execute(action);
+    bindings.actions.execute(action);
+    return;
   }
   if (!bindings.availability.acceptsInput) {
     return;

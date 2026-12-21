@@ -51,11 +51,13 @@ export class TextTableTarget {
     action?: TextTableEdit,
   ): void {
     if (layout.rows < 1 || layout.columns < 1) {
-      return this.hide();
+      this.hide();
+      return;
     }
     const height = layout.rowTop(layout.rows);
     if (height <= 0 || layout.width <= 0) {
-      return this.hide();
+      this.hide();
+      return;
     }
     this.#showGeometry(layout, cell, action, height);
   }
