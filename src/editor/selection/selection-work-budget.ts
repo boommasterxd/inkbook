@@ -39,7 +39,7 @@ export function exceedsExactPreviewWork(
   planner: SelectionReplacementPlanner,
   options: ReplacementWorkOptions = {},
 ): boolean {
-  if (hasLongStroke(elements)) {
+  if (elements.length > EXACT_PREVIEW_ELEMENT_LIMIT || hasLongStroke(elements)) {
     return true;
   }
   if (elements.some((element) => element.kind === "text")) {

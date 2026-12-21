@@ -56,7 +56,7 @@ export function createProgressiveVisibilityDelta(
     priority:
       retained ??
       new SceneEntrantPriority(
-        entrantIds(visibility, delta === undefined ? undefined : [...delta.entered]),
+        delta === undefined ? entrantIds(visibility) : [...delta.entered].values(),
         options.store,
         {
           has: (id) => {
@@ -79,11 +79,7 @@ export function createProgressiveVisibilityDelta(
   };
 }
 
-function* entrantIds(visibility: VisibilityResult, entered?: readonly string[]): Generator<string> {
-  if (entered !== undefined) {
-    yield* entered;
-    return;
-  }
+function* entrantIds(visibility: VisibilityResult): Generator<string> {
   for (const band of RENDER_BANDS) {
     const visible = visibility[band];
     for (let index = 0; index < visible.count; index += 1) {

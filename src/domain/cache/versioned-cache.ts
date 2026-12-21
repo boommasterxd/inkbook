@@ -18,6 +18,15 @@ export abstract class VersionedCache<T> {
     return this.#lru.get(id, version);
   }
 
+  protected get oldestCachedId(): string | undefined {
+    return this.#lru.oldestId;
+  }
+
+  /** Inspect an entry without promotion or a version check. Only for cache bookkeeping. */
+  protected peekCached(id: string): T | undefined {
+    return this.#lru.peek(id);
+  }
+
   protected takeCached(id: string, version: number): T | undefined {
     return this.#lru.take(id, version);
   }

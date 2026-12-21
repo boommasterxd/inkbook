@@ -27,7 +27,7 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
 
   public get(id: string): ReturnType<SceneStorePort["get"]> {
     const record = this.#store.get(id);
-    const rank = this.#store.getRank(id);
+    const rank = this.#store.rankInBand(id);
     if (record === undefined || rank === undefined) {
       return undefined;
     }
@@ -38,7 +38,7 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
       geometryVersion: record.geometryVersion,
       id,
       paintVersion: record.paintVersion,
-      rank: rank.rank,
+      rank,
       ...(record.textPaintGeometry === undefined
         ? {}
         : { textPaintGeometry: record.textPaintGeometry }),
@@ -49,8 +49,12 @@ export class ElementSceneStore implements SceneStorePort, ActiveDocumentMemorySt
     return this.#store.pressureGeometry(id, geometryVersion);
   }
 
-  public getBounds(id: string): Bounds | undefined {
-    return this.#store.get(id)?.bounds;
+  public getGeometry(id: string) {
+    return this.#store.get(id);
+  }
+
+  public rankInBand(id: string): number | undefined {
+    return this.#store.rankInBand(id);
   }
 
   public beginQuery(bounds: Bounds): ReturnType<ElementStore["beginQuery"]> {

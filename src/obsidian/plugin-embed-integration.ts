@@ -1,4 +1,10 @@
-import { type MarkdownRenderChild, MarkdownRenderer, type Plugin } from "obsidian";
+import {
+  type MarkdownRenderChild,
+  MarkdownRenderer,
+  MarkdownView,
+  type Plugin,
+  type Workspace,
+} from "obsidian";
 import {
   ObsidianInkbookDocumentRecognition,
   type ObsidianWorkspaceRuntime,
@@ -10,6 +16,25 @@ import { ExportGeometryCache } from "./embeds/export/export-geometry-cache";
 import type { InkbookSettingsStore } from "./settings";
 import { NativePdfOptionsGateway } from "./embeds/export/native-pdf-options";
 import { readMarkdownExportSource } from "./embeds/export/markdown-export-source";
+
+function syncReadingScroll(workspace: Workspace, owner: Element, sourcePath: string): void {
+  for (const { view } of workspace.getLeavesOfType("markdown")) {
+    if (
+      view instanceof MarkdownView &&
+      view.file?.path === sourcePath &&
+      view.getMode() === "preview" &&
+      view.previewMode.containerEl.contains(owner)
+    ) {
+      // Reapply the current logical position before the native jump. Otherwise
+      // the old section height can make Reading view detach the drawing iframe.
+      const position = view.previewMode.getScroll();
+      if (Number.isFinite(position)) {
+        view.previewMode.applyScroll(position);
+      }
+      return;
+    }
+  }
+}
 
 export function createEmbedIntegration(
   plugin: Plugin,
@@ -46,6 +71,8 @@ export function createEmbedIntegration(
     documentRecognition,
     ports: {
       localization,
+      syncReadingScroll: (owner: Element, sourcePath: string) =>
+        syncReadingScroll(plugin.app.workspace, owner, sourcePath),
       bindNativePdfOptions: (root: HTMLElement, sourcePath: string) =>
         nativePdfOptions.bind(root, sourcePath),
       exportGeometryCache,

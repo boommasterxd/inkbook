@@ -148,8 +148,10 @@ export function writeCamera(
   if (transform === applied) {
     return applied;
   }
+  dom.paperCamera.setAttribute("transform", transform);
   dom.cameraGroup.setAttribute("transform", transform);
-  instrumentation.attributeWrites += 1;
+  dom.feedbackCamera.setAttribute("transform", transform);
+  instrumentation.attributeWrites += 3;
   return transform;
 }
 

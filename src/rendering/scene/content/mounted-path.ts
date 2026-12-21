@@ -3,6 +3,7 @@ import {
   PRESENTATION_ATTRIBUTES,
   type PathPresentation,
   type PresentationAttribute,
+  isPressureStroke,
   pathPresentation,
   scaledDashPattern,
   scaledStrokeWidth,
@@ -25,7 +26,7 @@ export function createMountedPath(
   instrumentation: MutableSceneInstrumentation,
 ): MountedPath {
   const node = ownerDocument.createElementNS(SVG_NAMESPACE, "path");
-  const presentation = pathPresentation(record.element, part);
+  const presentation = pathPresentation(record.element, part, "band");
   const mounted: MountedPath = {
     appliedD: "",
     appliedPresentation: presentation,
@@ -34,6 +35,15 @@ export function createMountedPath(
     node,
   };
   writeAttribute(mounted, "d", part.d, instrumentation, true);
+  // Filled pressure outlines use the isolated scene's SVG defaults for
+  // nonzero fill, full fill opacity and no stroke. Keep the complete logical
+  // presentation for subsequent style or tool changes.
+  if (part.paint === "fill" && isPressureStroke(record.element)) {
+    if (presentation.fill !== null) {
+      writeRaw(node, "fill", presentation.fill, instrumentation, false);
+    }
+    return mounted;
+  }
   for (const attribute of PRESENTATION_ATTRIBUTES) {
     const value = presentation[attribute];
     if (value !== null) {

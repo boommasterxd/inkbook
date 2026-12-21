@@ -56,11 +56,18 @@ export async function canonicalMetadataSha256Async(
     throw new RangeError("Metadata hash byte length must be a non-negative safe integer.");
   }
   const output = new Uint8Array(totalBytes);
-  const writer = new CanonicalMetadataWriter(output, sliceByteLimit);
+  let position = 0;
   let bytesSinceCheckpoint = 0;
   for (const fragment of completeMetadataByteFragments(prefix, elementMetadata)) {
     options.signal?.throwIfAborted();
-    for (const written of writer.append(fragment)) {
+    for (let offset = 0; offset < fragment.byteLength;) {
+      const end = Math.min(fragment.byteLength, offset + sliceByteLimit);
+      const chunk =
+        offset === 0 && end === fragment.byteLength ? fragment : fragment.subarray(offset, end);
+      output.set(chunk, position);
+      const written = end - offset;
+      position += written;
+      offset = end;
       bytesSinceCheckpoint += written;
       if (options.checkpoint !== undefined && bytesSinceCheckpoint >= sliceByteLimit) {
         const pending = options.checkpoint();
@@ -73,7 +80,9 @@ export async function canonicalMetadataSha256Async(
       }
     }
   }
-  writer.finish();
+  if (position !== totalBytes) {
+    throw new RangeError("Metadata hash byte count is inconsistent.");
+  }
   return hashExactUtf8Output(output, options.signal, options.digest, options.checkpoint);
 }
 
@@ -218,34 +227,6 @@ function isHighSurrogate(value: number): boolean {
 
 function updateHash(hash: ChunkedSha256, input: string): void {
   hash.update(encoder.encode(input));
-}
-
-class CanonicalMetadataWriter {
-  readonly #output: Uint8Array<ArrayBuffer>;
-  readonly #sliceByteLimit: number;
-  #offset = 0;
-
-  public constructor(output: Uint8Array<ArrayBuffer>, sliceByteLimit: number) {
-    this.#output = output;
-    this.#sliceByteLimit = sliceByteLimit;
-  }
-
-  public *append(input: Uint8Array): Iterable<number> {
-    for (let offset = 0; offset < input.byteLength;) {
-      const end = Math.min(input.byteLength, offset + this.#sliceByteLimit);
-      this.#output.set(input.subarray(offset, end), this.#offset);
-      const written = end - offset;
-      this.#offset += written;
-      offset = end;
-      yield written;
-    }
-  }
-
-  public finish(): void {
-    if (this.#offset !== this.#output.byteLength) {
-      throw new RangeError("Metadata hash byte count is inconsistent.");
-    }
-  }
 }
 
 function* completeMetadataByteFragments(

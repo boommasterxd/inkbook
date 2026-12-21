@@ -8,6 +8,8 @@ import {
 import {
   type ScaleFactors,
   type TransformSliceScheduler,
+  createElementRotation,
+  createElementTranslation,
   moveSelection,
   rotateSelection,
 } from "./transform/transforms";
@@ -148,9 +150,8 @@ export class SelectionHandleSession {
     const pointer = this.#currentPointer;
     const uniform = this.#uniformScale;
     const factors = scale.factorsAt(pointer, uniform);
-    const { delta } = transform;
-    return (element) =>
-      moveSelection([scale.materializeOne(element, pointer, uniform, factors)], delta)[0]!;
+    const translate = createElementTranslation(transform.delta);
+    return (element) => translate(scale.materializeOne(element, pointer, uniform, factors));
   }
 
   public cancel(): void {
@@ -332,7 +333,7 @@ export class SelectionHandleSession {
       pointer,
       uniformScale: this.#uniformScale,
       factors: scaleFactors,
-      materialize: (element) => this.#materializeOne(element, scaleFactors, pointer),
+      materialize: this.#materializer(scaleFactors, pointer),
       textReflow: this.#textScaleReflow,
       scheduler: {
         isCancelled: () => this.#preparationCancelled(scheduler, generation),
@@ -342,26 +343,22 @@ export class SelectionHandleSession {
     });
   }
 
-  #materializeOne(
-    element: InkElementV1,
+  #materializer(
     scaleFactors: ScaleFactors | undefined,
     pointer: PointV1,
-  ): InkElementV1 {
+  ): (element: InkElementV1) => InkElementV1 {
     if (this.#action.kind === "move") {
-      return moveSelection([element], this.#translationAt(pointer))[0]!;
+      return createElementTranslation(this.#translationAt(pointer));
     }
     if (this.#action.kind === "rotate") {
-      return rotateSelection([element], this.#action.center, this.#rotationDeltaAt(pointer))[0]!;
+      return createElementRotation(this.#action.center, this.#rotationDeltaAt(pointer));
     }
     if (this.#action.kind === "scale") {
-      return this.#requiredScale().materializeOne(
-        element,
-        pointer,
-        this.#uniformScale,
-        scaleFactors,
-      );
+      const scale = this.#requiredScale();
+      const uniform = this.#uniformScale;
+      return (element) => scale.materializeOne(element, pointer, uniform, scaleFactors);
     }
-    return this.#replaceActionTargetAt(pointer);
+    return () => this.#replaceActionTargetAt(pointer);
   }
 
   #replaceActionTargetAt(pointer: PointV1): InkElementV1 {

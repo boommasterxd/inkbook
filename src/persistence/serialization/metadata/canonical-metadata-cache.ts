@@ -17,23 +17,42 @@ import { metadataSliceEnd } from "../input/chunked-input-utils";
 const encoder = new TextEncoder();
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 const MAX_CACHE_ELEMENTS = 20_000;
+const MAX_SHARED_SUFFIXES = 32;
+const MAX_SUFFIX_CHARACTERS = 512;
 const CHUNK_BYTES = 64 * 1024;
 const CHECKPOINT_FRAGMENTS = 64;
 const COMMA_BYTES = encoder.encode(",");
 const SUFFIX_BYTES = encoder.encode("]}");
 
-interface CachedElement {
+interface MetadataFragments {
   readonly byteLength: number;
-  readonly element: WeakRef<InkElementV1>;
   readonly fragments: readonly Uint8Array<ArrayBuffer>[];
+}
+
+interface EncodedElement extends MetadataFragments {
   readonly samples?: {
     readonly points: WeakRef<Extract<InkElementV1, { kind: "stroke" }>["points"]>;
     readonly bytes: Uint8Array<ArrayBuffer>;
   };
 }
 
-function retainedBytes(entry: Pick<CachedElement, "fragments">): number {
-  return entry.fragments.reduce((sum, fragment) => sum + fragment.byteLength, 0);
+interface CachedElement extends EncodedElement {
+  readonly element: WeakRef<InkElementV1>;
+}
+
+type StrokeSuffixes = Map<string, Uint8Array<ArrayBuffer>>;
+
+// Share only exact serialized text within one traversal. Every occurrence pays its full byte cost.
+function encodeStrokeSuffix(suffix: string, suffixes: StrokeSuffixes): Uint8Array<ArrayBuffer> {
+  const cached = suffixes.get(suffix);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const bytes = encoder.encode(suffix);
+  if (suffixes.size < MAX_SHARED_SUFFIXES && suffix.length <= MAX_SUFFIX_CHARACTERS) {
+    suffixes.set(suffix, bytes);
+  }
+  return bytes;
 }
 
 /** Session-owned canonical bytes; only immutable Store identities may be reused. */
@@ -63,6 +82,7 @@ export class CanonicalMetadataCache {
     snapshot = bound instanceof Promise ? await bound : bound;
     const prefix = metadataPrefix(snapshot.revision, snapshot.page, snapshot);
     const fragments: Uint8Array<ArrayBuffer>[] = [];
+    const suffixes = new Map<string, Uint8Array<ArrayBuffer>>();
     for (let start = 0; start < prefix.length;) {
       const end = metadataSliceEnd(prefix, start, CHUNK_BYTES);
       fragments.push(encoder.encode(prefix.slice(start, end)));
@@ -82,21 +102,20 @@ export class CanonicalMetadataCache {
     let pendingElements = 0;
     for (const element of snapshot.elements) {
       signal?.throwIfAborted();
-      const resolved = this.#elementBytes(element, checkpoint, signal);
+      const resolved = this.#elementBytes(element, checkpoint, suffixes, signal);
       // oxlint-disable-next-line no-await-in-loop -- Charge each resolved element to the remaining metadata budget before encoding the next.
-      const elementFragments = resolved instanceof Promise ? await resolved : resolved;
+      const encoded = resolved instanceof Promise ? await resolved : resolved;
       if (!first) {
         fragments.push(COMMA_BYTES);
         length += 1;
       }
       first = false;
-      fragments.push(...elementFragments);
-      const elementBytes = elementFragments.reduce((sum, fragment) => sum + fragment.byteLength, 0);
-      length += elementBytes;
+      fragments.push(...encoded.fragments);
+      length += encoded.byteLength;
       if (length > FILE_SCHEMA_LIMITS.metadataBytes) {
         throw new RangeError("Metadata byte limit.");
       }
-      pendingBytes += elementBytes;
+      pendingBytes += encoded.byteLength;
       pendingElements += 1;
       if (pendingBytes >= CHUNK_BYTES || pendingElements >= CHECKPOINT_FRAGMENTS) {
         const pending = checkpoint();
@@ -122,73 +141,74 @@ export class CanonicalMetadataCache {
   #elementBytes(
     element: InkElementV1,
     checkpoint: () => Promise<void> | undefined,
+    suffixes: StrokeSuffixes,
     signal?: AbortSignal,
-  ): readonly Uint8Array<ArrayBuffer>[] | Promise<readonly Uint8Array<ArrayBuffer>[]> {
+  ): MetadataFragments | Promise<MetadataFragments> {
     const cached = this.#elements.get(element.id);
     if (cached !== undefined) {
       this.#elements.delete(element.id);
-      this.#bytes -= cached.byteLength;
       if (cached.element.deref() === element && this.ownsElement(element)) {
         this.#elements.set(element.id, cached);
-        this.#bytes += cached.byteLength;
-        return cached.fragments;
+        return cached;
       }
+      this.#bytes -= cached.byteLength;
     }
-    return consumeMetadataSteps(this.#encodeElement(element, cached, signal), checkpoint, signal);
+    return consumeMetadataSteps(
+      this.#encodeElement(element, cached, suffixes, signal),
+      checkpoint,
+      signal,
+    );
   }
 
   *#encodeElement(
     element: InkElementV1,
     cached: CachedElement | undefined,
+    suffixes: StrokeSuffixes,
     signal?: AbortSignal,
-  ): Generator<void, readonly Uint8Array<ArrayBuffer>[]> {
+  ): Generator<void, MetadataFragments> {
     const owned = this.ownsElement(element);
     const samples =
       owned && element.kind === "stroke" && cached?.samples?.points.deref() === element.points
         ? cached.samples.bytes
         : undefined;
-    const encoded =
-      element.kind === "stroke"
-        ? yield* this.#strokeBytes(element, samples, signal)
-        : {
-            fragments: [yield* encodeFragments(canonicalElementFragments(element), signal)],
-          };
-    signal?.throwIfAborted();
-    if (!this.#released && this.ownsElement(element) && retainedBytes(encoded) <= MAX_CACHE_BYTES) {
-      this.#retain(element, encoded.fragments, encoded.samples);
+    let encoded: EncodedElement;
+    if (element.kind === "stroke") {
+      encoded = yield* this.#strokeBytes(element, samples, suffixes, signal);
+    } else {
+      const bytes = yield* encodeFragments(canonicalElementFragments(element), signal);
+      encoded = { byteLength: bytes.byteLength, fragments: [bytes] };
     }
-    return encoded.fragments;
+    signal?.throwIfAborted();
+    if (!this.#released && this.ownsElement(element) && encoded.byteLength <= MAX_CACHE_BYTES) {
+      this.#retain(element, encoded);
+    }
+    return encoded;
   }
 
   *#strokeBytes(
     element: Extract<InkElementV1, { kind: "stroke" }>,
     reusedSamples: Uint8Array<ArrayBuffer> | undefined,
+    suffixes: StrokeSuffixes,
     signal?: AbortSignal,
-  ): Generator<void, Pick<CachedElement, "fragments" | "samples">> {
+  ): Generator<void, EncodedElement> {
     const { prefix, suffix } = canonicalStrokeMetadataFrame(element);
     const samples = reusedSamples ?? (yield* encodeStrokeSampleBytesSteps(element.points, signal));
     signal?.throwIfAborted();
-    const fragments = [encoder.encode(prefix), samples, encoder.encode(suffix)];
-    if (
-      fragments.reduce((sum, fragment) => sum + fragment.byteLength, 0) >
-      FILE_SCHEMA_LIMITS.metadataBytes
-    ) {
+    const header = encoder.encode(prefix);
+    const tail = encodeStrokeSuffix(suffix, suffixes);
+    const byteLength = header.byteLength + samples.byteLength + tail.byteLength;
+    if (byteLength > FILE_SCHEMA_LIMITS.metadataBytes) {
       throw new RangeError("Metadata byte limit.");
     }
-    return { fragments, samples: { points: new WeakRef(element.points), bytes: samples } };
+    return {
+      byteLength,
+      fragments: [header, samples, tail],
+      samples: { points: new WeakRef(element.points), bytes: samples },
+    };
   }
 
-  #retain(
-    element: InkElementV1,
-    fragments: readonly Uint8Array<ArrayBuffer>[],
-    samples?: CachedElement["samples"],
-  ): void {
-    const entry: CachedElement = {
-      byteLength: fragments.reduce((sum, fragment) => sum + fragment.byteLength, 0),
-      element: new WeakRef(element),
-      fragments,
-      ...(samples && { samples }),
-    };
+  #retain(element: InkElementV1, encoded: EncodedElement): void {
+    const entry: CachedElement = { ...encoded, element: new WeakRef(element) };
     const size = entry.byteLength;
     const previous = this.#elements.get(element.id);
     if (previous !== undefined) {
@@ -219,7 +239,8 @@ async function copyMetadataBytes(
     for (let start = 0; start < fragment.byteLength;) {
       signal?.throwIfAborted();
       const end = Math.min(fragment.byteLength, start + CHUNK_BYTES - pendingBytes);
-      const chunk = fragment.subarray(start, end);
+      const chunk =
+        start === 0 && end === fragment.byteLength ? fragment : fragment.subarray(start, end);
       output.set(chunk, offset);
       offset += chunk.byteLength;
       start = end;

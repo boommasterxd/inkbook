@@ -2,6 +2,7 @@ import type { MountSlice, MountYieldReason } from "../reconciliation/mount-slice
 import type { MutableSceneInstrumentation, SceneStorePort } from "../types";
 import type { Bounds } from "../../../domain/geometry/primitives";
 import { intersects } from "./visibility-bounds";
+import { readSceneGeometry } from "../scene-records";
 export interface SceneVisibilityPriority {
   readonly viewport: Bounds;
   readonly direction: { readonly x: number; readonly y: number };
@@ -49,22 +50,22 @@ export class SceneViewportPriority {
 
 interface Candidate {
   readonly id: string;
-  readonly tier: number;
-  readonly distance: number;
+  tier: number;
+  distance: number;
   readonly bounds: Bounds;
 }
 
 /** Prepares only indexed visibility candidates; the heap order never changes paint order. */
 export class SceneEntrantPriority {
-  readonly #heap: Candidate[] = [];
-  readonly #seen = new Set<string>();
-  readonly #candidates = new Set<string>();
-  readonly #records = new Map<string, Candidate>();
-  readonly #overscan: Candidate[] = [];
-  #queued: Iterator<string> = this.#candidates.values();
+  #heap: Candidate[] = [];
+  // An ID can be queued by a retarget before we've acquired its geometry.
+  readonly #records = new Map<string, Candidate | undefined>();
+  #overscan: Candidate[] = [];
+  #heapify = -1;
+  #queued: Iterator<string, undefined> | undefined;
   #classified = false;
   #built = false;
-  readonly #viewportCandidates = new Set<string>();
+  #viewportCount = 0;
   #heapGeneration = 0;
   #orderingPriority: SceneVisibilityPriority | undefined;
   #insideLimits: Bounds | undefined;
@@ -87,7 +88,7 @@ export class SceneEntrantPriority {
 
   /** Unclassified candidates cannot prove that the exact viewport is complete. */
   public get hasViewportCandidates(): boolean {
-    return !this.#classified || this.#viewportCandidates.size > 0;
+    return !this.#classified || this.#viewportCount > 0;
   }
 
   public get heapGeneration(): number {
@@ -95,66 +96,96 @@ export class SceneEntrantPriority {
   }
 
   public memoryUsage(): number {
-    return (
-      (this.#heap.length + this.#overscan.length) * 8 +
-      this.#records.size * 80 +
-      (this.#seen.size + this.#candidates.size + this.#viewportCandidates.size) * 32
-    );
+    return (this.#heap.length + this.#overscan.length) * 8 + this.#records.size * 80;
   }
 
-  public build(slice: MountSlice, allowViewportPublication = false): MountYieldReason | undefined {
-    while (!this.#classified) {
+  public build(slice: MountSlice): MountYieldReason | undefined {
+    if (this.#built) {
+      return undefined;
+    }
+    if (!this.#classified) {
+      const blocked = this.collect(slice);
+      if (blocked !== undefined) {
+        return blocked;
+      }
+      // Taking a record for preparation does not publish it. Only release()
+      // after DOM insertion can discount it from the exact viewport.
+      this.#viewportCount = this.#heap.length;
+      this.#classified = true;
+    }
+    if (this.#heap[0]?.tier === 0) {
+      return undefined;
+    }
+    // Visible ink always drains first. Build the remaining heap in place from
+    // the last parent up, with the same deadline check before each sift.
+    if (this.#overscan.length > 0) {
+      [this.#heap, this.#overscan] = [this.#overscan, this.#heap];
+      this.#heapify = Math.floor(this.#heap.length / 2) - 1;
+      this.#heapGeneration++;
+    }
+    while (this.#heapify >= 0) {
       const blocked = slice.blockingReason();
       if (blocked !== undefined) {
         return blocked;
       }
-      const queued = this.#queued.next();
-      const next = queued.done === true ? this.ids.next() : queued;
+      this.siftDown(this.#heapify--);
+      slice.record();
+    }
+    this.#built = true;
+    return undefined;
+  }
+
+  private collect(slice: MountSlice): MountYieldReason | undefined {
+    while (true) {
+      const blocked = slice.blockingReason();
+      if (blocked !== undefined) {
+        return blocked;
+      }
+      let next = this.#queued?.next();
+      if (next === undefined || next.done === true) {
+        this.#queued = undefined;
+        next = this.ids.next();
+      }
       if (next.done === true) {
-        this.#classified = true;
-        this.#seen.clear();
-        break;
+        return undefined;
       }
       this.instrumentation.visibilityReconcileVisits += 1;
       slice.record();
-      if (this.#seen.has(next.value)) {
+      // Retargets can queue a member still in the initial iterator's suffix.
+      if (this.#queued === undefined && this.#records.has(next.value)) {
         continue;
       }
-      this.#seen.add(next.value);
-      if (this.mounted.has(next.value)) {
-        this.#candidates.delete(next.value);
-        this.#records.delete(next.value);
+      const candidate = this.acquire(next.value);
+      if (candidate === undefined) {
         continue;
       }
-      const record = this.#records.get(next.value) ?? this.store.get(next.value);
-      if (record === undefined) {
-        continue;
-      }
-      this.#candidates.add(next.value);
-      const candidate = this.candidate(record.id, record.bounds);
-      if (candidate.tier === 0) {
-        this.#viewportCandidates.add(record.id);
-      }
-      this.#records.set(next.value, candidate);
+      this.classify(candidate);
       if (candidate.tier === 0) {
         this.push(candidate);
       } else {
         this.#overscan.push(candidate);
       }
     }
-    if (allowViewportPublication && this.#heap[0]?.tier === 0) {
+  }
+
+  private acquire(id: string): Candidate | undefined {
+    // Exits and completed publications remove their records synchronously.
+    // A surviving record still describes a missing member of this target.
+    const retained = this.#records.get(id);
+    if (retained !== undefined) {
+      return retained;
+    }
+    if (this.mounted.has(id)) {
+      this.#records.delete(id);
       return undefined;
     }
-    while (this.#overscan.length > 0) {
-      const blocked = slice.blockingReason();
-      if (blocked !== undefined) {
-        return blocked;
-      }
-      this.push(this.#overscan.pop()!);
-      slice.record();
+    const bounds = readSceneGeometry(this.store, id)?.bounds;
+    if (bounds === undefined) {
+      return undefined;
     }
-    this.#built = true;
-    return undefined;
+    const candidate = { id, bounds, tier: 0, distance: 0 };
+    this.#records.set(id, candidate);
+    return candidate;
   }
 
   public take(): string | undefined {
@@ -166,7 +197,7 @@ export class SceneEntrantPriority {
     }
     if (this.#heap.length > 0) {
       this.#heap[0] = last;
-      this.siftDown();
+      this.siftDown(0);
     }
     return first.id;
   }
@@ -185,11 +216,12 @@ export class SceneEntrantPriority {
     }
     this.#heapGeneration++;
     for (const id of exited) {
-      this.#candidates.delete(id);
       this.#records.delete(id);
     }
     for (const id of entered) {
-      this.#candidates.add(id);
+      if (!this.#records.has(id)) {
+        this.#records.set(id, undefined);
+      }
     }
     this.#orderingPriority = priority;
     this.#insideLimits = undefined;
@@ -197,16 +229,17 @@ export class SceneEntrantPriority {
     this.#leadingLimits = { min: -Infinity, max: Infinity };
     this.#heap.length = 0;
     this.#overscan.length = 0;
-    this.#viewportCandidates.clear();
-    this.#seen.clear();
-    this.#queued = this.#candidates.values();
+    this.#heapify = -1;
+    this.#viewportCount = 0;
+    this.#queued = this.#records.keys();
     this.#built = false;
     this.#classified = false;
   }
 
   public release(id: string): void {
-    this.#viewportCandidates.delete(id);
-    this.#candidates.delete(id);
+    if (this.#classified && this.#records.get(id)?.tier === 0) {
+      this.#viewportCount -= 1;
+    }
     this.#records.delete(id);
   }
 
@@ -256,15 +289,19 @@ export class SceneEntrantPriority {
     }
     if (tier === 0) {
       const previous = this.#insideLimits;
-      this.#insideLimits =
-        previous === undefined
-          ? bounds
-          : {
-              minX: Math.max(previous.minX, bounds.minX),
-              maxX: Math.min(previous.maxX, bounds.maxX),
-              minY: Math.max(previous.minY, bounds.minY),
-              maxY: Math.min(previous.maxY, bounds.maxY),
-            };
+      if (previous === undefined) {
+        this.#insideLimits = {
+          minX: bounds.minX,
+          maxX: bounds.maxX,
+          minY: bounds.minY,
+          maxY: bounds.maxY,
+        };
+      } else {
+        previous.minX = Math.max(previous.minX, bounds.minX);
+        previous.maxX = Math.min(previous.maxX, bounds.maxX);
+        previous.minY = Math.max(previous.minY, bounds.minY);
+        previous.maxY = Math.min(previous.maxY, bounds.maxY);
+      }
       return;
     }
     const { viewport } = this.priority;
@@ -355,9 +392,12 @@ export class SceneEntrantPriority {
     return first;
   }
 
-  private candidate(id: string, bounds: Bounds): Candidate {
+  private classify(candidate: Candidate): void {
+    const { bounds } = candidate;
     if (this.priority === undefined) {
-      return { id, tier: 0, distance: 0, bounds };
+      candidate.tier = 0;
+      candidate.distance = 0;
+      return;
     }
     const { viewport, direction } = this.#orderingPriority!;
     const x = (bounds.minX + bounds.maxX - viewport.minX - viewport.maxX) / 2;
@@ -377,12 +417,8 @@ export class SceneEntrantPriority {
       }
     }
     this.observeTier(bounds, tier);
-    return {
-      id,
-      bounds,
-      tier,
-      distance: directional ? x * direction.x + y * direction.y : x * x + y * y,
-    };
+    candidate.tier = tier;
+    candidate.distance = directional ? x * direction.x + y * direction.y : x * x + y * y;
   }
 
   /** Signed edges classify leading overscan without changing its directional distance order. */
@@ -419,9 +455,8 @@ export class SceneEntrantPriority {
     this.#heap[index] = candidate;
   }
 
-  private siftDown(): void {
-    let index = 0;
-    const candidate = this.#heap[0]!;
+  private siftDown(index: number): void {
+    const candidate = this.#heap[index]!;
     while (index * 2 + 1 < this.#heap.length) {
       const left = index * 2 + 1;
       const right = left + 1;

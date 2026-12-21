@@ -103,10 +103,11 @@ export function createMountedElement(
     record.element.kind === "image" && imageResources !== undefined
       ? new MountedImagePresentation(ownerDocument, record.element, imageResources, instrumentation)
       : undefined;
+  const groupOpacity = pressureRootOpacity(record.element);
   const group =
     image?.group ??
     text?.group ??
-    createPressureGroup(ownerDocument, record, paths, instrumentation);
+    createPressureGroup(ownerDocument, record, paths, instrumentation, groupOpacity);
   const entry: MountedSceneElement = {
     band: record.band,
     bounds: record.bounds,
@@ -119,7 +120,7 @@ export function createMountedElement(
     displayedElement: record.element,
     displayedPathParts: parts,
     group,
-    groupOpacity: pressureRootOpacity(record.element),
+    groupOpacity,
     appliedPreviewTransform: null,
     appliedTransform: null,
     geometryVersion: record.geometryVersion,
@@ -236,7 +237,7 @@ export function updateMountedPaint(
     if (part === undefined || path === undefined) {
       continue;
     }
-    const presentation = pathPresentation(record.element, part);
+    const presentation = pathPresentation(record.element, part, "band");
     for (const attribute of PRESENTATION_ATTRIBUTES) {
       writePresentation(path, attribute, presentation[attribute], instrumentation);
     }
@@ -417,7 +418,14 @@ function replacePathTopology(
   const paths = parts.map((part) =>
     createMountedPath(options.ownerDocument, record, part, options.instrumentation),
   );
-  const group = createPressureGroup(options.ownerDocument, record, paths, options.instrumentation);
+  const opacity = pressureRootOpacity(record.element);
+  const group = createPressureGroup(
+    options.ownerDocument,
+    record,
+    paths,
+    options.instrumentation,
+    opacity,
+  );
   if (group === null) {
     for (const path of paths) {
       fragment.append(path.node);
@@ -431,7 +439,7 @@ function replacePathTopology(
   entry.detachedPathCount = 0;
   entry.group = group;
   entry.motionActive = false;
-  entry.groupOpacity = pressureRootOpacity(record.element);
+  entry.groupOpacity = opacity;
   entry.appliedPreviewTransform = null;
   entry.appliedTransform = null;
   entry.paths.splice(0, entry.paths.length, ...paths);
@@ -451,18 +459,15 @@ function createPressureGroup(
   record: SceneElementRecord,
   paths: readonly MountedPath[],
   instrumentation: MutableSceneInstrumentation,
+  opacity: number,
 ): SVGGElement | null {
   if (!isPressureStroke(record.element)) {
     return null;
   }
   const group = paths.length === 1 ? null : ownerDocument.createElementNS(SVG_NAMESPACE, "g");
-  writeRaw(
-    group ?? paths[0]!.node,
-    "opacity",
-    String(pressureRootOpacity(record.element)),
-    instrumentation,
-    false,
-  );
+  if (opacity !== 1) {
+    writeRaw(group ?? paths[0]!.node, "opacity", String(opacity), instrumentation, false);
+  }
   if (group !== null) {
     for (const path of paths) {
       group.append(path.node);

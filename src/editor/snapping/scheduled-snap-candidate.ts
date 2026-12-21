@@ -13,7 +13,7 @@ import {
   pageQueryBounds,
   retainCurrent,
 } from "./snap-candidate";
-import type { SpatialQueryCursor } from "../../domain/spatial/query-cursor";
+import { SpatialQueryBuffer, type SpatialQueryCursor } from "../../domain/spatial/query-cursor";
 import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 export type ScheduledSnapResult = SnapCandidate | null | "cancelled";
@@ -137,6 +137,7 @@ class SnapCandidateTask {
   readonly #radius: number;
   readonly #bounds: ReturnType<typeof pageQueryBounds>;
   #query: SpatialQueryCursor<string> | undefined;
+  readonly #visit = new SpatialQueryBuffer<string>();
   #best: SnapCandidate | null = null;
   public result: ScheduledSnapResult = null;
 
@@ -165,7 +166,7 @@ class SnapCandidateTask {
       if (scheduler.shouldYield()) {
         return false;
       }
-      const step = this.#query.advance(1);
+      const step = this.#query.advance(1, this.#visit);
       if (step.stale) {
         this.result = "cancelled";
         this.cancel();

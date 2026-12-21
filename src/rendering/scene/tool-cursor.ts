@@ -32,17 +32,19 @@ export interface SceneToolCursorFrame {
 export type SceneToolCursorFrameReader = (layoutChanged: boolean) => SceneToolCursorFrame;
 
 export interface SceneToolCursorDom {
-  readonly surface: SVGSVGElement;
+  readonly surface: HTMLDivElement;
+  readonly position: SVGSVGElement;
   readonly group: SVGGElement;
   readonly rings: readonly SVGCircleElement[];
   readonly icon: SVGGElement;
 }
 
 export function createToolCursorDom(document: Document): SceneToolCursorDom {
-  const surface = document.createElementNS(SVG_NAMESPACE, "svg");
+  const surface = document.createElement("div");
   surface.setAttribute("class", "inkbook-tool-cursor-surface");
   surface.setAttribute("aria-hidden", "true");
-  surface.setAttribute("pointer-events", "none");
+  const position = document.createElementNS(SVG_NAMESPACE, "svg");
+  position.setAttribute("pointer-events", "none");
   const group = document.createElementNS(SVG_NAMESPACE, "g");
   group.setAttribute("class", "inkbook-tool-cursor");
   group.setAttribute("display", "none");
@@ -60,15 +62,17 @@ export function createToolCursorDom(document: Document): SceneToolCursorDom {
   icon.setAttribute("transform", "translate(10 -28)");
   icon.setAttribute("visibility", "hidden");
   group.append(icon);
-  surface.append(group);
+  position.append(group);
+  surface.append(position);
   document.body.append(surface);
-  return { surface, group, rings, icon };
+  return { surface, position, group, rings, icon };
 }
 
-/** Retained decorations and icon; pointer frames change only the group transform. */
+/** Translate the SVG viewport without invalidating the geometry inside it. */
 export class SceneToolCursorWriter {
   #pending: SceneToolCursor | null = null;
   #dirty = false;
+  #clip: string | undefined;
   #icon: SVGSVGElement | undefined;
   #fillNodes: SVGElement[] = [];
   readonly #applied = new Map<SVGElement, Map<string, string>>();
@@ -88,7 +92,7 @@ export class SceneToolCursorWriter {
     if (this.#dirty || this.#pending === null) {
       return;
     }
-    this.attribute(this.dom.group, "transform", `translate(${String(x)} ${String(y)})`);
+    this.attribute(this.dom.position, "transform", `translate(${String(x)} ${String(y)})`);
   }
 
   public release(): void {
@@ -112,15 +116,17 @@ export class SceneToolCursorWriter {
     if (state === null) {
       return;
     }
-    this.attribute(this.dom.group, "transform", `translate(${String(state.x)} ${String(state.y)})`);
+    this.move(state.x, state.y);
     const { clip } = state;
-    this.attribute(
-      this.dom.surface,
-      "clip-path",
+    const clipPath =
       clip === undefined
         ? "none"
-        : `polygon(${clip.left}px ${clip.top}px, ${clip.right}px ${clip.top}px, ${clip.right}px ${clip.bottom}px, ${clip.left}px ${clip.bottom}px)`,
-    );
+        : `polygon(${clip.left}px ${clip.top}px, ${clip.right}px ${clip.top}px, ${clip.right}px ${clip.bottom}px, ${clip.left}px ${clip.bottom}px)`;
+    if (this.#clip !== clipPath) {
+      this.dom.surface.style.setProperty("--inkbook-cursor-clip", clipPath);
+      this.#clip = clipPath;
+      this.instrumentation.attributeWrites += 1;
+    }
     const eraser = state.kind === "eraser";
     for (const ring of this.dom.rings) {
       this.attribute(ring, "visibility", eraser ? "visible" : "hidden");

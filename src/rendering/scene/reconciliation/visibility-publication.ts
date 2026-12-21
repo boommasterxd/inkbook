@@ -1,4 +1,3 @@
-import type { MountSlice, MountYieldReason, ScenePublicationBudget } from "./mount-slice";
 import {
   type MountedSceneElement,
   appendElementToFragment,
@@ -12,12 +11,16 @@ import {
   resolveSceneRootParent,
   resolveSceneRootTarget,
 } from "./root-placement";
+import { readSceneGeometry, readSceneRank } from "../scene-records";
 import type { DetachedSceneElementCache } from "../content/detached-element-cache";
 import type { RenderBand } from "../../../domain/commands/render-bands";
+import { SCENE_REMOVALS_PER_FRAME } from "../constants";
 import type { SceneDom } from "../scene-dom";
+import type { ScenePublicationBudget } from "./mount-slice";
 import type { VisibilityExitReadiness } from "./visibility-exit-readiness";
 
 export interface PendingMutationRun {
+  orderBreak?: number;
   band: RenderBand;
   capacity: number;
   count: number;
@@ -89,11 +92,11 @@ function commitMountedEntry(
   options: PublicationOptions,
   epoch: number,
 ): void {
-  entry.rank = options.store.get(entry.id)?.rank ?? Number.MAX_SAFE_INTEGER;
+  entry.rank = readSceneRank(options.store, entry.id) ?? Number.MAX_SAFE_INTEGER;
   entry.committedRank = entry.rank;
   entry.committedOrderEpoch = epoch;
   entry.band = run.band;
-  options.detachedCache?.registerMounted(entry, options.store);
+  options.detachedCache?.registerMounted(entry, options.store, run.successor);
 }
 
 function commitPublishedEntry(
@@ -147,27 +150,6 @@ export function publicationRootCount(entry: MountedSceneElement): number {
   return firstPath(entry).parentNode === null ? mountedRootCount(entry) : 0;
 }
 
-export function scanVisibilityExits(
-  exits: Iterator<[string, MountedSceneElement]>,
-  slice: MountSlice,
-  instrumentation: MutableSceneInstrumentation,
-  add: (id: string) => void,
-): MountYieldReason | undefined {
-  while (true) {
-    const reason = slice.blockingReason();
-    if (reason !== undefined) {
-      return reason;
-    }
-    const next = exits.next();
-    if (next.done) {
-      return undefined;
-    }
-    instrumentation.visibilityReconcileVisits += 1;
-    add(next.value[0]);
-    slice.record();
-  }
-}
-
 /** Checks retained paint order across element roots and order-preserving SVG wrappers. */
 export class RetainedDomOrder {
   readonly #previous: Partial<Record<RenderBand, MountedSceneElement>> = {};
@@ -185,10 +167,14 @@ export class RetainedDomOrder {
     }
     if (
       entry.committedOrderEpoch === this.epoch &&
-      (previous === undefined || previous.committedOrderEpoch === this.epoch)
+      (previous === undefined ||
+        (previous.committedOrderEpoch === this.epoch &&
+          entry.committedRank < previous.committedRank))
     ) {
-      return previous === undefined || entry.committedRank < previous.committedRank;
+      return true;
     }
+    // Deletion can leave retained ranks above a subsequent append in the same epoch.
+    // Prove the physical order before moving the rest of the band.
     const last = this.lastContiguousRoot(entry, band);
     if (last === undefined) {
       return false;
@@ -256,10 +242,9 @@ export function publishVisibilityRun(
     if (entry === undefined) {
       continue;
     }
-    const connectedRevisit = run.entrants[index]
-      ? commitPublishedEntry(entry, run, options, epoch)
-      : false;
+    let connectedRevisit = false;
     if (run.entrants[index]) {
+      connectedRevisit = commitPublishedEntry(entry, run, options, epoch);
       ids.push(entry.id);
     } else {
       commitMountedEntry(entry, run, options, epoch);
@@ -285,12 +270,13 @@ function flushCachedSuccessor(
   options: PublicationOptions,
   flush: (successor: MountedSceneElement) => void,
 ): void {
-  const successor = options.detachedCache?.successor(entry);
+  const { store, detachedCache } = options;
+  const successor = detachedCache?.successor(entry);
   if (
     successor !== undefined &&
     (next === undefined ||
-      (options.store.get(successor.id)?.rank ?? successor.rank) <
-        (options.store.get(next.id)?.rank ?? next.rank))
+      (readSceneRank(store, successor.id) ?? successor.rank) <
+        (readSceneRank(store, next.id) ?? next.rank))
   ) {
     flush(successor);
   }
@@ -351,7 +337,6 @@ interface ExitOptions extends PublicationOptions {
 
 function removeVisibilityExitNode(
   entry: MountedSceneElement,
-  record: ReturnType<SceneStorePort["get"]>,
   options: ExitOptions,
   finalization: {
     readonly pending: ExitPublication;
@@ -361,13 +346,14 @@ function removeVisibilityExitNode(
   if (!removeMountedElementNode(entry)) {
     return;
   }
+  const source = readSceneGeometry(options.store, entry.id);
   finalization.pending.exitIndex += 1;
   finalization.pending.exitReadiness?.consume(entry.id);
   options.mounted.delete(entry.id);
   options.onUnmount?.(entry.id);
   options.detachedCache?.unregisterMounted(entry.id);
   finalization.onRemoved?.(entry.id);
-  if (record === undefined) {
+  if (source === undefined) {
     options.detachedCache?.invalidate(entry.id);
     options.pathCache.invalidate(entry.id);
     options.visibility.releaseId(entry.id);
@@ -459,7 +445,7 @@ export function removeVisibilityExits(
   let removedNodes = 0;
   while (pending.exitIndex < pending.exitIds.length) {
     if (
-      (frame.publication?.remainingRemovals ?? 64 - removedNodes) <= 0 ||
+      (frame.publication?.remainingRemovals ?? SCENE_REMOVALS_PER_FRAME - removedNodes) <= 0 ||
       (visitedNodes > 0 && frame.now() >= frame.deadline)
     ) {
       return false;
@@ -484,12 +470,12 @@ export function removeVisibilityExits(
     if (readiness === "retry") {
       continue;
     }
-    const record = options.store.get(entry.id);
     removedNodes += 1;
     if (frame.publication !== undefined) {
-      frame.publication.remainingRemovals = (frame.publication.remainingRemovals ?? 64) - 1;
+      frame.publication.remainingRemovals =
+        (frame.publication.remainingRemovals ?? SCENE_REMOVALS_PER_FRAME) - 1;
     }
-    removeVisibilityExitNode(entry, record, options, { pending, onRemoved: frame.onRemoved });
+    removeVisibilityExitNode(entry, options, { pending, onRemoved: frame.onRemoved });
   }
   return true;
 }

@@ -20,7 +20,6 @@ interface ProgressivePublicationFrame {
   readonly epoch: number;
   readonly budget: ScenePublicationBudget;
   readonly output: string[];
-  readonly published: string[];
 }
 
 /** Publishes complete elements under the original shared deadline.
@@ -43,12 +42,17 @@ export function createProgressiveVisibilityPublisher(
     if (pending.cursor.run === undefined && pending.runCount === 0) {
       return undefined;
     }
+    // Delta staging emits single-element runs. Only the publisher merges them,
+    // and it drains any merged remainder before admitting fresh staging.
+    if (
+      !force &&
+      pending.delta !== undefined &&
+      pending.runCount < SCENE_PUBLICATION_ELEMENTS_PER_UNIT
+    ) {
+      return undefined;
+    }
     if (frame.now() >= frame.deadline && !allowLatePreparedUnit) {
       return false;
-    }
-    const elements = pendingPublicationElementCount(pending);
-    if (!force && pending.delta !== undefined && elements < SCENE_PUBLICATION_ELEMENTS_PER_UNIT) {
-      return undefined;
     }
     finishReconciliationRun(pending);
     orderDeltaPublication(pending);
@@ -65,7 +69,6 @@ export function createProgressiveVisibilityPublisher(
       frame.budget.remainingRoots -= roots;
       allowLatePreparedUnit = false;
       frame.output.push(...ids);
-      frame.published.push(...ids);
       completeDeltaPublication(pending, ids, options);
       if (reordered) {
         pending.order.invalidate();
@@ -109,18 +112,6 @@ function publishProgressiveRun(
   run.count = 0;
   run.successor = undefined;
   return published;
-}
-
-function pendingPublicationElementCount(pending: PendingReconciliation): number {
-  let elements = pending.cursor.run?.count ?? 0;
-  for (let runIndex = 0; runIndex < pending.runCount; runIndex += 1) {
-    const run = pending.runs[runIndex];
-    if (run === undefined) {
-      continue;
-    }
-    elements += run.count;
-  }
-  return elements;
 }
 
 function publicationRunWork(run: PendingMutationRun): {

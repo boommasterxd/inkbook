@@ -163,6 +163,9 @@ export class ElementStore {
     const rank = this.#ranks.get(id);
     return rank === undefined ? undefined : Object.freeze({ ...rank });
   }
+  public rankInBand(id: string): number | undefined {
+    return this.#ranks.get(id)?.rank;
+  }
   public bandSize(band: RenderBand): number {
     return this.#bands[band].length;
   }

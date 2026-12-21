@@ -1,5 +1,5 @@
+import { type BrowserScrollElement, browserScrollMetrics } from "../../scrolling/index";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import type { BrowserScrollElement } from "../../scrolling/index";
 import { HostZoomMeasureThrottle } from "./host-zoom-measure-throttle";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 
@@ -194,7 +194,7 @@ export class LivePreviewZoomScrollBinding implements HostZoomScroll {
       Number.isFinite(desired) &&
       Math.abs(currentScrollTop - desired) > 0.5
     ) {
-      owner.scrollTop = desired;
+      browserScrollMetrics.setScrollTop(owner, desired);
     }
     if (attached) {
       complete?.();

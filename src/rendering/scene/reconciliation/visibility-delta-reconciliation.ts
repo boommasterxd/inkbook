@@ -106,13 +106,13 @@ export function orderDeltaPublication(pending: PendingReconciliation): void {
       previous = run;
     }
   }
+  pending.runCount = count;
   // Keep every reusable run owned once, including emptied runs beyond the live prefix.
   for (const run of runs) {
     if (run.count === 0) {
       pending.runs[count++] = run;
     }
   }
-  pending.runCount = runs.filter((run) => run.count > 0).length;
 }
 
 /** Applies membership deltas without visiting stable mounted nodes. */
@@ -229,7 +229,7 @@ function stageDeltaCandidates(
       return blocked;
     }
     if (delta.index === delta.ids.length) {
-      const building = delta.priority?.build(slice, true);
+      const building = delta.priority?.build(slice);
       if (building !== undefined) {
         return building;
       }
@@ -280,20 +280,24 @@ function stageDeltaEntry(
   if (!slice.canPublish) {
     return "budget";
   }
-  const entry = pending.entrants.get(id) ?? options.stage(pending, record, slice, previews);
+  const retained = pending.entrants.get(id);
+  const entry = retained ?? options.stage(pending, record, slice, previews);
   if (entry === undefined) {
     pending.delta!.deferred.push(id);
     slice.record();
     return undefined;
   }
-  const preview = previews.get(id);
-  updatePreviewTransform(
-    entry,
-    preview?.transform ?? null,
-    preview?.version ?? 0,
-    preview?.strokeWidthScale ?? null,
-    options.instrumentation,
-  );
+  if (retained !== undefined) {
+    const preview = previews.get(id);
+    updatePreviewTransform(
+      entry,
+      preview?.transform ?? null,
+      preview?.version ?? 0,
+      preview?.strokeWidthScale ?? null,
+      options.instrumentation,
+      preview?.matrix,
+    );
+  }
   const successor = deltaSuccessor(pending, record, slice, options);
   if (successor === "deadline") {
     return "deadline";

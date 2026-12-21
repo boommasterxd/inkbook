@@ -58,8 +58,8 @@ detached-node cache keeps recent roots, separately from the 25 MiB contour cache
 neither has a separate root-count cap. Positive entry sizes bound cardinality,
 and memory pressure disables retention. Returns before pending removal can still
 use the connected-ownership fast path. Fully detached returns and actual reorders
-retain the 384-root-per-frame publication allowance; node eviction permits DOM
-recreation without contour recomputation. The shared ownership and cleanup limits
+share the scene publication allowance. Node eviction permits DOM recreation
+without contour recomputation. The shared ownership and cleanup limits
 are defined in [Path Caches](../rendering-and-performance.md#path-caches). Geometry
 identity and ID/version aliases share one canonical path-cache entry. Both caches
 participate in active-document memory pressure and reject stale geometry and deleted
@@ -184,8 +184,8 @@ The retained SVG lives in a presentation-owned shadow root so host selectors can
 match its large active subtree through ancestors; ownership and styling boundaries
 are defined in [Rendering and Performance](../rendering-and-performance.md#imperative-scene-ownership).
 Keep progressive insertion flat and element-complete. The 16-element unit bounds
-each native publication; the 384-original-root frame allowance counts multipart
-elements. An existing late-scene admission may complete one already-prepared
+each native publication. The shared frame allowance counts every original root
+of multipart elements. An existing late-scene admission may complete one already-prepared
 queued unit, without fresh preparation, cleanup, or deadline renewal. See the
 [canonical publication contract](../rendering-and-performance.md#imperative-scene-ownership).
 Insert a single physical root directly; use a fragment only when an ordered unit

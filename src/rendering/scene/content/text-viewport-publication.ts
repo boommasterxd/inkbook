@@ -63,6 +63,9 @@ export class TextViewportPublication {
   }
 
   public refresh(): void {
+    if (this.#texts.size === 0) {
+      return;
+    }
     if (this.#scan) {
       this.#rescan = true;
     } else {

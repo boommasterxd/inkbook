@@ -9,6 +9,7 @@ import type { ScenePathCache } from "./path-cache";
 import type { StoreOrderCursor } from "../../../domain/store/mutations/order-cursor";
 import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
 import { localPressureGeometry } from "./stroke-position";
+import { readSceneGeometry } from "../scene-records";
 
 interface DocumentPathBatch {
   readonly controller: AbortController;
@@ -131,7 +132,7 @@ export class DocumentPathPreparation {
       this.#batch = undefined;
       this.#unavailable = batch.failed || batch.capacityRefused;
     }
-    const current = this.store.get(id);
+    const current = readSceneGeometry(this.store, id);
     if (record.geometryVersion !== version || current?.geometryVersion !== version) {
       if (current !== undefined) {
         this.#retry.add(id);
@@ -159,7 +160,7 @@ export class DocumentPathPreparation {
       if (id === undefined) {
         break;
       }
-      const record = this.store.get(id);
+      const record = readSceneGeometry(this.store, id);
       if (record?.element.kind !== "stroke") {
         continue;
       }
@@ -279,7 +280,7 @@ export class DocumentPathPreparation {
     while (batch.ready.size > 0 && now() < deadline) {
       const path = batch.ready.values().next().value!;
       batch.ready.delete(path.id);
-      const record = this.store.get(path.id);
+      const record = readSceneGeometry(this.store, path.id);
       if (record === undefined || record.geometryVersion !== batch.versions.get(path.id)) {
         batch.versions.delete(path.id);
         if (record !== undefined) {
@@ -294,7 +295,7 @@ export class DocumentPathPreparation {
         this.#retry.add(path.id);
         continue;
       }
-      const pressure = this.store.pressureGeometry?.(record.id, record.geometryVersion);
+      const pressure = this.store.pressureGeometry?.(path.id, record.geometryVersion);
       localPressureGeometry(record.element, pressure)?.publishPath?.(path.parts);
       batch.versions.delete(path.id);
     }

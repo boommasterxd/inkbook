@@ -1,10 +1,19 @@
 import type { SceneElementRecord, SceneStorePort } from "../types";
 import type { MountedSceneElement } from "./mounted-element";
 import type { RenderBand } from "../../../domain/commands/render-bands";
+import { readSceneRank } from "../scene-records";
 
 interface RootBlock {
   readonly band: RenderBand;
-  readonly entries: MountedSceneElement[];
+  readonly entries: ConnectedRoot[];
+}
+
+interface ConnectedRoot {
+  readonly entry: MountedSceneElement;
+  readonly registeredRank: number;
+  block: RootBlock;
+  epoch: number;
+  rank: number;
 }
 
 const MAXIMUM_BLOCK_ENTRIES = 128;
@@ -12,9 +21,7 @@ const MAXIMUM_BLOCK_ENTRIES = 128;
 /** Bounded blocks avoid moving a complete retained band for each new SVG root. */
 export class ConnectedRootOrder {
   readonly #bands: Record<RenderBand, RootBlock[]> = { image: [], content: [], highlight: [] };
-  readonly #owners = new Map<string, RootBlock>();
-  readonly #ranks = new WeakMap<MountedSceneElement, { epoch: number; rank: number }>();
-  readonly #proofs = new WeakMap<MountedSceneElement, { rank: number }>();
+  readonly #owners = new Map<string, ConnectedRoot>();
   #epoch = 0;
   #store: SceneStorePort | undefined;
 
@@ -22,49 +29,50 @@ export class ConnectedRootOrder {
     this.#epoch += 1;
   }
 
-  public add(entry: MountedSceneElement, store?: SceneStorePort): void {
+  public add(
+    entry: MountedSceneElement,
+    store?: SceneStorePort,
+    successor?: MountedSceneElement,
+  ): void {
     this.#store = store ?? this.#store;
     const owner = this.#owners.get(entry.id);
-    const proof = this.#proofs.get(entry);
     if (owner !== undefined) {
-      if (owner.band === entry.band && proof?.rank === entry.rank) {
+      if (
+        owner.entry === entry &&
+        owner.block.band === entry.band &&
+        owner.registeredRank === entry.rank
+      ) {
         return;
       }
       this.remove(entry.id);
     }
-    this.#ranks.set(entry, { epoch: this.#epoch, rank: entry.rank });
-    this.#proofs.set(entry, { rank: entry.rank });
     const blocks = this.#bands[entry.band];
-    const index = this.blockIndex(entry, blocks);
-    const block = blocks[index] ?? blocks[index - 1] ?? { band: entry.band, entries: [] };
-    if (blocks.length === 0) {
-      blocks.push(block);
+    const { block, position } = this.insertionPoint(entry, blocks, successor);
+    const root = { entry, block, registeredRank: entry.rank, rank: entry.rank, epoch: this.#epoch };
+    if (position === block.entries.length) {
+      block.entries.push(root);
+    } else {
+      block.entries.splice(position, 0, root);
     }
-    block.entries.splice(this.entryIndex(entry, block.entries), 0, entry);
-    this.#owners.set(entry.id, block);
+    this.#owners.set(entry.id, root);
     if (block.entries.length <= MAXIMUM_BLOCK_ENTRIES) {
       return;
     }
     const next = { band: block.band, entries: block.entries.splice(MAXIMUM_BLOCK_ENTRIES / 2) };
     blocks.splice(blocks.indexOf(block) + 1, 0, next);
     for (const moved of next.entries) {
-      this.#owners.set(moved.id, next);
+      moved.block = next;
     }
   }
 
   public remove(id: string): void {
-    const block = this.#owners.get(id);
-    if (block === undefined) {
+    const owner = this.#owners.get(id);
+    if (owner === undefined) {
       return;
     }
     this.#owners.delete(id);
-    const index = block.entries.findIndex((entry) => entry.id === id);
-    const entry = block.entries[index];
-    if (entry !== undefined) {
-      this.#ranks.delete(entry);
-      this.#proofs.delete(entry);
-    }
-    block.entries.splice(index, 1);
+    const { block } = owner;
+    block.entries.splice(block.entries.indexOf(owner), 1);
     if (block.entries.length >= MAXIMUM_BLOCK_ENTRIES / 4) {
       return;
     }
@@ -85,7 +93,7 @@ export class ConnectedRootOrder {
     const right = left === block ? neighbor : block;
     left.entries.push(...right.entries);
     for (const moved of right.entries) {
-      this.#owners.set(moved.id, left);
+      moved.block = left;
     }
     blocks.splice(blocks.indexOf(right), 1);
   }
@@ -95,7 +103,7 @@ export class ConnectedRootOrder {
   ): MountedSceneElement | undefined {
     const blocks = this.#bands[record.band];
     const block = blocks[this.blockIndex(record, blocks)];
-    return block?.entries[this.entryIndex(record, block.entries)];
+    return block?.entries[this.entryIndex(record, block.entries)]?.entry;
   }
 
   public memoryUsage(): number {
@@ -108,6 +116,43 @@ export class ConnectedRootOrder {
     this.#bands.content.length = 0;
     this.#bands.highlight.length = 0;
     this.#store = undefined;
+  }
+
+  /** Reuse the publication gap only if the current ranks still bracket this root. */
+  private insertionPoint(
+    entry: MountedSceneElement,
+    blocks: RootBlock[],
+    successor: MountedSceneElement | undefined,
+  ): { block: RootBlock; position: number } {
+    if (blocks.length === 0) {
+      const block = { band: entry.band, entries: [] };
+      blocks.push(block);
+      return { block, position: 0 };
+    }
+    if (successor === undefined) {
+      const block = blocks[blocks.length - 1]!;
+      const position = block.entries.length;
+      if (this.earlier(block.entries[position - 1]!, entry)) {
+        return { block, position };
+      }
+    } else {
+      const next = this.#owners.get(successor.id);
+      if (next !== undefined && next.block.band === entry.band && !this.earlier(next, entry)) {
+        const { block } = next;
+        const position = block.entries.indexOf(next);
+        const previous = block.entries[position - 1];
+        if (
+          previous !== undefined
+            ? this.earlier(previous, entry)
+            : position === 0 && block === blocks[0]
+        ) {
+          return { block, position };
+        }
+      }
+    }
+    const index = this.blockIndex(entry, blocks);
+    const block = blocks[index] ?? blocks[index - 1]!;
+    return { block, position: this.entryIndex(entry, block.entries) };
   }
 
   private blockIndex(
@@ -130,7 +175,7 @@ export class ConnectedRootOrder {
 
   private entryIndex(
     record: Pick<SceneElementRecord, "id" | "rank">,
-    entries: readonly MountedSceneElement[],
+    entries: readonly ConnectedRoot[],
   ): number {
     let low = 0;
     let high = entries.length;
@@ -145,18 +190,14 @@ export class ConnectedRootOrder {
     return low;
   }
 
-  private earlier(
-    entry: MountedSceneElement,
-    record: Pick<SceneElementRecord, "id" | "rank">,
-  ): boolean {
-    let cached = this.#ranks.get(entry);
-    if (cached?.epoch !== this.#epoch) {
-      cached = { epoch: this.#epoch, rank: this.#store?.get(entry.id)?.rank ?? entry.rank };
-      this.#ranks.set(entry, cached);
+  private earlier(root: ConnectedRoot, record: Pick<SceneElementRecord, "id" | "rank">): boolean {
+    if (root.epoch !== this.#epoch) {
+      root.rank = readSceneRank(this.#store, root.entry.id) ?? root.entry.rank;
+      root.epoch = this.#epoch;
     }
     return (
-      cached.rank < record.rank ||
-      (cached.rank === record.rank && entry.id.localeCompare(record.id) <= 0)
+      root.rank < record.rank ||
+      (root.rank === record.rank && root.entry.id.localeCompare(record.id) <= 0)
     );
   }
 }

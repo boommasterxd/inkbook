@@ -23,6 +23,7 @@ import type { PinchFrameTarget } from "./navigation-pinch";
 import { projectedScrollBounds } from "./navigation-helpers";
 
 interface NavigationFrameInput {
+  readonly anchorScrollTop: number;
   readonly cameraX: number;
   readonly frame: ZoomFrameState;
   readonly layout: NavigationLayoutRead;
@@ -125,7 +126,7 @@ function resolveAnchoredFrame(
   const pannedX = anchoredX + input.frame.panX / zoom;
   const cameraX = input.frame.panX === 0 ? pannedX : clampCameraX(pannedX, width, zoom);
   const anchoredTop = anchoredScrollTop(
-    input.layout.scrollTop,
+    zoom === input.zoom ? input.layout.scrollTop : input.anchorScrollTop,
     anchor.anchorViewportY,
     input.layout.embedTopInScrollContent,
     input.zoom,

@@ -80,7 +80,7 @@ export async function validateParsedMetadata(
 ): Promise<DocumentCodecResult<MigratedSnapshot>> {
   const actualMetadataHash =
     context.prelude !== null && context.prelude.version >= 1
-      ? await sha256TextChunked(context.metadataText, context.checkpoint, context.signal)
+      ? await sha256TextChunked(context.metadataText, context.checkpoint, context.signal, context)
       : undefined;
   if (actualMetadataHash !== undefined && actualMetadataHash !== context.prelude?.snapshotHash) {
     return {

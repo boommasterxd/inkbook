@@ -10,7 +10,7 @@ import { expect, it, vi } from "vitest";
 it("publishes 10,000 strokes in bounded SVG batches and releases the scene", () => {
   const { ids, store } = createInteractionFixture();
   const { renderer, scheduler } = createInteractionRenderer(store);
-  const content = renderer.svg.children[1]!.children[5]!;
+  const content = renderer.svg.querySelector<SVGGElement>(".inkbook-scene-content")!;
   const insertBefore = content.insertBefore.bind(content);
   let insertedRoots = 0;
   const insert = vi.spyOn(content, "insertBefore").mockImplementation((node, anchor) => {

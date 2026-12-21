@@ -159,7 +159,7 @@ function usesPaintOpacity(presentation: ElementFadePresentation): boolean {
 }
 
 export function setHistoryFadeGate(
-  node: SVGElement,
+  node: HTMLElement,
   generation: number,
   interrupted: boolean,
 ): void {

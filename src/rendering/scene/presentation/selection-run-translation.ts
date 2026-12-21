@@ -30,6 +30,10 @@ export class SelectionRunTranslation {
   #published: (() => PublishedSelectionTranslation | undefined) | undefined;
   #enabled = false;
 
+  public get staged(): boolean {
+    return this.#published?.() !== undefined;
+  }
+
   public stage(
     selection: ReadonlySet<string> | undefined,
     request: PublishedSelectionTranslation,

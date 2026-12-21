@@ -4,6 +4,7 @@ import type {
   MutableSceneInstrumentation,
   SceneInputHandlers,
   SceneRendererOptions,
+  SceneViewport,
 } from "./types";
 import { type SceneToolCursorDom, createToolCursorDom } from "./tool-cursor";
 import type { RenderBand } from "../../domain/commands/render-bands";
@@ -35,6 +36,8 @@ export class SceneDom {
   public readonly backgroundEdgePath: SVGPathElement;
   public readonly backgroundPath: SVGPathElement;
   public readonly cameraGroup: SVGGElement;
+  public readonly paperCamera: SVGGElement;
+  public readonly feedbackCamera: SVGGElement;
   public readonly contentGroup: SVGGElement;
   public readonly highlightGroup: SVGGElement;
   public readonly imageGroup: SVGGElement;
@@ -57,6 +60,8 @@ export class SceneDom {
   readonly #backgroundPattern: SVGPatternElement;
   readonly #backgroundPatternPath: SVGPathElement;
   readonly #backgroundPatternId: string;
+  readonly #paper: SVGSVGElement;
+  readonly #feedback: SVGSVGElement;
   #patternType: BackgroundV1["type"] = "none";
   #patternSpacing: number | undefined;
   #patternOriginX: number | undefined;
@@ -83,9 +88,13 @@ export class SceneDom {
   ) {
     this.#surface = this.createSurface(container, options);
     this.ownerDocument = this.#surface.drawingDocument;
-    this.svg = this.createSvg("svg");
+    this.#paper = this.createSceneSvg("inkbook-scene-paper");
+    this.svg = this.createSceneSvg("inkbook-scene");
+    this.#feedback = this.createSceneSvg("inkbook-scene-feedback");
     this.toolCursor = createToolCursorDom(container.ownerDocument);
     this.cameraGroup = this.createSvg("g");
+    this.paperCamera = this.createSvg("g");
+    this.feedbackCamera = this.createSvg("g");
     this.pageSurface = this.createSvg("path");
     this.backgroundPath = this.createSvg("path");
     this.backgroundEdgePath = this.createSvg("path");
@@ -109,9 +118,6 @@ export class SceneDom {
     this.snapMarkerPath = this.createSvg("path");
     const themeStyle = this.createSvg("style");
     this.inputSurface = container.ownerDocument.createElement("div");
-    this.svg.setAttribute("aria-hidden", "true");
-    this.svg.setAttribute("class", "inkbook-scene");
-    this.svg.setAttribute("preserveAspectRatio", "none");
     this.pageSurface.setAttribute("class", "inkbook-theme-page");
     this.pageSurface.setAttribute("fill", PORTABLE_PALETTE_V1.light.page);
     this.backgroundPath.setAttribute("fill", "none");
@@ -131,7 +137,7 @@ export class SceneDom {
     this.motionGroup.setAttribute("pointer-events", "none");
     this.liveGroup.setAttribute("class", "inkbook-scene-foreground");
     this.liveGroup.setAttribute("pointer-events", "none");
-    this.liveStrokeGroup.setAttribute("class", "inkbook-scene-foreground");
+    this.liveStrokeGroup.setAttribute("class", "inkbook-scene-foreground inkbook-live-stroke");
     this.liveStrokeGroup.setAttribute("pointer-events", "none");
     overlayGroup.setAttribute("pointer-events", "none");
     overlayGroup.setAttribute("class", "inkbook-scene-overlays inkbook-scene-foreground");
@@ -139,13 +145,19 @@ export class SceneDom {
     this.configureSelectionOverlays();
     themeStyle.textContent = SCENE_SURFACE_STYLES;
 
-    this.cameraGroup.append(
+    // A live highlighter belongs beneath ink. Its updates should dirty only
+    // the paper and image/highlight bands, never the committed handwriting.
+    this.paperCamera.append(
       this.pageSurface,
       this.backgroundPath,
       this.backgroundEdgePath,
       this.imageGroup,
       this.highlightGroup,
-      this.contentGroup,
+    );
+    this.cameraGroup.append(this.contentGroup);
+    // Keep changing paths out of the committed SVG's paint invalidation.
+    // The groups above the live stroke move with it to preserve paint order.
+    this.feedbackCamera.append(
       this.liveGroup,
       this.liveStrokeGroup,
       this.motionGroup,
@@ -156,17 +168,27 @@ export class SceneDom {
     const defs = this.createSvg("defs");
     this.imageResources = new SceneImageResources(defs, options.imageResource ?? (() => undefined));
     defs.append(this.#backgroundPattern);
-    this.svg.append(themeStyle, this.cameraGroup, overlayGroup, defs);
+    this.#paper.append(this.paperCamera, defs);
+    this.svg.append(themeStyle, this.cameraGroup);
+    this.#feedback.append(this.feedbackCamera, overlayGroup);
 
     this.configureInputSurface(accessibleName);
-    this.svg.setAttribute("height", "100%");
-    this.svg.setAttribute("width", "100%");
-    this.svg.setAttribute("pointer-events", "none");
 
     this.attachHandlers(handlers);
     this.attachSurface(overlayGroup);
     container.append(this.inputSurface);
     this.setPageHeight(1);
+  }
+
+  private createSceneSvg(className: string): SVGSVGElement {
+    const root = this.createSvg("svg");
+    root.setAttribute("aria-hidden", "true");
+    root.setAttribute("class", className);
+    root.setAttribute("preserveAspectRatio", "none");
+    root.setAttribute("height", "100%");
+    root.setAttribute("width", "100%");
+    root.setAttribute("pointer-events", "none");
+    return root;
   }
 
   public readSurface(): void {
@@ -210,24 +232,27 @@ export class SceneDom {
   }
 
   private attachSurface(overlayGroup: SVGGElement): void {
-    this.#surface.attach(this.svg, [
-      this.imageGroup,
-      this.highlightGroup,
-      this.contentGroup,
-      this.motionGroup,
-      this.liveGroup,
-      this.liveStrokeGroup,
-      this.selectionTraceGroup,
-      overlayGroup,
-    ]);
+    this.#surface.attach(
+      [this.#paper, this.svg, this.#feedback],
+      [
+        this.imageGroup,
+        this.highlightGroup,
+        this.contentGroup,
+        this.motionGroup,
+        this.liveGroup,
+        this.liveStrokeGroup,
+        this.selectionTraceGroup,
+        overlayGroup,
+      ],
+    );
   }
 
   public setZoomBlockSize(blockSize: number): void {
     this.#surface.setZoomBlockSize(blockSize);
   }
 
-  public writeSurface(): void {
-    this.#surface.write();
+  public writeSurface(viewport?: SceneViewport): void {
+    this.#surface.write(viewport);
   }
 
   public invalidateSurfaceTheme(): void {
@@ -265,9 +290,9 @@ export class SceneDom {
     if (band === "highlight" || band === "image") {
       this.group(band).append(group);
     } else if (kind === "path" && this.#liveStrokeBand === "content") {
-      this.cameraGroup.insertBefore(group, this.liveStrokeGroup);
+      this.feedbackCamera.insertBefore(group, this.liveStrokeGroup);
     } else {
-      this.cameraGroup.insertBefore(group, this.motionGroup);
+      this.feedbackCamera.insertBefore(group, this.motionGroup);
     }
     if (kind === "path") {
       this.#livePathBand = band;
@@ -291,11 +316,15 @@ export class SceneDom {
       "--inkbook-text": palette.text,
     };
     for (const [property, value] of Object.entries(properties)) {
+      this.#paper.style.setProperty(property, value);
       this.svg.style.setProperty(property, value);
+      this.#feedback.style.setProperty(property, value);
       this.toolCursor.surface.style.setProperty(property, value);
       this.#editingDocument?.body.style.setProperty(property, value);
     }
+    this.#paper.style.colorScheme = scheme;
     this.svg.style.colorScheme = scheme;
+    this.#feedback.style.colorScheme = scheme;
     if (this.#editingDocument) {
       this.#editingDocument.body.style.colorScheme = scheme;
     }

@@ -9,7 +9,7 @@ import { calculateElementBounds } from "../../domain/geometry/public";
 export interface SceneDeltaRoutingPorts {
   readonly content: SceneContentRenderer;
   readonly detachedCache?: DetachedSceneElementCache;
-  readonly invalidateVisibility: (preserveRemovalReuse?: boolean) => void;
+  readonly invalidateVisibility: (preserveMembershipReuse?: boolean) => void;
   readonly markOrderVisibilityDirty: () => void;
   readonly pathCache: ScenePathCache;
   readonly store: SceneStorePort;
@@ -59,13 +59,39 @@ export function routeSceneDelta(delta: SceneStoreDelta, ports: SceneDeltaRouting
   routeOrderChanges(orderIds, onlyNewOrder, membershipChanged, ports);
   ports.content.finishGeometryDelta(geometryOnly);
   if (visibilityChanges !== undefined) {
-    if (onlyRemovals && ports.visibility.beginRemoval()) {
+    if (beginMembership(delta, onlyRemovals, ports)) {
       ports.invalidateVisibility(true);
     } else {
       invalidateVisibility(visibilityChanges, ports);
     }
   }
   invalidateDetachedElements(delta, ports);
+}
+
+function beginMembership(
+  delta: SceneStoreDelta,
+  onlyRemovals: boolean,
+  ports: SceneDeltaRoutingPorts,
+): boolean {
+  const [change] = delta.affected;
+  if (onlyRemovals) {
+    return ports.visibility.beginMembership(delta.affected.length === 1 ? change?.id : undefined);
+  }
+  if (
+    delta.affected.length !== 1 ||
+    change?.before !== null ||
+    change.after == null ||
+    !change.domains.includes("visibility") ||
+    ports.content.hasVisibilityWork
+  ) {
+    return false;
+  }
+  const record = ports.store.get(change.id);
+  return (
+    record?.element === change.after &&
+    record.rank + 1 === ports.store.bandSize?.(record.band) &&
+    ports.visibility.beginMembership(record)
+  );
 }
 
 function routeOrderChanges(

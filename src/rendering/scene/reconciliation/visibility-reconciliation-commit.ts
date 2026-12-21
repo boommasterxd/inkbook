@@ -5,58 +5,19 @@ import type {
   ReconciliationResult,
   SceneVisibilityReconcilerOptions,
 } from "./reconciliation-state";
-import { RENDER_BANDS, type RenderBand } from "../../../domain/commands/render-bands";
-import {
-  publishVisibilityRuns,
-  removeVisibilityExits,
-  scanVisibilityExits,
-} from "./visibility-publication";
+import { publishVisibilityRuns, removeVisibilityExits } from "./visibility-publication";
 import type { DeferredVisibilityExits } from "./deferred-visibility-exits";
 import type { InkElementV1 } from "../../../domain/schema/public";
 import type { MountedSceneElement } from "../content/mounted-element";
 import type { PreviewTransform } from "./scene-mount-preparation";
+import type { RenderBand } from "../../../domain/commands/render-bands";
+import { SETTLED_REMOVALS_PER_FRAME } from "../constants";
 import type { SceneDom } from "../scene-dom";
+import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
 import { VisibilityExitReadiness } from "./visibility-exit-readiness";
+import { firstPath } from "../content/mounted-element";
 import { orderDeltaPublication } from "./visibility-delta-reconciliation";
-
-/** Orders only the remaining bounded cleanup list, preserving a partial element's cursor. */
-function prepareVisibilityExitOrder(
-  pending: PendingReconciliation,
-  mounted: ReadonlyMap<string, MountedSceneElement>,
-): boolean {
-  if (pending.exitOrderPrepared || !pending.exitScanComplete) {
-    return false;
-  }
-  pending.exitOrderPrepared = true;
-  const partial = mounted.get(pending.exitIds[pending.exitIndex] ?? "");
-  const start =
-    pending.exitIndex + (partial !== undefined && partial.detachedPathCount > 0 ? 1 : 0);
-  const prepared = pending.exitIds.length - start > 1;
-  const unique = new Set(pending.exitIds.slice(start));
-  if (start > pending.exitIndex && partial !== undefined) {
-    unique.delete(partial.id);
-  }
-  const remaining = [...unique];
-  remaining.sort((left, right) => {
-    const a = mounted.get(left);
-    const b = mounted.get(right);
-    if (a === undefined) {
-      return b === undefined ? 0 : 1;
-    }
-    if (b === undefined) {
-      return -1;
-    }
-    if (a.band !== b.band) {
-      return RENDER_BANDS.indexOf(a.band) - RENDER_BANDS.indexOf(b.band);
-    }
-    return a.committedRank - b.committedRank;
-  });
-  for (let index = 0; index < remaining.length; index += 1) {
-    pending.exitIds[start + index] = remaining[index]!;
-  }
-  pending.exitIds.length = start + remaining.length;
-  return prepared;
-}
+import { prepareVisibilityExitOrder } from "./visibility-exit-order";
 
 /** Shares existing frame admission; native list sorting is one bounded indivisible step. */
 export function removeOrderedVisibilityExits(
@@ -72,7 +33,7 @@ export function removeOrderedVisibilityExits(
   ) {
     return false;
   }
-  const prepared = prepareVisibilityExitOrder(pending, options.mounted);
+  const prepared = prepareVisibilityExitOrder(pending, options);
   if (prepared && frame.now() >= frame.deadline) {
     return false;
   }
@@ -100,14 +61,21 @@ export function collectPendingVisibilityExits(
   instrumentation: MutableSceneInstrumentation,
   add: (id: string) => void,
 ): MountYieldReason | undefined {
-  if (pending.exitScanComplete) {
-    return undefined;
+  while (!pending.exitScanComplete) {
+    const reason = slice.blockingReason();
+    if (reason !== undefined) {
+      return reason;
+    }
+    const next = pending.exits.next();
+    if (next.done) {
+      pending.exitScanComplete = true;
+      break;
+    }
+    instrumentation.visibilityReconcileVisits += 1;
+    add(next.value[0]);
+    slice.record();
   }
-  const reason = scanVisibilityExits(pending.exits, slice, instrumentation, add);
-  if (reason === undefined) {
-    pending.exitScanComplete = true;
-  }
-  return reason;
+  return undefined;
 }
 
 /** Alternates old mount cleanup with entrants after the first new publication. */
@@ -206,6 +174,41 @@ interface CommitOptions {
   readonly store: SceneStorePort;
 }
 
+/** A whole flat band with one displaced end root needs exactly one native move. */
+function publishSingleShift(
+  pending: PendingReconciliation,
+  options: CommitOptions,
+  epoch: number,
+): boolean {
+  const [run] = pending.runs;
+  if (pending.runCount !== 1 || run === undefined || run.count < 2 || run.successor !== undefined) {
+    return false;
+  }
+  const parent = options.dom.group(run.band);
+  if (parent.childElementCount !== run.count || pending.visibility[run.band].count !== run.count) {
+    return false;
+  }
+  const first = run.entries[run.count - 1]!;
+  const last = run.entries[0]!;
+  if (
+    first.committedOrderEpoch !== epoch ||
+    first.committedRank <= last.committedRank ||
+    firstPath(first).parentNode !== parent
+  ) {
+    return false;
+  }
+  if (run.orderBreak === 1) {
+    parent.appendChild(firstPath(last));
+  } else if (run.orderBreak === run.count - 1) {
+    parent.insertBefore(firstPath(first), firstPath(run.entries[run.count - 2]!));
+  } else {
+    return false;
+  }
+  options.instrumentation.domReorders += 1;
+  options.instrumentation.domFragmentRuns += 1;
+  return true;
+}
+
 /** Finalizes publication and advances the retained-order proof only after a full scan. */
 export function commitVisibilityReconciliation(
   pending: PendingReconciliation,
@@ -219,7 +222,9 @@ export function commitVisibilityReconciliation(
     count: pending.runCount,
     options,
     epoch,
-    atomicPreserveRetainedOrder: pending.progressive ? undefined : pending.retainedOrderPreserved,
+    atomicPreserveRetainedOrder: pending.progressive
+      ? undefined
+      : pending.retainedOrderPreserved || publishSingleShift(pending, options, epoch),
     output,
   });
   // Stable runs keep their existing proof. A changed physical order makes the next
@@ -256,10 +261,23 @@ export function createVisibilityExitRemover(
     readonly previewTransforms: ReadonlyMap<string, PreviewTransform>;
     readonly previewElements: ReadonlyMap<string, InkElementV1>;
     readonly publication: ScenePublicationBudget;
+    readonly priority: SceneVisibilityPriority | undefined;
     readonly deferredExits: DeferredVisibilityExits;
   },
 ): () => boolean {
   const { deadline, now, previewTransforms, previewElements, publication, deferredExits } = context;
+  // A zoom has no translation direction. Keep its recently visible roots
+  // available for a follow-up pan or a reversal at the normal removal rate.
+  const direction = context.priority?.direction;
+  if (
+    pending.published &&
+    pending.progressive &&
+    publication.allowSettledCleanup &&
+    direction !== undefined &&
+    (direction.x !== 0 || direction.y !== 0)
+  ) {
+    publication.remainingRemovals ??= SETTLED_REMOVALS_PER_FRAME;
+  }
   const isExit = (id: string) =>
     !options.isPinned?.(id) &&
     !options.visibility.contains(id) &&

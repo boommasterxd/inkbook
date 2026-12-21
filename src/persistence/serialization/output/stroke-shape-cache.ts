@@ -17,6 +17,7 @@ export class StrokeShapeCache {
   #bytes = 0;
   #builds = 0;
   #retiredPointComparisons = 0;
+  #lastBuiltId: string | undefined;
   public constructor(readonly mayRetain: (stroke: StrokeElementV1) => boolean = () => true) {}
   public get instrumentation() {
     return {
@@ -42,11 +43,25 @@ export class StrokeShapeCache {
     if (cached !== undefined) {
       return cached;
     }
-    const parts = yield* prepareStrokeShapeSteps(stroke, signal);
+    // Consecutive copies can have different IDs, placement and paint. Only borrow
+    // locally built contours after comparing the complete local geometry.
+    const local = strokeLocalGeometry(stroke);
+    const prior =
+      this.#lastBuiltId === undefined ? undefined : this.#entries.get(this.#lastBuiltId);
+    const repeated =
+      prior !== undefined &&
+      !prior.retired &&
+      prior.stroke.id !== stroke.id &&
+      sameShapeFields(prior.stroke, local) &&
+      (yield* this.#samePointValuesSteps(prior.stroke.points, local.points, signal, false));
+    const parts = repeated ? prior.parts : yield* prepareStrokeShapeSteps(stroke, signal);
     signal?.throwIfAborted();
-    this.#builds += 1;
+    if (!repeated) {
+      this.#builds += 1;
+    }
     if (this.mayRetain(stroke)) {
-      this.#retain(strokeLocalGeometry(stroke), parts);
+      this.#retain(local, parts);
+      this.#lastBuiltId = local.id;
     }
     return parts;
   }
@@ -63,10 +78,12 @@ export class StrokeShapeCache {
     signal?: AbortSignal,
   ): Generator<void, readonly SvgPathPart[] | undefined> {
     signal?.throwIfAborted();
-    const local = strokeLocalGeometry(stroke);
     const cached = this.#entries.get(stroke.id);
+    if (cached === undefined) {
+      return undefined;
+    }
+    const local = strokeLocalGeometry(stroke);
     if (
-      cached !== undefined &&
       sameShapeFields(cached.stroke, local) &&
       (cached.stroke.points === local.points ||
         (cached.retired &&
@@ -141,6 +158,9 @@ export class StrokeShapeCache {
     }
   }
   public remove(id: string): void {
+    if (this.#lastBuiltId === id) {
+      this.#lastBuiltId = undefined;
+    }
     const entry = this.#entries.get(id);
     if (entry !== undefined) {
       this.#bytes -= entry.bytes;
@@ -159,6 +179,7 @@ export class StrokeShapeCache {
   }
   public clear(): void {
     this.#entries.clear();
+    this.#lastBuiltId = undefined;
     this.#bytes = 0;
     this.#builds = 0;
     this.#retiredPointComparisons = 0;
@@ -167,12 +188,15 @@ export class StrokeShapeCache {
     left: StrokeElementV1["points"],
     right: StrokeElementV1["points"],
     signal?: AbortSignal,
+    retired = true,
   ): Generator<void, boolean> {
     if (left.length !== right.length) {
       return false;
     }
     for (let index = 0; index < left.length; index += 1) {
-      this.#retiredPointComparisons += 1;
+      if (retired) {
+        this.#retiredPointComparisons += 1;
+      }
       if (!Object.is(left[index], right[index])) {
         return false;
       }

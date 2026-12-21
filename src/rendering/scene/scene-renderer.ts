@@ -81,10 +81,8 @@ export class SvgSceneRenderer {
   #viewport: Scene.SceneViewport | undefined;
   readonly #visibilityCoordinator: SceneVisibilityCoordinator;
   readonly #visibility: SceneVisibilityState;
-  readonly #options: Scene.SceneRendererOptions;
-  public constructor(options: Scene.SceneRendererOptions) {
+  public constructor(private readonly options: Scene.SceneRendererOptions) {
     runtime.validateSceneOptions(options);
-    this.#options = options;
     this.#scheduler = options.workScheduler;
     this.#background = new SceneBackgroundController(options.page, this.#scheduler, this.#stats);
     this.#frames = new SceneFrameScheduler(this.#scheduler, this.#stats, this.renderFrame);
@@ -92,9 +90,10 @@ export class SvgSceneRenderer {
     this.textDocument = this.#dom.ownerDocument;
     this.#dom.onSurfaceInvalidated = (themeChanged) =>
       themeChanged === true ? this.invalidateLayout() : this.#frames.schedule();
-    this.#frameWriter = new SceneFrameWriter(this.#dom, this.#background.cache, this.#stats, () =>
-      this.#content.refreshSelectionFeedbackZoom(),
-    );
+    this.#frameWriter = new SceneFrameWriter(this.#dom, this.#background.cache, this.#stats, () => {
+      this.#background.writeZoom(this.#frameWriter, this.#camera.zoom);
+      this.#content.refreshSelectionFeedbackZoom();
+    });
     this.#visibility = new SceneVisibilityState(options.store, this.#stats);
     this.#liveStroke = new SceneLiveStrokeRenderer(
       this.#dom.ownerDocument,
@@ -117,7 +116,7 @@ export class SvgSceneRenderer {
         takePreparedPath: (record) => this.#visibilityCoordinator.takePreparedPath(record),
       },
     );
-    this.#contentScheduler = new SceneContentScheduler(this.#content, this.#scheduler);
+    this.#contentScheduler = new SceneContentScheduler(this.#content, options);
     const { reducedMotion } = options;
     this.#motion = new SceneMotionController(this.#dom, this.#content, this.#stats, reducedMotion);
     this.#resourcePolicy = new SceneResourcePolicy(
@@ -155,7 +154,7 @@ export class SvgSceneRenderer {
         invalidateVisibility: (reuse) => this.#visibilityCoordinator.invalidate(false, reuse),
         markOrderVisibilityDirty: () => this.#visibilityCoordinator.invalidateOrder(),
         pathCache: this.#pathCache,
-        store: this.#options.store,
+        store: this.options.store,
         visibility: this.#visibility,
       },
       schedule: () => this.#frames.schedule(),
@@ -186,14 +185,15 @@ export class SvgSceneRenderer {
     if (
       this.#layoutDirty ||
       this.#background.dirty ||
-      !this.#visibilityCoordinator.canReuseRemoval
+      !this.#visibilityCoordinator.canReuseMembership
     ) {
-      this.#visibility.removalReuse.invalidate();
+      this.#visibility.membershipReuse.invalidate();
     }
     this.#deltas.apply(delta, this.#visibilityCoordinator);
     this.#elementPreviews.applyMounted(this.#content.takeCommittedPreviewIds());
-    this.#liveStroke.settleCommits((id) => this.#options.store.get(id) === undefined);
-    this.#frameWriter.livePathCommits.settle((id) => this.#options.store.get(id) === undefined);
+    const removed = (id: string) => this.options.store.get(id) === undefined;
+    this.#liveStroke.settleCommits(removed);
+    this.#frameWriter.livePathCommits.settle(removed);
   }
   public get hasPendingSceneCommit(): boolean {
     return this.#sceneCommits.pending;
@@ -229,38 +229,38 @@ export class SvgSceneRenderer {
     runtime.assertSceneActive(this.#disposed);
     return this.#previewInput.commits.begin();
   }
-  public setCamera(camera: Scene.SceneCamera): void {
+  public setCamera(camera: Scene.SceneCamera, viewport?: Scene.SceneViewport): void {
     runtime.validateCamera(camera);
-    if (camera.x === this.#camera.x && camera.zoom === this.#camera.zoom) {
-      return;
+    if (viewport !== undefined) {
+      runtime.validateViewport(viewport);
+      this.#layoutDirty = false;
     }
     const zoomChanged = camera.zoom !== this.#camera.zoom;
-    if (this.#visibilityCoordinator.initialVisibleOnly) {
-      this.#sceneCommits.markPending();
-    }
-    this.#camera = camera;
-    this.#crop.camera(camera);
-    this.#frameWriter.setCamera(camera);
-    this.#visibilityCoordinator.setContext(camera, this.#viewport);
-    if (zoomChanged && this.#background.invalidateZoom()) {
-      this.#sceneCommits.markPending();
-    }
-    this.#frames.schedule();
-  }
-  public setViewport(viewport: Scene.SceneViewport): void {
-    runtime.validateViewport(viewport);
-    this.#layoutDirty = false;
-    if (runtime.sameViewport(this.#viewport, viewport)) {
+    const cameraChanged = zoomChanged || camera.x !== this.#camera.x;
+    const viewportChanged =
+      viewport !== undefined && !runtime.sameViewport(this.#viewport, viewport);
+    if (!cameraChanged && !viewportChanged) {
       return;
     }
-    if (this.#visibilityCoordinator.initialVisibleOnly) {
+    const backgroundChanged = zoomChanged && this.#background.invalidateZoom();
+    if (backgroundChanged || this.#visibilityCoordinator.initialVisibleOnly) {
       this.#sceneCommits.markPending();
     }
-    this.#viewport = viewport;
-    this.#frameWriter.invalidateCursorLayout();
-    this.#visibilityCoordinator.setContext(this.#camera, viewport);
+    if (viewportChanged) {
+      this.#viewport = viewport;
+      this.#frameWriter.invalidateCursorLayout();
+    }
+    if (cameraChanged) {
+      this.#camera = camera;
+      this.#crop.camera(camera);
+      this.#frameWriter.setCamera(camera);
+    }
+    this.#visibilityCoordinator.setContext(camera, this.#viewport);
     this.#frames.schedule();
   }
+  public readonly setViewport = (viewport: Scene.SceneViewport) =>
+    this.setCamera(this.#camera, viewport);
+  public readonly requestViewportFrame = () => this.#frames.schedule(false);
   public invalidateLayout(requestCommit = false): void {
     runtime.assertSceneActive(this.#disposed);
     this.#layoutInvalidationVersion += 1;
@@ -323,7 +323,7 @@ export class SvgSceneRenderer {
   public commitLiveStroke(id: string, prepared?: PreparedScenePath): void {
     runtime.assertSceneActive(this.#disposed);
     if (prepared !== undefined) {
-      this.#pathCache.retainPreparedFromStore(id, prepared, this.#options.store);
+      this.#pathCache.retainPreparedFromStore(id, prepared, this.options.store);
     }
     this.#liveStroke.commit(id, (band) => this.#dom.group(band));
     this.#frames.schedule();
@@ -364,6 +364,7 @@ export class SvgSceneRenderer {
       this.#motion,
       deadline,
       () => this.#scheduler.now(),
+      this.#viewport,
     );
   }
   public setPreviewTransform(
@@ -449,15 +450,15 @@ export class SvgSceneRenderer {
       this.#frameWriter.flushToolCursor();
       return;
     }
-    if (this.#layoutDirty || this.#background.dirty) {
-      this.#visibility.removalReuse.invalidate();
+    if (this.#background.dirty || (this.#layoutDirty && !this.#visibility.membershipReuse.proven)) {
+      this.#visibility.membershipReuse.invalidate();
     }
     this.#motion.expireSuppression();
     const startedAt = Number.isFinite(frameTime) ? frameTime : this.#scheduler.now();
     const deadline = this.#scheduler.deadline();
     if (this.#layoutDirty) {
       this.#viewport = this.#visibilityCoordinator.readViewport(
-        this.#options.layout,
+        this.options.layout,
         this.#viewport,
         this.#camera,
         this.#stats,

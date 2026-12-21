@@ -1,10 +1,14 @@
+import {
+  IDLE_VIEWPORT_BUDGET_MS,
+  IDLE_VIEWPORT_ROOTS_PER_FRAME,
+  SCENE_PUBLICATION_ROOTS_PER_FRAME,
+} from "./constants";
 import type { InkElementV1 } from "../../domain/schema/public";
 import type { PreviewTransform } from "./reconciliation/scene-visibility-reconciler";
-import { SCENE_PUBLICATION_ROOTS_PER_FRAME } from "./constants";
 import type { SceneContentRenderer } from "./content-renderer";
 import type { ScenePublicationBudget } from "./reconciliation/mount-slice";
+import type { SceneRendererOptions } from "./types";
 import type { SceneTransformPreviewController } from "./presentation/transform-preview-controller";
-import type { WorkScheduler } from "../../domain/scheduling/work-scheduler";
 
 /** Retires obsolete DOM first; otherwise alternates the first remaining frame slice. */
 export class SceneContentScheduler {
@@ -19,7 +23,7 @@ export class SceneContentScheduler {
 
   public constructor(
     private readonly content: SceneContentRenderer,
-    private readonly scheduler: WorkScheduler,
+    private readonly options: Pick<SceneRendererOptions, "workScheduler" | "isInputActive">,
   ) {}
 
   public write(
@@ -28,7 +32,7 @@ export class SceneContentScheduler {
     previewElements: ReadonlyMap<string, InkElementV1>,
     allowLatePreparedUnit = false,
   ): boolean {
-    const now = () => this.scheduler.now();
+    const now = () => this.options.workScheduler.now();
     const publication = this.publication(deadline);
     publication.allowLatePreparedUnit = allowLatePreparedUnit;
     const reconcile = () =>
@@ -67,15 +71,30 @@ export class SceneContentScheduler {
     return mountedPending || visibilityPending;
   }
   public prepareTranslation(transforms: SceneTransformPreviewController, deadline: number): void {
-    transforms.prepareTranslation(deadline, () => this.scheduler.now(), this.publication(deadline));
+    transforms.prepareTranslation(
+      deadline,
+      () => this.options.workScheduler.now(),
+      () => this.publication(deadline),
+    );
   }
   private publication(deadline: number): ScenePublicationBudget {
-    const admissionId = this.scheduler.admissionId?.();
+    const admissionId = this.options.workScheduler.admissionId?.();
     if (this.#publication?.deadline !== deadline || this.#publication.admissionId !== admissionId) {
+      const idleViewport =
+        this.content.hasVisibilityWork &&
+        !this.content.hasMountedWork &&
+        this.options.workScheduler.budgetMs() >= IDLE_VIEWPORT_BUDGET_MS &&
+        this.options.isInputActive?.() === false;
       this.#publication = {
         deadline,
         admissionId,
-        budget: { remainingRoots: SCENE_PUBLICATION_ROOTS_PER_FRAME },
+        budget: {
+          remainingRoots:
+            idleViewport && this.content.publishingViewportEntries
+              ? IDLE_VIEWPORT_ROOTS_PER_FRAME
+              : SCENE_PUBLICATION_ROOTS_PER_FRAME,
+          allowSettledCleanup: idleViewport && this.content.hasPendingExitCleanup,
+        },
       };
     }
     return this.#publication.budget;

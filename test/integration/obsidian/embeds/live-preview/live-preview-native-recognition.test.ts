@@ -77,11 +77,12 @@ function fixture(source: string, range: { readonly from: number; readonly to: nu
   };
 }
 
-it("recognizes a native image whose block replacement hides its complete source range", () => {
+it("holds an unresolved native block and restores it when recognition declines the read", async () => {
   const embed = "![[new-handwriting-document.svg]]";
   const from = "Before\n\n".length;
   const h = fixture(`Before\n\n${embed}\nAfter`, { from, to: from + embed.length });
   try {
+    expect(h.view.dom.querySelector("img, button")).toBeNull();
     expect(
       h.view.visibleRanges.some((range) => range.from <= from && range.to >= from + embed.length),
     ).toBe(false);
@@ -89,6 +90,8 @@ it("recognizes a native image whose block replacement hides its complete source 
       "new-handwriting-document.svg",
       h.view.dom.ownerDocument.defaultView,
     );
+    await vi.waitFor(() => expect(h.view.dom.querySelector("img")).not.toBeNull());
+    expect(h.recognize).toHaveBeenCalledTimes(1);
   } finally {
     h.dispose();
   }
@@ -154,6 +157,7 @@ it("rejects a superseded preview read without disturbing the current validated r
       "changed while loading",
     );
     documents.deferRefresh(file.path);
+    expect(documents.isRefreshDeferred(file.path)).toBe(true);
     expect(documents.cached(file.path)).toBeUndefined();
     await expect(documents.loadPreviewSource(file.path, firstIdentity)).rejects.toThrow(
       "being refreshed",
@@ -161,6 +165,7 @@ it("rejects a superseded preview read without disturbing the current validated r
     expect(await documents.recognize(file.path)).toBe(false);
     expect(cachedRead).toHaveBeenCalledTimes(1);
     documents.invalidate(file.path);
+    expect(documents.isRefreshDeferred(file.path)).toBe(false);
     const current = await documents.loadPreviewSource(file.path, nextIdentity);
     const proof = documents.safeStaticProof(file.path);
     expect(proof).toBeDefined();

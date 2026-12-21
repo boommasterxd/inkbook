@@ -63,6 +63,7 @@ export async function hashConfirmedSvgContent(
       Math.min(chunkBytes, DEFAULT_CHUNK_BYTES),
       checkpoint,
       options.signal,
+      expectedBytes,
     );
     if (encoded !== null) {
       if (expectedBytes !== undefined && encoded.byteLength !== expectedBytes) {
@@ -100,9 +101,11 @@ async function encodeConfirmedContent(
   chunkBytes: number,
   checkpoint: () => Promise<void> | undefined,
   signal?: AbortSignal,
+  expectedBytes?: number,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
   const encoder = new TextEncoder();
-  let output = new Uint8Array(Math.max(1, content.length));
+  const estimate = Math.min(expectedBytes ?? 0, content.length * 3);
+  let output = new Uint8Array(Math.max(1, content.length, estimate));
   let writtenBytes = 0;
   for (let offset = 0; offset < content.length;) {
     signal?.throwIfAborted();

@@ -51,6 +51,14 @@ describe("Inkbook document migration", () => {
       ok: true,
       value: { snapshot: { version: 1 }, sourceVersion: 0 },
     });
+
+    // No digest protects legacy metadata. A second spelling of "elements"
+    // must not silently replace the drawing with an empty list.
+    const duplicate = versionZero.replace("}</metadata>", ',"elem\\u0065nts":[]}</metadata>');
+    expect(await parseInkbookDocumentForTest(duplicate)).toMatchObject({
+      ok: false,
+      error: { code: "invalid-json" },
+    });
   });
 });
 

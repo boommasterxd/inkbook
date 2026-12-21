@@ -57,52 +57,54 @@ function readNumber(
   path: string,
   offset: number,
   allowCompactFraction: boolean,
-): { readonly next: number; readonly value: number } | null {
-  let cursor = offset;
-  if (path[cursor] === "-") {
-    cursor += 1;
-  }
+): { readonly next: number; readonly units: number } | null {
+  const negative = path[offset] === "-";
+  let cursor = negative ? offset + 1 : offset;
   const integerStart = cursor;
-  const first = path[cursor];
-  if (first === "0") {
+  let digits = 0;
+  while (isDigit(path.charCodeAt(cursor))) {
+    digits = digits * 10 + (path.charCodeAt(cursor) - 48);
     cursor += 1;
-    if (isDigit(path[cursor])) {
+    if (cursor - integerStart > 7) {
       return null;
     }
-  } else if (first !== undefined && first >= "1" && first <= "9") {
-    cursor += 1;
-    while (isDigit(path[cursor])) {
-      cursor += 1;
-      if (cursor - integerStart > 7) {
-        return null;
-      }
-    }
-  } else if (first !== "." || !allowCompactFraction) {
+  }
+  if (cursor === integerStart && (!allowCompactFraction || path[cursor] !== ".")) {
     return null;
   }
+  if (cursor - integerStart > 1 && path[integerStart] === "0") {
+    return null;
+  }
+  // Carry exact integer thousandths through relative commands and range checks.
+  let scale = 1;
   if (path[cursor] === ".") {
     cursor += 1;
-    const fractionStart = cursor;
-    while (isDigit(path[cursor]) && cursor - fractionStart < 3) {
+    while (isDigit(path.charCodeAt(cursor))) {
+      if (scale === 1000) {
+        return null;
+      }
+      digits = digits * 10 + (path.charCodeAt(cursor) - 48);
+      scale *= 10;
       cursor += 1;
     }
-    if (cursor === fractionStart || isDigit(path[cursor])) {
-      return null;
-    }
-    if (path[cursor - 1] === "0") {
+    if (scale === 1 || path[cursor - 1] === "0") {
       return null;
     }
   }
-  const token = path.slice(offset, cursor);
-  const value = Number(token);
-  // Bounded fixed-point grammar is canonical unless its fraction ends in zero or it is -0.
-  return Number.isFinite(value) && Math.abs(value) <= MAXIMUM_COORDINATE && !Object.is(value, -0)
-    ? { next: cursor, value }
-    : null;
+  if (digits > MAXIMUM_COORDINATE * scale || (negative && digits === 0)) {
+    return null;
+  }
+  return { next: cursor, units: (negative ? -digits : digits) * (1000 / scale) };
 }
 
-function isDigit(character: string | undefined): boolean {
-  return character !== undefined && character >= "0" && character <= "9";
+function isDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isRelative(command: PathCommand): boolean {
+  return (
+    command === "q" || command === "a" || command === "l" || command === "h" || command === "v"
+  );
 }
 
 function validateCommandValues(command: PathCommand, values: readonly number[]): boolean {
@@ -116,8 +118,8 @@ function validateCommandValues(command: PathCommand, values: readonly number[]):
     radiusX > 0 &&
     radiusY > 0 &&
     rotation === 0 &&
-    (largeArc === 0 || largeArc === 1) &&
-    (sweep === 0 || sweep === 1)
+    (largeArc === 0 || largeArc === 1000) &&
+    (sweep === 0 || sweep === 1000)
   );
 }
 
@@ -144,7 +146,7 @@ export function* validatePathDataSteps(
   return step;
 }
 
-type PathPhase = "command" | "command-separators" | "finish-command" | "value" | "value-separators";
+type PathPhase = "command-separators" | "finish-command" | "value-separators";
 type AdvanceResult = "continue" | "invalid" | "yield";
 
 class PathValidationMachine {
@@ -153,7 +155,11 @@ class PathValidationMachine {
   readonly #deadline: (() => boolean) | undefined;
   readonly #path: string;
   readonly #observeCommand: PathValidationStepOptions["observeCommand"];
-  readonly #values: number[] = [];
+  readonly #units: number[] = [];
+  readonly #observed: number[] = [];
+  #valueCount = 0;
+  #arity = 0;
+  #relative = false;
   #activeCommand: PathCommand | undefined;
   #previousCommand: PathCommand | undefined;
   #bytes = 0;
@@ -186,7 +192,8 @@ class PathValidationMachine {
   public runSlice(): PathValidationResult | null | undefined {
     this.#resetBudget();
     while (true) {
-      const result = this.#advance();
+      const result =
+        this.#phase === "finish-command" ? this.#finishCommand() : this.#advanceSeparators();
       if (result === "yield") {
         return undefined;
       }
@@ -199,22 +206,6 @@ class PathValidationMachine {
     }
   }
 
-  #advance(): AdvanceResult {
-    switch (this.#phase) {
-      case "command-separators":
-      case "value-separators":
-        return this.#advanceSeparators();
-      case "command":
-        return this.#advanceCommand();
-      case "value":
-        return this.#advanceValue();
-      case "finish-command":
-        return this.#finishCommand();
-      default:
-        return "invalid";
-    }
-  }
-
   #advanceSeparators(): AdvanceResult {
     const character = this.#path[this.#cursor];
     if (character === undefined) {
@@ -224,8 +215,7 @@ class PathValidationMachine {
       return this.#advanceWhitespace();
     }
     if (character !== ",") {
-      this.#phase = this.#phase === "command-separators" ? "command" : "value";
-      return "continue";
+      return this.#phase === "command-separators" ? this.#advanceCommand() : this.#advanceValue();
     }
     if (this.#commaSeen) {
       return "invalid";
@@ -257,6 +247,9 @@ class PathValidationMachine {
       return "invalid";
     }
     this.#activeCommand = command;
+    this.#arity = COMMAND_ARITY[command];
+    this.#relative = isRelative(command);
+    this.#valueCount = 0;
     this.#commands += 1;
     if (this.#commands > MAXIMUM_PATH_COMMANDS) {
       return "invalid";
@@ -270,28 +263,25 @@ class PathValidationMachine {
   }
 
   #advanceValue(): AdvanceResult {
-    const token = readNumber(
-      this.#path,
-      this.#cursor,
-      ["q", "a", "l", "h", "v"].includes(this.#activeCommand!),
-    );
+    const token = readNumber(this.#path, this.#cursor, this.#relative);
     if (token === null) {
       return "invalid";
     }
-    this.#values.push(token.value);
+    this.#units[this.#valueCount] = token.units;
+    this.#valueCount += 1;
     this.#numericTokens += 1;
     const bytes = token.next - this.#cursor;
     this.#cursor = token.next;
     this.#commaSeen = false;
-    const command = this.#activeCommand!;
-    this.#phase =
-      this.#values.length === COMMAND_ARITY[command] ? "finish-command" : "value-separators";
+    if (this.#valueCount === this.#arity) {
+      this.#phase = "finish-command";
+    }
     return this.#consume(bytes) ? "yield" : "continue";
   }
 
   #finishCommand(): AdvanceResult {
     const command = this.#activeCommand!;
-    if (!validateCommandValues(command, this.#values)) {
+    if (!validateCommandValues(command, this.#units)) {
       return "invalid";
     }
     if (command === "M") {
@@ -307,16 +297,21 @@ class PathValidationMachine {
     if (!this.#updatePosition(command)) {
       return "invalid";
     }
-    this.#observeCommand?.(
-      command,
-      this.#values,
-      startY / 1000,
-      this.#currentY / 1000,
-      startX / 1000,
-    );
+    if (this.#observeCommand !== undefined) {
+      for (let index = 0; index < this.#arity; index += 1) {
+        this.#observed[index] = this.#units[index]! / 1000;
+      }
+      this.#observed.length = this.#arity;
+      this.#observeCommand(
+        command,
+        this.#observed,
+        startY / 1000,
+        this.#currentY / 1000,
+        startX / 1000,
+      );
+    }
     this.#previousCommand = command;
     this.#activeCommand = undefined;
-    this.#values.length = 0;
     this.#commaSeen = false;
     this.#phase = "command-separators";
     return "continue";
@@ -328,24 +323,24 @@ class PathValidationMachine {
       this.#currentY = this.#subpathY;
       return true;
     }
-    if (["H", "h", "V", "v"].includes(command)) {
+    if (command === "H" || command === "h" || command === "V" || command === "v") {
       return this.#updateAxis(command);
     }
-    const values = this.#values;
-    const relative = command === "q" || command === "a" || command === "l";
+    const units = this.#units;
+    const relative = this.#relative;
     const firstCoordinate = command === "a" ? 5 : 0;
     if (relative) {
-      for (let index = firstCoordinate; index < values.length; index += 2) {
+      for (let index = firstCoordinate; index < this.#arity; index += 2) {
         if (
-          Math.abs(this.#currentX + coordinateUnits(values[index]!)) > MAXIMUM_COORDINATE * 1000 ||
-          Math.abs(this.#currentY + coordinateUnits(values[index + 1]!)) > MAXIMUM_COORDINATE * 1000
+          Math.abs(this.#currentX + units[index]!) > MAXIMUM_COORDINATE * 1000 ||
+          Math.abs(this.#currentY + units[index + 1]!) > MAXIMUM_COORDINATE * 1000
         ) {
           return false;
         }
       }
     }
-    this.#currentX = (relative ? this.#currentX : 0) + coordinateUnits(values[values.length - 2]!);
-    this.#currentY = (relative ? this.#currentY : 0) + coordinateUnits(values[values.length - 1]!);
+    this.#currentX = (relative ? this.#currentX : 0) + units[this.#arity - 2]!;
+    this.#currentY = (relative ? this.#currentY : 0) + units[this.#arity - 1]!;
     if (command === "M") {
       this.#subpathX = this.#currentX;
       this.#subpathY = this.#currentY;
@@ -357,7 +352,7 @@ class PathValidationMachine {
     const horizontal = command === "H" || command === "h";
     const relative = command === "h" || command === "v";
     const origin = horizontal ? this.#currentX : this.#currentY;
-    const coordinate = coordinateUnits(this.#values[0]!) + (relative ? origin : 0);
+    const coordinate = this.#units[0]! + (relative ? origin : 0);
     if (Math.abs(coordinate) > MAXIMUM_COORDINATE * 1000) {
       return false;
     }
@@ -406,9 +401,4 @@ export function validateDashArray(value: string): boolean {
   }
   const values = tokens.map((token) => parseCanonicalSvgDecimal(token, 256));
   return values.every((entry) => entry !== null) && values.some((entry) => entry !== 0);
-}
-
-/** Integer thousandths keep chained relative coordinates exact at the boundary. */
-function coordinateUnits(value: number): number {
-  return Math.round(value * 1000);
 }

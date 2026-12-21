@@ -20,12 +20,10 @@ import { normalizeStrokePaint } from "../../../domain/geometry/pressure/pressure
 
 // Every finalized chunk consumes at least 64 input samples; tails stay separately bounded.
 const MAX_LIVE_STROKE_CHUNKS = Math.ceil(MAX_STROKE_POINTS / 64);
-const MAX_LIVE_PATH_PARTS = 1;
 
 export class SceneLiveStrokeRenderer {
   readonly #committed = new Map<string, { group: SVGGElement; chunks: number; tail: number }>();
-  readonly #chunkNodes: SVGPathElement[][] = [];
-  #chunkPathCount = 0;
+  readonly #chunkNodes: SVGPathElement[] = [];
   #disposed = false;
   #group: SVGGElement;
   readonly #host: SVGGElement;
@@ -36,7 +34,7 @@ export class SceneLiveStrokeRenderer {
   readonly #ownerDocument: Document;
   #presentation: PathPresentation | undefined;
   #style: StrokeStyleV1 | undefined;
-  #tailNodes: SVGPathElement[] = [];
+  #tailNode: SVGPathElement | undefined;
   #tool: StrokeElementV1["tool"] | undefined;
 
   public constructor(
@@ -61,7 +59,6 @@ export class SceneLiveStrokeRenderer {
     this.assertActive();
     this.assertAppendOnly(preview);
     this.ensurePresentation(style, tool);
-    this.#placeGroup(tool === "highlighter" ? "highlight" : "content");
     if (
       preview.finalizedChunks.length === this.#chunkNodes.length &&
       preview.tail === this.#lastTail
@@ -70,13 +67,9 @@ export class SceneLiveStrokeRenderer {
     }
     this.validateEntrants(preview);
     this.appendChunks(preview);
-    this.updateTail(preview.tail.geometry);
+    this.updateTail(preview.tail.geometry[0]!);
     this.#lastTail = preview.tail;
     this.#instrumentation.livePreviewUpdates += 1;
-    this.#instrumentation.liveMaximumTailNodes = Math.max(
-      this.#instrumentation.liveMaximumTailNodes,
-      this.#tailNodes.length,
-    );
   }
 
   public commit(id: string, parent: (band: "content" | "highlight") => SVGGElement): void {
@@ -92,12 +85,11 @@ export class SceneLiveStrokeRenderer {
     parent(this.#tool === "highlighter" ? "highlight" : "content").append(group);
     this.#committed.set(id, {
       group,
-      chunks: this.#chunkPathCount,
-      tail: this.#tailNodes.length,
+      chunks: this.#chunkNodes.length,
+      tail: this.#tailNode === undefined ? 0 : 1,
     });
     this.#chunkNodes.length = 0;
-    this.#chunkPathCount = 0;
-    this.#tailNodes = [];
+    this.#tailNode = undefined;
     this.#group = this.#ownerDocument.createElementNS(SVG_NAMESPACE, "g");
     this.#host.append(this.#group);
     this.resetStrokeState();
@@ -140,18 +132,15 @@ export class SceneLiveStrokeRenderer {
       if (chunk === undefined) {
         continue;
       }
-      const nodes = chunk.geometry.map((part) => this.createPath(part));
-      for (const node of nodes) {
-        this.#group.insertBefore(node, this.#tailNodes[0] ?? null);
-      }
-      this.#chunkNodes.push(nodes);
-      this.#chunkPathCount += nodes.length;
+      const node = this.createPath(chunk.geometry[0]!);
+      this.#group.insertBefore(node, this.#tailNode ?? null);
+      this.#chunkNodes.push(node);
       this.#lastChunk = chunk;
-      this.#instrumentation.liveChunkNodesCreated += nodes.length;
+      this.#instrumentation.liveChunkNodesCreated += 1;
     }
     this.#instrumentation.liveMaximumChunkNodes = Math.max(
       this.#instrumentation.liveMaximumChunkNodes,
-      this.#chunkPathCount,
+      this.#chunkNodes.length,
     );
   }
 
@@ -189,6 +178,7 @@ export class SceneLiveStrokeRenderer {
     this.#presentation = withoutPerPathOpacity(
       liveStrokePresentation(groupedStyle, style.pressureEnabled ? "fill" : "stroke", tool),
     );
+    this.#placeGroup(tool === "highlighter" ? "highlight" : "content");
   }
 
   private assertAppendOnly(preview: SceneLiveStrokePreview): void {
@@ -217,55 +207,40 @@ export class SceneLiveStrokeRenderer {
   }
 
   private validateParts(parts: readonly SvgPathPart[]): void {
-    if (parts.length === 0 || parts.length > MAX_LIVE_PATH_PARTS) {
+    if (parts.length !== 1) {
       throw new RangeError("Live strokes require exactly one path part.");
     }
     const paint = this.#style?.pressureEnabled === true ? "fill" : "stroke";
-    if (parts.some((part) => part.paint !== paint)) {
+    if (parts[0]?.paint !== paint) {
       throw new TypeError(`Live stroke paint must be ${paint}.`);
     }
   }
 
-  private updateTail(parts: readonly SvgPathPart[]): void {
-    for (let index = 0; index < parts.length; index += 1) {
-      const part = parts[index]!;
-      const node = this.#tailNodes[index];
-      if (node === undefined) {
-        const created = this.createPath(part);
-        this.#tailNodes.push(created);
-        this.#group.append(created);
-        this.#instrumentation.liveTailNodesCreated += 1;
-      } else {
-        this.updateTailAttribute(node, "d", part.d);
-      }
+  private updateTail(part: SvgPathPart): void {
+    // The preview owns exactly one immutable path per tail and finalized chunk.
+    // Compare its previous commands without reading the full path back from SVG.
+    if (this.#tailNode === undefined) {
+      this.#tailNode = this.createPath(part);
+      this.#group.append(this.#tailNode);
+      this.#instrumentation.liveTailNodesCreated += 1;
+    } else if (this.#lastTail?.geometry[0]?.d !== part.d) {
+      this.#tailNode.setAttribute("d", part.d);
+      this.#instrumentation.attributeWrites += 1;
     }
-    for (let index = parts.length; index < this.#tailNodes.length; index += 1) {
-      this.updateTailAttribute(this.#tailNodes[index]!, "d", "");
-    }
-  }
-
-  private updateTailAttribute(node: SVGPathElement, name: string, value: string): void {
-    if (node.getAttribute(name) === value) {
-      return;
-    }
-    node.setAttribute(name, value);
-    this.#instrumentation.attributeWrites += 1;
+    this.#instrumentation.liveMaximumTailNodes = 1;
   }
 
   private removeAllNodes(): void {
-    for (const node of this.#tailNodes) {
+    if (this.#tailNode !== undefined) {
+      this.#tailNode.remove();
+      this.#tailNode = undefined;
+      this.#instrumentation.liveTailNodesRemoved += 1;
+    }
+    for (const node of this.#chunkNodes) {
       node.remove();
     }
-    this.#instrumentation.liveTailNodesRemoved += this.#tailNodes.length;
-    this.#tailNodes = [];
-    for (const nodes of this.#chunkNodes) {
-      for (const node of nodes) {
-        node.remove();
-      }
-      this.#instrumentation.liveChunkNodesRemoved += nodes.length;
-    }
+    this.#instrumentation.liveChunkNodesRemoved += this.#chunkNodes.length;
     this.#chunkNodes.length = 0;
-    this.#chunkPathCount = 0;
   }
 
   private resetStrokeState(): void {

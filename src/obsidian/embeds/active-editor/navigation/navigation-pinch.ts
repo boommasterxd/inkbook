@@ -57,6 +57,10 @@ export class NavigationPinch {
     return pending;
   }
 
+  public get pendingZoom(): number | undefined {
+    return this.#pending?.zoom;
+  }
+
   public get pending(): boolean {
     return this.#pending !== undefined;
   }

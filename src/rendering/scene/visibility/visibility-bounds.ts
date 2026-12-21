@@ -1,5 +1,25 @@
+import { type Bounds, unionBounds } from "../../../domain/geometry/primitives";
 import type { SceneCamera, SceneViewport } from "../types";
-import type { Bounds } from "../../../domain/geometry/primitives";
+
+/** Keep all prepared ink during expansion. A fresh query must not starve ready entrants. */
+export function expandingViewportTarget(
+  previous: Bounds,
+  target: Bounds,
+  visible: Bounds,
+  publishing: boolean,
+): Bounds {
+  if (
+    !containsBounds(target, previous) ||
+    containsBounds(previous, target) ||
+    containsBounds(visible, target)
+  ) {
+    return target;
+  }
+  if (publishing) {
+    return previous;
+  }
+  return containsBounds(previous, visible) ? target : unionBounds(previous, visible);
+}
 
 /** Reuse the published envelope within one additional current reserve on each edge. */
 export function reusableVisibilityEnvelope(

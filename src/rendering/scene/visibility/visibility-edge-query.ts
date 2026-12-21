@@ -9,6 +9,7 @@ import {
   intersects,
   sameBounds,
 } from "./visibility-bounds";
+import { SpatialQueryBuffer } from "../../../domain/spatial/query-cursor";
 
 interface EdgeChanges {
   readonly entered: readonly SceneElementRecord[];
@@ -17,7 +18,7 @@ interface EdgeChanges {
 
 export type EdgeProgress = EdgeChanges | "pending";
 
-interface ClassificationProof {
+interface ClassificationLimits {
   readonly minXLower: number;
   readonly minXUpper: number;
   readonly minYLower: number;
@@ -26,11 +27,15 @@ interface ClassificationProof {
   readonly maxXUpper: number;
   readonly maxYLower: number;
   readonly maxYUpper: number;
+}
+
+interface ClassificationProof extends ClassificationLimits {
+  readonly index: number;
   readonly entered: number;
   readonly exited: number;
 }
 
-const EMPTY_PROOF: ClassificationProof = Object.freeze({
+const EMPTY_LIMITS: ClassificationLimits = Object.freeze({
   minXLower: -Infinity,
   minXUpper: Infinity,
   minYLower: -Infinity,
@@ -39,12 +44,11 @@ const EMPTY_PROOF: ClassificationProof = Object.freeze({
   maxXUpper: Infinity,
   maxYLower: -Infinity,
   maxYUpper: Infinity,
-  entered: 0,
-  exited: 0,
 });
 
 /** Reuses one deduplicated fringe buffer across overlapping camera movements. */
 export class VisibilityEdgeQuery {
+  readonly #visit = new SpatialQueryBuffer<string>();
   readonly #ids: string[] = [];
   readonly #sources: (SceneElementRecord | Bounds | undefined)[] = [];
   readonly #seen = new Set<string>();
@@ -53,6 +57,7 @@ export class VisibilityEdgeQuery {
   readonly #fringes: Bounds[] = [];
   readonly #proofs: ClassificationProof[] = [];
   #queryCursor = 0;
+  #exactFringes = 0;
   #cursor = 0;
   #classified = 0;
   #reusableCells = false;
@@ -69,23 +74,52 @@ export class VisibilityEdgeQuery {
   public collect(
     previous: Bounds,
     current: Bounds,
-    wasVisible: (id: string) => boolean,
     deadline: number,
     now: () => number,
   ): EdgeProgress {
     this.retarget(previous, current);
+    if (!this.acquireFringes(deadline, now)) {
+      return "pending";
+    }
+    while (this.#cursor < this.#ids.length) {
+      if (now() >= deadline) {
+        return "pending";
+      }
+      const id = this.#ids[this.#cursor++]!;
+      this.instrumentation.visibilityCandidateVisits += 1;
+      this.#sources.push(
+        this.store.getGeometry === undefined
+          ? this.store.get(id)
+          : this.store.getGeometry(id)?.bounds,
+      );
+      this.#unstableStart = this.#sources.length;
+      if (this.#classified === this.#cursor - 1) {
+        this.classifyCurrent(previous, current);
+      }
+    }
+    while (this.#classified < this.#ids.length) {
+      if (now() >= deadline) {
+        return "pending";
+      }
+      this.classifyCurrent(previous, current);
+    }
+    return { entered: this.#entered, exited: this.#exited };
+  }
+
+  private acquireFringes(deadline: number, now: () => number): boolean {
+    const admitted = () => now() < deadline;
+    const visit = this.#reusableCells ? this.#acquireCell : this.#classifyExact;
     const sink = {
       add: (id: string): void => {
-        if (this.#seen.has(id)) {
-          return;
+        const count = this.#seen.size;
+        if (this.#seen.add(id).size !== count) {
+          this.#ids.push(id);
         }
-        this.#seen.add(id);
-        this.#ids.push(id);
       },
     };
     while (this.#queryCursor < this.#fringes.length) {
       if (now() >= deadline) {
-        return "pending";
+        return false;
       }
       if (this.store.beginQuery === undefined) {
         this.store.query(this.#fringes[this.#queryCursor++]!, sink);
@@ -95,15 +129,17 @@ export class VisibilityEdgeQuery {
       if (this.#spatialCursor === undefined) {
         const fringe = this.#fringes[this.#queryCursor]!;
         this.#spatialCursor = this.store.beginQuery(
-          this.#reusableCells ? inclusiveCellQuery(fringe) : fringe,
+          this.#queryCursor < this.#exactFringes ? fringe : inclusiveCellQuery(fringe),
         );
         this.instrumentation.spatialQueries += 1;
       }
       // One indexed visit is indivisible; the owning frame deadline admits all further work.
-      const step = this.#spatialCursor.advance(1);
+      const step =
+        this.#spatialCursor.visitWhile?.(admitted, this.#visit, visit) ??
+        this.#spatialCursor.advance(1, this.#visit, visit);
       if (step.stale) {
         this.release();
-        return "pending";
+        return false;
       }
       for (const id of step.ids) {
         sink.add(id);
@@ -113,33 +149,73 @@ export class VisibilityEdgeQuery {
         this.#queryCursor += 1;
       }
     }
-    while (this.#cursor < this.#ids.length) {
-      if (now() >= deadline) {
-        return "pending";
-      }
-      const id = this.#ids[this.#cursor++]!;
-      this.instrumentation.visibilityCandidateVisits += 1;
-      this.#sources.push(
-        this.store.getBounds === undefined ? this.store.get(id) : this.store.getBounds(id),
-      );
-      this.#unstableStart = this.#sources.length;
-    }
-    while (this.#classified < this.#ids.length) {
-      if (now() >= deadline) {
-        return "pending";
-      }
-      this.classifyCurrent(current, wasVisible);
-    }
-    return { entered: this.#entered, exited: this.#exited };
+    return true;
   }
 
-  private classifyCurrent(current: Bounds, wasVisible: (id: string) => boolean): void {
+  /** Reuse the index's immutable bounds while visiting a scroll strip. If a
+   * retarget invalidated a prefix, leave classification in acquisition order. */
+  readonly #acquireCell = (id: string, bounds: Bounds): void => {
+    const count = this.#seen.size;
+    if (this.#seen.add(id).size === count) {
+      return;
+    }
+    this.#ids.push(id);
+    if (this.#cursor !== this.#ids.length - 1) {
+      return;
+    }
+    this.instrumentation.visibilityCandidateVisits += 1;
+    this.#sources.push(bounds);
+    this.#unstableStart = this.#sources.length;
+    this.#cursor += 1;
+    if (this.#classified === this.#cursor - 1) {
+      this.classifyCurrent(this.#previous!, this.#current!);
+    }
+  };
+
+  /** Zoom strips are never retargeted. Consume the index bounds before leaving the visit. */
+  readonly #classifyExact = (id: string, bounds: Bounds): void => {
+    this.instrumentation.visibilityCandidateVisits += 1;
+    const entered = intersects(this.#current!, bounds);
+    if (entered === intersects(this.#previous!, bounds) || this.#seen.has(id)) {
+      return;
+    }
+    this.#seen.add(id);
+    if (!entered) {
+      this.#exited.push(id);
+      return;
+    }
+    const record = this.store.get(id);
+    if (record !== undefined) {
+      this.#entered.push(record);
+    }
+  };
+
+  private classifyCurrent(previous: Bounds, current: Bounds): void {
     const index = this.#classified++;
     const id = this.#ids[index]!;
     const source = this.#sources[index];
     const bounds = source !== undefined && "bounds" in source ? source.bounds : source;
-    const visible = bounds !== undefined && intersects(current, bounds);
-    if (visible !== wasVisible(id)) {
+    if (bounds === undefined) {
+      return;
+    }
+    if (this.#reusableCells) {
+      const last = this.#proofs[this.#proofs.length - 1] ?? EMPTY_LIMITS;
+      const limits = tighterLimits(last, current, bounds);
+      if (limits !== undefined) {
+        // Keep only changes to the prefix constraints. On a retarget the first
+        // failing constraint identifies the exact point to resume classification.
+        this.#proofs.push({
+          ...limits,
+          index,
+          entered: this.#entered.length,
+          exited: this.#exited.length,
+        });
+      }
+    }
+    // Edge queries require a complete, unmodified published envelope. Its
+    // membership therefore follows directly from the same immutable bounds.
+    const visible = intersects(current, bounds);
+    if (visible !== intersects(previous, bounds)) {
       if (visible) {
         const record = source !== undefined && "bounds" in source ? source : this.store.get(id);
         if (record !== undefined) {
@@ -150,19 +226,6 @@ export class VisibilityEdgeQuery {
         this.#exited.push(id);
       }
     }
-    // Exact fringes cannot survive a change of extent or a non-indexed retarget.
-    if (!this.#reusableCells) {
-      return;
-    }
-    this.#proofs.push(
-      classificationProof(
-        this.#proofs[index - 1] ?? EMPTY_PROOF,
-        current,
-        bounds,
-        this.#entered.length,
-        this.#exited.length,
-      ),
-    );
   }
 
   private retarget(previous: Bounds, current: Bounds): void {
@@ -189,9 +252,12 @@ export class VisibilityEdgeQuery {
       ...envelopeFringes(previous, current),
       ...envelopeFringes(current, previous),
     ]) {
-      // Cell-aligned acquisition preserves candidates needed by a later exact target.
-      // Equal-size overlapping targets span at most three envelope extents per axis.
-      this.addUncovered(reusableCells ? cellRange(fringe).bounds : fringe);
+      // Start with exact strips. Only an interrupted translation needs to
+      // extend coverage by whole cells, keeping repeated retargets bounded.
+      this.addUncovered(compatible ? cellRange(fringe).bounds : fringe);
+    }
+    if (!compatible) {
+      this.#exactFringes = this.#fringes.length;
     }
   }
 
@@ -209,18 +275,19 @@ export class VisibilityEdgeQuery {
     if (valid === this.#proofs.length) {
       return;
     }
-    const proof = this.#proofs[valid - 1] ?? EMPTY_PROOF;
+    const proof = this.#proofs[valid]!;
     this.#entered.length = proof.entered;
     this.#exited.length = proof.exited;
     this.#proofs.length = valid;
-    this.#classified = valid;
+    const { index } = proof;
+    this.#classified = index;
     // Each newly unstable candidate joins the tail; known unstable candidates stay there.
-    if (valid >= this.#unstableStart) {
+    if (index >= this.#unstableStart) {
       return;
     }
     const tail = --this.#unstableStart;
-    [this.#sources[valid], this.#sources[tail]] = [this.#sources[tail], this.#sources[valid]];
-    [this.#ids[valid], this.#ids[tail]] = [this.#ids[tail]!, this.#ids[valid]!];
+    [this.#sources[index], this.#sources[tail]] = [this.#sources[tail], this.#sources[index]];
+    [this.#ids[index], this.#ids[tail]] = [this.#ids[tail]!, this.#ids[index]!];
   }
 
   private addUncovered(bounds: Bounds): void {
@@ -241,7 +308,10 @@ export class VisibilityEdgeQuery {
   }
 
   private addRegion(bounds: Bounds): void {
-    const firstPending = this.#queryCursor + (this.#spatialCursor === undefined ? 0 : 1);
+    const firstPending = Math.max(
+      this.#exactFringes,
+      this.#queryCursor + (this.#spatialCursor === undefined ? 0 : 1),
+    );
     for (let index = firstPending; index < this.#fringes.length; index += 1) {
       const pending = this.#fringes[index]!;
       if (this.store.beginQuery === undefined || !canMergeRegions(pending, bounds)) {
@@ -265,6 +335,7 @@ export class VisibilityEdgeQuery {
     this.#fringes.length = 0;
     this.#proofs.length = 0;
     this.#queryCursor = 0;
+    this.#exactFringes = 0;
     this.#cursor = 0;
     this.#classified = 0;
     this.#unstableStart = 0;
@@ -286,7 +357,7 @@ export class VisibilityEdgeQuery {
       this.#ids.length * 16 +
       this.#sources.length * 8 +
       this.#fringes.length * 32 +
-      this.#proofs.length * 80 +
+      this.#proofs.length * 104 +
       this.#seen.size * 32 +
       this.#entered.length * 8 +
       this.#exited.length * 16 +
@@ -326,30 +397,36 @@ function proofAccepts(proof: ClassificationProof, bounds: Bounds): boolean {
 }
 
 /** Nested prefix constraints prove previous classifications without visiting those records. */
-function classificationProof(
-  previous: ClassificationProof,
+function tighterLimits(
+  previous: ClassificationLimits,
   current: Bounds,
-  bounds: Bounds | undefined,
-  entered: number,
-  exited: number,
-): ClassificationProof {
-  const next = { ...previous, entered, exited };
-  if (bounds === undefined) {
-    return next;
-  }
+  bounds: Bounds,
+): ClassificationLimits | undefined {
   if (current.maxX < bounds.minX) {
-    next.maxXUpper = Math.min(next.maxXUpper, bounds.minX);
-  } else if (current.minX > bounds.maxX) {
-    next.minXLower = Math.max(next.minXLower, bounds.maxX);
-  } else if (current.maxY < bounds.minY) {
-    next.maxYUpper = Math.min(next.maxYUpper, bounds.minY);
-  } else if (current.minY > bounds.maxY) {
-    next.minYLower = Math.max(next.minYLower, bounds.maxY);
-  } else {
-    next.minXUpper = Math.min(next.minXUpper, bounds.maxX);
-    next.minYUpper = Math.min(next.minYUpper, bounds.maxY);
-    next.maxXLower = Math.max(next.maxXLower, bounds.minX);
-    next.maxYLower = Math.max(next.maxYLower, bounds.minY);
+    return bounds.minX < previous.maxXUpper ? { ...previous, maxXUpper: bounds.minX } : undefined;
   }
-  return next;
+  if (current.minX > bounds.maxX) {
+    return bounds.maxX > previous.minXLower ? { ...previous, minXLower: bounds.maxX } : undefined;
+  }
+  if (current.maxY < bounds.minY) {
+    return bounds.minY < previous.maxYUpper ? { ...previous, maxYUpper: bounds.minY } : undefined;
+  }
+  if (current.minY > bounds.maxY) {
+    return bounds.maxY > previous.minYLower ? { ...previous, minYLower: bounds.maxY } : undefined;
+  }
+  if (
+    bounds.maxX >= previous.minXUpper &&
+    bounds.maxY >= previous.minYUpper &&
+    bounds.minX <= previous.maxXLower &&
+    bounds.minY <= previous.maxYLower
+  ) {
+    return undefined;
+  }
+  return {
+    ...previous,
+    minXUpper: Math.min(previous.minXUpper, bounds.maxX),
+    minYUpper: Math.min(previous.minYUpper, bounds.maxY),
+    maxXLower: Math.max(previous.maxXLower, bounds.minX),
+    maxYLower: Math.max(previous.maxYLower, bounds.minY),
+  };
 }

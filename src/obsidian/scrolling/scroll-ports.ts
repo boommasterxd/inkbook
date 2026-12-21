@@ -49,7 +49,8 @@ export const browserScrollMetrics: ScrollMetricsPort<BrowserScrollElement> = {
   getScrollHeight: (element) => element.scrollHeight,
   getScrollTop: (element) => element.scrollTop,
   setScrollTop: (element, value) => {
-    element.scrollTop = value;
+    // Apply the camera anchor in the same frame even under a smooth-scrolling theme.
+    element.scrollTo({ top: value, behavior: "instant" });
   },
 };
 

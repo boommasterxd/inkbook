@@ -28,6 +28,7 @@ export interface ActiveInkbookSceneOptions extends EditorChromeOpenings, LockedP
   readonly textFonts?: TextFontLibraryPort | undefined;
   readonly localization?: Localization | undefined;
   readonly hostZoomScroll?: HostZoomScroll;
+  readonly syncReadingScroll?: (owner: Element) => void;
   readonly workScheduler: WorkScheduler;
   readonly backgroundSpacing: () => InkbookSettingsV4["pageDefaults"]["backgroundSpacing"];
   readonly defaults: ToolDefaultsV1;

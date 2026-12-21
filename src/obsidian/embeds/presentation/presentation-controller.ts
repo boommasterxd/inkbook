@@ -101,7 +101,9 @@ export class PresentationController {
   #lockedMenu: { close(): void; dispose(): void } | undefined;
   #appliedScheme: InkbookColorScheme | undefined;
   #measured = false;
+  #appliedWidth: PresentationMeasurement;
   #measurementFrame: number | undefined;
+  #observedSize: ResizeObserverEntry | undefined;
   #mounted = false;
   #observer: ResizeObserver | undefined;
   #hostMeasureDeferred = false;
@@ -269,10 +271,10 @@ export class PresentationController {
       if (!this.#mounted || !this.#scroll.mount()) {
         return;
       }
-      this.#observer = new owningWindow.ResizeObserver(() => {
+      this.#observer = new owningWindow.ResizeObserver(([entry]) => {
         this.#requestHostMeasure();
         this.#scroll.transferAfterLayoutChange();
-        this.#scheduleSettledMeasurement();
+        this.#scheduleSettledMeasurement(entry);
       });
       this.#observer.observe(this.#attachment.root);
     });
@@ -312,18 +314,22 @@ export class PresentationController {
       // The hidden scrollport has no client edge yet. Let the widget regain
       // its natural width so its existing ResizeObserver can see it reappear.
       this.#attachment.root.style.removeProperty("--inkbook-owner-inline-limit");
+      this.#appliedWidth = undefined;
       this.#measured = false;
       return;
     }
-    this.#attachment.root.style.setProperty(
-      "--inkbook-owner-inline-limit",
-      `${String(measurement.availableWidth)}px`,
-    );
-    this.#attachment.root.style.setProperty(
-      "--inkbook-container-width",
-      `${String(measurement.contentWidth)}px`,
-    );
-    updateLockedEmbedShellRadius(this.#attachment.root, measurement.contentWidth);
+    const { root } = this.#attachment;
+    if (this.#appliedWidth?.availableWidth !== measurement.availableWidth) {
+      root.style.setProperty(
+        "--inkbook-owner-inline-limit",
+        `${String(measurement.availableWidth)}px`,
+      );
+    }
+    if (this.#appliedWidth?.contentWidth !== measurement.contentWidth) {
+      root.style.setProperty("--inkbook-container-width", `${String(measurement.contentWidth)}px`);
+      updateLockedEmbedShellRadius(root, measurement.contentWidth);
+    }
+    this.#appliedWidth = measurement;
     if (measurement.requiresSettledRead) {
       this.#measured = false;
       this.#scheduleSettledMeasurement();
@@ -344,18 +350,24 @@ export class PresentationController {
     }
   }
 
-  #scheduleSettledMeasurement(): void {
-    if (!this.#mounted || this.#measurementFrame !== undefined) {
+  #scheduleSettledMeasurement(entry?: ResizeObserverEntry): void {
+    if (!this.#mounted) {
+      return;
+    }
+    this.#observedSize = entry;
+    if (this.#measurementFrame !== undefined) {
       return;
     }
     this.#measurementFrame = this.#workScheduler.requestFrame(() => {
       this.#measurementFrame = undefined;
+      const observed = this.#observedSize;
+      this.#observedSize = undefined;
       const { owner } = this.#scroll;
       if (owner === null || !this.#mounted) {
         return;
       }
       this.#applyMeasurement(
-        readPresentationMeasurement(this.#attachment.root, owner, this.#owningWindow),
+        readPresentationMeasurement(this.#attachment.root, owner, this.#owningWindow, observed),
       );
     });
   }
@@ -415,6 +427,8 @@ export class PresentationController {
       }
       this.#frame = undefined;
       this.#measurementFrame = undefined;
+      this.#observedSize = undefined;
+      this.#appliedWidth = undefined;
       this.#observer?.disconnect();
       this.#observer = undefined;
       this.#hostMeasureDeferred = false;
@@ -430,6 +444,7 @@ function readPresentationMeasurement(
   root: HTMLElement,
   owner: HTMLElement,
   owningWindow: Window,
+  observed?: ResizeObserverEntry,
 ): PresentationMeasurement {
   const ownerWidth = owner.clientWidth;
   if (ownerWidth === 0) {
@@ -441,10 +456,15 @@ function readPresentationMeasurement(
   const ownerClientRight = finiteLayoutValue(ownerRect.left) + owner.clientLeft + ownerWidth;
   const availableWidth = Math.max(0, ownerClientRight - rootLeft);
   const requiresSettledRead = rootRect.width > availableWidth + 0.5;
-  const contentWidth = Math.max(
-    0,
-    Math.min(readContentBoxWidth(root, owningWindow, rootRect.width), availableWidth),
-  );
+  // A height-only zoom already supplies both widths. Verify the current border
+  // box before using the observer's content width, and always recheck the owner.
+  const width =
+    observed?.target === root &&
+    observed.borderBoxSize?.[0]?.inlineSize === rootRect.width &&
+    observed.contentBoxSize?.[0]?.inlineSize === observed.contentRect.width
+      ? observed.contentRect.width
+      : readContentBoxWidth(root, owningWindow, rootRect.width);
+  const contentWidth = Math.max(0, Math.min(width, availableWidth));
   return { availableWidth, contentWidth, requiresSettledRead };
 }
 

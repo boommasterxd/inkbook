@@ -182,9 +182,9 @@ export class SceneVisibilityCoordinator {
   }
 
   /** Required camera work keeps useful directional preparation for the next target. */
-  public invalidate(preservePending = false, preserveRemovalReuse = false): void {
-    if (!preserveRemovalReuse) {
-      this.#visibility.removalReuse.invalidate();
+  public invalidate(preservePending = false, preserveMembershipReuse = false): void {
+    if (!preserveMembershipReuse) {
+      this.#visibility.membershipReuse.invalidate();
     }
     this.#dirty = true;
     this.#documentPaths?.pause();
@@ -202,7 +202,7 @@ export class SceneVisibilityCoordinator {
     this.#visibility.invalidateStagedOrder();
   }
 
-  public get canReuseRemoval(): boolean {
+  public get canReuseMembership(): boolean {
     return (
       !this.#dirty &&
       !this.#orderDirty &&
@@ -299,7 +299,8 @@ export class SceneVisibilityCoordinator {
       viewport === undefined ? undefined : visibilityPageBounds(viewport, camera).envelope;
     this.#transforms.setContext(camera, envelope);
     this.#elements.refreshProgressiveContext(viewport, camera, envelope);
-    this.invalidate(true);
+    // The next query revokes this proof unless the measured viewport passes both reserve checks.
+    this.invalidate(true, this.#visibility.membershipReuse.proven);
   }
 
   public prepare(
@@ -312,12 +313,10 @@ export class SceneVisibilityCoordinator {
       return;
     }
     if (this.hasPreviews) {
-      this.#visibility.removalReuse.invalidate();
+      this.#visibility.membershipReuse.invalidate();
     }
-    const priority = this.#priority.update(
-      visibilityPageBounds(viewport, camera, true).envelope,
-      camera.zoom,
-    );
+    const visible = visibilityPageBounds(viewport, camera, true).envelope;
+    const priority = this.#priority.update(visible, camera.zoom);
     if (priority !== undefined) {
       this.#content.setVisibilityPriority(priority);
     }
@@ -338,24 +337,26 @@ export class SceneVisibilityCoordinator {
       camera,
       this.#initialVisibleOnly,
       this.#scrollPreloadMarginPx,
-      this.#priority.current?.direction,
+      this.#priority.current!.direction,
     );
     this.#envelope = envelope;
     this.#navigation?.setTarget(this.#priority.current, envelope);
     const orderDirty = this.#orderDirty;
-    const progressive = !orderDirty;
-    this.#dirty = false;
+    const reuse = !orderDirty && !this.#content.needsVisibilityRestart;
+    const publishing = this.#content.publishingViewportEntries;
+    const target = this.#visibility.prioritizeViewport(envelope, visible, publishing);
+    this.#dirty = target !== envelope;
     this.#orderDirty = false;
     const result = this.#visibility.query(
-      envelope,
-      retained,
-      !orderDirty && !this.#content.needsVisibilityRestart,
+      target,
+      target === envelope ? retained : target,
+      reuse,
       deadline,
       now,
       this.#preloadMarginDirty,
     );
-    this.#queryPending = result.pending === true;
-    if (this.#queryPending) {
+    this.#queryPending = this.#dirty || result.pending === true;
+    if (result.pending === true) {
       this.#dirty = true;
       this.#orderDirty ||= orderDirty;
       return;
@@ -364,7 +365,7 @@ export class SceneVisibilityCoordinator {
     this.#transforms.setContext(camera, envelope);
     this.#elements.refreshProgressiveContext(viewport, camera, envelope, result.changed);
     this.#content.settleMembershipVisibility((id) => this.#visibility.contains(id));
-    if (!result.changed && !orderDirty && !this.#content.needsVisibilityRestart) {
+    if (!result.changed && reuse) {
       if (this.#content.hasPendingWork) {
         this.prepareNavigation();
       }
@@ -372,7 +373,7 @@ export class SceneVisibilityCoordinator {
     }
     const visibility =
       !result.changed && orderDirty ? this.#visibility.resortCurrent() : result.visibility;
-    this.#content.replaceVisibility(visibility, progressive, result.delta);
+    this.#content.replaceVisibility(visibility, !orderDirty, result.delta);
     this.#resources.updateVisibility(visibility);
   }
 

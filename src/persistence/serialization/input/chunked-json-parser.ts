@@ -11,6 +11,8 @@ import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
 export { ChunkedJsonCancelledError, ChunkedJsonParseError } from "./chunked-json-errors";
 
 const DEFAULT_BATCH_CHARACTERS = 64 * 1024;
+const MAX_CACHED_STRINGS = 128;
+const MAX_CACHED_STRING_LENGTH = 64;
 
 export interface ChunkedJsonParseOptions {
   readonly batchCharacters?: number;
@@ -31,7 +33,6 @@ interface ArrayFrame {
 
 interface ObjectFrame {
   entries: number;
-  readonly keys: Set<string>;
   readonly kind: "object";
   readonly value: Record<string, unknown>;
   pendingKey: string | null;
@@ -40,10 +41,7 @@ interface ObjectFrame {
 
 type Frame = ArrayFrame | ObjectFrame;
 
-interface ParsedValue {
-  readonly frame?: Frame;
-  readonly value: unknown;
-}
+type ParseAction = "done" | "key" | "next" | "value";
 
 /**
  * Parses standard JSON while yielding after bounded input batches. Duplicate object keys are
@@ -72,6 +70,7 @@ class ChunkedJsonParser {
   readonly #budget: ChunkedJsonBudget;
   readonly #signal: AbortSignal | undefined;
   readonly #stack: Frame[] = [];
+  readonly #strings = new Map<string, string>();
   readonly #stringBuilder: BoundedJsonStringBuilder;
   #nextCheckpoint: number;
   #position = 0;
@@ -116,184 +115,159 @@ class ChunkedJsonParser {
   *#parseSteps(): Generator<void, unknown> {
     yield* this.#preflightContainerWidths();
     while (true) {
-      yield* this.#skipWhitespace();
-      if (this.#stack.length === 0) {
-        if (this.#rootAssigned) {
-          return this.#finish();
-        }
-        yield* this.#readRoot();
+      if (this.#position >= this.#nextCheckpoint) {
+        yield* this.#checkpointsAfterAdvance();
+      }
+      if (isWhitespace(this.#peek())) {
+        this.#skipWhitespace();
         continue;
       }
-      const frame = this.#stack[this.#stack.length - 1]!;
-      if (frame.kind === "array") {
-        yield* this.#advanceArray(frame);
-      } else {
-        yield* this.#advanceObject(frame);
+      const frame = this.#stack[this.#stack.length - 1];
+      const action = this.#advance(frame);
+      if (action === "done") {
+        return this.#finish();
+      }
+      if (action === "key" && frame?.kind === "object") {
+        this.#acceptKey(frame, this.#plainString() ?? (yield* this.#readString()));
+      } else if (action === "value") {
+        this.#budget.countNode(this.#position);
+        const character = this.#peek();
+        if (character === '"') {
+          this.#accept(frame, this.#plainString() ?? (yield* this.#readString()));
+        } else if (character === "-" || isDigit(character)) {
+          this.#accept(frame, yield* this.#readNumber());
+        } else {
+          this.#readStructuralValue(frame, character);
+        }
       }
     }
   }
 
-  *#advanceArray(frame: ArrayFrame): Generator<void> {
+  #advance(frame: Frame | undefined): ParseAction {
+    if (frame === undefined) {
+      return this.#rootAssigned ? "done" : "value";
+    }
+    return frame.kind === "array" ? this.#advanceArray(frame) : this.#advanceObject(frame);
+  }
+
+  #advanceArray(frame: ArrayFrame): ParseAction {
     if (frame.state === "value-or-end" && this.#peek() === "]") {
-      yield* this.#closeContainer("]");
-      return;
+      return this.#closeContainer();
     }
     if (frame.state === "value" || frame.state === "value-or-end") {
       frame.entries = this.#budget.reserveContainerEntry(frame.entries, this.#position);
-      const parsed = yield* this.#readValue();
-      frame.value.push(parsed.value);
-      frame.state = "comma-or-end";
-      if (parsed.frame !== undefined) {
-        this.#stack.push(parsed.frame);
-      }
-      return;
+      return "value";
     }
     if (this.#peek() === "]") {
-      yield* this.#closeContainer("]");
-      return;
+      return this.#closeContainer();
     }
     this.#expect(",");
     frame.state = "value";
-    yield* this.#checkpointsAfterAdvance();
+    return "next";
   }
 
-  *#advanceObject(frame: ObjectFrame): Generator<void> {
+  #advanceObject(frame: ObjectFrame): ParseAction {
     if (frame.state === "key-or-end" && this.#peek() === "}") {
-      yield* this.#closeContainer("}");
-      return;
+      return this.#closeContainer();
     }
     if (frame.state === "key" || frame.state === "key-or-end") {
       frame.entries = this.#budget.reserveContainerEntry(frame.entries, this.#position);
-      yield* this.#readObjectKey(frame);
-      return;
+      if (this.#peek() !== '"') {
+        this.#invalid("Expected an object property name");
+      }
+      return "key";
     }
     if (frame.state === "colon") {
       this.#expect(":");
       frame.state = "value";
-      yield* this.#checkpointsAfterAdvance();
-      return;
+      return "next";
     }
     if (frame.state === "value") {
-      yield* this.#readObjectValue(frame);
-      return;
+      return "value";
     }
     if (this.#peek() === "}") {
-      yield* this.#closeContainer("}");
-      return;
+      return this.#closeContainer();
     }
     this.#expect(",");
     frame.state = "key";
-    yield* this.#checkpointsAfterAdvance();
+    return "next";
   }
 
-  *#readRoot(): Generator<void> {
-    const parsed = yield* this.#readValue();
-    this.#root = parsed.value;
-    this.#rootAssigned = true;
-    if (parsed.frame !== undefined) {
-      this.#stack.push(parsed.frame);
-    }
-  }
-
-  *#readObjectKey(frame: ObjectFrame): Generator<void> {
-    if (this.#peek() !== '"') {
-      this.#invalid("Expected an object property name");
-    }
-    const key = yield* this.#readString();
-    if (frame.keys.has(key)) {
+  #acceptKey(frame: ObjectFrame, key: string): void {
+    // Every preceding key already owns a data property, including "__proto__".
+    if (Object.prototype.hasOwnProperty.call(frame.value, key)) {
       throw new ChunkedJsonParseError("duplicate-key", this.#position, "Duplicate object key");
     }
-    frame.keys.add(key);
     frame.pendingKey = key;
     frame.state = "colon";
   }
 
-  *#readObjectValue(frame: ObjectFrame): Generator<void> {
-    const parsed = yield* this.#readValue();
-    const key = frame.pendingKey!;
-    Object.defineProperty(frame.value, key, {
-      configurable: true,
-      enumerable: true,
-      value: parsed.value,
-      writable: true,
-    });
-    frame.pendingKey = null;
-    frame.state = "comma-or-end";
-    if (parsed.frame !== undefined) {
-      this.#stack.push(parsed.frame);
+  #accept(frame: Frame | undefined, value: unknown): void {
+    if (frame === undefined) {
+      this.#root = value;
+      this.#rootAssigned = true;
+      return;
     }
+    frame.state = "comma-or-end";
+    if (frame.kind === "array") {
+      frame.value.push(value);
+      return;
+    }
+    const key = frame.pendingKey!;
+    if (key in frame.value) {
+      // Shadow inherited names without invoking a setter such as Object.prototype.__proto__.
+      Object.defineProperty(frame.value, key, {
+        configurable: true,
+        enumerable: true,
+        value,
+        writable: true,
+      });
+    } else {
+      frame.value[key] = value;
+    }
+    frame.pendingKey = null;
   }
 
-  *#readValue(): Generator<void, ParsedValue> {
-    this.#budget.countNode(this.#position);
-    const character = this.#peek();
-    if (character === '"') {
-      return { value: yield* this.#readString() };
-    }
-    if (character === "{") {
-      return yield* this.#openObject();
-    }
-    if (character === "[") {
-      return yield* this.#openArray();
+  #readStructuralValue(frame: Frame | undefined, character: string): void {
+    if (character === "{" || character === "[") {
+      this.#budget.checkDepth(this.#stack.length + 1, this.#position);
+      this.#position += 1;
+      const child: Frame =
+        character === "["
+          ? { entries: 0, kind: "array", state: "value-or-end", value: [] }
+          : { entries: 0, kind: "object", pendingKey: null, state: "key-or-end", value: {} };
+      this.#accept(frame, child.value);
+      this.#stack.push(child);
+      return;
     }
     if (character === "t") {
-      return yield* this.#readLiteral("true", true);
+      return this.#accept(frame, this.#readLiteral("true", true));
     }
     if (character === "f") {
-      return yield* this.#readLiteral("false", false);
+      return this.#accept(frame, this.#readLiteral("false", false));
     }
     if (character === "n") {
-      return yield* this.#readLiteral("null", null);
-    }
-    if (character === "-" || isDigit(character)) {
-      return yield* this.#readNumber();
+      return this.#accept(frame, this.#readLiteral("null", null));
     }
     return this.#invalid("Expected a JSON value");
   }
 
-  *#openArray(): Generator<void, ParsedValue> {
-    this.#budget.checkDepth(this.#stack.length + 1, this.#position);
+  #closeContainer(): "next" {
     this.#position += 1;
-    const value: unknown[] = [];
-    yield* this.#checkpointsAfterAdvance();
-    return { frame: { entries: 0, kind: "array", state: "value-or-end", value }, value };
-  }
-
-  *#openObject(): Generator<void, ParsedValue> {
-    this.#budget.checkDepth(this.#stack.length + 1, this.#position);
-    this.#position += 1;
-    const value: Record<string, unknown> = {};
-    yield* this.#checkpointsAfterAdvance();
-    return {
-      frame: {
-        entries: 0,
-        keys: new Set(),
-        kind: "object",
-        pendingKey: null,
-        state: "key-or-end",
-        value,
-      },
-      value,
-    };
-  }
-
-  *#closeContainer(expected: "]" | "}"): Generator<void> {
-    this.#expect(expected);
     this.#stack.pop();
-    yield* this.#checkpointsAfterAdvance();
+    return "next";
   }
 
-  *#readLiteral(token: string, value: boolean | null): Generator<void, ParsedValue> {
+  #readLiteral(token: string, value: boolean | null): boolean | null {
     if (!this.#input.startsWith(token, this.#position)) {
       this.#invalid(`Invalid ${token} literal`);
     }
     this.#position += token.length;
     this.#budget.addOutputCharacters(token.length, this.#position);
-    yield* this.#checkpointsAfterAdvance();
-    return { value };
+    return value;
   }
 
-  *#readNumber(): Generator<void, ParsedValue> {
+  *#readNumber(): Generator<void, number> {
     const start = this.#position;
     if (this.#peek() === "-") {
       this.#position += 1;
@@ -328,7 +302,33 @@ class ChunkedJsonParser {
     yield* this.#checkpointsAfterAdvance();
     const value = Number(token);
     this.#budget.observeNumber(value);
-    return { value };
+    return value;
+  }
+
+  /** Plain strings inside one input batch need no resumable escape decoder. */
+  #plainString(): string | undefined {
+    const start = this.#position + 1;
+    const end = this.#findStringRunEnd(start);
+    if (end + 1 >= this.#nextCheckpoint || this.#input[end] !== '"') {
+      return undefined;
+    }
+    this.#budget.addOutputCharacters(end - start, start);
+    this.#position = end + 1;
+    const cacheable = end - start <= MAX_CACHED_STRING_LENGTH;
+    if (cacheable) {
+      const cached = this.#strings.get(this.#input.slice(start, end));
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
+    this.#stringBuilder.reset();
+    this.#stringBuilder.appendInput(this.#input, start, end);
+    const value = this.#stringBuilder.finish();
+    if (cacheable && this.#strings.size < MAX_CACHED_STRINGS) {
+      // Retain only the independent copy. Source slices may keep the full document alive.
+      this.#strings.set(value, value);
+    }
+    return value;
   }
 
   *#readString(): Generator<void, string> {
@@ -339,7 +339,7 @@ class ChunkedJsonParser {
       if (character === '"') {
         this.#position += 1;
         yield* this.#checkpointsAfterAdvance();
-        return this.#stringBuilder.finish().value;
+        return this.#stringBuilder.finish();
       }
       if (character === "\\") {
         this.#stringBuilder.appendCodeUnit(yield* this.#readEscape());
@@ -396,32 +396,32 @@ class ChunkedJsonParser {
     }
   }
 
-  *#skipWhitespace(): Generator<void> {
-    while (isWhitespace(this.#peek())) {
-      const end = Math.min(this.#input.length, this.#nextCheckpoint);
-      while (this.#position < end && isWhitespace(this.#peek())) {
-        this.#position += 1;
-      }
-      yield* this.#checkpointsAfterAdvance();
+  #skipWhitespace(): void {
+    const end = Math.min(this.#input.length, this.#nextCheckpoint);
+    while (this.#position < end && isWhitespace(this.#peek())) {
+      this.#position += 1;
     }
   }
 
   *#consumeDigits(): Generator<void> {
-    while (isDigit(this.#peek())) {
+    do {
       const end = Math.min(this.#input.length, this.#nextCheckpoint);
-      while (this.#position < end && isDigit(this.#peek())) {
+      while (this.#position < end && isDigit(this.#input[this.#position]!)) {
         this.#position += 1;
       }
+      if (this.#position < this.#nextCheckpoint) {
+        return;
+      }
       yield* this.#checkpointsAfterAdvance();
-    }
+    } while (isDigit(this.#peek()));
   }
 
-  #findStringRunEnd(): number {
+  #findStringRunEnd(start = this.#position): number {
     const end = Math.min(this.#input.length, this.#nextCheckpoint);
-    let position = this.#position;
+    let position = start;
     while (position < end) {
-      const character = this.#input[position]!;
-      if (character === '"' || character === "\\" || character.charCodeAt(0) <= 0x1f) {
+      const code = this.#input.charCodeAt(position);
+      if (code === 34 || code === 92 || code <= 0x1f) {
         break;
       }
       position += 1;
@@ -490,7 +490,8 @@ function isWhitespace(character: string): boolean {
 }
 
 function isDigit(character: string): boolean {
-  return character >= "0" && character <= "9";
+  const code = character.charCodeAt(0);
+  return code >= 48 && code <= 57;
 }
 
 function isNonZeroDigit(character: string): boolean {

@@ -13,6 +13,8 @@ const REQUIRED_INTERVALS = 18;
 const MAXIMUM_SAMPLE_FRAMES = 48;
 const MINIMUM_INTERVAL_MS = 2;
 const MAXIMUM_INTERVAL_MS = 50;
+const STABLE_INTERVAL_TOLERANCE = 0.03;
+const MINIMUM_QUARTILE_RATIO = 7 / 8;
 
 interface WindowRefreshState {
   readonly ownerDocument: Document;
@@ -216,6 +218,21 @@ export function detectRefreshRate(intervals: readonly number[]): FixedRefreshRat
   if (valid.length === 0) {
     return DEFAULT_REFRESH_RATE;
   }
-  const representative = valid[Math.floor((valid.length - 1) * 0.25)] ?? valid[0] ?? 0;
-  return conservativeRefreshRate(1_000 / representative);
+  const lowerQuartile = valid[Math.floor((valid.length - 1) / 4)]!;
+  const fast = conservativeRefreshRate(1_000 / lowerQuartile);
+  if (valid.length < REQUIRED_INTERVALS) {
+    return fast;
+  }
+  // Startup jitter can shorten several callbacks. Keep the faster profile
+  // when the gap could represent a distinct cadence or missed refreshes.
+  const median = valid[Math.floor((valid.length - 1) / 2)]!;
+  const typical = conservativeRefreshRate(1_000 / median);
+  const period = 1_000 / typical;
+  if (fast === typical || lowerQuartile < period * MINIMUM_QUARTILE_RATIO) {
+    return fast;
+  }
+  const stable = valid.filter(
+    (interval) => Math.abs(interval - period) <= period * STABLE_INTERVAL_TOLERANCE,
+  );
+  return stable.length > valid.length / 2 ? typical : fast;
 }

@@ -152,7 +152,7 @@ function rectangle(x: number, y: number, width: number, height: number): string 
 function suppressOriginal(dom: SceneDom, id: string): SVGStyleElement {
   const style = dom.ownerDocument.createElementNS(SVG_NAMESPACE, "style");
   const escaped = dom.ownerDocument.defaultView!.CSS.escape(id);
-  style.textContent = `.inkbook-scene[data-inkbook-image-crop] [data-element-id="${escaped}"] { visibility: hidden; }`;
+  style.textContent = `.inkbook-scene-images [data-element-id="${escaped}"] { visibility: hidden; }`;
   dom.svg.append(style);
   return style;
 }

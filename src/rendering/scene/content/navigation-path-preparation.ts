@@ -4,17 +4,19 @@ import {
   type PreparedScenePathEntry,
   preparedScenePathBytes,
 } from "../../../domain/geometry/prepared-scene-paths";
-import type { SceneElementRecord, SceneStorePort } from "../types";
+import type { SceneGeometryRecord, SceneStorePort } from "../types";
 import { intersects, sameBounds } from "../visibility/visibility-bounds";
 import type { Bounds } from "../../../domain/geometry/primitives";
 import type { ProgressivePreviewPath } from "./progressive-preview-path";
 import type { ScenePathCache } from "./path-cache";
 import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
+import { SpatialQueryBuffer } from "../../../domain/spatial/query-cursor";
 import type { SvgPathPart } from "../../../domain/geometry/svg-path-part";
 import { localPressureGeometry } from "./stroke-position";
+import { readSceneGeometry } from "../scene-records";
 
 interface PendingPath {
-  readonly record: SceneElementRecord;
+  readonly record: SceneGeometryRecord;
   readonly path: ProgressivePreviewPath;
 }
 
@@ -31,6 +33,7 @@ interface RemotePreparation {
 
 /** One indexed region and its bounded contour preparation share the scene frame deadline. */
 export class NavigationPathPreparation {
+  readonly #visit = new SpatialQueryBuffer<string>();
   #cursor: ReturnType<NonNullable<SceneStorePort["beginQuery"]>> | undefined;
   #target: Bounds | undefined;
   #visible: Bounds | undefined;
@@ -90,7 +93,8 @@ export class NavigationPathPreparation {
     }
     this.resetQuery();
     const pending = this.#pending;
-    const record = pending === undefined ? undefined : this.store.get(pending.record.id);
+    const record =
+      pending === undefined ? undefined : readSceneGeometry(this.store, pending.record.element.id);
     if (
       pending !== undefined &&
       (record?.geometryVersion !== pending.record.geometryVersion ||
@@ -120,7 +124,7 @@ export class NavigationPathPreparation {
         continue;
       }
       this.#cursor ??= this.store.beginQuery!(this.#target!);
-      const step = this.#cursor.advance(1);
+      const step = this.#cursor.advance(1, this.#visit);
       if (step.stale) {
         this.cancel();
         return false;
@@ -199,7 +203,7 @@ export class NavigationPathPreparation {
     }
     let shrunk = false;
     for (const [id, version] of remote.versions) {
-      const record = this.store.get(id);
+      const record = readSceneGeometry(this.store, id);
       if (
         record?.geometryVersion === version &&
         (intersects(target, record.bounds) || intersects(envelope, record.bounds))
@@ -222,7 +226,7 @@ export class NavigationPathPreparation {
   }
 
   private admit(id: string): void {
-    const record = this.store.get(id);
+    const record = readSceneGeometry(this.store, id);
     if (record?.element.kind !== "stroke" || intersects(this.#visible!, record.bounds)) {
       return;
     }
@@ -307,7 +311,7 @@ export class NavigationPathPreparation {
     const remote = this.#remote!;
     while (remote.ready.length > 0 && now() < deadline) {
       const path = remote.ready.shift()!;
-      const record = this.store.get(path.id);
+      const record = readSceneGeometry(this.store, path.id);
       if (record === undefined || record.geometryVersion !== remote.versions.get(path.id)) {
         continue;
       }
@@ -340,17 +344,19 @@ export class NavigationPathPreparation {
     this.onReady();
   }
 
-  private publish(record: SceneElementRecord, parts: readonly SvgPathPart[]): void {
-    const pressure = this.store.pressureGeometry?.(record.id, record.geometryVersion);
+  private publish(record: SceneGeometryRecord, parts: readonly SvgPathPart[]): void {
+    const { id } = record.element;
+    const pressure = this.store.pressureGeometry?.(id, record.geometryVersion);
     localPressureGeometry(record.element, pressure)?.publishPath?.(parts);
     this.cache.completePreparation(record.element, parts);
-    this.cache.retain(record.id, record.geometryVersion, parts);
+    this.cache.retain(id, record.geometryVersion, parts);
     this.onPublished();
   }
 
   private preparePending(deadline: number, now: () => number): boolean {
     const pending = this.#pending!;
-    if (this.store.get(pending.record.id)?.geometryVersion !== pending.record.geometryVersion) {
+    const current = readSceneGeometry(this.store, pending.record.element.id);
+    if (current?.geometryVersion !== pending.record.geometryVersion) {
       pending.path.cancel();
       this.#pending = undefined;
       return true;

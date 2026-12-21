@@ -1,4 +1,10 @@
 import { configureSceneDocument, createSceneFrame } from "./scene-surface-document";
+import type { SceneViewport } from "./types";
+
+// Larger than the maximum vertical preload. Advance in whole CSS pixels only.
+const WINDOW_STEP = 1024;
+// Moving a viewBox on short documents costs frames during wheel zoom.
+const MIN_WINDOW_COUNT = 3;
 
 const themeProperties = [
   "--interactive-accent",
@@ -47,7 +53,7 @@ export class SceneSurface {
   readonly #tokens = new Map<string, string>();
   readonly #writtenTokens = new Map<string, string>();
   #editorTheme: { readonly document: Document; readonly written: Map<string, string> } | undefined;
-  #svg: SVGSVGElement | undefined;
+  #layers: readonly SVGSVGElement[] = [];
   #foreground: readonly SVGElement[] = [];
   #foregroundRevealed = false;
   #foregroundHidden = false;
@@ -59,12 +65,17 @@ export class SceneSurface {
   #height = "0px";
   #writtenWidth = "";
   #writtenHeight = "";
+  #viewport: SceneViewport | undefined;
+  #viewBox: string | undefined;
+  #sizeDirty = true;
+  #tokensDirty = true;
   #interactiveAttributes: { title: string | null; language: string | null } | undefined;
 
   public setInteractive(active: boolean): void {
     if (this.#released) {
       return;
     }
+    this.#sizeDirty = true;
     if (active) {
       const entering = this.#interactiveAttributes === undefined;
       this.#interactiveAttributes ??= {
@@ -79,6 +90,9 @@ export class SceneSurface {
         this.drawingDocument.documentElement.setAttribute("lang", language);
       }
       if (entering) {
+        if (this.#viewBox !== undefined) {
+          this.writeSize(this.drawingDocument.body, undefined);
+        }
         this.invalidateTheme();
       }
     } else {
@@ -97,6 +111,7 @@ export class SceneSurface {
     } else {
       this.#frame.setAttribute("inert", "");
     }
+    this.drawingDocument.body.style.overflow = active ? "" : "visible";
     this.#frame.tabIndex = active ? 0 : -1;
   }
 
@@ -126,6 +141,9 @@ export class SceneSurface {
     }
     this.drawingDocument = drawingDocument;
     this.#documentStyle = configureSceneDocument(this.drawingDocument);
+    // The host can grow a frame before ResizeObserver refreshes the SVG height.
+    // The iframe clips the scene. The previous body size must not clip live ink.
+    this.drawingDocument.body.style.overflow = "visible";
     this.#load = () => this.handleLoad();
     this.#frame.addEventListener("load", this.#load);
     const ownerWindow = ownerDocument.defaultView;
@@ -155,17 +173,17 @@ export class SceneSurface {
     this.write();
   }
 
-  public attach(svg: SVGSVGElement, foreground: readonly SVGElement[] = []): void {
+  public attach(layers: readonly SVGSVGElement[], foreground: readonly SVGElement[]): void {
     if (this.#released) {
       return;
     }
-    if (svg.ownerDocument !== this.drawingDocument) {
+    if (layers.some((layer) => layer.ownerDocument !== this.drawingDocument)) {
       throw new Error("Scene nodes must be created in the drawing document.");
     }
-    this.#svg = svg;
+    this.#layers = layers;
     this.#foreground = foreground;
     this.writeForeground();
-    this.drawingDocument.body.append(svg);
+    this.drawingDocument.body.append(...layers);
   }
 
   /** Zoom height is a layout signal; only this owned write can bypass a theme read. */
@@ -203,30 +221,67 @@ export class SceneSurface {
     this.captureTheme(style);
   }
 
-  public write(): void {
+  public write(viewport = this.#viewport): void {
     if (this.#released) {
       return;
     }
     const { body } = this.drawingDocument;
-    if (this.#writtenWidth !== this.#width) {
-      body.style.setProperty("width", this.#width);
-      this.#writtenWidth = this.#width;
+    if (this.#sizeDirty || this.#viewport !== viewport) {
+      this.#viewport = viewport;
+      this.#sizeDirty = false;
+      this.writeSize(body, this.#interactiveAttributes === undefined ? viewport : undefined);
     }
-    if (this.#writtenHeight !== this.#height) {
-      body.style.setProperty("height", this.#height);
-      this.#writtenHeight = this.#height;
-    }
-    for (const [property, value] of this.#tokens) {
-      if (this.#writtenTokens.get(property) === value) {
-        continue;
+    if (this.#tokensDirty) {
+      this.#tokensDirty = false;
+      for (const [property, value] of this.#tokens) {
+        if (this.#writtenTokens.get(property) === value) {
+          continue;
+        }
+        body.style.setProperty(property, value);
+        this.#writtenTokens.set(property, value);
       }
-      body.style.setProperty(property, value);
-      this.#writtenTokens.set(property, value);
     }
     if (this.#editorTheme) {
       this.writeEditorTheme(this.#editorTheme);
     }
     this.writeForeground();
+  }
+
+  private writeSize(body: HTMLElement, viewport: SceneViewport | undefined): void {
+    if (this.#writtenWidth !== this.#width) {
+      body.style.setProperty("width", this.#width);
+      this.#writtenWidth = this.#width;
+    }
+    const span = (Math.ceil((viewport?.height ?? 0) / WINDOW_STEP) + 3) * WINDOW_STEP;
+    const width = Number.parseFloat(this.#width);
+    // A non-integral physical shift would change antialiasing on a separately
+    // composited live stroke. Keep the original origins at those device scales.
+    const bounded =
+      viewport !== undefined &&
+      width > 0 &&
+      Number.parseFloat(this.#height) > MIN_WINDOW_COUNT * span &&
+      Number.isInteger(WINDOW_STEP * (this.host.ownerDocument.defaultView?.devicePixelRatio ?? 1));
+    const height = bounded ? `${String(span)}px` : this.#height;
+    if (this.#writtenHeight !== height) {
+      body.style.setProperty("height", height);
+      this.#writtenHeight = height;
+    }
+    const top = bounded ? Math.max(0, Math.floor(viewport.top / WINDOW_STEP) - 1) * WINDOW_STEP : 0;
+    const viewBox = bounded ? `0 ${String(top)} ${String(width)} ${String(span)}` : undefined;
+    if (this.#viewBox === viewBox) {
+      return;
+    }
+    this.#viewBox = viewBox;
+    // Keep the frame at full document size. Overflow protects already-mounted ink
+    // even if native scrolling crosses a window boundary before the scene callback.
+    body.style.top = top === 0 ? "" : `${String(top)}px`;
+    for (const layer of this.#layers) {
+      if (viewBox === undefined) {
+        layer.removeAttribute("viewBox");
+      } else {
+        layer.setAttribute("viewBox", viewBox);
+      }
+    }
   }
 
   /** One native editing document receives the existing cached host-token relay. */
@@ -313,7 +368,10 @@ export class SceneSurface {
     this.#editorTheme = undefined;
     this.#foreground = [];
     this.#frame.removeEventListener("load", this.#load);
-    this.#svg?.remove();
+    for (const layer of this.#layers) {
+      layer.remove();
+    }
+    this.#layers = [];
     this.#documentStyle.remove();
     this.#frame.remove();
     this.#frameStyle.remove();
@@ -351,8 +409,16 @@ export class SceneSurface {
     if (width === this.#width && height === this.#height) {
       return;
     }
-    this.#width = width;
     this.#height = height;
+    if (
+      width === this.#width &&
+      this.#viewBox !== undefined &&
+      entry.contentRect.height > MIN_WINDOW_COUNT * Number.parseFloat(this.#writtenHeight)
+    ) {
+      return;
+    }
+    this.#width = width;
+    this.#sizeDirty = true;
     this.#onInvalidate();
   }
 
@@ -394,6 +460,7 @@ export class SceneSurface {
   }
 
   private captureTheme(style: CSSStyleDeclaration | undefined): void {
+    this.#tokensDirty = true;
     for (const property of themeProperties) {
       this.#tokens.set(property, style?.getPropertyValue(property).trim() ?? "");
     }
