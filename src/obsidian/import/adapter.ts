@@ -1,7 +1,7 @@
 import { type App, TFile, TFolder, normalizePath } from "obsidian";
+import { INK_IMPORT_FOLDER, type InkImportFile, type InkImportPorts } from "./types";
 import { currentImportNote, importNoteViews, writeOpenImportNote } from "./editor-write";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/constants";
-import type { InkImportPorts } from "./types";
 import { ObsidianLinkAdapter } from "../vault/links";
 import { ObsidianManagedFileAdapter } from "../vault/managed-files";
 import { ObsidianVaultFileAdapter } from "../vault/file-adapter";
@@ -36,9 +36,7 @@ export function createObsidianInkImportPorts(options: {
   });
   const ports: InkImportPorts = {
     workScheduler,
-    hasFile: (path) => app.vault.getFileByPath(normalizeVaultPath(path, normalizePath)) !== null,
-    listFiles: () =>
-      app.vault.getFiles().map((file) => ({ path: file.path, size: file.stat.size })),
+    ...importInventory(app),
     read: async (path) => {
       const normalized = normalizeVaultPath(path, normalizePath);
       const current = /\.md$/iu.test(normalized) ? currentImportNote(app, normalized) : undefined;
@@ -118,4 +116,35 @@ async function ensureParents(path: string, folders: ObsidianVaultFolderAdapter):
     // oxlint-disable-next-line no-await-in-loop -- Each folder requires the previous parent to exist.
     await folders.createFolder(parts.slice(0, index).join("/"));
   }
+}
+
+function* markdownFiles(app: App): Iterable<InkImportFile> {
+  for (const file of app.vault.getMarkdownFiles()) {
+    yield { path: file.path, size: file.stat.size };
+  }
+}
+
+function* importJournals(app: App): Iterable<InkImportFile> {
+  const folder = app.vault.getFolderByPath(INK_IMPORT_FOLDER);
+  for (const child of folder?.children ?? []) {
+    if (child instanceof TFolder) {
+      const file = app.vault.getFileByPath(`${child.path}/journal.json`);
+      if (file) {
+        yield { path: file.path, size: file.stat.size };
+      }
+    }
+  }
+}
+
+function importInventory(
+  app: App,
+): Pick<InkImportPorts, "hasFile" | "fileSize" | "markdownFiles" | "journals" | "listFiles"> {
+  return {
+    hasFile: (path) => app.vault.getFileByPath(normalizeVaultPath(path, normalizePath)) !== null,
+    fileSize: (path) => app.vault.getFileByPath(normalizeVaultPath(path, normalizePath))?.stat.size,
+    markdownFiles: () => markdownFiles(app),
+    journals: () => importJournals(app),
+    listFiles: () =>
+      app.vault.getFiles().map((file) => ({ path: file.path, size: file.stat.size })),
+  };
 }

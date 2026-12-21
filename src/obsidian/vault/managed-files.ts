@@ -1,6 +1,6 @@
 import type { CreatedVaultFile, ObsidianVaultFileAdapter } from "./file-adapter";
 
-import type { FileManager } from "obsidian";
+import type { FileManager, TFile } from "obsidian";
 import { ObsidianVaultPathBoundary } from "./vault-path-boundary";
 import type { PathNormalizer } from "./boundary";
 
@@ -25,13 +25,20 @@ export class ObsidianManagedFileAdapter {
   }
 
   async trash(filePath: string): Promise<void> {
-    await this.#fileManager.trashFile(this.#paths.resolveFile(filePath));
+    await this.#trash(this.#paths.resolveFile(filePath));
   }
 
   async trashCreated(created: CreatedVaultFile): Promise<void> {
     if (!created.isCurrent()) {
       throw new Error("The created file is no longer unchanged.");
     }
-    await this.#fileManager.trashFile(created.file);
+    await this.#trash(created.file);
+  }
+
+  async #trash(file: TFile): Promise<void> {
+    // Older hosts resolve with void on success.
+    if (Object.is(await this.#fileManager.trashFile(file), false)) {
+      throw new Error("Obsidian could not move the file to trash.");
+    }
   }
 }

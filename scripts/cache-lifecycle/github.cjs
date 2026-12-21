@@ -12,6 +12,8 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 const GET = ["--method", "GET"];
 
+class InventoryChangedError extends Error {}
+
 /** @param {string[]} args @param {number} [maxBuffer] @returns {string} */
 function invoke(args, maxBuffer = 16 * 1024 * 1024) {
   try {
@@ -36,11 +38,17 @@ function completeInventory(value, field) {
     typeof total !== "number" ||
     !Number.isSafeInteger(total) ||
     total < 0 ||
+    total > PAGE_SIZE * MAX_PAGES ||
     // GitHub caps filtered workflow run searches at 1,000 results.
-    (field === "workflow_runs" && total >= 1000) ||
-    value.length !== Math.max(1, Math.ceil(total / PAGE_SIZE))
+    (field === "workflow_runs" && total >= 1000)
   ) {
-    throw new Error("Incomplete or oversized GitHub inventory");
+    throw new Error(`Invalid or oversized GitHub inventory count for ${field}`);
+  }
+  const expectedPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (value.length !== expectedPages) {
+    throw new InventoryChangedError(
+      `GitHub inventory ${field}: expected ${expectedPages} pages, received ${value.length}`,
+    );
   }
   /** @type {Set<number>} */
   const ids = new Set();
@@ -48,13 +56,22 @@ function completeInventory(value, field) {
     const page = object(raw);
     const rows = page[field];
     const expected = Math.min(PAGE_SIZE, total - index * PAGE_SIZE);
-    if (page.total_count !== total || !Array.isArray(rows) || rows.length !== expected) {
-      throw new Error("Incomplete or inconsistent GitHub inventory page");
+    const location = `GitHub inventory ${field}, page ${index + 1}`;
+    if (!Array.isArray(rows)) {
+      throw new Error(`${location}: missing row array`);
+    }
+    if (page.total_count !== total) {
+      throw new InventoryChangedError(`${location}: total count differs from the first page`);
+    }
+    if (rows.length !== expected) {
+      throw new InventoryChangedError(
+        `${location}: expected ${expected} rows, received ${rows.length}`,
+      );
     }
     for (const row of rows) {
       const id = identifier(object(row).id);
       if (ids.has(id)) {
-        throw new Error("Duplicate GitHub inventory identifier");
+        throw new InventoryChangedError(`${location}: duplicate identifier`);
       }
       ids.add(id);
     }
@@ -62,8 +79,21 @@ function completeInventory(value, field) {
   });
 }
 
-/** @param {string} repository @returns {import('./types').Api} */
-function createGhApi(repository) {
+/** @param {() => unknown[]} read */
+function readInventory(read) {
+  try {
+    return read();
+  } catch (error) {
+    if (!(error instanceof InventoryChangedError)) {
+      throw error;
+    }
+    process.stderr.write(`${error.message}; retrying the complete inventory once\n`);
+  }
+  return read();
+}
+
+/** @param {string} repository @param {typeof invoke} [execute] @returns {import('./types').Api} */
+function createGhApi(repository, execute = invoke) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) {
     throw new Error("Invalid repository");
   }
@@ -73,13 +103,15 @@ function createGhApi(repository) {
     if ((path !== base.slice(0, -1) && !path.startsWith(base)) || /[\r\n\0]/.test(path)) {
       throw new Error("API request outside target repository");
     }
-    return invoke(["api", "-H", "X-GitHub-Api-Version: 2026-03-10", ...flags, path], maxBuffer);
+    return execute(["api", "-H", "X-GitHub-Api-Version: 2026-03-10", ...flags, path], maxBuffer);
   };
   /** @type {import('./types').Api} */
   const api = {
     read: (path) => JSON.parse(request(path, GET)),
     list: (path, field) =>
-      completeInventory(JSON.parse(request(path, [...GET, "--paginate", "--slurp"])), field),
+      readInventory(() =>
+        completeInventory(JSON.parse(request(path, [...GET, "--paginate", "--slurp"])), field),
+      ),
     readJobLog: (jobId) =>
       request(`${base}actions/jobs/${identifier(jobId)}/logs`, GET, 4 * 1024 * 1024),
     remove: (id) => {

@@ -52,6 +52,13 @@ function runQualityTestStep() {
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
+it("rejects a single empty test group before running quality successors", async () => {
+  const result = runQualityTestStep();
+  expect(result.status, result.output).toBe(1);
+  expect(result.output).toContain("Unexpected empty Unit/Integration discovery: test/integration");
+  await expect(readFile(join(directory, "successor"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it.each([
   ["passed", 'it("passes", () => expect(true).toBe(true));', 0],
   ["skipped and todo", 'it.skip("skipped", () => {}); it.todo("todo");', 1],
@@ -89,6 +96,7 @@ it.each([
     "Missing Vitest results",
   ],
 ])("rejects zero-exit execution with a %s before successors", async (_, report, message) => {
+  await writeFile(join(directory, "test/integration/value.test.mjs"), "export {};");
   await rm(join(directory, "node_modules"));
   await mkdir(join(directory, "node_modules/vitest"), { recursive: true });
   await writeFile(

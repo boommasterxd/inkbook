@@ -110,7 +110,9 @@ unknown families and unproven replacements remain protected. The project-owned p
 and portable GitHub plugin runtime in `scripts/cache-lifecycle` recheck main, cache versions,
 PR state and active runs before deleting numeric cache IDs, cap each run at 100 deletions
 and verify the remaining inventory. Paginated API inventories must agree on the reported
-count and contain each numeric ID exactly once. API failures preserve uncertain caches.
+count and contain each numeric ID exactly once. A changing page count, row count or duplicate ID triggers one fresh read of the entire
+inventory. A second inconsistency stops cleanup. API failures preserve uncertain caches.
+Deletion requests are never retried.
 
 CodeQL TRAP cleanup supports the provider's JavaScript snapshot key, which identifies
 the cache schema, CodeQL CLI version, extractor and commit. The older and replacement

@@ -16,7 +16,6 @@ import { expect, it } from "vitest";
 import { CreationPreview } from "../../../../../src/obsidian/embeds/active-editor/previews/creation-preview";
 import type { GesturePreview } from "../../../../../src/editor/gestures/public";
 import { INTERACTION_REFRESH_PROFILE } from "../../../interaction-refresh-profile";
-import { SimulatedFrameScheduler } from "../simulated-frame-scheduler";
 import { activeEditorStoreHistory } from "../../../../fixtures/obsidian/active-editor";
 import { createBuiltInSettings } from "../../../../../src/domain/settings/defaults";
 
@@ -86,10 +85,7 @@ it(`publishes the latest coalesced pen tip once per frame at ${INTERACTION_REFRE
 
 function coalescedHarness() {
   const { store } = createInteractionFixture();
-  const { renderer, scheduler } = createInteractionRenderer(
-    store,
-    new SimulatedFrameScheduler(INTERACTION_REFRESH_PROFILE.interruptibleSliceDeadlineMs),
-  );
+  const { renderer, scheduler } = createInteractionRenderer(store);
   scheduler.runAll();
   const preview = new CreationPreview(
     livePreviewOptions(

@@ -209,7 +209,38 @@ export class TextTableControls {
     }
   }
 
+  #observeFocusedAction(): void {
+    const { ownerDocument } = this.#root;
+    const Observer = ownerDocument.defaultView?.IntersectionObserver;
+    if (!Observer) {
+      return;
+    }
+    // A native note scroll can clip the entire drawing iframe without changing its local layout.
+    const observer = new Observer((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting && entry.target === ownerDocument.activeElement) {
+          this.options.view.focus();
+        }
+      }
+    });
+    const { signal } = this.#lifetime;
+    const disconnect = () => observer.disconnect();
+    this.#root.addEventListener(
+      "focusin",
+      () => {
+        const active = ownerDocument.activeElement;
+        if (active && this.#root.contains(active)) {
+          observer.observe(active);
+        }
+      },
+      { signal },
+    );
+    this.#root.addEventListener("focusout", disconnect, { signal });
+    signal.addEventListener("abort", disconnect, { once: true });
+  }
+
   #bindPlacement(): void {
+    this.#observeFocusedAction();
     const { signal } = this.#lifetime;
     const update = () => this.#measure();
     this.options.view.dom.addEventListener(TEXT_PREVIEW_VIEWPORT_EVENT, update, { signal });
@@ -275,6 +306,9 @@ export class TextTableControls {
           return;
         }
         this.#hoverBounds = placement.visible ? placement.bounds : undefined;
+        if (!placement.visible && this.#root.contains(this.#root.ownerDocument.activeElement)) {
+          this.options.view.focus();
+        }
         this.#layer.hidden = false;
         this.#root.classList.toggle("inkbook-text-table-controls-hidden", !placement.visible);
         placement.buttons.forEach((position, index) => {

@@ -94,14 +94,25 @@ function StatusIcon({
   status,
 }: DocumentStatusBarContentProps & { readonly colors: ChromeColors | undefined }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const [documentVisible, setDocumentVisible] = useState(false);
   const name = icon?.name;
   const viewBox = icon?.viewBox;
   useLayoutEffect(() => {
-    if (ref.current !== null && name !== undefined && viewBox !== undefined) {
-      renderIcon(ref.current, name, viewBox);
+    const element = ref.current;
+    if (element === null || name === undefined || viewBox === undefined) {
+      return undefined;
     }
+    renderIcon(element, name, viewBox);
+    if (name !== "loader-circle") {
+      return undefined;
+    }
+    const { ownerDocument } = element;
+    const updateVisibility = (): void => setDocumentVisible(!ownerDocument.hidden);
+    ownerDocument.addEventListener("visibilitychange", updateVisibility);
+    updateVisibility();
+    return () => ownerDocument.removeEventListener("visibilitychange", updateVisibility);
   }, [name, viewBox, renderIcon]);
-  const spinning = name === "loader-circle" && !reduced;
+  const spinning = name === "loader-circle" && documentVisible && !reduced;
   const color = statusIconColor(status, colors);
   const animate = useMemo(() => {
     const rotate = spinning ? 360 : 0;

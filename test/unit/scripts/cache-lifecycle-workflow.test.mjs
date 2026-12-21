@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { createGhApi } from "../../../scripts/cache-lifecycle/github.cjs";
 import policy from "../../../scripts/cache-lifecycle/policy.json" with { type: "json" };
 import { readFileSync } from "node:fs";
 import { runLifecycle } from "../../../scripts/cache-lifecycle/core.cjs";
@@ -90,6 +91,50 @@ function lifecycleFixture() {
   };
   return { options, entry, active, run };
 }
+
+describe("cache inventory reads", () => {
+  it("restarts the complete inventory after an inconsistent row count", () => {
+    const changed = JSON.stringify([{ total_count: 1, actions_caches: [] }]);
+    const complete = JSON.stringify([{ total_count: 1, actions_caches: [{ id: 1 }] }]);
+    const execute = vi.fn().mockReturnValueOnce(changed).mockReturnValueOnce(complete);
+    const api = createGhApi(policy.repository, execute);
+    const path = `repos/${policy.repository}/actions/caches?per_page=100`;
+
+    expect(api.list(path, "actions_caches")).toEqual([{ id: 1 }]);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[0]).toEqual(execute.mock.calls[1]);
+    expect(execute.mock.calls[0][0]).toEqual([
+      "api",
+      "-H",
+      "X-GitHub-Api-Version: 2026-03-10",
+      "--method",
+      "GET",
+      "--paginate",
+      "--slurp",
+      path,
+    ]);
+  });
+
+  it("blocks deletion when the pre-delete inventory stays inconsistent", () => {
+    const { options } = lifecycleFixture();
+    const fixtureList = options.api.list.bind(options.api);
+    const caches = fixtureList("", "actions_caches");
+    const complete = JSON.stringify([{ total_count: caches.length, actions_caches: caches }]);
+    const changed = JSON.stringify([{ total_count: caches.length, actions_caches: [] }]);
+    const execute = vi.fn().mockReturnValueOnce(complete).mockReturnValue(changed);
+    const api = createGhApi(policy.repository, execute);
+    options.api.list = (path, field) =>
+      field === "actions_caches" ? api.list(path, field) : fixtureList(path, field);
+    options.api.remove = api.remove.bind(api);
+    options.dryRun = false;
+
+    expect(() => runLifecycle(options)).toThrow(
+      "GitHub inventory actions_caches, page 1: expected 3 rows, received 0",
+    );
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute.mock.calls.every(([args]) => args.includes("GET"))).toBe(true);
+  });
+});
 
 describe("cache lifecycle integration", () => {
   it("requires a fresh replacement before producer cleanup and revisits busy PRs on closure", () => {

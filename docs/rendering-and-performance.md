@@ -4,12 +4,7 @@
 
 The active drawing area is an SVG. [Text Fields](text-fields.md#model-layout-and-ownership) extends retained scene rendering with native SVG text, field-local layout reuse, viewport-indexed source decorations, and session-owned font resources. Central scheduling and ordinary spatial-index culling apply. Position-only changes retain layout; width, source, style, and fonts trigger appropriate preparation. The single runtime CodeMirror `foreignObject` and its local input document are an interactive editing exception within the existing drawing document, not persisted SVG or React ink. Font-resource deltas use the existing worker synchronization and export path. Performance verification follows the [Unified Verification Model](performance-ci.md#unified-verification-model): direct work/resource bounds and simulated scheduling protect automated contracts; physical reference-device acceptance separately evaluates speed. The rendering and latency requirements below remain the product contract.
 
-All actual content is located within a camera `<g>`:
-
-```
-screenX = (pageX + camera.x) × camera.zoom
-screenY = pageY × camera.zoom
-```
+The camera `<g>` maps content to screen coordinates with `screenX = (pageX + camera.x) × camera.zoom` and `screenY = pageY × camera.zoom`.
 
 `camera.y` does not exist in version 1. Vertical navigation is owned exclusively by the Obsidian note scroller.
 

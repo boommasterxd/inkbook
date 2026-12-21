@@ -3,7 +3,7 @@
   inset: 0;
   pointer-events: none;
   position: absolute;
-  z-index: var(--layer-popover);
+  z-index: calc(var(--layer-popover) + 1);
 }
 
 .inkbook-root .inkbook-image-crop-outline {
@@ -21,27 +21,17 @@
 }
 
 .inkbook-root .inkbook-image-crop .inkbook-image-crop-handle {
-  /* Reserve an inward strip for each edge so clipping cannot erase a tight crop's targets. */
+  /* Spread transparent targets around small crops while keeping marks on the source edges. */
   --inkbook-crop-target: 44px;
-  --inkbook-crop-center-width: min(
-    100cqw - min(12px, 50cqw),
-    clamp(24px, 50cqw, var(--inkbook-crop-target))
-  );
-  --inkbook-crop-center-height: min(
-    100cqh - min(12px, 50cqh),
-    clamp(24px, 50cqh, var(--inkbook-crop-target))
-  );
-  --inkbook-crop-reach-x: min(22px, calc((100cqw - var(--inkbook-crop-center-width)) / 2));
-  --inkbook-crop-reach-y: min(22px, calc((100cqh - var(--inkbook-crop-center-height)) / 2));
 
   appearance: none;
   background: transparent;
-  block-size: var(--inkbook-crop-center-height);
+  block-size: var(--inkbook-crop-target);
   border: 0;
   border-radius: 0;
   box-shadow: none;
   cursor: move;
-  inline-size: var(--inkbook-crop-center-width);
+  inline-size: var(--inkbook-crop-target);
   left: 50%;
   margin: 0;
   min-block-size: 0;
@@ -52,6 +42,7 @@
   top: 50%;
   touch-action: none;
   transform: translate(-50%, -50%);
+  translate: var(--inkbook-crop-shift-x) var(--inkbook-crop-shift-y);
 }
 
 .inkbook-root .inkbook-image-crop-handle::after {
@@ -64,30 +55,27 @@
   filter: drop-shadow(0 0 1px black) drop-shadow(0 1px 1px black);
   height: min(16px, 33cqh);
   left: 50%;
-  pointer-events: none;
+  pointer-events: auto;
   position: absolute;
   top: 50%;
   transform: translate(var(--inkbook-crop-mark-offset-x), var(--inkbook-crop-mark-offset-y));
+  translate: calc(-1 * var(--inkbook-crop-shift-x)) calc(-1 * var(--inkbook-crop-shift-y));
   width: min(16px, 33cqw);
 }
 
 .inkbook-root .inkbook-image-crop-handle[data-edges~="left"] {
-  inline-size: var(--inkbook-crop-target);
-  left: calc(var(--inkbook-crop-reach-x) - 22px);
+  left: calc(var(--inkbook-crop-reach-left) - 22px);
 }
 
 .inkbook-root .inkbook-image-crop-handle[data-edges~="right"] {
-  inline-size: var(--inkbook-crop-target);
   left: calc(100% + 22px - var(--inkbook-crop-reach-x));
 }
 
 .inkbook-root .inkbook-image-crop-handle[data-edges~="top"] {
-  block-size: var(--inkbook-crop-target);
   top: calc(var(--inkbook-crop-reach-y) - 22px);
 }
 
 .inkbook-root .inkbook-image-crop-handle[data-edges~="bottom"] {
-  block-size: var(--inkbook-crop-target);
   top: calc(100% + 22px - var(--inkbook-crop-reach-y));
 }
 
@@ -95,7 +83,7 @@
   --inkbook-crop-mark-offset-x: -1px;
 
   border-left-width: 3px;
-  left: calc(var(--inkbook-crop-target) - var(--inkbook-crop-reach-x));
+  left: calc(var(--inkbook-crop-target) - var(--inkbook-crop-reach-left));
 }
 
 .inkbook-root .inkbook-image-crop-handle[data-edges~="right"]::after {
@@ -145,6 +133,11 @@
   cursor: nesw-resize;
 }
 
+.inkbook-root .inkbook-image-crop .inkbook-image-crop-handle[data-edges="move"] {
+  inline-size: calc(var(--inkbook-crop-target) + var(--inkbook-crop-move-extension));
+  left: calc(50% - var(--inkbook-crop-move-extension) / 2);
+}
+
 .inkbook-root .inkbook-image-crop-handle[data-edges="move"]::after {
   content: none;
 }
@@ -162,6 +155,10 @@
   pointer-events: auto;
   position: absolute;
   z-index: 1;
+}
+
+.inkbook-root .inkbook-image-crop-actions-side {
+  flex-direction: column;
 }
 
 .inkbook-root .inkbook-image-crop-action {

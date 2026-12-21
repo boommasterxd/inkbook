@@ -45,6 +45,42 @@
   padding: 0;
 }
 
+.inkbook-settings-modal {
+  inline-size: min(760px, calc(100vw - 32px));
+  max-block-size: min(88vh, 900px);
+}
+
+.inkbook-settings-modal .modal-content {
+  inline-size: calc(100% + var(--scrollbar-width, 12px));
+  margin-inline-end: calc(-1 * var(--scrollbar-width, 12px));
+  min-inline-size: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.inkbook-settings-modal-body {
+  max-block-size: calc(min(88vh, 900px) - 66px);
+  min-inline-size: 0;
+  overflow: hidden scroll;
+  overscroll-behavior: contain;
+  padding-block-end: var(--size-4-3);
+}
+
+.inkbook-settings-modal-body > .setting-group:first-child {
+  margin-block-start: 0;
+}
+
+@media (width <= 600px) {
+  .inkbook-settings-modal {
+    inline-size: min(100%, calc(100vw - 16px));
+    max-block-size: calc(100dvh - 16px);
+  }
+
+  .inkbook-settings-modal-body {
+    max-block-size: calc(100dvh - 82px);
+  }
+}
+
 .inkbook-adaptive-panel-layer[data-kind="dialog"] {
   z-index: var(--layer-modal);
 }
