@@ -21,7 +21,8 @@ export class OnboardingBackground {
   public prepare(minimum: number, onReady: () => void): void {
     this.#cancel();
     if (this.#port === undefined || minimum === 0) {
-      return onReady();
+      onReady();
+      return;
     }
     this.#setMinimum(Math.max(minimum, this.#minimum));
     this.#waitForPaint(onReady);
@@ -52,7 +53,8 @@ export class OnboardingBackground {
       this.#frame = undefined;
       const proof = this.#port?.readCommitProof();
       if (proof === undefined) {
-        return this.#waitForPaint(onReady, generation);
+        this.#waitForPaint(onReady, generation);
+        return;
       }
       this.#frame = this.#scheduler.requestFrame(() => {
         if (generation !== this.#generation) {
@@ -60,7 +62,8 @@ export class OnboardingBackground {
         }
         this.#frame = undefined;
         if (proof !== this.#port?.readCommitProof()) {
-          return this.#waitForPaint(onReady, generation);
+          this.#waitForPaint(onReady, generation);
+          return;
         }
         onReady();
       });

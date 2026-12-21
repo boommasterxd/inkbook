@@ -118,7 +118,8 @@ export class ElementStoreRuntime {
           return;
         }
         if (isLocal()) {
-          return local.publishPath?.(parts);
+          local.publishPath?.(parts);
+          return;
         }
         const previous = paths.statistics().bytes;
         paths.publish(id, geometryVersion, parts);

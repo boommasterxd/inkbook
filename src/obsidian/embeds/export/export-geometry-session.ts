@@ -74,7 +74,8 @@ export class ExportGeometrySession {
   async #createRuntime(): Promise<void> {
     this.#sessionId ||= `inkbook-print-${crypto.randomUUID()}`;
     if (this.#ownerWindow === null) {
-      return this.#createFallback();
+      this.#createFallback();
+      return;
     }
     try {
       const runtime = await createDocumentRuntime(this.#sessionId, this.#epoch, this.#ownerWindow, {

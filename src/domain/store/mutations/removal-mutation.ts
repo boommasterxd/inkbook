@@ -98,7 +98,7 @@ async function prepareRemovalBand(
 ): Promise<void | "cancelled"> {
   const changed = state.firstChanged < current.length;
   if (!changed && !state.order.ranksComplete) {
-    return;
+    return undefined;
   }
   const next: string[] = [];
   for (const id of current) {
@@ -123,4 +123,5 @@ async function prepareRemovalBand(
     state.order.bands[band] = next;
     state.order.dirtyBands[band] = true;
   }
+  return undefined;
 }

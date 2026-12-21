@@ -45,7 +45,8 @@ export class OnboardingInk {
 
   public play(reduced: boolean): void {
     if (reduced) {
-      return this.finish();
+      this.finish();
+      return;
     }
     for (const { element, delay, duration } of this.#strokes) {
       const animation = animateOwnedElement(

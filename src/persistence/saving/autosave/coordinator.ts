@@ -343,7 +343,8 @@ export class AutosaveCoordinator {
         this.#requireFullSnapshot();
         if (request.type === "export-incremental") {
           this.#timer.clear();
-          return this.#kick();
+          this.#kick();
+          return;
         }
       }
       this.#setStatus("retryable-error");
@@ -447,7 +448,8 @@ export class AutosaveCoordinator {
         this.#requireFullSnapshot();
       }
       this.#saveFlow.retainProof();
-      return this.#setStatus("verification-required");
+      this.#setStatus("verification-required");
+      return;
     }
     this.#confirmedBase = base;
     this.#canonicalRewritePending = false;
@@ -471,11 +473,10 @@ export class AutosaveCoordinator {
     );
   }
   #setStatus(status: Autosave.AutosaveStatus): void {
-    if (this.#status === status) {
-      return;
+    if (this.#status !== status) {
+      this.#status = status;
+      this.#observer?.statusChanged(status);
     }
-    this.#status = status;
-    this.#observer?.statusChanged(status);
   }
   #resolveWaiters(): void {
     resolveAutosaveWaiters(this.dirty, this.#status, this.#waiters);

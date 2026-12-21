@@ -186,7 +186,8 @@ export class InkImportDialog extends InkbookModal {
 
   #mutatePage = (update: () => void): void => {
     if (this.#updatingPage) {
-      return update();
+      update();
+      return;
     }
     this.#updatingPage = true;
     try {

@@ -294,10 +294,7 @@ function curvedPolygonPreference(
 }
 
 function sharpCornerCount(points: readonly PointV1[]): number {
-  const positions = [0];
-  for (let index = 1; index < points.length; index++) {
-    positions.push(positions[index - 1]! + pointDistance(points[index - 1]!, points[index]!));
-  }
+  const positions = cumulativeDistances(points);
   const minimumSpacing = positions[positions.length - 1]! / 40;
   const corners: PointV1[] = [];
   let beforeIndex = 0;
@@ -348,10 +345,7 @@ function smoothEllipseTie(
   ) {
     return false;
   }
-  const positions = [0];
-  for (let index = 1; index < points.length; index++) {
-    positions.push(positions[index - 1]! + pointDistance(points[index - 1]!, points[index]!));
-  }
+  const positions = cumulativeDistances(points);
   const length = positions[positions.length - 1]!;
   const window = length / 40;
   let beforeIndex = 0;
@@ -419,4 +413,12 @@ function canonicalShape(shape: RecognizedClosedShape): RecognizedClosedShape {
     rotation: normalizeRotation(shape.rotation),
     pivot: canonicalPoint({ x: x + width / 2, y: y + height / 2 }),
   };
+}
+
+function cumulativeDistances(points: readonly PointV1[]): number[] {
+  const positions = [0];
+  for (let index = 1; index < points.length; index++) {
+    positions.push(positions[index - 1]! + pointDistance(points[index - 1]!, points[index]!));
+  }
+  return positions;
 }
