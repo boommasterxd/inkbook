@@ -14,8 +14,8 @@ interface MarkdownSuppressedRange {
   readonly to: number;
 }
 
-const WIKI_EMBED_PATTERN = /!\[\[(?<reference>[^\]\n]+)\]\]/gu;
-const MARKDOWN_EMBED_PATTERN = /!\[(?<description>[^\]\n]*)\]\((?<target>[^)\n]+)\)/gu;
+const WIKI_EMBED_PATTERN = /!\[\[(?<reference>[^\]\n]+)\]\]/uy;
+const MARKDOWN_EMBED_PATTERN = /!\[(?<description>[^\]\n]*)\]\((?<target>[^)\n]+)\)/uy;
 const AMBIGUOUS_MARKDOWN_DIMENSIONS =
   /(?:\\\||&#0*124;|&#x0*7c;|&(?:vert|verbar|VerticalLine);)\s*\d+(?:\s*x\s*\d+)?\s*$/iu;
 
@@ -230,6 +230,24 @@ function allowedCandidate(text: string, match: RegExpMatchArray, target: string)
   );
 }
 
+/** Try each standalone line once, so unmatched openings cannot rescan overlapping suffixes. */
+function* standaloneMatches(text: string, pattern: RegExp): Generator<RegExpExecArray> {
+  let lineFrom = 0;
+  while (lineFrom < text.length) {
+    let from = lineFrom;
+    while (from < lineFrom + 3 && text[from] === " ") {
+      from += 1;
+    }
+    pattern.lastIndex = from;
+    const match = pattern.exec(text);
+    if (match !== null) {
+      yield match;
+    }
+    const newline = text.indexOf("\n", from);
+    lineFrom = newline < 0 ? text.length : newline + 1;
+  }
+}
+
 function collectMatches(
   text: string,
   pattern: RegExp,
@@ -239,7 +257,7 @@ function collectMatches(
 ): MarkdownInkbookEmbed[] | undefined {
   const matches: MarkdownInkbookEmbed[] = [];
   let candidateCount = 0;
-  for (const match of text.matchAll(pattern)) {
+  for (const match of standaloneMatches(text, pattern)) {
     if (candidateCount >= maximumMatches) {
       return undefined;
     }

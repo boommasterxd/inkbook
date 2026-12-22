@@ -1,4 +1,5 @@
 import type { TextMarkdownTable, TextMarkdownTableCell, TextMarkdownTableRow } from "./text-types";
+import { MAX_TEXT_LAYOUT_ITEMS } from "../schema/text-validation-primitives";
 
 export interface TextSourceLine {
   readonly start: number;
@@ -50,10 +51,14 @@ export function* textTableHeaderSteps(
 export function* textTableBodySteps(
   line: TextSourceLine,
   columns: number,
+  remainingCells = MAX_TEXT_LAYOUT_ITEMS,
 ): Generator<void, TextMarkdownTableRow | undefined> {
   const row = yield* tableRowSteps(line);
   if (!row) {
     return undefined;
+  }
+  if (columns > remainingCells) {
+    throw new RangeError("Text table exceeds the supported item count.");
   }
   const cells = row.cells.slice(0, columns);
   while (cells.length < columns) {
