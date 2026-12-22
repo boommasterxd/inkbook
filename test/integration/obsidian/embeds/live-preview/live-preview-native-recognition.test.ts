@@ -13,10 +13,21 @@ import { TestTFile } from "../../../../fixtures/obsidian/owned-file";
 import { configureTestEditorState } from "../../../../adapters/obsidian/plugin";
 import { createLivePreviewExtension } from "../../../../../src/obsidian/embeds/live-preview/live-preview";
 import { createWorkerSnapshot } from "../../../../fixtures/persistence/worker-snapshot";
+import { findMarkdownInkbookEmbeds } from "../../../../../src/obsidian/embeds/markdown-embed";
 import { immediateWorkScheduler } from "../../../../fixtures/obsidian/immediate-work-scheduler";
 import { serializeInkbookDocument } from "../../../../../src/persistence/serialization/public";
 
 const syntax = vi.hoisted(() => ({ iterate: () => undefined }));
+
+it("keeps unmatched image openings bounded and recognizes subsequent standalone embeds", () => {
+  const attack = "![[ ".repeat(65_536) + "\n![".repeat(16_384);
+  const source = `${attack}\n   ![[valid.svg|Label|200]]\r\n![Other](other.svg)\n`;
+  expect(findMarkdownInkbookEmbeds(source)).toMatchObject([
+    { from: source.indexOf("![[valid"), linkpath: "valid.svg", description: "Label", width: 200 },
+    { from: source.indexOf("![Other]"), linkpath: "other.svg", description: "Other" },
+  ]);
+  expect(findMarkdownInkbookEmbeds("prefix ![[hidden.svg]]\n    ![[indented.svg]]")).toEqual([]);
+});
 vi.mock("@codemirror/language", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@codemirror/language")>()),
   syntaxTree: () => syntax,

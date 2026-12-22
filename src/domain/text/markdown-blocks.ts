@@ -1,5 +1,6 @@
 import type { TextListMarker, TextMarkdownBlock, TextMarkdownTable } from "./text-types";
 import { type TextSourceLine, textTableBodySteps, textTableHeaderSteps } from "./markdown-tables";
+import { MAX_TEXT_LAYOUT_ITEMS } from "../schema/text-validation-primitives";
 
 export type TextBlockSource = Omit<TextMarkdownBlock, "runs" | "alignment" | "spans">;
 
@@ -11,6 +12,7 @@ interface IndexedBlock {
 export function* textBlockSourcesSteps(source: string): Generator<void, TextBlockSource[]> {
   const lines = yield* sourceLines(source);
   const result: TextBlockSource[] = [];
+  const tableBudget = { remaining: MAX_TEXT_LAYOUT_ITEMS };
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]!;
     const math = displayMath(source, line);
@@ -24,7 +26,7 @@ export function* textBlockSourcesSteps(source: string): Generator<void, TextBloc
       const table =
         block.kind === "paragraph" ? yield* textTableHeaderSteps(lines, index) : undefined;
       const parsed = table
-        ? yield* tableBlockSteps(lines, index, table)
+        ? yield* tableBlockSteps(lines, index, table, tableBudget)
         : yield* paragraphBlockSteps(lines, index, block);
       result.push(parsed.block);
       index = parsed.endIndex;
@@ -38,16 +40,24 @@ function* tableBlockSteps(
   lines: readonly TextSourceLine[],
   index: number,
   table: TextMarkdownTable,
+  budget: { remaining: number },
 ): Generator<void, IndexedBlock> {
+  const columns = table.alignments.length;
+  const headerItems = columns * 2 + 1;
+  if (headerItems > budget.remaining) {
+    throw new RangeError("Text table exceeds the supported item count.");
+  }
+  budget.remaining -= headerItems;
   const { start } = lines[index]!;
   const rows = [...table.rows];
   index += 1;
   while (index + 1 < lines.length) {
-    const row = yield* textTableBodySteps(lines[index + 1]!, table.alignments.length);
+    const row = yield* textTableBodySteps(lines[index + 1]!, columns, budget.remaining);
     if (!row) {
       break;
     }
     rows.push(row);
+    budget.remaining -= columns;
     index += 1;
   }
   const { end } = lines[index]!;
