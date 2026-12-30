@@ -2,6 +2,10 @@ import type { MountedSceneElement } from "../content/mounted-element";
 import type { SceneDom } from "../scene-dom";
 import { firstPath } from "../content/mounted-element";
 
+export function mountedRootCount(entry: MountedSceneElement): number {
+  return entry.group === null ? entry.paths.length : 1;
+}
+
 export interface SceneRootTarget {
   readonly parent: SVGGElement;
   readonly before: SVGElement | null;

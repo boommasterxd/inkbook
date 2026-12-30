@@ -1,8 +1,10 @@
+import type { ElementRecord, StoreSliceScheduler } from "../types";
 import type {
   ElementReplacementPlan,
   ElementReplacementSource,
   PreparedReplacementRecords,
 } from "./replacement-types";
+import type { InkElementV1, PointV1, StrokeElementV1 } from "../../schema/public";
 import {
   ReplacementCheckpoint,
   cancelled,
@@ -11,16 +13,21 @@ import {
 } from "./replacement-scheduler";
 
 import {
-  getCanonicalStrokeReplacementProof,
+  assignRecordVersions,
+  createOwnedReplacementRecordSteps,
+  createOwnedTranslatedReplacementRecord,
+} from "../records/record-factory";
+import { classifyReplacementSteps, elementsEqualSteps } from "../records/element-comparison";
+import {
   inferStoredStrokeTranslation,
+  isStoredStrokeTransform,
 } from "../../elements/stroke-replacement-proof";
-import type { InkElementV1 } from "../../schema/public";
-import type { StoreSliceScheduler } from "../types";
+import { MutationPreparationScheduler } from "../mutations/mutation-preparation-scheduler";
 import { assertReplacementIdentity } from "../records/replacement-validation";
-import { createOwnedTranslatedReplacementRecord } from "../records/record-factory";
 import { requireElementRecord } from "../records/record-access";
+import { stageStrokeTransform } from "../../elements/staged-stroke-transform";
 
-const CANONICAL_TRANSLATION_DOMAINS = Object.freeze(["geometry"] as const);
+const GEOMETRY_DOMAINS = Object.freeze(["geometry"] as const);
 
 export async function planCanonicalStrokeReplacement(
   source: ElementReplacementSource,
@@ -32,12 +39,13 @@ export async function planCanonicalStrokeReplacement(
     return detection;
   }
   const geometryVersion = nextVersion(source.geometryVersion);
-  const prepared = await prepareRecords(source, detection.replacements, geometryVersion, scheduler);
+  const indexScheduler = countedIndexScheduler(scheduler);
+  const work = new MutationPreparationScheduler(indexScheduler);
+  const prepared = await work.run(prepareRecords(source, detection.replacements, geometryVersion));
   if (prepared === "cancelled") {
     return prepared;
   }
-  let yields = detection.yields + prepared.yields;
-  const indexScheduler = countedIndexScheduler(scheduler);
+  let { yields } = detection;
   const indexPatch = await source.spatialIndex.prepareReplacementsTimeSliced(
     prepared.spatialReplacements,
     indexScheduler,
@@ -67,7 +75,39 @@ export interface CanonicalFallback {
 interface CanonicalDetection {
   readonly status: "canonical";
   readonly yields: number;
-  readonly replacements: readonly InkElementV1[];
+  readonly replacements: readonly StrokeDraft[];
+}
+
+interface StrokeDraft {
+  readonly current: ElementRecord;
+  readonly replacement: StrokeElementV1;
+  readonly translation?: PointV1;
+  readonly retained?: ElementRecord;
+}
+
+/** Freehand strokes have no connection endpoints or dependants. Preserve their sample count. */
+function geometryDraft(
+  current: ElementRecord,
+  replacement: InkElementV1,
+  retained: ElementRecord | undefined,
+): StrokeDraft | null {
+  const before = current.element;
+  if (before.kind !== "stroke" || replacement.kind !== "stroke") {
+    return null;
+  }
+  if (retained !== undefined) {
+    return before.style === replacement.style &&
+      before.tool === replacement.tool &&
+      before.locked === replacement.locked &&
+      before.points.length === replacement.points.length
+      ? { current, replacement, retained }
+      : null;
+  }
+  if (isStoredStrokeTransform(before, replacement)) {
+    return before.points.length === replacement.points.length ? { current, replacement } : null;
+  }
+  const proof = inferStoredStrokeTranslation(before, replacement);
+  return proof?.source === before ? { current, replacement, translation: proof.translation } : null;
 }
 
 async function detectCanonicalBatch(
@@ -76,29 +116,23 @@ async function detectCanonicalBatch(
   scheduler: StoreSliceScheduler,
 ): Promise<CanonicalDetection | "cancelled" | CanonicalFallback> {
   const ids = new Set<string>();
-  const staged: InkElementV1[] = [];
+  const staged: StrokeDraft[] = [];
   const work = new ReplacementCheckpoint(scheduler);
   for (const replacement of replacements) {
     if (cancelled(scheduler)) {
       return "cancelled";
-    }
-    if (source.history.retainedRecord(replacement) !== undefined) {
-      return { status: "fallback", yields: work.yields };
     }
     if (ids.has(replacement.id)) {
       throw new RangeError(`Duplicate replacement ID: ${replacement.id}`);
     }
     ids.add(replacement.id);
     const current = requireElementRecord(source.records, replacement.id);
-    if (current.element.kind !== "stroke" || replacement.kind !== "stroke") {
-      return { status: "fallback", yields: work.yields };
-    }
-    const proof = inferStoredStrokeTranslation(current.element, replacement);
-    if (proof?.source !== current.element) {
+    const draft = geometryDraft(current, replacement, source.history.retainedRecord(replacement));
+    if (draft === null) {
       return { status: "fallback", yields: work.yields };
     }
     assertReplacementIdentity(current.element, replacement);
-    staged.push(replacement);
+    staged.push(draft);
     const checkpoint = work.checkpoint();
     // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
     if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) {
@@ -108,12 +142,11 @@ async function detectCanonicalBatch(
   return { status: "canonical", yields: work.yields, replacements: Object.freeze(staged) };
 }
 
-async function prepareRecords(
+function* prepareRecords(
   source: ElementReplacementSource,
-  replacements: readonly InkElementV1[],
+  replacements: readonly StrokeDraft[],
   geometryVersion: number,
-  scheduler: StoreSliceScheduler,
-): Promise<PreparedReplacementRecords | "cancelled"> {
+): Generator<void | boolean, PreparedReplacementRecords> {
   const historyBuilder = source.history.createBuilder();
   const prepared: Omit<PreparedReplacementRecords, "history"> = {
     capacityPreviousRecords: [],
@@ -123,23 +156,13 @@ async function prepareRecords(
     spatialReplacements: [],
     yields: 0,
   };
-  const work = new ReplacementCheckpoint(scheduler);
-  for (const replacement of replacements) {
-    if (cancelled(scheduler)) {
-      return "cancelled";
-    }
-    const current = requireElementRecord(source.records, replacement.id);
-    const proof = getCanonicalStrokeReplacementProof(replacement)!;
-    if (proof.translation.x === 0 && proof.translation.y === 0) {
+  for (const draft of replacements) {
+    const { current } = draft;
+    const record = yield* prepareStrokeRecord(draft, geometryVersion);
+    if (record === null) {
+      yield;
       continue;
     }
-    const record = createOwnedTranslatedReplacementRecord(
-      replacement,
-      current,
-      geometryVersion,
-      current.paintVersion,
-      proof.translation,
-    );
     source.capacity.validateReplacementBounds(record);
     prepared.records.push(record);
     historyBuilder.append(current, record);
@@ -148,17 +171,46 @@ async function prepareRecords(
       Object.freeze({
         after: record,
         before: current,
-        domains: CANONICAL_TRANSLATION_DOMAINS,
+        domains: GEOMETRY_DOMAINS,
         id: record.element.id,
       }),
     );
-    const checkpoint = work.checkpoint();
-    // oxlint-disable-next-line no-await-in-loop -- Resume this work slice only after scheduler admission.
-    if (checkpoint === false || (checkpoint !== true && !(await checkpoint))) {
-      return "cancelled";
-    }
+    yield;
   }
-  return { ...prepared, history: historyBuilder.finish(), yields: work.yields };
+  return { ...prepared, history: historyBuilder.finish() };
+}
+
+function* prepareStrokeRecord(
+  { current, replacement, retained, translation }: StrokeDraft,
+  version: number,
+): Generator<void | boolean, ElementRecord | null> {
+  const { element, paintVersion } = current;
+  if (translation !== undefined) {
+    return translation.x === 0 && translation.y === 0
+      ? null
+      : createOwnedTranslatedReplacementRecord(
+          replacement,
+          current,
+          version,
+          paintVersion,
+          translation,
+        );
+  }
+  const staged =
+    retained === undefined ? yield* stageStrokeTransform(element, replacement)! : replacement;
+  if (element.kind !== "stroke" || staged.points.length !== element.points.length) {
+    throw new RangeError("Transformed stroke sample count changed during preparation.");
+  }
+  const domains = yield* classifyReplacementSteps(element, staged);
+  if (domains.length === 0 && (yield* elementsEqualSteps(element, staged))) {
+    return null;
+  }
+  if (domains.length !== 1 || domains[0] !== "geometry") {
+    throw new RangeError("Replacement changed unsupported record fields.");
+  }
+  return retained === undefined
+    ? yield* createOwnedReplacementRecordSteps(staged, current, version, paintVersion)
+    : assignRecordVersions(retained, version, paintVersion);
 }
 
 function finishPlan(

@@ -12,6 +12,7 @@ import type { InkbookDocumentRecognition } from "./preview/document-recognition"
 import { PresentationController } from "./presentation/presentation-controller";
 import { ReadingMarkdownIndex } from "./reading-markdown-index";
 import { createInkbookLockedPreview } from "./preview/locked-preview";
+import { observePreviewApproach } from "./preview/preview-approach";
 import { renderStaticMarkdownEmbeds } from "./export/markdown-export";
 import { samePreviewContentIdentity } from "./preview/safe-preview-svg";
 import { updateEmbedDescription } from "./presentation/embed-description";
@@ -20,6 +21,7 @@ const PENDING_SECTION = "inkbook-recognition-pending";
 let nextReadingAttachmentId = 0;
 
 interface ReadingViewCandidate {
+  readonly hasPriorEmbed: boolean;
   readonly linkpath: string;
   readonly description?: string;
   readonly width?: number;
@@ -61,6 +63,7 @@ function recognizeReadingViewCandidate(
     return undefined;
   }
   return {
+    hasPriorEmbed: embed.hasPriorEmbed,
     linkpath: embed.linkpath,
     ...(embed.description === undefined ? {} : { description: embed.description }),
     ...(embed.width === undefined ? {} : { width: embed.width }),
@@ -106,10 +109,17 @@ class InkbookReadingRenderChild extends MarkdownRenderChild {
       button,
       previewDescriptor,
       ports.workScheduler(button.ownerDocument.defaultView),
-      { documentId: candidate.resolved.documentId, documents: ports.documents },
+      {
+        documentId: candidate.resolved.documentId,
+        documents: ports.documents,
+        waitForLayout: candidate.hasPriorEmbed,
+      },
     );
     updateEmbedDescription(root, button, candidate.description, ports.localization?.t);
     super(candidate.host);
+    if (candidate.hasPriorEmbed) {
+      this.register(observePreviewApproach(button, () => preview.setLayoutVisible(true)));
+    }
     this.#button = button;
     this.#refreshPreview = preview.refresh;
     this.#documentId = candidate.resolved.documentId;
@@ -144,6 +154,7 @@ class InkbookReadingRenderChild extends MarkdownRenderChild {
       ports.sessions,
       ports.scheme,
       {
+        syncInitialReadingScroll: !candidate.hasPriorEmbed,
         contentIdentity: previewDescriptor.contentIdentity,
         getMountedIdentity: preview.getMountedIdentity,
         element: preview.element,
@@ -280,11 +291,26 @@ class NativeReadingRenderChild extends MarkdownRenderChild {
     }
   }
 
+  #initialPreviewPriority(generation: number): (() => boolean) | undefined {
+    if (generation !== 1 || this.candidate.hasPriorEmbed) {
+      return undefined;
+    }
+    return () =>
+      generation === this.#generation &&
+      this.containerEl.isConnected &&
+      this.containerEl.ownerDocument.visibilityState === "visible" &&
+      this.ports.sessions.canPrioritizeReadingPreview?.() === true;
+  }
+
   async #refresh(): Promise<void> {
     const generation = ++this.#generation;
     const { candidate: initial, ports } = this;
     const recognized = await ports.documents
-      .recognize(initial.resolved.documentId, this.containerEl.ownerDocument.defaultView)
+      .recognize(
+        initial.resolved.documentId,
+        this.containerEl.ownerDocument.defaultView,
+        this.#initialPreviewPriority(generation),
+      )
       .catch(() => false as const);
     if (
       this.#disposed ||

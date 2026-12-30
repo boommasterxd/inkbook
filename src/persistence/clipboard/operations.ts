@@ -21,11 +21,11 @@ import {
   consumeSerializationSteps,
 } from "../serialization/output/serialization-model-preparation";
 import { countDocumentLimitsSteps, countValidatedDocumentLimitsSteps } from "./paste-plan-capacity";
+import { translateBounds, translateElementGeometry } from "../../domain/geometry/public";
 import type { AggregateFacts } from "../serialization/output/incremental-validation";
 import { FILE_SCHEMA_LIMITS } from "../../domain/schema/public";
 import { calculateElementBoundsSteps } from "../../domain/geometry/bounds";
 import { getValidatedClipboardBounds } from "./validation";
-import { translateElementGeometry } from "../../domain/geometry/public";
 import { usedImageResourcesSteps } from "../images/used-image-resources";
 import { validateInkElementV1Steps } from "../../domain/schema/element-validation";
 
@@ -95,16 +95,6 @@ function* unionBoundsSteps(
   }
   return bounds;
 }
-
-const translateBounds = (
-  bounds: Readonly<ElementBounds>,
-  translation: Readonly<PointV1>,
-): ElementBounds => ({
-  maxX: bounds.maxX + translation.x,
-  maxY: bounds.maxY + translation.y,
-  minX: bounds.minX + translation.x,
-  minY: bounds.minY + translation.y,
-});
 
 const remapConnection = (
   connection: { targetClipId: string; anchor: EndpointConnectionV1["anchor"] } | null,

@@ -8,6 +8,7 @@ import { JsonContainerScanError, scanJsonContainerWidths } from "./json-containe
 import { BoundedJsonStringBuilder } from "./bounded-json-string-builder";
 import type { ChunkedJsonLimits } from "./chunked-json-limits";
 import type { ParsedJsonProof } from "../../../domain/schema/parsed-json-proof";
+import { writeJsonField } from "../../../domain/schema/json-field";
 export { ChunkedJsonCancelledError, ChunkedJsonParseError } from "./chunked-json-errors";
 
 const DEFAULT_BATCH_CHARACTERS = 64 * 1024;
@@ -213,18 +214,7 @@ class ChunkedJsonParser {
       frame.value.push(value);
       return;
     }
-    const key = frame.pendingKey!;
-    if (key in frame.value) {
-      // Shadow inherited names without invoking a setter such as Object.prototype.__proto__.
-      Object.defineProperty(frame.value, key, {
-        configurable: true,
-        enumerable: true,
-        value,
-        writable: true,
-      });
-    } else {
-      frame.value[key] = value;
-    }
+    writeJsonField(frame.value, frame.pendingKey!, value);
     frame.pendingKey = null;
   }
 
@@ -278,14 +268,18 @@ class ChunkedJsonParser {
       if (!isNonZeroDigit(this.#peek())) {
         this.#invalid("Invalid number");
       }
-      yield* this.#consumeDigits();
+      while (this.#consumeDigitsToCheckpoint()) {
+        yield* this.#checkpointsAfterAdvance();
+      }
     }
     if (this.#peek() === ".") {
       this.#position += 1;
       if (!isDigit(this.#peek())) {
         this.#invalid("Invalid number fraction");
       }
-      yield* this.#consumeDigits();
+      while (this.#consumeDigitsToCheckpoint()) {
+        yield* this.#checkpointsAfterAdvance();
+      }
     }
     if (this.#peek() === "e" || this.#peek() === "E") {
       this.#position += 1;
@@ -295,11 +289,15 @@ class ChunkedJsonParser {
       if (!isDigit(this.#peek())) {
         this.#invalid("Invalid number exponent");
       }
-      yield* this.#consumeDigits();
+      while (this.#consumeDigitsToCheckpoint()) {
+        yield* this.#checkpointsAfterAdvance();
+      }
     }
     const token = this.#input.slice(start, this.#position);
     this.#budget.addOutputCharacters(token.length, this.#position);
-    yield* this.#checkpointsAfterAdvance();
+    if (this.#position >= this.#nextCheckpoint) {
+      yield* this.#checkpointsAfterAdvance();
+    }
     const value = Number(token);
     this.#budget.observeNumber(value);
     return value;
@@ -403,17 +401,17 @@ class ChunkedJsonParser {
     }
   }
 
-  *#consumeDigits(): Generator<void> {
-    do {
-      const end = Math.min(this.#input.length, this.#nextCheckpoint);
-      while (this.#position < end && isDigit(this.#input[this.#position]!)) {
-        this.#position += 1;
+  /** Return true only if this run reached the shared input checkpoint. */
+  #consumeDigitsToCheckpoint(): boolean {
+    const end = Math.min(this.#input.length, this.#nextCheckpoint);
+    while (this.#position < end) {
+      const code = this.#input.charCodeAt(this.#position);
+      if (code < 48 || code > 57) {
+        break;
       }
-      if (this.#position < this.#nextCheckpoint) {
-        return;
-      }
-      yield* this.#checkpointsAfterAdvance();
-    } while (isDigit(this.#peek()));
+      this.#position += 1;
+    }
+    return this.#position >= this.#nextCheckpoint;
   }
 
   #findStringRunEnd(start = this.#position): number {

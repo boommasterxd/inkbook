@@ -46,6 +46,7 @@ interface Bounds {
   maxY: number;
 }
 interface Source {
+  readonly index: number;
   readonly shape: Shape;
   readonly boundaries: readonly PressureBoundarySegment[];
   readonly bounds: Bounds;
@@ -126,9 +127,10 @@ function* prepareUnion(
   context: UnionContext,
 ): Generator<void, PressureUnionResult> {
   const { work } = context;
-  const sources = shapes.map((shape) => {
+  const sources = shapes.map((shape, index) => {
     const boundaries = pressureShapeBoundary(shape);
     return {
+      index,
       shape,
       boundaries,
       bounds: shapeBounds(shape),
@@ -136,10 +138,11 @@ function* prepareUnion(
     };
   });
   const visible: PressureBoundarySegment[] = [];
-  for (let index = 0; index < sources.length; index += 1) {
-    const source = sources[index]!;
+  const candidates: Source[] = [];
+  for (const source of sources) {
+    collectCandidates(source, sources, candidates);
     for (const edge of source.edges) {
-      const intervals = yield* clipBoundary(edge, index, sources, context);
+      const intervals = yield* clipBoundary(edge, source, candidates, context);
       if (intervals === undefined) {
         return fallback(sources, work);
       }
@@ -177,14 +180,32 @@ function* prepareUnion(
     : { contours: merged, usedFallback: false, work };
 }
 
+/** Reject once for all edges. Include the exact padding used by each edge's narrow test. */
+function collectCandidates(owner: Source, sources: readonly Source[], candidates: Source[]): void {
+  const bounds = { ...owner.edges[0]!.bounds };
+  for (let index = 1; index < owner.edges.length; index += 1) {
+    const edge = owner.edges[index]!.bounds;
+    bounds.minX = Math.min(bounds.minX, edge.minX);
+    bounds.minY = Math.min(bounds.minY, edge.minY);
+    bounds.maxX = Math.max(bounds.maxX, edge.maxX);
+    bounds.maxY = Math.max(bounds.maxY, edge.maxY);
+  }
+  candidates.length = 0;
+  for (const source of sources) {
+    if (source !== owner && overlaps(bounds, source.bounds)) {
+      candidates.push(source);
+    }
+  }
+}
+
 function fallback(sources: readonly Source[], work: PressureUnionWork): PressureUnionResult {
   return { contours: sources.map((source) => source.boundaries), usedFallback: true, work };
 }
 
 function* clipBoundary(
   edge: PreparedPressureBoundary,
-  owner: number,
-  sources: readonly Source[],
+  owner: Source,
+  candidates: readonly Source[],
   context: UnionContext,
 ): Generator<void, Interval[] | undefined> {
   const { work } = context;
@@ -194,15 +215,15 @@ function* clipBoundary(
   const clip: BoundaryClip = {
     edge,
     cuts,
-    source: sources[owner]!,
+    source: owner,
     earlier: false,
     context,
   };
-  for (let other = 0; other < sources.length && intervals.length > 0; other += 1) {
-    if (other === owner || !overlaps(edge.bounds, sources[other]!.bounds)) {
+  for (let other = 0; other < candidates.length && intervals.length > 0; other += 1) {
+    const source = candidates[other]!;
+    if (!overlaps(edge.bounds, source.bounds)) {
       continue;
     }
-    const source = sources[other]!;
     if (cuts.length > 0) {
       cuts.length = 0;
     }
@@ -222,7 +243,7 @@ function* clipBoundary(
       next.length = 0;
     }
     clip.source = source;
-    clip.earlier = other < owner;
+    clip.earlier = source.index < owner.index;
     for (const interval of intervals) {
       retainCutIntervals(next, interval, cuts, clip);
       if (operationCount(work) > context.maximumOperations) {

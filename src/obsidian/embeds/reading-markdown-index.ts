@@ -80,7 +80,7 @@ export class ReadingMarkdownIndex {
   standaloneEmbed(
     sourcePath: string,
     section: ReadingMarkdownSection,
-  ): MarkdownInkbookEmbed | undefined {
+  ): (MarkdownInkbookEmbed & { readonly hasPriorEmbed: boolean }) | undefined {
     if (
       !Number.isSafeInteger(section.lineStart) ||
       section.lineStart < 0 ||
@@ -106,7 +106,9 @@ export class ReadingMarkdownIndex {
     if (following !== undefined && following.to <= to) {
       return undefined;
     }
-    return section.text.slice(from, to).trim() === embed.markdown ? embed : undefined;
+    return section.text.slice(from, to).trim() === embed.markdown
+      ? { ...embed, hasPriorEmbed: position > 0 }
+      : undefined;
   }
 
   #currentSource(sourcePath: string, text: string): IndexedReadingSource {

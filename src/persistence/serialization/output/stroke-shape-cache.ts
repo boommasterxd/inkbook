@@ -11,6 +11,10 @@ interface Entry {
   retired: boolean;
 }
 
+const MAXIMUM_BYTES = 32 * 1024 * 1024;
+const MAXIMUM_ENTRIES = 20_000;
+type Admission = "fragment" | "scene";
+
 /** Session-owned local contours survive placement changes without retaining unbounded history. */
 export class StrokeShapeCache {
   readonly #entries = new Map<string, Entry>();
@@ -18,6 +22,7 @@ export class StrokeShapeCache {
   #builds = 0;
   #retiredPointComparisons = 0;
   #lastBuiltId: string | undefined;
+  #scanTail: { id: string; spareBytes: number } | undefined;
   public constructor(readonly mayRetain: (stroke: StrokeElementV1) => boolean = () => true) {}
   public get instrumentation() {
     return {
@@ -38,6 +43,7 @@ export class StrokeShapeCache {
   public *resolveSteps(
     stroke: StrokeElementV1,
     signal?: AbortSignal,
+    admission: Admission = "fragment",
   ): Generator<void, readonly SvgPathPart[]> {
     const cached = yield* this.readSteps(stroke, signal);
     if (cached !== undefined) {
@@ -60,8 +66,7 @@ export class StrokeShapeCache {
       this.#builds += 1;
     }
     if (this.mayRetain(stroke)) {
-      this.#retain(local, parts);
-      this.#lastBuiltId = local.id;
+      this.#lastBuiltId = this.#retain(local, parts, admission) ? local.id : undefined;
     }
     return parts;
   }
@@ -106,7 +111,7 @@ export class StrokeShapeCache {
     stroke: StrokeElementV1,
     context: { readonly signal: AbortSignal; checkpoint(): Promise<void> | undefined },
   ): Promise<readonly SvgPathPart[]> {
-    const steps = this.resolveSteps(stroke, context.signal);
+    const steps = this.resolveSteps(stroke, context.signal, "scene");
     try {
       for (;;) {
         context.signal.throwIfAborted();
@@ -135,29 +140,53 @@ export class StrokeShapeCache {
     if (cached?.stroke.points === local.points && sameShapeFields(cached.stroke, local)) {
       return;
     }
-    this.#retain(local, [{ d, paint: "fill" }]);
+    this.#retain(local, [{ d, paint: "fill" }], "scene");
   }
-  #retain(local: StrokeElementV1, parts: readonly SvgPathPart[]): void {
+  #retain(local: StrokeElementV1, parts: readonly SvgPathPart[], admission: Admission): boolean {
     const bytes =
       512 +
       local.id.length * 2 +
       parts.reduce((sum, part) => sum + 64 + part.d.length * 2, 0) +
       local.points.length * 8;
     this.remove(local.id);
-    if (bytes > 32 * 1024 * 1024) {
-      return;
+    if (bytes > MAXIMUM_BYTES) {
+      return false;
+    }
+    // At capacity, reuse one slot so consecutive copies can still share a contour.
+    const tail = this.#scanTail;
+    const useSlot =
+      admission === "fragment" &&
+      (this.#bytes + (tail?.spareBytes ?? 0) + bytes > MAXIMUM_BYTES ||
+        this.#entries.size >= MAXIMUM_ENTRIES);
+    let reservedBytes = 0;
+    if (useSlot && tail !== undefined) {
+      reservedBytes = this.#entries.get(tail.id)!.bytes + tail.spareBytes;
+      this.remove(tail.id);
     }
     this.#entries.set(local.id, { stroke: local, parts, bytes, retired: false });
     this.#bytes += bytes;
-    while (this.#bytes > 32 * 1024 * 1024 || this.#entries.size > 20_000) {
+    const bytePressure = this.#bytes > MAXIMUM_BYTES;
+    while (this.#bytes > MAXIMUM_BYTES || this.#entries.size > MAXIMUM_ENTRIES) {
       const oldest = this.#entries.keys().next().value;
       if (oldest === undefined) {
         break;
       }
       this.remove(oldest);
     }
+    if (useSlot) {
+      // Only a byte eviction can grow this reservation. Never claim space freed by other edits.
+      const spareBytes = bytePressure
+        ? MAXIMUM_BYTES - this.#bytes
+        : Math.max(0, reservedBytes - bytes);
+      this.#scanTail = { id: local.id, spareBytes };
+    }
+    return true;
   }
+
   public remove(id: string): void {
+    if (this.#scanTail?.id === id) {
+      this.#scanTail = undefined;
+    }
     if (this.#lastBuiltId === id) {
       this.#lastBuiltId = undefined;
     }
@@ -179,6 +208,7 @@ export class StrokeShapeCache {
   }
   public clear(): void {
     this.#entries.clear();
+    this.#scanTail = undefined;
     this.#lastBuiltId = undefined;
     this.#bytes = 0;
     this.#builds = 0;

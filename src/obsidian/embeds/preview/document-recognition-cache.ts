@@ -3,11 +3,19 @@ import type { TFile } from "obsidian";
 
 const MAXIMUM_RECOGNITION_CACHE_ENTRIES = 256;
 const MAXIMUM_RECOGNITION_MARKUP_CODE_UNITS = 32 * 1024 * 1024;
-export interface RecognitionEntry {
+interface RecognitionEntry {
   readonly file: TFile;
   readonly origin?: "recognized" | "confirmed";
   readonly signature: string;
   readonly value: false | LoadedPreviewSvg;
+}
+
+export function fileSignature(file: TFile): string {
+  return `${String(file.stat.ctime)}:${String(file.stat.mtime)}:${String(file.stat.size)}`;
+}
+
+export function isCurrentPreview(entry: RecognitionEntry, file: TFile, signature: string): boolean {
+  return entry.file === file && entry.signature === signature;
 }
 
 /** Retain bounded markup and record which file signatures passed preview validation. */

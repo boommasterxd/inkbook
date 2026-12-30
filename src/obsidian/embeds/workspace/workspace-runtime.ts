@@ -186,7 +186,8 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
     if (this.#disposed) {
       return;
     }
-    const mounted = this.#mounted.get(presentationAttachmentKey(attachment));
+    const key = presentationAttachmentKey(attachment);
+    const mounted = this.#mounted.get(key);
     if (mounted === undefined) {
       return;
     }
@@ -224,14 +225,16 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
         }
         const presented = await presentationActivationReady(attachment);
         const context = this.#sessions.getEditorContext(outcome.sessionId);
-        const current = this.#mounted.get(presentationAttachmentKey(attachment))?.activation;
+        const isMounted = () => this.#mounted.get(key) === mounted;
         const isActive = () =>
           isCurrentPresentationActivation(
             this.#coordinator.getSnapshot(),
             attachment,
             outcome.sessionId,
           );
-        if (!presented || context === undefined || current !== activation || !isActive()) {
+        const isActivationCurrent = () =>
+          isMounted() && mounted.activation === activation && isActive();
+        if (!presented || context === undefined || !isActivationCurrent()) {
           loadFeedback?.finish("immediate");
           failAutoActivation();
           return;
@@ -244,14 +247,9 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
           backgroundSpacing: () => this.#settings().vault.pageDefaults.backgroundSpacing,
           deviceSettings: settings.device,
           editorContext: context,
-          isActivationCurrent: () =>
-            this.#mounted.get(presentationAttachmentKey(attachment)) === mounted &&
-            mounted.activation === activation &&
-            isActive(),
+          isActivationCurrent,
           embedActions: this.#embedActions,
-          isCurrent: (scene) =>
-            this.#mounted.get(presentationAttachmentKey(attachment)) === mounted &&
-            mounted.scene === scene,
+          isCurrent: (scene) => isMounted() && mounted.scene === scene,
           keymap: this.#host.keymap,
           ...(this.#host.createPhoneSheetHost === undefined
             ? {}
@@ -275,6 +273,8 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
             }
             this.documentStatus.bind(attachment, context.model);
             this.#setState(attachment, "active", loadFeedback);
+            // A large first scroll can arrive during the height transition.
+            attachment.syncReadingScroll?.(attachment.root);
             this.#lifecycle.completeAutoActivation(attachment, activation.autoActivationAttempt);
           },
         });
@@ -299,6 +299,10 @@ export class ObsidianWorkspaceRuntime implements PresentationSessionPort {
   }
   hasActivePresentation(): boolean {
     return this.#coordinator.getSnapshot().current?.phase === "active";
+  }
+  canPrioritizeReadingPreview(): boolean {
+    const { current, pending } = this.#coordinator.getSnapshot();
+    return !this.#disposed && current === undefined && pending === undefined;
   }
   execute(action: InkbookCommandAction): void {
     if (action === "lock") {

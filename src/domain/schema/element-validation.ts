@@ -38,6 +38,7 @@ const SHAPE_KINDS = [
   "diamond",
 ] as const;
 const BASE_KEYS = ["kind", "id", "createdAt", "rotation", "pivot"] as const;
+const STROKE_KEYS = [...BASE_KEYS, "tool", "points", "style"] as const;
 const LINEAR_KEYS = ["start", "end", "bend", "startNode", "endNode", "style"] as const;
 
 export interface ElementValidationOptions {
@@ -222,17 +223,9 @@ function* assertStrokeSteps(
   context: ValidationContext,
   samplesPerStep: number,
 ): Generator<boolean, void> {
-  assertExactKeys(
-    value,
-    [
-      ...baseKeys(value),
-      "tool",
-      "points",
-      "style",
-      ...(value.offset === undefined ? [] : ["offset"]),
-    ],
-    path,
-  );
+  const keys =
+    value.locked === undefined ? STROKE_KEYS : [...baseKeys(value), "tool", "points", "style"];
+  assertExactKeys(value, value.offset === undefined ? keys : [...keys, "offset"], path);
   if (value.offset !== undefined) {
     assertPoint(value.offset, `${path}.offset`, context);
   }

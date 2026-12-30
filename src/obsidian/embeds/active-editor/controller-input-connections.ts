@@ -92,6 +92,7 @@ function captureControllerPointer(
 }
 
 interface ControllerToolbarBindings {
+  readonly preparingTransform: () => boolean;
   readonly text: Pick<import("./text-session").ActiveTextSession, "active" | "finish">;
   readonly actions: InputFactoryOptions["actions"];
   readonly availability: InputFactoryOptions["availability"];
@@ -121,16 +122,19 @@ export function dispatchControllerToolbarAction(
     bindings.actions.execute(action);
     return;
   }
+  // Choosing the next tool only updates the input configuration. Keep edits serialized.
+  if (isTool(action)) {
+    if (bindings.availability.acceptsInput || bindings.preparingTransform()) {
+      bindings.configureTool(bindings.chromeState.activateTool(action));
+    }
+    return;
+  }
   if (!bindings.availability.acceptsInput) {
     return;
   }
   if (action === "image") {
     bindings.menus.closeToolbar();
     bindings.actions.importImages();
-    return;
-  }
-  if (isTool(action)) {
-    bindings.configureTool(bindings.chromeState.activateTool(action));
     return;
   }
   if (action === "undo") {

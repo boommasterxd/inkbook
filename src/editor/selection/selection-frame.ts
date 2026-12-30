@@ -101,6 +101,7 @@ export class SelectionFrameSession {
     elements: readonly InkElementV1[],
     scheduler: TransformSliceScheduler,
     selectedIds?: ReadonlySet<string>,
+    prepared?: OrientedSelectionFrame,
   ): Promise<SelectionFrameHistoryEffect | undefined> {
     if (
       frame === null ||
@@ -110,10 +111,13 @@ export class SelectionFrameSession {
       return undefined;
     }
     const revision = this.#revision;
-    const replacement = await prepareFrame(
-      createSelectionFrameAtRotationSteps(elements, frame.rotation, selectedIds),
-      scheduler,
-    );
+    const replacement =
+      prepared?.rotation === frame.rotation && selectedIds?.size === elements.length
+        ? prepared
+        : await prepareFrame(
+            createSelectionFrameAtRotationSteps(elements, frame.rotation, selectedIds),
+            scheduler,
+          );
     if (replacement === null || revision !== this.#revision || scheduler.isCancelled?.()) {
       return undefined;
     }

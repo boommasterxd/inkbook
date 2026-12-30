@@ -4,7 +4,6 @@ import type {
 } from "./reconciliation-state";
 import { completeDeltaPublication, orderDeltaPublication } from "./visibility-delta-reconciliation";
 import {
-  mountedRootCount,
   publicationRootCount,
   publishStableEntrantRun,
   publishVisibilityRuns,
@@ -13,6 +12,7 @@ import type { PendingMutationRun } from "./visibility-publication";
 import { SCENE_PUBLICATION_ELEMENTS_PER_UNIT } from "../constants";
 import type { ScenePublicationBudget } from "./mount-slice";
 import { finishReconciliationRun } from "./reconciliation-buffers";
+import { mountedRootCount } from "./root-placement";
 
 interface ProgressivePublicationFrame {
   readonly deadline: number;

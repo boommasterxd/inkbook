@@ -98,7 +98,8 @@ async function prepareFullUpdate(
     undefined,
     options.ownsSamples,
   );
-  return options.serializer.resetRuntimeSliced(candidate, options.context, true);
+  const reset = await options.serializer.stageRuntimeReset(candidate, options.context, true);
+  return reset.ok ? reset.value(options.context) : reset;
 }
 
 function* captureModelUpdateHeaderSteps(

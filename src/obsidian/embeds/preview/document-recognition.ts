@@ -1,4 +1,9 @@
 import {
+  DocumentRecognitionCache,
+  fileSignature,
+  isCurrentPreview,
+} from "./document-recognition-cache";
+import {
   type LoadedPreviewSvg,
   type PreviewContentIdentity,
   immutablePreview,
@@ -7,7 +12,6 @@ import {
   requirePreviewIdentity,
   samePreviewContentIdentity,
 } from "./safe-preview-svg";
-
 import { TFile, type Vault } from "obsidian";
 import {
   createRecognitionWorkScheduler,
@@ -15,11 +19,9 @@ import {
   waitForRecognitionResult,
 } from "./document-recognition-scheduler";
 import { matchesPreviewResource, previewSourceIdentity } from "./preview-resource-identity";
-import { DocumentRecognitionCache } from "./document-recognition-cache";
 import { DocumentRecognitionSubscriptions } from "./document-recognition-subscriptions";
 import { FILE_SCHEMA_LIMITS } from "../../../domain/schema/public";
 import type { MetadataGuardedFileRead } from "../../../persistence/saving/save-ports";
-import type { RecognitionEntry } from "./document-recognition-cache";
 import { SafeStaticProof } from "../../../persistence/serialization/input/safe-static-proof";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { adoptOwnedSvgOutputSync } from "../../../persistence/scheduling/owned-svg-output";
@@ -28,6 +30,7 @@ const MAXIMUM_ACTIVE_READS = 4;
 const MAXIMUM_QUEUED_READS = 4096;
 interface PendingRecognition {
   readonly abort: AbortController;
+  preferFrame: (() => boolean) | undefined;
   readonly owners: Set<Window>;
   readonly ownerReleases: Map<Window, () => void>;
   selectedOwner: Window | null;
@@ -46,7 +49,11 @@ type RecognitionVault = Pick<Vault, "getFileByPath" | "cachedRead" | "getResourc
 export interface InkbookDocumentRecognitionPort {
   cached(documentId: string): InkbookDocumentRecognition | undefined;
   isRefreshDeferred?(documentId: string): boolean;
-  recognize(documentId: string, ownerWindow?: Window | null): Promise<InkbookDocumentRecognition>;
+  recognize(
+    documentId: string,
+    ownerWindow?: Window | null,
+    preferFrame?: () => boolean,
+  ): Promise<InkbookDocumentRecognition>;
   recognizeCurrent?: InkbookDocumentRecognitionPort["recognize"];
   canPublishPreview?(documentId: string, identity: PreviewContentIdentity): boolean;
   subscribe(listener: (documentId: string) => void, documentId?: string): () => void;
@@ -57,14 +64,6 @@ export interface InkbookDocumentRecognitionPort {
     ownerWindow?: Window | null,
     signal?: AbortSignal,
   ) => Promise<LoadedPreviewSvg>;
-}
-
-function fileSignature(file: TFile): string {
-  return `${String(file.stat.ctime)}:${String(file.stat.mtime)}:${String(file.stat.size)}`;
-}
-
-function isCurrentPreview(entry: RecognitionEntry, file: TFile, signature: string): boolean {
-  return entry.file === file && entry.signature === signature;
 }
 
 export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecognitionPort {
@@ -220,6 +219,7 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
   public recognize(
     documentId: string,
     ownerWindow?: Window | null,
+    preferFrame?: () => boolean,
   ): Promise<InkbookDocumentRecognition> {
     const file = this.#resolveFile(documentId);
     // A deferred read has no result. Only a cached false disqualifies an existing embed.
@@ -234,6 +234,7 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     }
     const pending = this.#pending.get(documentId);
     if (pending?.file === file && pending.signature === signature) {
+      pending.preferFrame = preferFrame ?? pending.preferFrame;
       this.#addOwner(pending, ownerWindow);
       return pending.promise;
     }
@@ -247,6 +248,7 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
     });
     const request = {
       abort: new AbortController(),
+      preferFrame,
       owners: new Set<Window>(),
       ownerReleases: new Map<Window, () => void>(),
       selectedOwner: null,
@@ -447,6 +449,7 @@ export class ObsidianInkbookDocumentRecognition implements InkbookDocumentRecogn
       },
       () => request.schedulerAbort.signal,
       request.abort.signal,
+      () => this.#activeReads > 1 && request.preferFrame?.() === true,
     );
   }
 

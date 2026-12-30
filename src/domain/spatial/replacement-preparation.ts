@@ -2,18 +2,33 @@ import { type BottomHeapEntry, heapifyBottom, heapifyBottomAt } from "./max-bott
 import {
   type CellRange,
   type IndexedEntry,
-  PREPARED_REPLACEMENTS,
   type PreparedReplacement,
-  type PreparedSpatialReplacements,
-  type PreparedSpatialState,
   type SpatialReplacement,
 } from "./index-state";
+import { MAX_ATOMIC_MUTATION_WORK, assertSpatialAggregateCapacity } from "./capacity";
 import { cellMembershipCount, hasSameCellMembership } from "./cell-membership";
 import type { SpatialBounds } from "./bounds";
-import { assertSpatialAggregateCapacity } from "./capacity";
+import type { SpatialEntries } from "./spatial-entries";
 
 // Small numeric heap steps amortize clock checks; the shared scheduler still owns admission.
 const HEAP_ENTRIES_PER_STEP = 32;
+
+export const PREPARED_REPLACEMENTS = Symbol("prepared-spatial-replacements");
+
+interface PreparedSpatialState<Id> {
+  consumed: boolean;
+  readonly extentHeap: BottomHeapEntry<Id>[];
+  readonly generation: number;
+  readonly owner: object;
+  readonly replacements: readonly PreparedReplacement<Id>[];
+  readonly recordVersion: number;
+  shadow: SpatialEntries<Id> | undefined;
+}
+
+export type PreparedSpatialReplacements<Id> = Readonly<{
+  readonly replacementCount: number;
+  readonly [PREPARED_REPLACEMENTS]: PreparedSpatialState<Id>;
+}>;
 
 export interface SpatialReplacementPreparationPorts<Id> {
   readonly createReplacement: (
@@ -23,11 +38,9 @@ export interface SpatialReplacementPreparationPorts<Id> {
     recordVersion: number,
     retainCellKeys: boolean,
   ) => IndexedEntry<Id>;
-  readonly currentMemberships: number;
-  readonly currentOverflow: number;
+  readonly entries: SpatialEntries<Id>;
   readonly extentEntry: (entry: IndexedEntry<Id>) => BottomHeapEntry<Id>;
   readonly generation: number;
-  readonly getCurrent: (id: Id) => IndexedEntry<Id> | undefined;
   readonly owner: object;
   readonly prepareRange: (bounds: SpatialBounds) => CellRange;
   readonly recordVersion: number;
@@ -42,10 +55,12 @@ export interface SpatialReplacementPreparationScheduler {
 interface StagedReplacement<Id> {
   readonly bounds: SpatialBounds;
   readonly current: IndexedEntry<Id>;
+  readonly membershipChanged: boolean;
   readonly range: CellRange;
 }
 
 interface StagedState<Id> {
+  atomicWork: number;
   readonly entries: StagedReplacement<Id>[];
   readonly ids: Set<Id>;
   memberships: number;
@@ -69,11 +84,7 @@ export async function prepareSpatialReplacementsTimeSliced<Id>(
   if (staged === "cancelled") {
     return staged;
   }
-  const prepared = await prepareEntriesTimeSliced(staged.entries, ports, scheduler);
-  if (prepared === "cancelled") {
-    return prepared;
-  }
-  const result = await finishPreparationTimeSliced(prepared, ports, scheduler);
+  const result = await prepareEntriesTimeSliced(staged, ports, scheduler);
   if (result === "cancelled") {
     return result;
   }
@@ -85,7 +96,7 @@ function stageReplacements<Id>(
   replacements: readonly SpatialReplacement<Id>[],
   ports: SpatialReplacementPreparationPorts<Id>,
 ): StagedState<Id> {
-  const state = createStageState<Id>(ports.currentMemberships, ports.currentOverflow);
+  const state = createStageState(ports.entries);
   for (const replacement of replacements) {
     stageOne(replacement, state, ports);
   }
@@ -98,7 +109,7 @@ async function stageReplacementsTimeSliced<Id>(
   ports: SpatialReplacementPreparationPorts<Id>,
   scheduler: SpatialReplacementPreparationScheduler,
 ): Promise<StagedState<Id> | "cancelled"> {
-  const state = createStageState<Id>(ports.currentMemberships, ports.currentOverflow);
+  const state = createStageState(ports.entries);
   for (const replacement of replacements) {
     stageOne(replacement, state, ports);
     const continuation = spatialMutationCheckpoint(scheduler);
@@ -111,8 +122,14 @@ async function stageReplacementsTimeSliced<Id>(
   return state;
 }
 
-function createStageState<Id>(memberships: number, overflow: number): StagedState<Id> {
-  return { entries: [], ids: new Set(), memberships, overflow };
+function createStageState<Id>(entries: SpatialEntries<Id>): StagedState<Id> {
+  return {
+    atomicWork: 0,
+    entries: [],
+    ids: new Set(),
+    memberships: entries.membershipCount,
+    overflow: entries.overflowSlots.size,
+  };
 }
 
 function stageOne<Id>(
@@ -124,14 +141,18 @@ function stageOne<Id>(
     throw new RangeError("Spatial replacement IDs must be unique.");
   }
   state.ids.add(replacement.id);
-  const current = ports.getCurrent(replacement.id);
+  const current = ports.entries.get(replacement.id);
   if (current === undefined) {
     throw new Error("Spatial index does not contain the ID.");
   }
   const range = ports.prepareRange(replacement.bounds);
-  state.memberships += cellMembershipCount(range) - current.cellKeys.length / 2;
+  const membershipChanged = !hasSameCellMembership(current, range);
+  const added = cellMembershipCount(range);
+  const removed = current.cellKeys.length / 2;
+  state.atomicWork += 1 + (membershipChanged ? added + removed : 0);
+  state.memberships += added - removed;
   state.overflow += Number(range.overflow) - Number(current.overflow);
-  state.entries.push({ bounds: replacement.bounds, current, range });
+  state.entries.push({ bounds: replacement.bounds, current, membershipChanged, range });
 }
 
 function assertStageCapacity<Id>(state: StagedState<Id>, recordVersion: number): void {
@@ -151,20 +172,37 @@ function prepareEntries<Id>(
 }
 
 async function prepareEntriesTimeSliced<Id>(
-  staged: readonly StagedReplacement<Id>[],
+  staged: StagedState<Id>,
   ports: SpatialReplacementPreparationPorts<Id>,
   scheduler: SpatialReplacementPreparationScheduler,
-): Promise<PreparedReplacement<Id>[] | "cancelled"> {
+): Promise<PreparedSpatialReplacements<Id> | "cancelled"> {
+  const shadow = staged.atomicWork > MAX_ATOMIC_MUTATION_WORK ? ports.entries.fork() : undefined;
   const prepared: PreparedReplacement<Id>[] = [];
-  for (let index = 0; index < staged.length; index += 1) {
-    prepared.push(prepareEntry(staged[index]!, index, ports));
+  const extentHeap: BottomHeapEntry<Id>[] = [];
+  for (let index = 0; index < staged.entries.length; index += 1) {
+    const entry = prepareEntry(staged.entries[index]!, index, ports);
+    if (shadow === undefined) {
+      prepared.push(entry);
+    } else {
+      shadow.replace(entry);
+    }
+    if (!entry.replacement.overflow) {
+      extentHeap.push(ports.extentEntry(entry.replacement));
+    }
     const continuation = spatialMutationCheckpoint(scheduler);
     // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
     if (continuation === false || (continuation !== true && !(await continuation))) {
       return "cancelled";
     }
   }
-  return prepared;
+  shadow?.refreshOverflow();
+  if (!(await prepareHeap(extentHeap, scheduler))) {
+    return "cancelled";
+  }
+  return createPreparedPlan(prepared, extentHeap, ports, {
+    count: staged.entries.length,
+    shadow,
+  });
 }
 
 function prepareEntry<Id>(
@@ -172,17 +210,15 @@ function prepareEntry<Id>(
   index: number,
   ports: SpatialReplacementPreparationPorts<Id>,
 ): PreparedReplacement<Id> {
-  const membershipChanged = !hasSameCellMembership(staged.current, staged.range);
   return {
     current: staged.current,
-    membershipChanged,
-    range: staged.range,
+    membershipChanged: staged.membershipChanged,
     replacement: ports.createReplacement(
       staged.current,
       staged.bounds,
       staged.range,
       ports.recordVersion + index + 1,
-      !membershipChanged,
+      !staged.membershipChanged,
     ),
   };
 }
@@ -201,26 +237,10 @@ function finishPreparation<Id>(
   return createPreparedPlan(prepared, extentHeap, ports);
 }
 
-async function finishPreparationTimeSliced<Id>(
-  prepared: readonly PreparedReplacement<Id>[],
-  ports: SpatialReplacementPreparationPorts<Id>,
+async function prepareHeap<Id>(
+  extentHeap: BottomHeapEntry<Id>[],
   scheduler: SpatialReplacementPreparationScheduler,
-): Promise<PreparedSpatialReplacements<Id> | "cancelled"> {
-  const extentHeap: BottomHeapEntry<Id>[] = [];
-  for (let start = 0; start < prepared.length; start += HEAP_ENTRIES_PER_STEP) {
-    const end = Math.min(prepared.length, start + HEAP_ENTRIES_PER_STEP);
-    for (let index = start; index < end; index += 1) {
-      const { replacement } = prepared[index]!;
-      if (!replacement.overflow) {
-        extentHeap.push(ports.extentEntry(replacement));
-      }
-    }
-    const continuation = spatialMutationCheckpoint(scheduler);
-    // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
-    if (continuation === false || (continuation !== true && !(await continuation))) {
-      return "cancelled";
-    }
-  }
+): Promise<boolean> {
   for (let end = Math.floor(extentHeap.length / 2) - 1; end >= 0; end -= HEAP_ENTRIES_PER_STEP) {
     const start = Math.max(0, end - HEAP_ENTRIES_PER_STEP + 1);
     for (let index = end; index >= start; index -= 1) {
@@ -229,16 +249,20 @@ async function finishPreparationTimeSliced<Id>(
     const continuation = spatialMutationCheckpoint(scheduler);
     // oxlint-disable-next-line no-await-in-loop -- Wait for the shared budget before advancing the cursor.
     if (continuation === false || (continuation !== true && !(await continuation))) {
-      return "cancelled";
+      return false;
     }
   }
-  return createPreparedPlan(prepared, extentHeap, ports);
+  return true;
 }
 
 function createPreparedPlan<Id>(
   prepared: readonly PreparedReplacement<Id>[],
   extentHeap: BottomHeapEntry<Id>[],
   ports: SpatialReplacementPreparationPorts<Id>,
+  { count, shadow }: { count: number; shadow: SpatialEntries<Id> | undefined } = {
+    count: prepared.length,
+    shadow: undefined,
+  },
 ): PreparedSpatialReplacements<Id> {
   const state: PreparedSpatialState<Id> = {
     consumed: false,
@@ -246,9 +270,10 @@ function createPreparedPlan<Id>(
     generation: ports.generation,
     owner: ports.owner,
     replacements: prepared,
-    recordVersion: ports.recordVersion + prepared.length,
+    recordVersion: ports.recordVersion + count,
+    shadow,
   };
-  return Object.freeze({ replacementCount: prepared.length, [PREPARED_REPLACEMENTS]: state });
+  return Object.freeze({ replacementCount: count, [PREPARED_REPLACEMENTS]: state });
 }
 
 export function spatialMutationCheckpoint(

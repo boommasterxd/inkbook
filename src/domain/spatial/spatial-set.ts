@@ -1,34 +1,44 @@
 import { SpatialMap } from "./spatial-map";
 
-// Keep sparse cells on the tree. A flat array pays for its header only on dense cells.
+// Keep a bounded insertion-order prefix. A dense tail never needs to reinsert it.
 const DENSE_BUCKET_SIZE = 32;
 
-export class SpatialSet<Value> {
+export class SpatialSet<Value extends number> {
   #ordered: readonly Value[] | undefined;
   #revision = 0;
 
-  public constructor(private readonly values = new SpatialMap<Value, true>()) {}
+  public constructor(
+    private readonly prefix: Set<Value> = new Set(),
+    private tail?: SpatialMap<Value, true>,
+  ) {}
 
   public get size(): number {
-    return this.values.size;
+    return this.prefix.size + (this.tail?.size ?? 0);
   }
 
   public fork(): SpatialSet<Value> {
-    const fork = new SpatialSet(this.values.fork());
+    const fork = new SpatialSet(new Set(this.prefix), this.tail?.fork());
     fork.#ordered = this.#ordered;
     return fork;
   }
 
   public add(value: Value): this {
-    this.values.set(value, true);
+    if (!this.tail && this.prefix.size < DENSE_BUCKET_SIZE) {
+      this.prefix.add(value);
+    } else if (!this.prefix.has(value)) {
+      (this.tail ??= new SpatialMap<Value, true>()).set(value, true);
+    }
     this.#ordered = undefined;
     this.#revision++;
     return this;
   }
 
   public delete(value: Value): boolean {
-    if (!this.values.delete(value)) {
+    if (!this.prefix.delete(value) && !this.tail?.delete(value)) {
       return false;
+    }
+    if (this.tail?.size === 0) {
+      this.tail = undefined;
     }
     this.#ordered = undefined;
     this.#revision++;
@@ -44,7 +54,16 @@ export class SpatialSet<Value> {
     if (this.#ordered !== undefined) {
       return this.#ordered.values();
     }
-    return this.size < DENSE_BUCKET_SIZE ? this.values.keys() : this.collect();
+    return this.size < DENSE_BUCKET_SIZE ? this.members() : this.collect();
+  }
+
+  private members(): MapIterator<Value> {
+    return this.tail ? this.joined(this.tail) : this.prefix.keys();
+  }
+
+  private *joined(tail: SpatialMap<Value, true>): MapIterator<Value> {
+    yield* this.prefix;
+    yield* tail.keys();
   }
 
   /** Fill only during admitted visits. Abandoned and stale walks publish nothing. */
@@ -53,7 +72,7 @@ export class SpatialSet<Value> {
     const ordered: Value[] = [];
     ordered.length = this.size;
     let index = 0;
-    for (const value of this.values.keys()) {
+    for (const value of this.members()) {
       ordered[index++] = value;
       yield value;
     }

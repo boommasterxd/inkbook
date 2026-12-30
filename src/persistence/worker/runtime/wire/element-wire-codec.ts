@@ -69,10 +69,13 @@ function* packElementsSteps(
   const records: PackedElement[] = [];
   for (let index = 0; index < elements.length; index += 1) {
     const source = elements[index]!;
-    const header = yield* captureRuntimeHeaderSteps(source);
     if (derivations !== undefined) {
       assertMatchingDerivation(source, derivations[index]!);
     }
+    const header =
+      derivations !== undefined && source.kind === "stroke"
+        ? unlockStrokeHeader(source)
+        : yield* captureRuntimeHeaderSteps(source);
     if (header.kind !== "stroke") {
       records.push(header);
     } else {
@@ -92,6 +95,12 @@ function* packElementsSteps(
     }
   }
   return { pointBuffers, records };
+}
+
+/** Only the private validated unlock batch uses structured clone for its nested header fields. */
+function unlockStrokeHeader(stroke: StrokeElementV1): Omit<StrokeElementV1, "points"> {
+  const { points: _points, ...header } = stroke;
+  return header;
 }
 
 function* packStrokePointsSteps(

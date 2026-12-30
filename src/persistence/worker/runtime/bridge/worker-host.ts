@@ -12,16 +12,15 @@ import type {
   DocumentRuntimeObserver,
   DocumentRuntimePort,
   DocumentRuntimeRequest,
-  UnlockRuntimeBatch,
 } from "../types";
 import {
   decodeRuntimeRequestChunked,
   encodeRuntimeResultChunked,
-  encodeUnlockBatchChunked,
   isDocumentRuntimeWireRequest,
 } from "../wire/wire-codec";
 import { ModelPointReferences } from "./model-point-references";
 import { assertScenePathIds } from "../model/scene-path-limits";
+import { createUnlockBatchSender } from "./unlock-batch-sender";
 import { runtimeRequestAdmissionHeader } from "../wire/request-wire-decoding";
 
 export interface WorkerHostEndpoint {
@@ -141,10 +140,9 @@ function dispatchHostedRequest(
         },
         signal,
       ),
-    unlockBatch: async (batch, signal) => {
-      await postUnlockBatch(endpoint, acknowledgements, requestId, batch, signal, runtime);
-      pointReferences.stageUnlock(batch);
-    },
+    unlockBatch: createUnlockBatchSender(runtime, pointReferences, (packet, signal) =>
+      postUnlockBatch(endpoint, acknowledgements, requestId, packet, signal),
+    ),
   };
   void runtime
     .execute(request, observer, async (context) => {
@@ -242,21 +240,15 @@ function postExecutorFailure(
   endpoint.postMessage(message, []);
 }
 
-async function postUnlockBatch(
+function postUnlockBatch(
   endpoint: WorkerHostEndpoint,
   acknowledgements: Map<string, PendingAcknowledgement>,
   requestId: number,
-  batch: UnlockRuntimeBatch,
+  encoded: { value: BridgeUnlockBatch["batch"]; transfer: Transferable[] },
   signal: AbortSignal,
-  runtime: DocumentRuntimePort,
 ): Promise<void> {
   signal.throwIfAborted();
-  const encoded = await encodeUnlockBatchChunked(batch, {
-    checkpoint: () => runtime.checkpoint?.(signal),
-    signal,
-  });
-  signal.throwIfAborted();
-  const key = acknowledgementKey(requestId, batch.batchIndex);
+  const key = acknowledgementKey(requestId, encoded.value.batchIndex);
   return new Promise((resolve, reject) => {
     const abort = (): void => {
       acknowledgements.delete(key);

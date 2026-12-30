@@ -11,6 +11,7 @@ import {
   type OrientedSelectionFrame,
   createSelectionFrameAtRotation,
   selectionFrameElementAtRotation,
+  selectionFrameFromLocalBounds,
   selectionFramePoint,
   translateSelectionFrame,
 } from "../selection-frame";
@@ -23,7 +24,11 @@ import {
   scaleElement,
 } from "./transforms";
 
-import type { SelectionHandleAction, SelectionPreviewTransform } from "../handle-types";
+import type {
+  SelectionHandleAction,
+  SelectionHandleSessionOptions,
+  SelectionPreviewTransform,
+} from "../handle-types";
 import { SelectionScalePreviewFramePlan } from "./scale-preview-frame";
 import { SelectionScalePreviewProjection } from "./scale-preview-projection";
 import { activeScaleAxes } from "./handle-session-geometry";
@@ -47,12 +52,16 @@ export class SelectionScaleGesture {
   readonly #minimumImageScale: number;
   #previewDelta: PointV1 = { x: 0, y: 0 };
   #previewFrame: OrientedSelectionFrame | null = null;
+  #stabilized: { elements: readonly InkElementV1[]; frame: OrientedSelectionFrame } | undefined;
 
   public constructor(
     action: ScaleAction,
     elements: readonly InkElementV1[],
     startPointer: PointV1,
-    preparedFrame?: OrientedSelectionFrame | null,
+    {
+      preparedFrame,
+      geometry,
+    }: Pick<SelectionHandleSessionOptions, "preparedFrame" | "geometry"> = {},
   ) {
     this.#action = action;
     this.#elements = elements;
@@ -70,7 +79,7 @@ export class SelectionScaleGesture {
       preparedFrame.rotation === only.rotation &&
       preparedFrame.rotation === action.rotation
         ? SelectionScalePreviewFramePlan.fromSingleStrokeFrame(only, preparedFrame)
-        : new SelectionScalePreviewFramePlan(previewElements, action.rotation);
+        : SelectionScalePreviewFramePlan.fromElements(previewElements, action.rotation, geometry);
     this.#previewProjection = new SelectionScalePreviewProjection(
       previewElements,
       action.rotation,
@@ -200,6 +209,10 @@ export class SelectionScaleGesture {
     return this.#previewFrame;
   }
 
+  public preparedFrame(elements: readonly InkElementV1[]): OrientedSelectionFrame | undefined {
+    return this.#stabilized?.elements === elements ? this.#stabilized.frame : undefined;
+  }
+
   public stabilizeAnchor(elements: readonly InkElementV1[]): InkElementV1[] {
     const frame = createSelectionFrameAtRotation(elements, this.#action.rotation);
     if (frame === null) {
@@ -218,6 +231,7 @@ export class SelectionScaleGesture {
     elements: readonly InkElementV1[],
     scheduler: TransformSliceScheduler,
   ): Promise<InkElementV1[] | null> {
+    this.#stabilized = undefined;
     let bounds: Bounds | null = null;
     for (const element of elements) {
       if (scheduler.isCancelled?.() ?? false) {
@@ -240,7 +254,15 @@ export class SelectionScaleGesture {
       x: this.#action.anchor.x - actual.x,
       y: this.#action.anchor.y - actual.y,
     });
-    return moveSelectionTimeSliced(elements, this.#previewDelta, scheduler);
+    const adjusted = await moveSelectionTimeSliced(elements, this.#previewDelta, scheduler);
+    // Applying a nonzero correction can round individual coordinates independently.
+    if (adjusted !== null && this.#previewDelta.x === 0 && this.#previewDelta.y === 0) {
+      this.#stabilized = {
+        elements: adjusted,
+        frame: selectionFrameFromLocalBounds(bounds, this.#action.rotation),
+      };
+    }
+    return adjusted;
   }
 
   #scaleInFrame(element: InkElementV1, factors: ScaleFactors): InkElementV1 {

@@ -4,6 +4,7 @@ import type { MutationPreparationScheduler } from "../mutations/mutation-prepara
 import { copyRuntimeElementSteps } from "../../elements/runtime-element-copy";
 import { isElementLockReplacement } from "./element-lock";
 import { preparedInsertionBounds } from "../mutations/prepared-insertion-element";
+import { stageStrokeTransform } from "../../elements/staged-stroke-transform";
 import { takeImmutableElementOwnershipSteps } from "./immutability";
 import { validateRuntimeReplacementSteps } from "../../elements/runtime-replacement-validation";
 
@@ -21,6 +22,12 @@ export function prepareRuntimeElement(
     return element;
   }
   const owned = retained ?? current;
+  if (owned !== undefined) {
+    const transform = stageStrokeTransform(owned.element, element);
+    if (transform !== undefined) {
+      return scheduler.run(transform);
+    }
+  }
   const points = owned?.element.kind === "stroke" ? owned.element.points : undefined;
   const phase = { copying: true };
   try {

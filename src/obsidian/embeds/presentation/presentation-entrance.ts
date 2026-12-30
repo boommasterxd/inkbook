@@ -2,6 +2,7 @@ import { type MotionPreference, isReducedMotion } from "../../../rendering/motio
 import { ActiveHeightTransition } from "../active-editor/layout/height-transition";
 import { LAYOUT_TRANSITION_CLASS } from "./transition-scroll-stability";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
+import { mix } from "motion";
 
 const ENTRANCE_CLASS = "inkbook-presentation-entering";
 const HEIGHT_PROPERTY = "--inkbook-presentation-block-size";
@@ -131,6 +132,10 @@ export class PresentationEntrance {
     if (!Number.isFinite(target) || target <= 0 || Math.abs(target - this.#target) < 0.5) {
       return;
     }
+    if (this.#transition.active) {
+      this.#target = target;
+      return;
+    }
     this.#animateTo(target);
   }
 
@@ -144,6 +149,7 @@ export class PresentationEntrance {
       }
       return;
     }
+    let previous = this.#height;
     this.#transition.begin({
       currentRenderedHeight: this.#height,
       targetRenderedHeight: target,
@@ -153,7 +159,8 @@ export class PresentationEntrance {
         if (this.#reducedMotion()) {
           this.#finish(true);
         } else {
-          this.#applyHeight(height);
+          this.#applyRevealFrame(target, previous, height);
+          previous = height;
         }
       },
       onComplete: () => {
@@ -162,6 +169,18 @@ export class PresentationEntrance {
         }
       },
     });
+  }
+
+  /** A changing host width must not restart the reveal. Keep the original easing and end time. */
+  #applyRevealFrame(originalTarget: number, previous: number, next: number): void {
+    if (this.#target === originalTarget && this.#height === previous) {
+      this.#applyHeight(next);
+      return;
+    }
+    // Apply this frame's fraction of the remaining distance to the latest measured height.
+    const remaining = originalTarget - previous;
+    const step = remaining === 0 ? 1 : (next - previous) / remaining;
+    this.#applyHeight(mix(this.#height, this.#target, step));
   }
 
   dispose(): void {

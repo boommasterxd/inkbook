@@ -7,8 +7,8 @@ import type { MountedSceneElement } from "../content/mounted-element";
 import type { MutableSceneInstrumentation } from "../types";
 import type { PendingMutationRun } from "./visibility-publication";
 import { RENDER_BANDS } from "../../../domain/commands/render-bands";
+import { RetainedBandOrder } from "./retained-band-order";
 import type { VisibilityResult } from "../visibility/visibility-types";
-import { firstPath } from "../content/mounted-element";
 import { growVisibilityCapacity } from "../visibility/visibility-markers";
 
 export function reconciliationMemoryUsage(
@@ -24,6 +24,7 @@ export function reconciliationMemoryUsage(
   }
   return (
     retainedBytes +
+    pending.runs.reduce((bytes, run) => bytes + (run.order?.bytes ?? 0), 0) +
     (pending.delta?.priority?.memoryUsage() ?? 0) +
     (pending.delta?.order?.memoryUsage() ?? 0) +
     (pending.delta?.publishedOrder?.memoryUsage() ?? 0) +
@@ -75,6 +76,7 @@ export function prepareReconciliationRun(
   } else {
     run.band = cursor.band;
     run.count = 0;
+    run.order = undefined;
     run.preserveRetainedOrder = pending.retainedOrderPreserved;
     run.successor = cursor.successor;
   }
@@ -117,6 +119,7 @@ export function resetReconciliationBuffers(state: {
       run.entries[index] = undefined;
     }
     run.count = 0;
+    run.order = undefined;
     run.successor = undefined;
   }
 }
@@ -124,7 +127,11 @@ export function resetReconciliationBuffers(state: {
 export function observeRetainedOrder(
   pending: PendingReconciliation,
   entry: MountedSceneElement,
+  visibility: SceneVisibilityReconcilerOptions["visibility"],
 ): void {
+  if (!pending.progressive && entry.detachedPathCount === 0 && visibility.contains(entry.id)) {
+    pending.retainedCount += 1;
+  }
   if (!pending.retainedOrderPreserved || pending.order.observe(entry, pending.cursor.band)) {
     return;
   }
@@ -138,54 +145,32 @@ export function addReconciliationMutation(
   pending: PendingReconciliation,
   entry: MountedSceneElement,
   entrant: boolean,
-  instrumentation: MutableSceneInstrumentation,
+  options: SceneVisibilityReconcilerOptions,
 ): void {
+  const { instrumentation, publishedBands } = options;
   const { cursor } = pending;
   cursor.run ??= prepareReconciliationRun(pending, cursor, instrumentation);
   const { run } = cursor;
-  if (!pending.progressive && pending.runCount === 0) {
-    observeSingleShift(run, entry, entrant);
+  if (!pending.progressive) {
+    const { count } = pending.visibility[run.band];
+    if (
+      run.count === 0 &&
+      !entrant &&
+      run.successor === undefined &&
+      publishedBands.counts[run.band] === count &&
+      count > 0
+    ) {
+      run.order = new RetainedBandOrder(publishedBands.ids[run.band], count);
+      instrumentation.collectionAllocations += 3;
+    }
+    if (entrant || entry.band !== run.band || !run.order?.stage(entry, options)) {
+      run.order = undefined;
+    }
   }
   run.capacity = recordReconciliationGrowth(run.capacity, run.count + 1, instrumentation);
   run.entries[run.count] = entry;
   run.entrants[run.count] = entrant;
   run.count += 1;
-}
-
-/** Runs are staged in reverse paint order. A single end move leaves one rank inversion. */
-function observeSingleShift(
-  run: PendingMutationRun,
-  entry: MountedSceneElement,
-  entrant: boolean,
-): void {
-  if (run.count === 0) {
-    run.orderBreak = 0;
-  }
-  if (run.orderBreak === -1) {
-    return;
-  }
-  if (
-    entrant ||
-    entry.band !== run.band ||
-    entry.detachedPathCount !== 0 ||
-    (entry.group === null && entry.paths.length !== 1)
-  ) {
-    run.orderBreak = -1;
-    return;
-  }
-  const previous = run.entries[run.count - 1];
-  if (previous === undefined) {
-    return;
-  }
-  if (
-    entry.committedOrderEpoch !== previous.committedOrderEpoch ||
-    entry.committedRank === previous.committedRank ||
-    firstPath(entry).parentNode !== firstPath(previous).parentNode
-  ) {
-    run.orderBreak = -1;
-  } else if (entry.committedRank > previous.committedRank) {
-    run.orderBreak = run.orderBreak === 0 ? run.count : -1;
-  }
 }
 
 export function createReconciliationCursor(visibility: VisibilityResult): ReconciliationCursor {

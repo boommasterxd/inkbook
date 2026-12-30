@@ -141,6 +141,16 @@ export class ActiveScenePreviewHandoff {
     this.#initialEntrance?.resumePreview();
   }
 
+  /** Size the scene behind the locked preview before its final required layout commit. */
+  public prepareUnlockLayout(): string {
+    const { style } = this.#container;
+    const size = style.blockSize;
+    if (size !== "" && style.getPropertyValue(ACTIVE_SCENE_BLOCK_SIZE_PROPERTY) !== size) {
+      style.setProperty(ACTIVE_SCENE_BLOCK_SIZE_PROPERTY, size);
+    }
+    return size;
+  }
+
   public ready(onReady?: () => void, readSceneProof: () => number | undefined = () => 0): void {
     if (this.#disposed || this.#started || this.#root.classList.contains("inkbook-active-ready")) {
       return;
@@ -148,10 +158,7 @@ export class ActiveScenePreviewHandoff {
     this.#onReady = onReady;
     this.#readSceneProof = readSceneProof;
     this.#started = true;
-    const activeBlockSize = this.#container.style.blockSize;
-    if (activeBlockSize !== "") {
-      this.#container.style.setProperty(ACTIVE_SCENE_BLOCK_SIZE_PROPERTY, activeBlockSize);
-    }
+    const activeBlockSize = this.prepareUnlockLayout();
     if (this.#reducedMotion() && this.#readSceneProof() !== undefined) {
       this.#startUnlockTransition(activeBlockSize);
       return;
@@ -160,29 +167,30 @@ export class ActiveScenePreviewHandoff {
   }
 
   #scheduleUnlockTransition(activeBlockSize: string): void {
-    let proof: number | undefined;
-    this.#scheduleAfterPaint(
-      () => {
-        if (proof === undefined || proof !== this.#readSceneProof()) {
-          this.#scheduleUnlockTransition(this.#container.style.blockSize);
-          return;
-        }
-        this.#startUnlockTransition(this.#container.style.blockSize || activeBlockSize);
-      },
-      () => {
-        proof = this.#readSceneProof();
-      },
-    );
+    // The renderer calls ready inside the commit frame. A matching proof in
+    // the next frame guarantees one intervening paint at the final size.
+    const proof = this.#readSceneProof();
+    this.#frame = this.#workScheduler.requestFrame(() => {
+      this.#frame = undefined;
+      if (this.#disposed) {
+        return;
+      }
+      const size = this.prepareUnlockLayout() || activeBlockSize;
+      if (proof === undefined || proof !== this.#readSceneProof() || size !== activeBlockSize) {
+        this.#scheduleUnlockTransition(size);
+        return;
+      }
+      this.#startUnlockTransition(size);
+    });
   }
 
-  #scheduleAfterPaint(callback: () => void, beforePaint?: () => void): void {
+  #scheduleAfterPaint(callback: () => void): void {
     // The intervening paint establishes the transition's start styles without a forced layout.
     this.#frame = this.#workScheduler.requestFrame(() => {
       this.#frame = undefined;
       if (this.#disposed) {
         return;
       }
-      beforePaint?.();
       this.#frame = this.#workScheduler.requestFrame(() => {
         this.#frame = undefined;
         if (this.#disposed) {
@@ -282,8 +290,27 @@ export class ActiveScenePreviewHandoff {
     }
   }
 
-  public ensurePreviewReady(): Promise<void> {
-    return this.#source.ensurePreviewReady();
+  public async ensurePreviewReady(
+    animation?: Promise<void>,
+    firstPaint?: Promise<void>,
+  ): Promise<void> {
+    // Let the last fit frame run before the browser lays out the full static SVG.
+    const finalFrame = animation?.then(() => {
+      if (!this.#disposed && this.#locking && !this.#reducedMotion()) {
+        return this.#workScheduler.nextFrame();
+      }
+      return undefined;
+    });
+    const prepare = firstPaint
+      ? firstPaint.then(() =>
+          this.#disposed || !this.#locking ? undefined : this.#source.ensurePreviewReady(),
+        )
+      : this.#source.ensurePreviewReady();
+    await Promise.all([finalFrame, prepare]);
+    // A newer save can arrive while the already prepared surface waits for the last frame.
+    if (!this.#disposed && this.#locking && this.#source.pending) {
+      await this.#source.ensurePreviewReady();
+    }
   }
 
   public get reducedMotion(): boolean {

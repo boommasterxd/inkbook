@@ -1,13 +1,10 @@
 import type { CellRange, IndexedEntry, SpatialReplacement } from "./index-state";
-export { spatialMutationCheckpoint };
+import { MAX_ATOMIC_MUTATION_WORK, assertSpatialAggregateCapacity } from "./capacity";
+export { MAX_ATOMIC_MUTATION_WORK, spatialMutationCheckpoint };
 import type { SpatialBounds } from "./bounds";
 import type { SpatialReplacementPreparationScheduler } from "./replacement-preparation";
-import { assertSpatialAggregateCapacity } from "./capacity";
 import { cellMembershipCount } from "./cell-membership";
 import { spatialMutationCheckpoint } from "./replacement-preparation";
-
-// This selects the synchronous local patch; it does not impose a scheduler handoff.
-export const MAX_ATOMIC_MUTATION_WORK = 1_024;
 
 export interface PreparedSpatialMutation {
   readonly commit: () => void;

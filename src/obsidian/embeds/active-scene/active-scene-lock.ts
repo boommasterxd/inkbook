@@ -33,6 +33,8 @@ interface LockedFitLayoutOptions {
 }
 
 export interface LockedFitTransition {
+  /** Give the first visible camera change a paint before admitting the preview. */
+  afterFirstPaint(): Promise<void>;
   /** Applies the exact final camera and height once, synchronously. */
   finish(): void;
   /** Stops pending animation work without applying the locked target. */
@@ -129,6 +131,10 @@ class LockLayoutTransition implements LockedFitTransition {
   #frame: number | undefined;
   #releaseViewportStability: (() => void) | undefined;
   #settled = false;
+  #onFirstChange: (() => void) | undefined;
+  readonly #firstChange = new Promise<void>((resolve) => {
+    this.#onFirstChange = resolve;
+  });
   readonly #progressFrames = keyframes({
     duration: LOCK_LAYOUT_DURATION_MS,
     keyframes: [0, 1],
@@ -155,6 +161,16 @@ class LockLayoutTransition implements LockedFitTransition {
   public start(): void {
     if (!this.#options.reducedMotion) {
       this.#scheduleFrame();
+    }
+  }
+
+  public async afterFirstPaint(): Promise<void> {
+    if (this.#settled || this.#options.reducedMotion) {
+      return;
+    }
+    await this.#firstChange;
+    if (!this.#settled) {
+      await this.#workScheduler.nextFrame();
     }
   }
 
@@ -193,6 +209,9 @@ class LockLayoutTransition implements LockedFitTransition {
     }
     const frame = this.#progressFrames.next(Math.max(0, time - this.#startTime));
     this.#apply(frame.value);
+    if (frame.value > 0 && this.#onFirstChange) {
+      this.#markFirstChange();
+    }
     if (!frame.done) {
       this.#scheduleFrame();
     } else {
@@ -223,7 +242,8 @@ class LockLayoutTransition implements LockedFitTransition {
   }
 
   #scheduleFrame(): void {
-    this.#frame = this.#workScheduler.requestFrame(this.#tick);
+    // Let the browser paint the camera before the hidden preview consumes the remaining budget.
+    this.#frame = this.#workScheduler.requestFrame(this.#tick, "input", "before-background");
   }
 
   #cancelFrame(): void {
@@ -233,8 +253,14 @@ class LockLayoutTransition implements LockedFitTransition {
     this.#frame = undefined;
   }
 
+  #markFirstChange(): void {
+    this.#onFirstChange?.();
+    this.#onFirstChange = undefined;
+  }
+
   #settle(): void {
     this.#settled = true;
+    this.#markFirstChange();
     if (activeTransitions.get(this.#options.container) === this) {
       this.#options.container.classList.remove("inkbook-lock-layout");
       activeTransitions.delete(this.#options.container);

@@ -16,6 +16,10 @@ import type {
 } from "./presentation-port";
 import { PresentationEntrance, type PresentationEntranceState } from "./presentation-entrance";
 import {
+  type PresentationMeasurement,
+  readPresentationMeasurement,
+} from "./presentation-measurement";
+import {
   PresentationScrollLifecycle,
   ScrollbarLeaseRegistry,
   browserScrollMetrics,
@@ -32,15 +36,8 @@ import { updateLockedEmbedShellRadius } from "./locked-embed-shell";
 
 const LEASES_BY_DOCUMENT = new WeakMap<Document, ScrollbarLeaseRegistry<HTMLElement>>();
 
-type PresentationMeasurement =
-  | {
-      readonly availableWidth: number;
-      readonly contentWidth: number;
-      readonly requiresSettledRead: boolean;
-    }
-  | undefined;
-
 export interface PresentationPreviewLifecycle {
+  readonly syncInitialReadingScroll?: boolean;
   readonly releaseHiddenSurface?: () => void;
   readonly contentIdentity?: PreviewContentIdentity;
   readonly getMountedIdentity?: () => PreviewContentIdentity | undefined;
@@ -81,6 +78,10 @@ function leasesFor(document: Document): ScrollbarLeaseRegistry<HTMLElement> {
 }
 
 function resolvePresentationScrollOwner(root: HTMLElement): HTMLElement | null {
+  // Obsidian can detach a pane during a split. The document is not its scroll owner.
+  if (!root.isConnected) {
+    return null;
+  }
   const owner = resolveScrollOwner(
     root,
     createBrowserScrollDocumentPort(root.ownerDocument),
@@ -98,6 +99,7 @@ export class PresentationController {
   #disposeFocusNavigation: (() => void) | undefined;
   #frame: number | undefined;
   #activationPending = false;
+  #syncInitialReadingScroll: boolean;
   #lockedMenu: { close(): void; dispose(): void } | undefined;
   #appliedScheme: InkbookColorScheme | undefined;
   #measured = false;
@@ -130,6 +132,7 @@ export class PresentationController {
     this.#owningWindow = owningWindow;
     this.#workScheduler = workScheduler;
     this.#previewLifecycle = previewLifecycle;
+    this.#syncInitialReadingScroll = previewLifecycle?.syncInitialReadingScroll === true;
     this.#exit = new PresentationExit(
       attachment.root,
       owningWindow,
@@ -268,9 +271,10 @@ export class PresentationController {
     this.#frame = this.#workScheduler.requestFrame(() => {
       this.#frame = undefined;
       this.#previewLifecycle?.refresh?.();
-      if (!this.#mounted || !this.#scroll.mount()) {
+      if (!this.#mounted) {
         return;
       }
+      this.#scroll.mount();
       this.#observer = new owningWindow.ResizeObserver(([entry]) => {
         this.#requestHostMeasure();
         this.#scroll.transferAfterLayoutChange();
@@ -344,9 +348,16 @@ export class PresentationController {
   }
 
   #activateWhenReady(): void {
-    if (this.#mounted && this.#measured && !this.#entrance?.pending && this.#activationPending) {
+    if (!this.#mounted || !this.#measured || this.#entrance?.pending) {
+      return;
+    }
+    const syncScroll = this.#syncInitialReadingScroll;
+    this.#syncInitialReadingScroll = false;
+    if (this.#activationPending) {
       this.#activationPending = false;
       this.#sessions.activate(this.#attachment);
+    } else if (syncScroll && this.#scroll.owner?.scrollTop === 0) {
+      this.#attachment.syncReadingScroll?.(this.#attachment.root);
     }
   }
 
@@ -363,7 +374,12 @@ export class PresentationController {
       const observed = this.#observedSize;
       this.#observedSize = undefined;
       const { owner } = this.#scroll;
-      if (owner === null || !this.#mounted) {
+      if (!this.#mounted || !this.#attachment.root.isConnected) {
+        return;
+      }
+      if (owner === null) {
+        // A root first observed while detached can now acquire its initial lease.
+        this.#scroll.mount();
         return;
       }
       this.#applyMeasurement(
@@ -438,52 +454,4 @@ export class PresentationController {
     }
     this.#transitionObserver?.disconnect();
   }
-}
-
-function readPresentationMeasurement(
-  root: HTMLElement,
-  owner: HTMLElement,
-  owningWindow: Window,
-  observed?: ResizeObserverEntry,
-): PresentationMeasurement {
-  const ownerWidth = owner.clientWidth;
-  if (ownerWidth === 0) {
-    return undefined;
-  }
-  const rootRect = root.getBoundingClientRect();
-  const ownerRect = owner.getBoundingClientRect();
-  const rootLeft = finiteLayoutValue(rootRect.left);
-  const ownerClientRight = finiteLayoutValue(ownerRect.left) + owner.clientLeft + ownerWidth;
-  const availableWidth = Math.max(0, ownerClientRight - rootLeft);
-  const requiresSettledRead = rootRect.width > availableWidth + 0.5;
-  // A height-only zoom already supplies both widths. Verify the current border
-  // box before using the observer's content width, and always recheck the owner.
-  const width =
-    observed?.target === root &&
-    observed.borderBoxSize?.[0]?.inlineSize === rootRect.width &&
-    observed.contentBoxSize?.[0]?.inlineSize === observed.contentRect.width
-      ? observed.contentRect.width
-      : readContentBoxWidth(root, owningWindow, rootRect.width);
-  const contentWidth = Math.max(0, Math.min(width, availableWidth));
-  return { availableWidth, contentWidth, requiresSettledRead };
-}
-
-function readContentBoxWidth(element: HTMLElement, owningWindow: Window, width: number): number {
-  const style = owningWindow.getComputedStyle(element);
-  return (
-    width -
-    cssPixels(style.borderLeftWidth) -
-    cssPixels(style.borderRightWidth) -
-    cssPixels(style.paddingLeft) -
-    cssPixels(style.paddingRight)
-  );
-}
-
-function cssPixels(value: string | undefined): number {
-  const parsed = Number.parseFloat(value ?? "0");
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function finiteLayoutValue(value: number | undefined): number {
-  return Number.isFinite(value) ? (value ?? 0) : 0;
 }

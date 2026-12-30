@@ -6,6 +6,7 @@ import type {
   ClipboardResult,
   ClipboardWritePayload,
   DecodedClipboard,
+  EncodedClipboard,
 } from "../../../clipboard/types";
 import type {
   ClipboardElementBodyV1,
@@ -15,18 +16,22 @@ import type {
   InkClipboardV1,
   InkElementV1,
 } from "../../../../domain/schema/public";
+import {
+  type ClipboardStrokeFacts,
+  validateClipboardPayloadSliced,
+} from "../../../clipboard/validation";
 import type { RuntimeSliceContext, RuntimeSliceWorkProfile } from "../types";
+import { type ValidatedClipboardCache, encodedClipboard } from "./validated-clipboard-cache";
 import { createClipboardBody, encodeRuntimeSelection } from "../../../clipboard/codec";
-import type { ClipboardStrokeFacts } from "../../../clipboard/validation";
 import type { IncrementalDocumentSerializer } from "../../../serialization/output/incremental-document-serializer";
 import { bindTextElementFontResourcesSteps } from "../../../fonts/bound-font-resources";
 import { consumeSerializationSteps } from "../../../serialization/output/serialization-model-preparation";
 import { elementSnapshotVersion } from "../../../../domain/schema/snapshot-version";
 import { parseChunkedJson } from "../../../serialization/input/chunked-json-parser";
 import { runtimeSliceWorkProfile } from "../slice-scheduler";
+import { translateBounds } from "../../../../domain/geometry/public";
 import { usedFontResourcesSteps } from "../../../fonts/used-font-resources";
 import { usedImageResourcesSteps } from "../../../images/used-image-resources";
-import { validateClipboardPayloadSliced } from "../../../clipboard/validation";
 
 const encoder = new TextEncoder();
 
@@ -37,21 +42,27 @@ export function missingClipboardSelection(): ClipboardResult<never> {
 export function encodeRuntimeSelectionWrite(
   selected: readonly InkElementV1[],
   selectedIds: readonly string[],
-  fontResources: readonly FontResourceV2[] = [],
-  imageResources: readonly ImageResourceV3[] = [],
+  model: IncrementalDocumentSerializer,
 ): ClipboardResult<ClipboardWritePayload> {
   const result = encodeRuntimeSelection(
     selected,
     new Set(selectedIds),
-    fontResources,
-    imageResources,
+    model.currentFontResources(),
+    model.currentImageResources(),
   );
+  return clipboardWriteResult(result);
+}
+
+export function clipboardWriteResult(
+  result: ClipboardResult<EncodedClipboard>,
+): ClipboardResult<ClipboardWritePayload> {
   if (!result.ok) {
     return result;
   }
   const { byteLength, customText, plainText } = result.value;
   return { ok: true, value: { byteLength, customText, plainText } };
 }
+
 function runtimeWorkProfile(context: RuntimeSliceContext): RuntimeSliceWorkProfile {
   if (context.workProfile !== undefined) {
     return context.workProfile;
@@ -59,32 +70,17 @@ function runtimeWorkProfile(context: RuntimeSliceContext): RuntimeSliceWorkProfi
   return runtimeSliceWorkProfile(context.sliceMilliseconds?.());
 }
 
-export function encodeModelSelection(
-  selected: InkElementV1[],
-  context: RuntimeSliceContext,
-  model: IncrementalDocumentSerializer,
-): Promise<ClipboardResult<ClipboardWritePayload>> {
-  return encodeRuntimeSelectionChunked(
-    selected,
-    context,
-    model.currentFontResources(),
-    model.currentImageResources(),
-    model,
-  );
-}
-
-export async function encodeRuntimeSelectionChunked(
+export async function encodeModelSelection(
   records: readonly InkElementV1[],
   context: RuntimeSliceContext,
-  fontResources: readonly FontResourceV2[] = [],
-  imageResources: readonly ImageResourceV3[] = [],
-  model?: IncrementalDocumentSerializer,
-): Promise<ClipboardResult<ClipboardWritePayload>> {
+  model: IncrementalDocumentSerializer,
+): Promise<ClipboardResult<EncodedClipboard>> {
   const profile = runtimeWorkProfile(context);
   if (records.length === 0) {
     return clipboardFailure("empty-selection", "No elements are selected.");
   }
   const hasImages = records.some((element) => element.kind === "image");
+  const imageResources = model.currentImageResources();
   let images: ImageResourceV3[];
   try {
     images = hasImages
@@ -98,6 +94,7 @@ export async function encodeRuntimeSelectionChunked(
     );
   }
   const hasText = records.some((element) => element.kind === "text");
+  const fontResources = model.currentFontResources();
   const textSelection = hasText ? [...records] : [];
   const selected = hasText ? textSelection : records;
   const fonts = hasText
@@ -124,12 +121,10 @@ export async function encodeRuntimeSelectionChunked(
     Math.max(1, Math.floor(profile.inputByteLimit / 24)),
     {
       strokes,
-      ...(model !== undefined &&
-      images.every((resource) => model.currentImageResources().includes(resource))
+      ...(images.every((resource) => imageResources.includes(resource))
         ? { selectedImages: images }
         : {}),
-      ...(model !== undefined &&
-      fonts.value.every((resource) => model.currentFontResources().includes(resource))
+      ...(fonts.value.every((resource) => fontResources.includes(resource))
         ? { selectedFonts: fonts.value }
         : {}),
     },
@@ -138,26 +133,19 @@ export async function encodeRuntimeSelectionChunked(
     return validated;
   }
   const encoded = await consumeSerializationSteps(
-    writeClipboardJsonSteps(payload, true, profile),
+    writeClipboardJsonSteps(validated.value, true, profile),
     context,
   );
   if (!encoded.ok) {
     return encoded;
   }
-  return {
-    ok: true,
-    value: {
-      byteLength: encoded.value.byteLength,
-      customText: encoded.value.text,
-      plainText: `${INKBOOK_CLIPBOARD_TEXT_PREFIX}${encoded.value.text}`,
-    },
-  };
+  return { ok: true, value: encodedClipboard(validated.value, encoded.value) };
 }
 
 function* clipboardBodiesSteps(
   selected: readonly InkElementV1[],
   nodeLimit: number,
-  model?: IncrementalDocumentSerializer,
+  model: IncrementalDocumentSerializer,
 ) {
   const documentIds = new Map<string, string>();
   for (let index = 0; index < selected.length; index += 1) {
@@ -172,9 +160,10 @@ function* clipboardBodiesSteps(
     const element = selected[index]!;
     const body = createClipboardBody(element, documentIds);
     if (element.kind === "stroke") {
-      const facts = model?.currentElementFacts(element);
-      if (facts !== undefined) {
-        strokes.set(body, { element, spatial: facts });
+      const facts = model.currentElementFacts(element);
+      if (facts?.strokeGeometry !== undefined) {
+        const bounds = translateBounds(facts.strokeGeometry.bounds, element.offset);
+        strokes.set(body, { element, spatial: { ...facts, bounds } });
       }
     }
     clipboardElements.push({
@@ -193,12 +182,12 @@ async function prepareSelectionFonts(
   elements: InkElementV1[],
   resources: readonly FontResourceV2[],
   context: RuntimeSliceContext,
-  model?: IncrementalDocumentSerializer,
+  model: IncrementalDocumentSerializer,
 ): Promise<ClipboardResult<FontResourceV2[]>> {
   try {
     for (let index = 0; index < elements.length; index += 1) {
       const element = elements[index]!;
-      if (element.kind === "text" && model?.currentElementFacts(element) === undefined) {
+      if (element.kind === "text" && model.currentElementFacts(element) === undefined) {
         // oxlint-disable-next-line no-await-in-loop -- Bind each private record under shared scheduler admission before advancing.
         elements[index] = await consumeSerializationSteps(
           bindTextElementFontResourcesSteps(element, resources),
@@ -225,8 +214,14 @@ async function prepareSelectionFonts(
 export async function decodeClipboardChunked(
   candidates: ClipboardCandidates,
   context: RuntimeSliceContext,
+  cache?: ValidatedClipboardCache,
 ): Promise<ClipboardResult<DecodedClipboard>> {
   for (const candidate of clipboardCandidates(candidates)) {
+    context.signal.throwIfAborted();
+    const retained = cache?.match(candidate.text, candidate.source);
+    if (retained !== undefined) {
+      return { ok: true, value: retained };
+    }
     // oxlint-disable-next-line no-await-in-loop -- Try the fallback only if the preferred clipboard candidate fails.
     const decoded = await decodeCandidate(candidate.text, candidate.source, context);
     if (decoded.ok) {
@@ -293,18 +288,7 @@ async function decodeCandidate(
   if (!canonical.ok) {
     return canonical;
   }
-  return {
-    ok: true,
-    value: {
-      byteLength: canonical.value.byteLength,
-      compactJson: canonical.value.text,
-      customText: canonical.value.text,
-      fingerprint: canonical.value.text,
-      payload: validated.value,
-      plainText: `${INKBOOK_CLIPBOARD_TEXT_PREFIX}${canonical.value.text}`,
-      source,
-    },
-  };
+  return { ok: true, value: { ...encodedClipboard(validated.value, canonical.value), source } };
 }
 
 function clipboardCandidates(

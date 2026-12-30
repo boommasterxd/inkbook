@@ -1,3 +1,4 @@
+import { type Bounds, addPoints, canonicalPoint } from "./primitives";
 import type {
   CoordinateSystemElementV1,
   InkElementV1,
@@ -6,9 +7,19 @@ import type {
   StrokeElementV1,
 } from "../schema/types";
 
-import { addPoints, canonicalPoint } from "./primitives";
 import { tableWidth } from "./creation";
 import { translatedStroke } from "./stroke-position";
+
+export function translateBounds(bounds: Readonly<Bounds>, delta?: Readonly<PointV1>): Bounds {
+  const x = delta?.x ?? 0;
+  const y = delta?.y ?? 0;
+  return {
+    minX: bounds.minX + x,
+    minY: bounds.minY + y,
+    maxX: bounds.maxX + x,
+    maxY: bounds.maxY + y,
+  };
+}
 
 export function translateElementGeometry(
   element: InkElementV1,

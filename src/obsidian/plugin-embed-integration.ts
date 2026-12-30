@@ -25,8 +25,8 @@ function syncReadingScroll(workspace: Workspace, owner: Element, sourcePath: str
       view.getMode() === "preview" &&
       view.previewMode.containerEl.contains(owner)
     ) {
-      // Reapply the current logical position before the native jump. Otherwise
-      // the old section height can make Reading view detach the drawing iframe.
+      // Stale section heights can reset a scroll or detach the active iframe.
+      // Let the owning Reading view reconcile its position at layout changes.
       const position = view.previewMode.getScroll();
       if (Number.isFinite(position)) {
         view.previewMode.applyScroll(position);

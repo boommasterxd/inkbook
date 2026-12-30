@@ -154,6 +154,7 @@ export function presentationPreviewOptions(
 
 export interface PresentationSessionPort {
   getMotionPreference?(): MotionPreference;
+  canPrioritizeReadingPreview?(): boolean;
   mountLockedMenu?(
     attachment: PresentationAttachment,
     activate: () => void,

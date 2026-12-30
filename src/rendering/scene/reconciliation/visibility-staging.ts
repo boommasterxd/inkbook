@@ -183,5 +183,11 @@ export function stageVisibilitySlice(
   if (reason !== undefined || !pending.scanExits) {
     return reason;
   }
+  // An atomic target visits each visible ID once. If that pass accounted for
+  // every attached entry, a second scan could only enqueue unchanged roots.
+  if (!pending.progressive && pending.retainedCount === options.mounted.size) {
+    pending.exitScanComplete = true;
+    return undefined;
+  }
   return collectPendingVisibilityExits(pending, slice, options.instrumentation, options.exit);
 }

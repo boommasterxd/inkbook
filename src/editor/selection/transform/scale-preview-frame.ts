@@ -20,6 +20,7 @@ import {
 } from "../selection-frame";
 
 import { type ScaleFactors, uniformScaleFactorFromPointers } from "./transforms";
+import type { SelectedElementGeometry } from "../handle-types";
 import { oppositeBoxAnchor } from "../handles";
 import { selectionCenterlineBounds } from "../centerline-bounds";
 
@@ -60,20 +61,26 @@ export class SelectionScalePreviewFramePlan {
     if (topLeft.x === bottomLeft.x && topLeft.y === bottomLeft.y) {
       bounds.maxY = bounds.minY;
     }
-    return new SelectionScalePreviewFramePlan([], frame.rotation, [{ id: element.id, bounds }]);
+    return new SelectionScalePreviewFramePlan([{ id: element.id, bounds }], frame.rotation);
   }
 
-  public constructor(
+  public static fromElements(
     elements: readonly InkElementV1[],
     rotation: number,
-    entries?: readonly CenterlineBoundsEntry[],
-  ) {
-    this.#entries =
-      entries ??
-      elements.map((source) => ({
-        id: source.id,
-        bounds: selectionCenterlineBounds(selectionFrameElementAtRotation(source, rotation)),
-      }));
+    geometry?: readonly SelectedElementGeometry[],
+  ): SelectionScalePreviewFramePlan {
+    const entries = elements.map((source, index) => {
+      const selected = geometry?.[index];
+      // Store bounds are already in the frame's coordinates only for a page-aligned selection.
+      const painted = rotation === 0 && selected?.element === source ? selected.bounds : undefined;
+      const aligned = selectionFrameElementAtRotation(source, rotation);
+      return { id: source.id, bounds: selectionCenterlineBounds(aligned, painted) };
+    });
+    return new SelectionScalePreviewFramePlan(entries, rotation);
+  }
+
+  private constructor(entries: readonly CenterlineBoundsEntry[], rotation: number) {
+    this.#entries = entries;
     if (this.#entries.length === 0) {
       throw new RangeError("A scale preview frame needs geometry.");
     }
@@ -91,7 +98,7 @@ export class SelectionScalePreviewFramePlan {
     }
     return entries.length === 0
       ? null
-      : new SelectionScalePreviewFramePlan([], this.#rotation, entries);
+      : new SelectionScalePreviewFramePlan(entries, this.#rotation);
   }
 
   public factorsForPointer(
