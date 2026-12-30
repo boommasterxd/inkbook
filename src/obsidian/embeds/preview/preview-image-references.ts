@@ -4,13 +4,16 @@ let nextImageScope = 0;
 export function createImageReferenceScope(): (element: Element) => void {
   const prefix = `inkbook-raster-${++nextImageScope}-`;
   return (element) => {
-    const id = element.getAttribute("id");
-    if (element.localName === "image" && id?.startsWith("inkbook-image-") === true) {
-      element.setAttribute("id", prefix + id);
-    }
-    const href = element.getAttribute("href");
-    if (element.localName === "use" && href?.startsWith("#inkbook-image-") === true) {
-      element.setAttribute("href", `#${prefix}${href.slice(1)}`);
+    if (element.localName === "image") {
+      const id = element.getAttribute("id");
+      if (id?.startsWith("inkbook-image-") === true) {
+        element.setAttribute("id", prefix + id);
+      }
+    } else if (element.localName === "use") {
+      const href = element.getAttribute("href");
+      if (href?.startsWith("#inkbook-image-") === true) {
+        element.setAttribute("href", `#${prefix}${href.slice(1)}`);
+      }
     }
   };
 }

@@ -122,7 +122,11 @@ interface ValidatedEntry {
 
 export interface ClipboardStrokeFacts {
   readonly element: Extract<InkElementV1, { kind: "stroke" }>;
-  readonly spatial: { readonly spatialMemberships: number; readonly spatialOverflow: number };
+  readonly spatial: {
+    readonly bounds: ElementBounds;
+    readonly spatialMemberships: number;
+    readonly spatialOverflow: number;
+  };
 }
 
 type RuntimeValidation = ClipboardResourceSelection & {
@@ -257,6 +261,7 @@ function* validateAggregateLimitsSteps(
       }
     }
     if (spatial !== undefined) {
+      bounds.push(spatial.bounds);
       cellMemberships += spatial.spatialMemberships;
       overflowElements += spatial.spatialOverflow;
       yield;
@@ -366,9 +371,7 @@ function* validateClipboardPayloadSteps(
     elements: entries.value.map(({ clipId, body }) => ({ clipId, element: body })),
     ...resources.value,
   };
-  if (limits.value.length === entries.value.length) {
-    validatedBounds.set(payload, limits.value);
-  }
+  validatedBounds.set(payload, limits.value);
   return { ok: true, value: payload };
 }
 

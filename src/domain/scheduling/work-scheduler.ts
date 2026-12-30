@@ -25,7 +25,12 @@ export interface WorkScheduler {
   admissionId?(): number;
   budgetMs(): number;
   shouldYield(): boolean;
-  requestFrame(callback: (timestamp: number) => void, priority?: WorkPriority): number;
+  /** A visible change may need a paint opportunity before background work uses the remaining budget. */
+  requestFrame(
+    callback: (timestamp: number) => void,
+    priority?: WorkPriority,
+    paint?: "before-background",
+  ): number;
   cancelFrame(handle: number): void;
   checkpoint(signal?: FrameCancellation, priority?: WorkPriority): Promise<void> | undefined;
   nextFrame(signal?: FrameCancellation, priority?: WorkPriority): Promise<void>;

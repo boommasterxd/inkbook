@@ -91,7 +91,7 @@ export class PreparedElementHistory {
   readonly #abort = new AbortController();
   #disposed = false;
   #generation = 0;
-  #pending = false;
+  #pending: "style" | "transform" | false = false;
 
   public constructor(options: PreparedElementHistoryOptions) {
     this.#registerAppliedOverride = options.registerApplied;
@@ -117,6 +117,10 @@ export class PreparedElementHistory {
     this.#generation += 1;
   }
 
+  public get preparingTransform(): boolean {
+    return this.#pending === "transform" && !this.#disposed && this.#isAttached();
+  }
+
   public prepareStyle(change: StyleReplacementRequest, signal: AbortSignal) {
     return prepareStyleReplacement(change, {
       model: this.#model,
@@ -136,6 +140,7 @@ export class PreparedElementHistory {
       return false;
     }
     this.#run(
+      "style",
       async (generation) => {
         const reflowAbort = new AbortController();
         this.#reflowAbort = reflowAbort;
@@ -200,6 +205,7 @@ export class PreparedElementHistory {
     }
     const previewCommit = this.#motion.beginPreviewCommit();
     this.#run(
+      "transform",
       async (generation) => {
         try {
           const basisRevision = this.#model.revision;
@@ -259,6 +265,7 @@ export class PreparedElementHistory {
     }
     const previewCommit = this.#motion.beginPreviewCommit();
     this.#run(
+      "transform",
       async (generation) => {
         try {
           const basisRevision = this.#model.revision;
@@ -389,13 +396,14 @@ export class PreparedElementHistory {
   }
 
   #run(
+    kind: "style" | "transform",
     operation: (generation: number) => Promise<boolean>,
     onCompleted?: (committed: boolean) => void,
     onSettled?: () => void,
   ): void {
     const generation = ++this.#generation;
     const release = this.#model.beginInteractiveOperation?.();
-    this.#setPending(true);
+    this.#setPending(kind);
     void operation(generation)
       .catch(() => false)
       .finally(() => {
@@ -426,12 +434,12 @@ export class PreparedElementHistory {
     return this.#disposed || generation !== this.#generation || !this.#isAttached();
   }
 
-  #setPending(pending: boolean): void {
+  #setPending(pending: "style" | "transform" | false): void {
     if (pending === this.#pending) {
       return;
     }
     this.#pending = pending;
-    this.#onPendingChanged(pending);
+    this.#onPendingChanged(pending !== false);
   }
 }
 

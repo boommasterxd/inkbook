@@ -164,9 +164,7 @@ export class ActiveEditorHandleInteraction {
     const ids = elements.map(({ id }) => id);
     const selectedIds = new Set(ids);
     const action = selectionHandleAction(handle, selected, frame);
-    const configuredSnapping = this.options.snapping?.();
-    const snapping =
-      configuredSnapping === undefined ? undefined : structuredClone(configuredSnapping);
+    const snapping = structuredClone(this.options.snapping?.());
     const connectedPreview = new ConnectedSelectionPreviewSession(
       model.store,
       action.kind === "table-header" || action.kind === "table-column" ? [] : elements,
@@ -200,6 +198,7 @@ export class ActiveEditorHandleInteraction {
         },
         action,
         elements,
+        geometry: selected,
         planner: model.store,
         requiresConnectionPreparation: () => connectedPreview.requiresPreparation,
         preparedFrame: frame,
@@ -231,7 +230,7 @@ export class ActiveEditorHandleInteraction {
     this.#connectionPreparation = new ConnectionPreviewPreparation(
       {
         store: model.store,
-        sceneStore: sceneStore,
+        sceneStore,
         ...(workScheduler === undefined ? {} : { scheduler: workScheduler }),
       },
       elements.length === 1 ? elements[0] : undefined,

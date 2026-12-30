@@ -4,6 +4,7 @@ import {
   assertUnitInterval,
   fail,
 } from "./validation-internals";
+import { isCanonicalGeometryNumber, isCanonicalUnitIntervalNumber } from "./canonical";
 import type { PointV1 } from "./types";
 import type { StrokeSampleExtrema } from "./stroke-sample-extrema";
 
@@ -19,21 +20,28 @@ export function assertStrokeSampleRange(
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+  const maximum = context.limits.absoluteCoordinate;
   for (let index = range.start; index < range.end; index += 3) {
     const x: unknown = value[index];
     const y: unknown = value[index + 1];
     const pressure: unknown = value[index + 2];
-    assertGeometryNumber(x, `${path}[${index}]`, context.limits.absoluteCoordinate);
-    assertGeometryNumber(y, `${path}[${index + 1}]`, context.limits.absoluteCoordinate);
-    assertUnitInterval(pressure, `${path}[${index + 2}]`);
+    // Construct indexed diagnostics only on the exceptional path.
+    if (!isCanonicalGeometryNumber(x) || Math.abs(x) > maximum) {
+      assertGeometryNumber(x, `${path}[${index}]`, maximum);
+    }
+    if (!isCanonicalGeometryNumber(y) || Math.abs(y) > maximum) {
+      assertGeometryNumber(y, `${path}[${index + 1}]`, maximum);
+    }
+    if (!isCanonicalUnitIntervalNumber(pressure)) {
+      assertUnitInterval(pressure, `${path}[${index + 2}]`);
+    }
     minX = Math.min(minX, x);
     minY = Math.min(minY, y);
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
     if (
       offset !== undefined &&
-      (Math.abs(x + offset.x) > context.limits.absoluteCoordinate ||
-        Math.abs(y + offset.y) > context.limits.absoluteCoordinate)
+      (Math.abs(x + offset.x) > maximum || Math.abs(y + offset.y) > maximum)
     ) {
       fail("invalid-range", path, "Translated stroke coordinates exceed the numeric limit.");
     }

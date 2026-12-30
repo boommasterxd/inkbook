@@ -11,11 +11,13 @@ export interface CanonicalStrokeReplacementProof {
 }
 
 const canonicalReplacementProofs = new WeakMap<object, CanonicalStrokeReplacementProof>();
+const transformedStrokeSources = new WeakMap<object, StrokeElementV1>();
 const validatedStyleReplacements = new WeakMap<object, WeakRef<object>>();
 const storedStrokeProofs = new WeakMap<object, StrokeElementV1>();
 
 export function markStoredStroke<T extends StrokeElementV1>(stroke: T): T {
   canonicalReplacementProofs.delete(stroke);
+  transformedStrokeSources.delete(stroke);
   validatedStyleReplacements.delete(stroke);
   storedStrokeProofs.set(stroke, stroke);
   return stroke;
@@ -66,7 +68,7 @@ export function translateStrokeForReplacement(
   }
   Object.freeze(replacement);
   if (!isStoredStroke(source)) {
-    return replacement;
+    return retainTransform(source, replacement);
   }
   if (!Object.isFrozen(source)) {
     return markCanonicalStrokeReplacement(source, replacement, delta);
@@ -76,6 +78,38 @@ export function translateStrokeForReplacement(
   }
   retainTranslation(source, replacement, delta);
   return replacement;
+}
+
+/** Only these producers can carry the unchanged fields of the exact stored stroke. */
+export function rotateStrokeForReplacement(
+  source: StrokeElementV1,
+  delta: PointV1,
+  rotation: number,
+): StrokeElementV1 {
+  const translated = translateStrokeForReplacement(source, delta);
+  return retainTransform(source, { ...translated, rotation });
+}
+
+export function scaleStrokeForReplacement(
+  source: StrokeElementV1,
+  points: StrokeElementV1["points"],
+  pivot: PointV1,
+): StrokeElementV1 {
+  const { offset: _offset, ...shape } = source;
+  return retainTransform(source, { ...shape, points, pivot: { x: pivot.x, y: pivot.y } });
+}
+
+function retainTransform(source: StrokeElementV1, replacement: StrokeElementV1): StrokeElementV1 {
+  const stored = storedStrokeProofs.get(source) ?? transformedStrokeSources.get(source);
+  if (stored !== undefined && Object.isFrozen(stored)) {
+    Object.freeze(replacement.pivot);
+    transformedStrokeSources.set(Object.freeze(replacement), stored);
+  }
+  return replacement;
+}
+
+export function isStoredStrokeTransform(source: StrokeElementV1, draft: StrokeElementV1): boolean {
+  return transformedStrokeSources.get(draft) === source;
 }
 
 function retainTranslation(

@@ -167,17 +167,20 @@ export function rotatePointClockwise(point: PointV1, pivot: PointV1, degrees: nu
 }
 
 /** A point collection shares its rotation basis without changing scalar arithmetic. */
+export function createPointRotation(pivot: PointV1, degrees: number): (point: PointV1) => PointV1 {
+  const radians = (degrees * Math.PI) / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  return (point) =>
+    addPoints(pivot, rotateVectorWithBasis(subtractPoints(point, pivot), cosine, sine));
+}
+
 export function rotatePointsClockwise(
   points: readonly PointV1[],
   pivot: PointV1,
   degrees: number,
 ): PointV1[] {
-  const radians = (degrees * Math.PI) / 180;
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  return points.map((point) =>
-    addPoints(pivot, rotateVectorWithBasis(subtractPoints(point, pivot), cosine, sine)),
-  );
+  return points.map(createPointRotation(pivot, degrees));
 }
 
 export function boundsContainPoint(bounds: Bounds, point: PointV1): boolean {

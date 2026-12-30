@@ -7,6 +7,7 @@ import {
 import {
   type Bounds,
   boundsFromPoints,
+  createPointRotation,
   expandBounds,
   quadraticBounds,
   rotatePointClockwise,
@@ -25,7 +26,7 @@ import type {
   TextElementV2,
 } from "../schema/types";
 import { shapeVertices, tableWidth } from "./creation";
-import { strokeLocalGeometry, strokeWorldPoint } from "./stroke-position";
+import { strokeLocalGeometry } from "./stroke-position";
 
 export function calculateElementBounds(element: InkElementV1): Bounds {
   const steps = calculateElementBoundsSteps(element, Number.POSITIVE_INFINITY);
@@ -85,7 +86,7 @@ function* strokeBoundsSteps(
   stroke: StrokeElementV1,
   pointsPerStep: number,
 ): Generator<void, Bounds> {
-  const local = strokeLocalGeometry(stroke);
+  const local = stroke.rotation === 0 ? stroke : strokeLocalGeometry(stroke);
   const bounds = yield* localStrokeBoundsSteps(local, pointsPerStep);
   const x = stroke.offset?.x ?? 0;
   const y = stroke.offset?.y ?? 0;
@@ -102,6 +103,8 @@ function* localStrokeBoundsSteps(
   pointsPerStep: number,
 ): Generator<void, Bounds> {
   const samples = stroke.points;
+  const rotate =
+    stroke.rotation === 0 ? undefined : createPointRotation(stroke.pivot, stroke.rotation);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -117,7 +120,9 @@ function* localStrokeBoundsSteps(
       index === 0 || index === samples.length - 3
         ? samples[index + 1]!
         : 0.25 * samples[previous + 1]! + 0.5 * samples[index + 1]! + 0.25 * samples[next + 1]!;
-    const { x: rotatedX, y: rotatedY } = strokeWorldPoint(stroke, { x, y });
+    const rotated = rotate?.({ x, y });
+    const rotatedX = rotated?.x ?? x;
+    const rotatedY = rotated?.y ?? y;
     minX = Math.min(minX, rotatedX);
     minY = Math.min(minY, rotatedY);
     maxX = Math.max(maxX, rotatedX);

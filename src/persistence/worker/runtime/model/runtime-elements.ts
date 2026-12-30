@@ -137,7 +137,12 @@ function* copyElementsSteps(
   const sampleCounts = { strokes: 0, strokePoints: 0 };
   for (let index = 0; index < elements.length; index += 1) {
     const element = elements[index]!;
-    const header = yield* captureRuntimeHeaderSteps(element);
+    // The parser owns these validated records. A stroke's small header can be
+    // copied along with its checked samples without walking every field again.
+    const header =
+      ownsSamples && derivations !== undefined && element.kind === "stroke"
+        ? element
+        : yield* captureRuntimeHeaderSteps(element);
     if (header.kind !== "stroke") {
       copied.push(header);
     } else {

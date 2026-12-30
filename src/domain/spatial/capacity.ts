@@ -1,3 +1,5 @@
+// Select a local patch or private copy-on-write roots without imposing a scheduler handoff.
+export const MAX_ATOMIC_MUTATION_WORK = 1_024;
 export const MAX_OVERFLOW_ELEMENTS = 512;
 export const MAX_SPATIAL_MEMBERSHIPS = 262_144;
 

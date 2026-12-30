@@ -19,7 +19,7 @@ interface JsonWorkProfile {
 
 type Frame =
   | { readonly kind: "value"; readonly value: unknown }
-  | { readonly kind: "array"; readonly value: ArrayLike<unknown>; index: number }
+  | { readonly kind: "array"; readonly value: readonly unknown[]; index: number }
   | {
       readonly kind: "object";
       readonly value: object;
@@ -75,11 +75,9 @@ class ClipboardJsonWriter {
       }
       const next = frame.value;
       if (next !== null && typeof next === "object") {
-        if (
-          stack.length + 1 > CLIPBOARD_JSON_LIMITS.maximumDepth ||
-          !this.#openContainer(next, stack)
-        ) {
-          return limitExceeded("Clipboard JSON container exceeds the input limits.");
+        const error = yield* this.#openContainer(next, stack);
+        if (error !== undefined) {
+          return error;
         }
       } else if (typeof next === "string" && next.length > this.profile.inputByteLimit) {
         yield* this.#writeString(next);
@@ -98,23 +96,49 @@ class ClipboardJsonWriter {
     return { ok: true, value: { byteLength: this.#bytes, text: this.#chunks.join("") } };
   }
 
-  #openContainer(value: object, stack: Frame[]): boolean {
+  /** Runtime samples are numbers. Preserve JSON spelling and node checkpoints without per-value frames. */
+  *#writeSamples(samples: Float64Array): Generator<void> {
+    for (let index = 0; index < samples.length && this.#bytes <= this.maximum; index += 1) {
+      if (++this.#nodes % this.profile.nodeLimit === 0) {
+        yield;
+      }
+      const sample = samples[index]!;
+      const value = Number.isFinite(sample) ? String(sample) : "null";
+      this.#append(index === 0 ? value : `,${value}`);
+    }
+    this.#append("]");
+  }
+
+  *#openContainer(
+    value: object,
+    stack: Frame[],
+  ): Generator<void, ClipboardResult<never> | undefined> {
+    if (stack.length + 1 > CLIPBOARD_JSON_LIMITS.maximumDepth) {
+      return limitExceeded("Clipboard JSON container exceeds the input limits.");
+    }
     if (value instanceof Float64Array || Array.isArray(value)) {
       if (value.length > CLIPBOARD_JSON_LIMITS.maximumContainerEntries) {
-        return false;
+        return limitExceeded("Clipboard JSON container exceeds the input limits.");
       }
       this.#append("[");
-      stack.push({ index: 0, kind: "array", value });
+      if (value instanceof Float64Array) {
+        if (this.#nodes + value.length > CLIPBOARD_JSON_LIMITS.maximumNodes) {
+          return limitExceeded("Clipboard JSON value count exceeds the input limit.");
+        }
+        yield* this.#writeSamples(value);
+      } else {
+        stack.push({ index: 0, kind: "array", value });
+      }
     } else {
       const keys = Object.keys(value);
       keys.sort();
       if (keys.length > CLIPBOARD_JSON_LIMITS.maximumContainerEntries) {
-        return false;
+        return limitExceeded("Clipboard JSON container exceeds the input limits.");
       }
       this.#append("{");
       stack.push({ index: 0, keys, kind: "object", value });
     }
-    return true;
+    return undefined;
   }
 
   *#writeString(value: string): Generator<void, void> {

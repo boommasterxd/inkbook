@@ -1,3 +1,4 @@
+import { parseOpeningTag, parsePaintedPathTag } from "../../../persistence/documents/svg-tag";
 import type { PreviewTextAlternative } from "./preview-text-alternative";
 import type { WorkScheduler } from "../../../domain/scheduling/work-scheduler";
 import { configurePreviewSvg } from "./safe-preview-svg";
@@ -5,9 +6,10 @@ import { createImageReferenceScope } from "./preview-image-references";
 import { decodeMetadataTextSteps } from "../../../persistence/documents/safe-svg-metadata";
 import { findStaticSvgTokenSteps } from "../../../persistence/export/static-svg-scanner";
 import { isSvgRoot } from "../embed-dom";
-import { parseOpeningTag } from "../../../persistence/documents/svg-tag";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const NEUTRAL_GROUP = '<g opacity="1">';
+const GROUP_END = "</g>";
 
 interface PreviewBuildOptions {
   readonly checkpoint: (initial?: boolean) => Promise<void> | undefined;
@@ -80,6 +82,22 @@ function appendElement(
   parents: Element[],
   configureElement?: (element: Element) => void,
 ): Element {
+  const parent = parents[parents.length - 1];
+  const paint = parsePaintedPathTag(markup);
+  if (parent && paint) {
+    const path = ownerDocument.createElementNS(SVG_NAMESPACE, "path");
+    path.setAttribute("d", paint.d);
+    path.setAttribute("fill", paint.fill);
+    if ("stroke" in paint) {
+      path.setAttribute("stroke", paint.stroke);
+      path.setAttribute("stroke-width", paint.width);
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+    }
+    configureElement?.(path);
+    parent.append(path);
+    return path;
+  }
   const tag = parseOpeningTag(markup, 0);
   if (
     tag === null ||
@@ -126,6 +144,36 @@ export function appendParsedPreviewElement(
   return element;
 }
 
+/** Match only exact canonical group tokens in the already validated graphic. */
+function consumeGroup(input: string, start: number, parents: Element[]): number {
+  if (input.startsWith(NEUTRAL_GROUP, start) && parents.length > 0) {
+    parents.push(parents[parents.length - 1]!);
+    return NEUTRAL_GROUP.length;
+  }
+  if (input.startsWith(GROUP_END, start) && parents.length > 1) {
+    parents.pop();
+    return GROUP_END.length;
+  }
+  return 0;
+}
+
+function* appendPreviewText(
+  content: string,
+  parents: Element[],
+  alternative: PreviewTextAlternative | undefined,
+): Generator<void> {
+  const span = parents[parents.length - 1];
+  if (span?.localName !== "tspan") {
+    return;
+  }
+  const decoded = yield* decodeMetadataTextSteps(content);
+  if (decoded === null) {
+    throw new Error("The validated Inkbook preview has invalid text.");
+  }
+  span.textContent = decoded.text;
+  alternative?.append(parents, decoded.text);
+}
+
 function* buildPreviewSteps(
   ownerDocument: Document,
   safeSvg: string,
@@ -141,14 +189,18 @@ function* buildPreviewSteps(
   let root: SVGSVGElement | undefined;
   let cursor = 0;
   while (cursor < safeSvg.length) {
-    const start = yield* findToken(safeSvg, "<", cursor, exhausted);
-    if (start > cursor && parents[parents.length - 1]?.localName === "tspan") {
-      const decoded = yield* decodeMetadataTextSteps(safeSvg.slice(cursor, start));
-      if (decoded === null) {
-        throw new Error("The validated Inkbook preview has invalid text.");
+    const consumed = consumeGroup(safeSvg, cursor, parents);
+    if (consumed !== 0) {
+      cursor += consumed;
+      if (exhausted()) {
+        yield;
       }
-      parents[parents.length - 1]!.textContent = decoded.text;
-      options.textAlternative?.append(parents, decoded.text);
+      continue;
+    }
+    const start =
+      safeSvg[cursor] === "<" ? cursor : yield* findToken(safeSvg, "<", cursor, exhausted);
+    if (start > cursor) {
+      yield* appendPreviewText(safeSvg.slice(cursor, start), parents, options.textAlternative);
     }
     const end = yield* findToken(safeSvg, ">", start, exhausted);
     const markup = safeSvg.slice(start, end + 1);

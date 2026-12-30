@@ -5,6 +5,7 @@ import type { SceneVisibilityState, VisibilityResult } from "../visibility/visib
 import type { Bounds } from "../../../domain/geometry/primitives";
 import type { DetachedSceneElementCache } from "../content/detached-element-cache";
 import type { MountedSceneElement } from "../content/mounted-element";
+import type { PublishedBands } from "./retained-band-order";
 import type { RenderBand } from "../../../domain/commands/render-bands";
 import type { SceneDom } from "../scene-dom";
 import type { SceneEntrantPriority } from "../visibility/scene-entrant-priority";
@@ -37,6 +38,7 @@ export interface SceneVisibilityReconcilerOptions extends ScenePreparationOption
   readonly isExitReady?: (id: string, now: number) => boolean;
   readonly exitReadyAt?: (id: string) => number;
   readonly orderDirty: Record<RenderBand, Set<string>>;
+  readonly publishedBands: PublishedBands;
   readonly pathCache: ScenePathCache;
   readonly store: SceneStorePort;
   readonly visibility: SceneVisibilityState;
@@ -68,6 +70,7 @@ export interface PendingReconciliation extends ExitCursor {
   published: boolean;
   progressive: boolean;
   targetPublished: boolean;
+  retainedCount: number;
   retainedOrderPreserved: boolean;
   readonly exits: MapIterator<[string, MountedSceneElement]>;
   readonly scanExits: boolean;

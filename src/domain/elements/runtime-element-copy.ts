@@ -14,6 +14,7 @@ import {
 } from "./runtime-sample-copy-producer";
 import { MAX_JSON_DEPTH } from "../schema/constants";
 import { hasPlainJsonRecordPrototype } from "../schema/validation-internals";
+import { writeJsonField } from "../schema/json-field";
 
 type CapturedHeader<T extends object> = (T extends { kind: "stroke" } ? Omit<T, "points"> : T) &
   Record<string, unknown>;
@@ -128,7 +129,7 @@ export function captureRuntimeElementHeader(
       continue;
     }
     const child = cloneHeaderValue(value, budget, 2);
-    Object.defineProperty(header, key, { value: child, enumerable: true, writable: true });
+    writeJsonField(header, key, child);
   }
   return header;
 }
@@ -182,7 +183,7 @@ function cloneHeaderObject(value: object, budget: HeaderCopyBudget, depth: numbe
   const clone: Record<string, unknown> = {};
   for (const key of boundedHeaderKeys(value, budget.remaining)) {
     const child = cloneHeaderValue(headerProperty(value, key), budget, depth + 1);
-    Object.defineProperty(clone, key, { value: child, enumerable: true, writable: true });
+    writeJsonField(clone, key, child);
   }
   return clone;
 }
@@ -438,7 +439,7 @@ function* cloneTextValueSteps(
       continue;
     }
     const child = yield* cloneTextValueSteps(headerProperty(value, key), progress, depth + 1);
-    Object.defineProperty(clone, key, { value: child, enumerable: true, writable: true });
+    writeJsonField(clone, key, child);
   }
   progress.ancestors.delete(value);
   return clone;

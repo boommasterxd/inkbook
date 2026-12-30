@@ -1,7 +1,11 @@
 import type { ElementRecord, EndpointReference, StoreSliceScheduler } from "./types";
 import type { ElementValidationDerivation, InkElementV1 } from "../schema/public";
 import { type RenderBand, renderBandOf } from "../commands/render-bands";
-import { assertResolvedConnections, connectionReferences } from "./records/connections";
+import {
+  assertResolvedConnections,
+  connectionReferences,
+  isConnectable,
+} from "./records/connections";
 import {
   createOwnedInitialRecordSteps,
   createOwnedValidatedInitialRecord,
@@ -40,6 +44,7 @@ export interface TimeSlicedStoreState {
 export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
   readonly #bands: Record<RenderBand, string[]> = { image: [], content: [], highlight: [] };
   readonly #capacity = new DocumentCapacity();
+  readonly #connected: ElementRecord[] = [];
   #cancelled = false;
   #finished = false;
   #index = new UniformSpatialIndex<string>();
@@ -226,6 +231,13 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
   #appendRecord(record: ElementRecord): void {
     const { element } = record;
     this.#records.set(element.id, record);
+    // Targets may arrive later. Only connected records need a second visit at finalization.
+    if (
+      isConnectable(element) &&
+      (element.startConnection !== null || element.endConnection !== null)
+    ) {
+      this.#connected.push(record);
+    }
     const band = renderBandOf(element);
     this.#ranks.set(element.id, { band, rank: this.#bands[band].length });
     this.#bands[band].push(element.id);
@@ -236,7 +248,7 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
     this.#finished = true;
     const reverseConnections = new Map<string, EndpointReference[]>();
     const lookup = (id: string) => this.#records.get(id)?.element;
-    for (const record of this.#records.values()) {
+    for (const record of this.#connected) {
       if (this.#isCancelled()) {
         return this.#cancel();
       }
@@ -260,6 +272,7 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
     if (this.#isCancelled()) {
       return this.#cancel();
     }
+    this.#connected.length = 0;
     return {
       bands: this.#bands,
       capacity: this.#capacity,
@@ -285,6 +298,7 @@ export class TimeSlicedStoreBuilder extends StoreAppendBuilder {
 
   #cancel(): "cancelled" {
     this.#cancelled = true;
+    this.#connected.length = 0;
     this.#bands.image.length = 0;
     this.#bands.content.length = 0;
     this.#bands.highlight.length = 0;

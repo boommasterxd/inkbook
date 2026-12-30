@@ -19,13 +19,14 @@ export {
 } from "./creation";
 export { buildElementPathParts, outlineDashPattern } from "./element-path";
 export { alignPageHeightToWritingLine, derivePageExtent } from "./page-extent";
-export { translateElementGeometry } from "./translation";
+export { translateBounds, translateElementGeometry } from "./translation";
 export {
   PAGE_WIDTH,
   assertFinitePoint,
   boundsFromPoints,
   boundsCorners,
   canonicalPoint,
+  createPointRotation,
   linearPivot,
   normalizeRotation,
   pointDistance,

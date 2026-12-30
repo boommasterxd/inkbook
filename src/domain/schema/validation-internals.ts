@@ -276,8 +276,13 @@ export function assertRecord(value: unknown, path: string): asserts value is Unk
 }
 
 export function assertExactKeys(value: UnknownRecord, keys: readonly string[], path: string): void {
+  const actual = Object.keys(value);
+  // Canonical records already list every own field in schema order.
+  if (actual.length === keys.length && actual.every((key, index) => key === keys[index])) {
+    return;
+  }
   const expected = new Set(keys);
-  for (const key of Object.keys(value)) {
+  for (const key of actual) {
     if (!expected.has(key)) {
       fail("unknown-property", `${path}.${key}`, "Unknown property.");
     }

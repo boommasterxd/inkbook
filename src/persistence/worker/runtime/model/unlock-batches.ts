@@ -16,6 +16,25 @@ export async function emitUnlockBatches(
   if (elements.length !== derivations.elements.length) {
     throw new TypeError("Validated element derivations are incomplete.");
   }
+  const batches = unlockBatches(identity, elements, derivations);
+  let batch = batches.next().value;
+  let count = 0;
+  while (batch !== undefined) {
+    signal.throwIfAborted();
+    const next = batches.next().value;
+    // oxlint-disable-next-line eslint/no-await-in-loop -- The consumer acknowledges each batch before the next may be published.
+    await observer?.unlockBatch(batch, signal, next);
+    count += 1;
+    batch = next;
+  }
+  return count;
+}
+
+function* unlockBatches(
+  identity: UnlockRuntimeBatch["identity"],
+  elements: readonly InkElementV1[],
+  derivations: SnapshotValidationDerivations,
+): Generator<UnlockRuntimeBatch, undefined> {
   let batchIndex = 0;
   let current: InkElementV1[] = [];
   let currentDerivations = [] as (typeof derivations.elements)[number][];
@@ -28,12 +47,7 @@ export async function emitUnlockBatches(
       (current.length >= MAX_UNLOCK_BATCH_ELEMENTS ||
         currentBytes + elementBytes > MAX_UNLOCK_BATCH_POINT_BYTES)
     ) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- The consumer acknowledges each batch before the next may be published.
-      await emitUnlockBatch(
-        { batchIndex, derivations: currentDerivations, elements: current, identity },
-        observer,
-        signal,
-      );
+      yield { batchIndex, derivations: currentDerivations, elements: current, identity };
       batchIndex += 1;
       current = [];
       currentDerivations = [];
@@ -44,21 +58,6 @@ export async function emitUnlockBatches(
     currentBytes += elementBytes;
   }
   if (current.length > 0) {
-    await emitUnlockBatch(
-      { batchIndex, derivations: currentDerivations, elements: current, identity },
-      observer,
-      signal,
-    );
-    batchIndex += 1;
+    yield { batchIndex, derivations: currentDerivations, elements: current, identity };
   }
-  return batchIndex;
-}
-
-async function emitUnlockBatch(
-  batch: UnlockRuntimeBatch,
-  observer: DocumentRuntimeObserver | undefined,
-  signal: AbortSignal,
-): Promise<void> {
-  signal.throwIfAborted();
-  await observer?.unlockBatch(batch, signal);
 }

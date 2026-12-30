@@ -3,10 +3,23 @@ import type {
   FontResourceV2,
   ImageResourceV3,
   InkElementV1,
+  InkSnapshotV1,
   PageV1,
 } from "../../../domain/schema/public";
+import type { DocumentCodecResult } from "../types";
 import type { ElementValidationDerivation } from "../../../domain/schema/public";
 import type { EncodedByteBudget } from "./encoded-byte-budget";
+import type { StrokeSampleEncodingCache } from "../metadata/stroke-sample-encoding-cache";
+
+export interface RuntimeResetContext {
+  readonly signal: AbortSignal;
+  checkpoint(): Promise<void> | undefined;
+}
+
+export type CommitRuntimeReset = (
+  context: RuntimeResetContext,
+  encodings?: StrokeSampleEncodingCache,
+) => Promise<DocumentCodecResult<InkSnapshotV1 | undefined>>;
 
 export interface PreparedDelta {
   readonly changed: ReadonlyMap<string, InkElementV1>;

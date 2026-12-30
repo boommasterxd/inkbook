@@ -1,8 +1,8 @@
+import { sameStrokeLocalPivot, strokeLocalGeometry } from "../../geometry/stroke-position";
 import type { StrokeCenter } from "../../geometry/stroke-path";
 import type { StrokeElementV1 } from "../../schema/public";
 import { VersionedCache } from "../../cache/versioned-cache";
 import { isStoredStroke } from "../../elements/stroke-replacement-proof";
-import { strokeLocalGeometry } from "../../geometry/stroke-position";
 
 interface PreparedStrokeCenters {
   readonly samples: WeakRef<object>;
@@ -95,8 +95,6 @@ function immutableSamples(stroke: StrokeElementV1): boolean {
 }
 
 export function sameLocalSelectionShape(first: StrokeElementV1, second: StrokeElementV1): boolean {
-  const a = strokeLocalGeometry(first);
-  const b = strokeLocalGeometry(second);
   return (
     first.points === second.points &&
     first.rotation === second.rotation &&
@@ -104,7 +102,6 @@ export function sameLocalSelectionShape(first: StrokeElementV1, second: StrokeEl
     first.style.smoothing === second.style.smoothing &&
     first.tool === second.tool &&
     first.style.pressureEnabled === second.style.pressureEnabled &&
-    a.pivot.x === b.pivot.x &&
-    a.pivot.y === b.pivot.y
+    sameStrokeLocalPivot(first, second)
   );
 }

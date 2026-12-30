@@ -238,6 +238,7 @@ export class ActiveEditorController {
   public handleToolbarAction(action: ToolbarAction, trigger?: HTMLButtonElement): void {
     InputConnections.dispatchControllerToolbarAction(action, trigger, {
       text: this.#textBindings.session,
+      preparingTransform: () => this.#interactions.preparedHistory.preparingTransform,
       actions: this.#interactions.actions,
       availability: this.#availability,
       chromeState: this.#chromeState,

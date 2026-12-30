@@ -169,6 +169,7 @@ export class ActiveInkbookScene {
       onLayout: (layout) => this.#controller.setLayout(layout),
       onReady: () => {
         if (this.#initialSceneReadiness.markLayoutReady()) {
+          this.#previewHandoff.prepareUnlockLayout();
           this.#renderer.invalidateLayout(true);
         }
       },
@@ -426,13 +427,12 @@ export class ActiveInkbookScene {
       const reduced = this.#previewHandoff.reducedMotion;
       const remaining =
         reduced || this.#surfaceFailed ? 0 : Math.max(0, LOCK_PRESENTATION_DURATION_MS - elapsed);
-      if (remaining > 0) {
-        await this.#lockDelay.wait(remaining);
-      }
-      if (this.#disposed || generation !== this.#lockGeneration) {
-        return;
-      }
-      await Promise.all([this.#previewReady, this.#previewHandoff.ensurePreviewReady()]);
+      const animation = remaining > 0 ? this.#lockDelay.wait(remaining) : undefined;
+      const firstPaint = animation && transition?.afterFirstPaint();
+      await Promise.all([
+        this.#previewReady,
+        this.#previewHandoff.ensurePreviewReady(animation, firstPaint),
+      ]);
       if (this.#disposed || generation !== this.#lockGeneration) {
         return;
       }

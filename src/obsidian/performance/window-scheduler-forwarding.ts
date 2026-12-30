@@ -13,13 +13,17 @@ export function createWindowSchedulerForwarding(
     deadline: () => current().deadline(),
     budgetMs: () => current().budgetMs(),
     shouldYield: () => current().shouldYield(),
-    requestFrame: (callback, priority) => {
+    requestFrame: (callback, priority, paint) => {
       const scheduler = current();
       const handle = ++nextHandle;
-      const scheduled = scheduler.requestFrame((time) => {
-        frames.delete(handle);
-        callback(time);
-      }, priority);
+      const scheduled = scheduler.requestFrame(
+        (time) => {
+          frames.delete(handle);
+          callback(time);
+        },
+        priority,
+        paint,
+      );
       frames.set(handle, { scheduler, handle: scheduled });
       return handle;
     },

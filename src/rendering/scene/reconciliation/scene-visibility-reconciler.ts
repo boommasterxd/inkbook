@@ -3,7 +3,6 @@ import { type MountedSceneElement, updatePreviewTransform } from "../content/mou
 import {
   type PendingMutationRun,
   RetainedDomOrder,
-  mountedRootCount,
   publicationRootCount,
 } from "./visibility-publication";
 import type {
@@ -47,6 +46,7 @@ import type { SceneElementRecord } from "../types";
 import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
 import { createProgressiveVisibilityPublisher } from "./progressive-visibility-publication";
 import { intersects } from "../visibility/visibility-bounds";
+import { mountedRootCount } from "./root-placement";
 import { recordVisibilityYield } from "../instrumentation";
 import { remainingExitOrder } from "./visibility-exit-order";
 import { stagePromotedVisibility } from "./promoted-visibility-entry";
@@ -173,6 +173,7 @@ export class SceneVisibilityReconciler {
       published: false,
       progressive,
       targetPublished: false,
+      retainedCount: 0,
       retainedOrderPreserved: true,
       exits: useDelta && exits !== undefined ? exits : this.options.mounted.entries(),
       scanExits: !useDelta,
@@ -182,7 +183,7 @@ export class SceneVisibilityReconciler {
       cleanupFirst: false,
       runs: this.#runs,
       runCount: 0,
-      order: new RetainedDomOrder(this.options.dom, this.#orderEpoch),
+      order: new RetainedDomOrder(this.options.dom, this.#orderEpoch, this.options.orderDirty),
       visibility,
     };
   }
@@ -353,9 +354,7 @@ export class SceneVisibilityReconciler {
         stageVisibilityBands(pending, deadline, now, {
           finish: () => finishReconciliationRun(pending),
           entry: (id) => this.stageVisibleId(id, pending, slice, previewTransforms),
-          publish: () => {
-            publish?.(false);
-          },
+          publish: () => publish?.(false),
         }),
       stage: (record, allowLocal) =>
         this.stageEntry(pending, record, slice, previewTransforms, allowLocal),
@@ -409,32 +408,27 @@ export class SceneVisibilityReconciler {
     const mounted = this.options.mounted.get(id);
     if (mounted !== undefined) {
       this.options.onRetain?.(mounted);
+      observeRetainedOrder(pending, mounted, this.options.visibility);
       if (
         mounted.committedOrderEpoch === this.#orderEpoch &&
-        !this.options.orderDirty[pending.cursor.band].has(id) &&
+        this.options.orderDirty[pending.cursor.band].size === 0 &&
         pending.retainedOrderPreserved
       ) {
-        observeRetainedOrder(pending, mounted);
-        if (pending.retainedOrderPreserved) {
-          finishReconciliationRun(pending);
-          pending.cursor.successor = mounted;
-          return undefined;
-        }
+        finishReconciliationRun(pending);
+        pending.cursor.successor = mounted;
+        return undefined;
       }
-      const reason = slice.blockingReason();
-      if (reason === undefined) {
-        observeRetainedOrder(pending, mounted);
-        if (
-          pending.progressive &&
-          !pending.retainedOrderPreserved &&
-          !slice.claimPublicationNodes(mountedRootCount(mounted))
-        ) {
-          return "budget";
-        }
-        addReconciliationMutation(pending, mounted, false, this.options.instrumentation);
-        slice.record();
+      // The band cursor already checked this entry against the shared deadline.
+      if (
+        pending.progressive &&
+        !pending.retainedOrderPreserved &&
+        !slice.claimPublicationNodes(mountedRootCount(mounted))
+      ) {
+        return "budget";
       }
-      return reason;
+      addReconciliationMutation(pending, mounted, false, this.options);
+      slice.record();
+      return undefined;
     }
     const record = this.options.store.get(id);
     if (record === undefined || record.band !== pending.cursor.band) {
@@ -454,7 +448,7 @@ export class SceneVisibilityReconciler {
     if (!slice.claimPublicationNodes(publicationRootCount(entry))) {
       return "budget";
     }
-    addReconciliationMutation(pending, entry, true, this.options.instrumentation);
+    addReconciliationMutation(pending, entry, true, this.options);
     slice.record();
     return undefined;
   }
@@ -475,7 +469,7 @@ export class SceneVisibilityReconciler {
     if (!slice.claimPublicationNodes(publicationRootCount(entrant))) {
       return "budget";
     }
-    addReconciliationMutation(pending, entrant, true, this.options.instrumentation);
+    addReconciliationMutation(pending, entrant, true, this.options);
     return undefined;
   }
   private stageEntry(

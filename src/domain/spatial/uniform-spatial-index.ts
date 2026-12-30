@@ -5,39 +5,33 @@ import {
   scanMaximumBottom,
   shouldRebuildExtent,
 } from "./max-bottom-heap";
-import {
-  type CellColumns,
-  type CellRange,
-  type IndexedEntry,
-  PREPARED_REPLACEMENTS,
-  type PreparedReplacement,
-  type PreparedSpatialReplacements,
-  type SpatialReplacement,
-} from "./index-state";
+import { type CellRange, type IndexedEntry, type SpatialReplacement } from "./index-state";
 import {
   type MutationPorts,
   type PreparedSpatialMutation,
   prepareSpatialMutation,
 } from "./mutation-preparation";
-import { SpatialFreeSlots, SpatialSlots } from "./slot-storage";
 import {
+  PREPARED_REPLACEMENTS,
+  type PreparedSpatialReplacements,
   type SpatialReplacementPreparationPorts,
   type SpatialReplacementPreparationScheduler,
   prepareSpatialReplacements,
   prepareSpatialReplacementsTimeSliced,
 } from "./replacement-preparation";
-import { createCellRange, createSpatialCellKeys, updateSpatialCells } from "./cell-membership";
-import { maximumOverflowBottom, visitOverflowEntries, visitSpatialCells } from "./cell-query";
+import { createCellRange, createSpatialCellKeys } from "./cell-membership";
+import { visitOverflowEntries, visitSpatialCells } from "./cell-query";
 import { ExtentRebuild } from "./extent-rebuild";
 import type { SpatialBounds } from "./bounds";
-import { SpatialMap } from "./spatial-map";
+import { SpatialEntries } from "./spatial-entries";
+import { SpatialFreeSlots } from "./slot-storage";
 import { SpatialQueryCursor } from "./query-cursor";
 import { SpatialQueryScratch } from "./query-scratch";
-import { SpatialSet } from "./spatial-set";
 import { prepareSpatialMutationTimeSliced } from "./mutation-shadow";
 import { prepareSpatialRemoval } from "./removal-preparation";
 
-export type { PreparedSpatialReplacements, SpatialReplacement } from "./index-state";
+export type { PreparedSpatialReplacements } from "./replacement-preparation";
+export type { SpatialReplacement } from "./index-state";
 
 export const SPATIAL_CELL_SIZE = 256;
 export const MAX_ELEMENT_CELLS = 256;
@@ -47,10 +41,8 @@ export const MAX_EXTENT_REBUILD_SLICE = 256;
 const EXTENT_BATCH_HEAP_THRESHOLD = 64;
 
 export class UniformSpatialIndex<Id> {
-  private cells: CellColumns = new SpatialMap();
-  private entries = new SpatialMap<Id, IndexedEntry<Id>>();
+  private entries = new SpatialEntries<Id>();
   private freeSlots = new SpatialFreeSlots();
-  private overflowSlots = new SpatialSet<number>();
   private readonly rangeScratch: CellRange = {
     maxCellX: 0,
     maxCellY: 0,
@@ -58,32 +50,31 @@ export class UniformSpatialIndex<Id> {
     minCellY: 0,
     overflow: false,
   };
-  private slots = new SpatialSlots<IndexedEntry<Id>>();
   private extentHeap: BottomHeapEntry<Id>[] = [];
   private readonly extentBatchHeaps: BottomHeapEntry<Id>[][] = [];
   private extentBatchEntryCount = 0;
   private extentRebuild: ExtentRebuild<Id> | undefined;
-  private gridEntryCount = 0;
-  private gridMembershipCount = 0;
   private mutationGeneration = 0;
-  private occupiedCellCount = 0;
-  private overflowMaximum: number | undefined;
   private recordVersion = 0;
 
   public extentCleanupPending = false;
   public extentRebuildRecommended = false;
   public lastExtentStalePops = 0;
 
+  private get slots() {
+    return this.entries.slots;
+  }
+
   public get cellCount(): number {
-    return this.occupiedCellCount;
+    return this.entries.cellCount;
   }
 
   public get overflowCount(): number {
-    return this.overflowSlots.size;
+    return this.entries.overflowSlots.size;
   }
 
   public get membershipCount(): number {
-    return this.gridMembershipCount;
+    return this.entries.membershipCount;
   }
 
   public get extentHeapEntryCount(): number {
@@ -128,23 +119,14 @@ export class UniformSpatialIndex<Id> {
             {
               generation: () => this.mutationGeneration,
               fork: () => this.forkRemovalState(),
-              remove: (shadow, entry) => shadow.detachEntry(entry, true, false),
-              overflowMaximum: this.overflowMaximum,
-              overflowSlots: (shadow) => shadow.overflowSlots,
+              remove: (shadow, entry) => shadow.detachEntry(entry, false),
+              overflowMaximum: this.entries.overflowMaximum,
+              overflowSlots: (shadow) => shadow.entries.overflowSlots,
               overflowBottom: (shadow, slot) => shadow.slots.get(slot)?.maxY,
-              setOverflowMaximum: (shadow, maximum) => {
-                shadow.overflowMaximum = maximum;
-              },
+              setOverflowMaximum: (shadow, maximum) => shadow.entries.setOverflowMaximum(maximum),
               adopt: (shadow) => {
-                this.cells = shadow.cells;
                 this.entries = shadow.entries;
                 this.freeSlots = shadow.freeSlots;
-                this.overflowSlots = shadow.overflowSlots;
-                this.slots = shadow.slots;
-                this.gridEntryCount = shadow.gridEntryCount;
-                this.gridMembershipCount = shadow.gridMembershipCount;
-                this.occupiedCellCount = shadow.occupiedCellCount;
-                this.overflowMaximum = shadow.overflowMaximum;
                 this.mutationGeneration += 1;
                 this.updateExtentRebuildRecommendation();
                 this.beginExtentRebuild();
@@ -171,6 +153,8 @@ export class UniformSpatialIndex<Id> {
         adoptShadow: (shadow, generation, extentHeap) => {
           shadow.extentHeap = extentHeap;
           Object.assign(this, shadow);
+          // Uninitialized class fields may be absent from the compiled shadow.
+          this.extentRebuild = undefined;
           this.mutationGeneration = generation + 1;
         },
       },
@@ -180,11 +164,8 @@ export class UniformSpatialIndex<Id> {
 
   private forkRemovalState(): UniformSpatialIndex<Id> {
     const shadow = Object.assign(new UniformSpatialIndex<Id>(), this);
-    shadow.cells = this.cells.fork();
     shadow.entries = this.entries.fork();
     shadow.freeSlots = this.freeSlots.fork();
-    shadow.overflowSlots = this.overflowSlots.fork();
-    shadow.slots = this.slots.fork();
     return shadow;
   }
 
@@ -193,13 +174,13 @@ export class UniformSpatialIndex<Id> {
       get: (id) => this.entries.get(id),
       generation: () => this.mutationGeneration,
       heapEntries: this.extentHeapEntryCount,
-      memberships: this.gridMembershipCount,
-      overflow: this.overflowSlots.size,
+      memberships: this.membershipCount,
+      overflow: this.overflowCount,
       recordVersion: this.recordVersion,
       range: (bounds) => ({ ...this.prepareRange(bounds) }),
       commit: (removed, inserted) => {
         for (const entry of removed) {
-          this.detachEntry(entry, true);
+          this.detachEntry(entry);
         }
         for (const { id, bounds, range } of inserted) {
           this.attachEntry(this.createEntry(id, bounds, range, this.takeSlot()));
@@ -219,7 +200,7 @@ export class UniformSpatialIndex<Id> {
       return false;
     }
 
-    this.detachEntry(entry, true);
+    this.detachEntry(entry);
     this.finishMutation();
     return true;
   }
@@ -249,25 +230,19 @@ export class UniformSpatialIndex<Id> {
       throw new Error("Prepared spatial replacements are stale or belong to another index.");
     }
     state.consumed = true;
-    if (state.replacements.length === 0) {
+    if (plan.replacementCount === 0) {
       return;
     }
-    let overflowMaximumChanged = false;
-    for (const replacement of state.replacements) {
-      if (replacement.membershipChanged) {
-        this.commitChangedMembership(replacement);
-      } else {
-        this.entries.set(replacement.replacement.id, replacement.replacement);
-        this.slots.set(replacement.replacement.slot, replacement.replacement);
-        if (replacement.replacement.overflow) {
-          overflowMaximumChanged = true;
-        }
+    if (state.shadow !== undefined) {
+      this.entries = state.shadow;
+      state.shadow = undefined;
+    } else {
+      for (const replacement of state.replacements) {
+        this.entries.replace(replacement);
       }
+      this.entries.refreshOverflow();
     }
     this.adoptPreparedExtentHeap(state.extentHeap);
-    if (overflowMaximumChanged) {
-      this.overflowMaximum = maximumOverflowBottom(this.overflowSlots, this.slots);
-    }
     this.recordVersion = state.recordVersion;
     this.finishMutation();
   }
@@ -275,9 +250,9 @@ export class UniformSpatialIndex<Id> {
   public beginQuery(bounds: SpatialBounds): SpatialQueryCursor<Id> {
     return new SpatialQueryCursor(
       {
-        cells: this.cells,
+        cells: this.entries.cells,
         generation: () => this.mutationGeneration,
-        overflowSlots: this.overflowSlots,
+        overflowSlots: this.entries.overflowSlots,
         slots: this.slots,
       },
       { ...this.prepareRange(bounds) },
@@ -289,10 +264,10 @@ export class UniformSpatialIndex<Id> {
     const range = this.prepareRange(bounds);
     scratch.begin(this.slots.length);
 
-    if (this.occupiedCellCount > 0) {
-      visitSpatialCells(this.cells, this.slots, range, bounds, scratch);
+    if (this.cellCount > 0) {
+      visitSpatialCells(this.entries.cells, this.slots, range, bounds, scratch);
     }
-    visitOverflowEntries(this.overflowSlots, this.slots, bounds, scratch);
+    visitOverflowEntries(this.entries.overflowSlots, this.slots, bounds, scratch);
     return scratch.count;
   }
 
@@ -303,7 +278,7 @@ export class UniformSpatialIndex<Id> {
       this.extentBatchHeaps,
       this.entries,
       MAX_STALE_EXTENT_POPS,
-      this.overflowMaximum,
+      this.entries.overflowMaximum,
     );
     this.extentBatchEntryCount -= batchStalePops;
     this.lastExtentStalePops = stalePops;
@@ -344,41 +319,15 @@ export class UniformSpatialIndex<Id> {
   }
 
   private attachEntry(entry: IndexedEntry<Id>, updateExtent = true): void {
-    this.entries.set(entry.id, entry);
-    this.slots.set(entry.slot, entry);
-
-    if (entry.overflow) {
-      this.overflowSlots.add(entry.slot);
-      this.overflowMaximum = Math.max(this.overflowMaximum ?? -Infinity, entry.maxY);
-      return;
-    }
-
-    this.gridEntryCount += 1;
-    this.gridMembershipCount += entry.cellKeys.length / 2;
-    this.occupiedCellCount += updateSpatialCells(this.cells, entry, true);
-    if (updateExtent) {
+    this.entries.insert(entry);
+    if (updateExtent && !entry.overflow) {
       this.pushExtentEntry(entry);
     }
   }
 
-  private detachEntry(entry: IndexedEntry<Id>, releaseSlot: boolean, refreshOverflow = true): void {
-    this.entries.delete(entry.id);
-    this.slots.set(entry.slot, undefined);
-
-    if (entry.overflow) {
-      this.overflowSlots.delete(entry.slot);
-      if (refreshOverflow && entry.maxY === this.overflowMaximum) {
-        this.overflowMaximum = maximumOverflowBottom(this.overflowSlots, this.slots);
-      }
-    } else {
-      this.gridEntryCount -= 1;
-      this.gridMembershipCount -= entry.cellKeys.length / 2;
-      this.occupiedCellCount += updateSpatialCells(this.cells, entry, false);
-    }
-
-    if (releaseSlot) {
-      this.freeSlots.push(entry.slot);
-    }
+  private detachEntry(entry: IndexedEntry<Id>, refreshOverflow = true): void {
+    this.entries.remove(entry, refreshOverflow);
+    this.freeSlots.push(entry.slot);
   }
 
   private createEntry(
@@ -411,11 +360,6 @@ export class UniformSpatialIndex<Id> {
     };
   }
 
-  private commitChangedMembership(replacement: PreparedReplacement<Id>): void {
-    this.detachEntry(replacement.current, false);
-    this.attachEntry(replacement.replacement, false);
-  }
-
   private prepareRange(bounds: SpatialBounds): CellRange {
     return createCellRange(bounds, SPATIAL_CELL_SIZE, MAX_ELEMENT_CELLS, this.rangeScratch);
   }
@@ -431,11 +375,9 @@ export class UniformSpatialIndex<Id> {
           version,
           retainCellKeys ? current.cellKeys : undefined,
         ),
-      currentMemberships: this.gridMembershipCount,
-      currentOverflow: this.overflowSlots.size,
+      entries: this.entries,
       extentEntry: bottomHeapEntry,
       generation: this.mutationGeneration,
-      getCurrent: (id) => this.entries.get(id),
       owner: this,
       prepareRange: (bounds) => ({ ...this.prepareRange(bounds) }),
       recordVersion: this.recordVersion,
@@ -461,7 +403,7 @@ export class UniformSpatialIndex<Id> {
   private updateExtentRebuildRecommendation(): void {
     this.extentRebuildRecommended = shouldRebuildExtent(
       this.extentHeapEntryCount,
-      this.gridEntryCount,
+      this.entries.gridEntryCount,
       this.entries.size,
     );
   }

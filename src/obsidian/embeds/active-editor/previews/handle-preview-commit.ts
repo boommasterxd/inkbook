@@ -75,6 +75,7 @@ export function commitHandlePreview(options: HandleCommitOptions, onSettled?: ()
               replacements,
               scheduler,
               active.selectedIds,
+              active.session.preparedScaleFrame(replacements),
             )
           : options.selectionFrames.transition(active.frame, active.session.preview.transform),
       onSettled,

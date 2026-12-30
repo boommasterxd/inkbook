@@ -25,7 +25,7 @@ interface FrameJob {
   readonly onCancel: ((reason: Error) => void) | undefined;
   readonly signal: FrameCancellation | undefined;
   readonly onAbort: () => void;
-  readonly resumesWork: boolean;
+  readonly kind: "callback" | "paint" | "continuation";
 }
 
 const DEFAULT_FALLBACK_DELAY_MS = 50;
@@ -97,8 +97,9 @@ export class SharedFrameScheduler implements WorkScheduler {
   public requestFrame(
     callback: (timestamp: number) => void,
     priority: WorkPriority = "frame",
+    paint?: "before-background",
   ): number {
-    return this.#enqueue(callback, undefined, undefined, false, priority);
+    return this.#enqueue(callback, undefined, undefined, paint ? "paint" : "callback", priority);
   }
 
   public cancelFrame(handle: number): void {
@@ -148,7 +149,7 @@ export class SharedFrameScheduler implements WorkScheduler {
 
   #waitForFrame(signal: FrameCancellation | undefined, priority: WorkPriority): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      this.#enqueue(() => resolve(), reject, signal, true, priority);
+      this.#enqueue(() => resolve(), reject, signal, "continuation", priority);
     });
   }
 
@@ -156,7 +157,7 @@ export class SharedFrameScheduler implements WorkScheduler {
     run: (timestamp: number) => void,
     onCancel: ((reason: Error) => void) | undefined,
     signal: FrameCancellation | undefined,
-    resumesWork: boolean,
+    kind: FrameJob["kind"],
     priority: WorkPriority,
   ): number {
     if (this.#disposed || signal?.aborted) {
@@ -172,7 +173,7 @@ export class SharedFrameScheduler implements WorkScheduler {
       onCancel,
       signal,
       onAbort: () => this.#cancelJob(job, cancelReason(signal)),
-      resumesWork,
+      kind,
     };
     this.#jobs.set(handle, job);
     this.#queues[priority].set(handle, job);
@@ -258,13 +259,14 @@ export class SharedFrameScheduler implements WorkScheduler {
       this.#lastNativeFrameTimestamp = timestamp;
     }
     this.#markTaskOpen();
-    this.#processReady(timestamp);
+    this.#processReady(timestamp, nativeFrame);
   }
 
-  #processReady(timestamp: number): void {
+  #processReady(timestamp: number, nativeFrame = false): void {
     if (this.#disposed) {
       return;
     }
+    let paintPending = false;
     this.#processing = true;
     try {
       while (this.#jobs.size > 0) {
@@ -275,13 +277,21 @@ export class SharedFrameScheduler implements WorkScheduler {
         if (this.#admittedThisEpoch && this.shouldYield()) {
           break;
         }
+        if (paintPending && job.priority === "background") {
+          // Return to the browser for paint. The same epoch and deadline govern the next task.
+          this.#queueResume(timestamp);
+          break;
+        }
         this.#jobs.delete(job.handle);
         this.#queues[job.priority].delete(job.handle);
         job.signal?.removeEventListener("abort", job.onAbort);
         this.#admittedThisEpoch = true;
         job.run(timestamp);
-        if (job.resumesWork) {
-          if (this.#jobs.size > 0) {
+        paintPending ||= nativeFrame && job.kind === "paint";
+        if (job.kind === "continuation") {
+          // A task boundary is only useful for another waiter in this epoch.
+          // Arm the next animation frame before the resumed work consumes its slice.
+          if (this.#nextReadyJob() !== undefined) {
             this.#queueResume(timestamp);
           }
           break;

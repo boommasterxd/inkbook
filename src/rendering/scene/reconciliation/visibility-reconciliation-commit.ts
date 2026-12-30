@@ -15,7 +15,6 @@ import { SETTLED_REMOVALS_PER_FRAME } from "../constants";
 import type { SceneDom } from "../scene-dom";
 import type { SceneVisibilityPriority } from "../visibility/scene-entrant-priority";
 import { VisibilityExitReadiness } from "./visibility-exit-readiness";
-import { firstPath } from "../content/mounted-element";
 import { orderDeltaPublication } from "./visibility-delta-reconciliation";
 import { prepareVisibilityExitOrder } from "./visibility-exit-order";
 
@@ -174,41 +173,6 @@ interface CommitOptions {
   readonly store: SceneStorePort;
 }
 
-/** A whole flat band with one displaced end root needs exactly one native move. */
-function publishSingleShift(
-  pending: PendingReconciliation,
-  options: CommitOptions,
-  epoch: number,
-): boolean {
-  const [run] = pending.runs;
-  if (pending.runCount !== 1 || run === undefined || run.count < 2 || run.successor !== undefined) {
-    return false;
-  }
-  const parent = options.dom.group(run.band);
-  if (parent.childElementCount !== run.count || pending.visibility[run.band].count !== run.count) {
-    return false;
-  }
-  const first = run.entries[run.count - 1]!;
-  const last = run.entries[0]!;
-  if (
-    first.committedOrderEpoch !== epoch ||
-    first.committedRank <= last.committedRank ||
-    firstPath(first).parentNode !== parent
-  ) {
-    return false;
-  }
-  if (run.orderBreak === 1) {
-    parent.appendChild(firstPath(last));
-  } else if (run.orderBreak === run.count - 1) {
-    parent.insertBefore(firstPath(first), firstPath(run.entries[run.count - 2]!));
-  } else {
-    return false;
-  }
-  options.instrumentation.domReorders += 1;
-  options.instrumentation.domFragmentRuns += 1;
-  return true;
-}
-
 /** Finalizes publication and advances the retained-order proof only after a full scan. */
 export function commitVisibilityReconciliation(
   pending: PendingReconciliation,
@@ -222,9 +186,7 @@ export function commitVisibilityReconciliation(
     count: pending.runCount,
     options,
     epoch,
-    atomicPreserveRetainedOrder: pending.progressive
-      ? undefined
-      : pending.retainedOrderPreserved || publishSingleShift(pending, options, epoch),
+    atomicPreserveRetainedOrder: pending.progressive ? undefined : pending.retainedOrderPreserved,
     output,
   });
   // Stable runs keep their existing proof. A changed physical order makes the next

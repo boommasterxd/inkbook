@@ -88,6 +88,7 @@ export class KeyboardHandleInteraction {
     const session = new SelectionHandleSession({
       action,
       elements: selected.map(({ element }) => element),
+      geometry: selected,
       planner: controller.model.store,
       preparedFrame: frame,
       startPointer: start,

@@ -98,12 +98,7 @@ export class SelectionHandleSession {
     this.#requiresConnectionPreparation = options.requiresConnectionPreparation ?? (() => false);
     this.#scale =
       options.action.kind === "scale"
-        ? new SelectionScaleGesture(
-            options.action,
-            options.elements,
-            options.startPointer,
-            options.preparedFrame,
-          )
+        ? new SelectionScaleGesture(options.action, options.elements, options.startPointer, options)
         : undefined;
     this.#snap = options.snap;
     this.#snapLookup = new HandleSnapLookup(options.action, options.snap);
@@ -209,6 +204,10 @@ export class SelectionHandleSession {
       }
       throw error;
     }
+  }
+
+  public preparedScaleFrame(elements: readonly InkElementV1[]) {
+    return this.#scale?.preparedFrame(elements);
   }
 
   public async prepareCommitTimeSliced(

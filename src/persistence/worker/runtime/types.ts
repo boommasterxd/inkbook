@@ -185,7 +185,12 @@ export interface UnlockRuntimeBatch {
 }
 
 export interface DocumentRuntimeObserver {
-  unlockBatch(batch: UnlockRuntimeBatch, signal: AbortSignal): Promise<void> | void;
+  /** Only the hosted sender prepares the next batch. Publication always awaits the current one. */
+  unlockBatch(
+    batch: UnlockRuntimeBatch,
+    signal: AbortSignal,
+    next?: UnlockRuntimeBatch,
+  ): Promise<void> | void;
   scenePaths?(batch: PreparedScenePathsRuntimeSuccess, signal: AbortSignal): Promise<void> | void;
 }
 

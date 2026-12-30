@@ -127,6 +127,7 @@ export interface SelectionHandleSessionOptions {
   readonly planner: SelectionReplacementPlanner;
   readonly requiresConnectionPreparation?: () => boolean;
   readonly preparedFrame?: SelectionPreviewFrame | null;
+  readonly geometry?: readonly SelectedElementGeometry[];
   readonly snap?: SelectionSnapPorts;
   readonly startPointer: PointV1;
   readonly uniformScale?: boolean;

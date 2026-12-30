@@ -6,12 +6,14 @@ import {
   type ChunkedOutputAssemblyOptions,
   ChunkedOutputCancelledError,
 } from "./chunked-output-assembler";
-import type { DocumentCodecResult, SerializedInkbookDocument } from "../types";
-import { type DocumentHashPort, SHA256_DOCUMENT_HASHER } from "../sha256";
 import type {
+  CommitRuntimeReset,
   DocumentSerializationDelta,
   FragmentSerializerInstrumentation,
+  RuntimeResetContext,
 } from "./incremental-document-serializer-types";
+import type { DocumentCodecResult, SerializedInkbookDocument } from "../types";
+import { type DocumentHashPort, SHA256_DOCUMENT_HASHER } from "../sha256";
 import { type ElementFragments, type RenderBand, buildElementFragments } from "./element-fragments";
 import {
   type InkElementV1,
@@ -228,13 +230,13 @@ export class IncrementalDocumentSerializer {
     this.#adoptModel(prepared.value, completeSerializationSteps(cache));
     return { ok: true, value: undefined };
   }
-  public async resetRuntimeSliced(
+  /** Stage privately. Only the caller that confirmed the complete input can adopt the result. */
+  public async stageRuntimeReset(
     snapshot: InkSnapshotV1,
-    context: { readonly signal: AbortSignal; checkpoint(): Promise<void> | undefined },
+    context: RuntimeResetContext,
     ownsSamples = false,
     validated?: { derivations: SnapshotValidationDerivations; adopt(): void },
-    encodings?: StrokeSampleEncodingCache,
-  ): Promise<DocumentCodecResult<InkSnapshotV1 | undefined>> {
+  ): Promise<DocumentCodecResult<CommitRuntimeReset>> {
     const epoch = this.#epoch;
     const prepared = await consumeSerializationSteps(
       prepareSerializationModelSteps(snapshot, {
@@ -254,27 +256,25 @@ export class IncrementalDocumentSerializer {
       this.#cache.prepareResetSteps(prepared.value.elements, true),
       context,
     );
-    const canonical =
-      validated === undefined
-        ? undefined
-        : await consumeSerializationSteps(
-            document.orderedSnapshotValueSteps(prepared.value),
-            context,
-          );
-    const encodingSteps = encodings?.reconcileElementsSteps(prepared.value.elements);
-    if (encodingSteps) {
-      await consumeSerializationSteps(encodingSteps, context);
-    }
-    context.signal.throwIfAborted();
-    if (epoch !== this.#epoch) {
-      return codecFailure("base-revision-mismatch", "The staged model is stale.");
-    }
-    if (encodings) {
-      this.sampleEncodingCache.adoptStaged(encodings);
-    }
-    this.#adoptModel(prepared.value, cache, encodings !== undefined);
-    validated?.adopt();
-    return { ok: true, value: canonical };
+    const ordered = validated && document.orderedSnapshotValueSteps(prepared.value);
+    const canonical = ordered && (await consumeSerializationSteps(ordered, context));
+    const commit: CommitRuntimeReset = async (target, encodings) => {
+      if (encodings) {
+        const reconcile = encodings.reconcileElementsSteps(prepared.value.elements);
+        await consumeSerializationSteps(reconcile, target);
+      }
+      target.signal.throwIfAborted();
+      if (epoch !== this.#epoch) {
+        return codecFailure("base-revision-mismatch", "The staged model is stale.");
+      }
+      if (encodings) {
+        this.sampleEncodingCache.adoptStaged(encodings);
+      }
+      this.#adoptModel(prepared.value, cache, encodings !== undefined);
+      validated?.adopt();
+      return { ok: true, value: canonical };
+    };
+    return { ok: true, value: commit };
   }
   #adoptModel(model: PreparedSerializationModel, cache: ElementFragmentCache, staged = false) {
     this.#imageResources = model.imageResources;

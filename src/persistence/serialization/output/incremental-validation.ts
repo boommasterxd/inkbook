@@ -21,6 +21,7 @@ import type { StrokeElementV1 } from "../../../domain/schema/public";
 import { assertSpatialBounds } from "../../../domain/spatial/bounds";
 import { calculateElementBoundsSteps } from "../../../domain/geometry/bounds";
 import { strokeLocalGeometry } from "../../../domain/geometry/stroke-position";
+import { translateBounds } from "../../../domain/geometry/translation";
 
 export interface ElementFacts {
   readonly strokeGeometry?: {
@@ -132,14 +133,7 @@ function* strokeFacts(
     old.tool === local.tool &&
     (local.rotation === 0 || (old.pivot.x === local.pivot.x && old.pivot.y === local.pivot.y));
   const bounds = reusable ? cached!.bounds : yield* boundsSteps(local, samplesPerStep);
-  const x = stroke.offset?.x ?? 0;
-  const y = stroke.offset?.y ?? 0;
-  const translated = {
-    minX: bounds.minX + x,
-    minY: bounds.minY + y,
-    maxX: bounds.maxX + x,
-    maxY: bounds.maxY + y,
-  };
+  const translated = translateBounds(bounds, stroke.offset);
   return { ...factsFromBounds(stroke, translated), strokeGeometry: { local, bounds } };
 }
 

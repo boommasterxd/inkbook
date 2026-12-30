@@ -65,6 +65,7 @@ export function createRecognitionWorkScheduler(
   current: () => WorkScheduler,
   transferSignal: () => AbortSignal,
   cancellation: AbortSignal,
+  preferFrame: () => boolean,
 ): WorkScheduler {
   const wait = (
     run: (scheduler: WorkScheduler, signal: FrameCancellation) => Promise<void> | undefined,
@@ -119,17 +120,19 @@ export function createRecognitionWorkScheduler(
     ...createWindowSchedulerForwarding(current),
     checkpoint: (signal, priority) => {
       cancellation.throwIfAborted();
-      if (signal !== undefined) {
-        if (signal.aborted) {
-          return Promise.reject(
-            signal.reason instanceof Error ? signal.reason : new Error("Frame work cancelled."),
-          );
-        }
-        if (!current().shouldYield()) {
-          return undefined;
-        }
+      if (signal?.aborted) {
+        return Promise.reject(
+          signal.reason instanceof Error ? signal.reason : new Error("Frame work cancelled."),
+        );
       }
-      return wait((scheduler, active) => scheduler.checkpoint(active, priority), signal);
+      if (!current().shouldYield()) {
+        return undefined;
+      }
+      return wait(
+        (scheduler, active) =>
+          scheduler.checkpoint(active, priority ?? (preferFrame() ? "frame" : "background")),
+        signal,
+      );
     },
     nextFrame: (signal, priority) =>
       wait((scheduler, active) => scheduler.nextFrame(active, priority), signal) ??

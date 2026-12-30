@@ -8,14 +8,19 @@ import type {
 import {
   assertFinitePoint,
   canonicalPoint,
+  createPointRotation,
   normalizeRotation,
   rotatePointClockwise,
   roundCanonical,
 } from "../../../domain/geometry/public";
+import {
+  rotateStrokeForReplacement,
+  scaleStrokeForReplacement,
+  translateStrokeForReplacement,
+} from "../../../domain/elements/stroke-replacement-proof";
 import { isLinearElement } from "./linear-elements";
 import { rotateLinearElement } from "./linear-transforms";
 import { scaledTextContent } from "../../../domain/geometry/text-scale";
-import { translateStrokeForReplacement } from "../../../domain/elements/stroke-replacement-proof";
 
 export interface ScaleFactors {
   readonly x: number;
@@ -148,15 +153,19 @@ export function createElementRotation(
   if (!Number.isFinite(degrees)) {
     throw new RangeError("Rotation must be finite.");
   }
+  const rotate = createPointRotation(center, degrees);
   return (element) => {
     if (isLinearElement(element)) {
       // Individually prepared elements leave connection propagation to the Store transaction.
       return rotateLinearElement(element, center, degrees, selectedIds ?? new Set([element.id]));
     }
-    const rotatedPivot = canonicalPoint(rotatePointClockwise(element.pivot, center, degrees));
+    const rotatedPivot = canonicalPoint(rotate(element.pivot));
     const movement = { x: rotatedPivot.x - element.pivot.x, y: rotatedPivot.y - element.pivot.y };
-    const translated = translateElement(element, canonicalPoint(movement));
-    return { ...translated, rotation: normalizeRotation(element.rotation + degrees) };
+    const rotation = normalizeRotation(element.rotation + degrees);
+    const delta = canonicalPoint(movement);
+    return element.kind === "stroke"
+      ? rotateStrokeForReplacement(element, delta, rotation)
+      : { ...translateElement(element, delta), rotation };
   };
 }
 
@@ -234,8 +243,7 @@ export function scaleElement(
     });
   if (element.kind === "stroke") {
     const points = scaleStrokeSamples(element, anchor, factors, translation);
-    const { offset: _offset, ...shape } = element;
-    return { ...shape, points, pivot: scale(element.pivot) };
+    return scaleStrokeForReplacement(element, points, scale(element.pivot));
   }
   if (element.kind === "straight-highlighter") {
     return {

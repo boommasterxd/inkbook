@@ -8,19 +8,21 @@ import {
 import type { MutableSceneInstrumentation, SceneStorePort } from "../types";
 import {
   type SceneRootPlacement,
+  mountedRootCount,
   resolveSceneRootParent,
   resolveSceneRootTarget,
 } from "./root-placement";
 import { readSceneGeometry, readSceneRank } from "../scene-records";
 import type { DetachedSceneElementCache } from "../content/detached-element-cache";
 import type { RenderBand } from "../../../domain/commands/render-bands";
+import type { RetainedBandOrder } from "./retained-band-order";
 import { SCENE_REMOVALS_PER_FRAME } from "../constants";
 import type { SceneDom } from "../scene-dom";
 import type { ScenePublicationBudget } from "./mount-slice";
 import type { VisibilityExitReadiness } from "./visibility-exit-readiness";
 
 export interface PendingMutationRun {
-  orderBreak?: number;
+  order?: RetainedBandOrder | undefined;
   band: RenderBand;
   capacity: number;
   count: number;
@@ -141,10 +143,6 @@ export function publishStableEntrantRun(
   return ids;
 }
 
-export function mountedRootCount(entry: MountedSceneElement): number {
-  return entry.group === null ? entry.paths.length : 1;
-}
-
 /** Existing mounted roots have already paid their browser publication cost. */
 export function publicationRootCount(entry: MountedSceneElement): number {
   return firstPath(entry).parentNode === null ? mountedRootCount(entry) : 0;
@@ -157,6 +155,7 @@ export class RetainedDomOrder {
   public constructor(
     private readonly dom: Pick<SceneDom, "group">,
     private readonly epoch: number,
+    private readonly dirty: Readonly<Record<RenderBand, ReadonlySet<string>>>,
   ) {}
 
   public observe(entry: MountedSceneElement, band: RenderBand): boolean {
@@ -166,6 +165,7 @@ export class RetainedDomOrder {
       return false;
     }
     if (
+      this.dirty[band].size === 0 &&
       entry.committedOrderEpoch === this.epoch &&
       (previous === undefined ||
         (previous.committedOrderEpoch === this.epoch &&
@@ -237,6 +237,9 @@ export function publishVisibilityRun(
   const flush = (successor: MountedSceneElement | undefined): void => {
     publication.flush(successor);
   };
+  const order = retainedOrderPreserved ? undefined : run.order;
+  run.order = undefined;
+  let anchor = order?.first(options.dom.group(run.band));
   for (let index = run.count - 1; index >= 0; index -= 1) {
     const entry = run.entries[index];
     if (entry === undefined) {
@@ -249,7 +252,11 @@ export function publishVisibilityRun(
     } else {
       commitMountedEntry(entry, run, options, epoch);
     }
-    if (connectedRevisit || (retainedOrderPreserved && !run.entrants[index])) {
+    const retained = entry.id === anchor;
+    if (retained) {
+      anchor = order!.next();
+    }
+    if (connectedRevisit || retained || (retainedOrderPreserved && !run.entrants[index])) {
       // Rank shifts can mark retained nodes dirty without changing their relative DOM order.
       flush(entry);
       continue;

@@ -141,6 +141,7 @@ export class SceneContentRenderer {
       },
       onRetain: (entry) => this.#publication.retain(entry),
       placement: this.#selectionRuns.groups,
+      publishedBands: { ids: this.#committedIds, counts: this.#committedCounts },
       orderDirty: this.#orderDirty,
       pathCache,
       store,
